@@ -21,8 +21,8 @@ By participating, you agree to follow the project's
 
 Open a [bug report issue](../../issues/new/choose) and fill in the template.
 Useful details: distribution and kernel version, the Sys-Inspector version
-(`sys-inspector --version`), the run mode (`snapshot` / `daemon` / `server` /
-`live`), the exact command, and the relevant log lines. If the issue is
+(`sys-inspector --version`), where it happens (agent or
+server), the exact command, and the relevant log lines. If the issue is
 security-sensitive (a false negative in detection, a way to evade a probe, a
 crash triggered by untrusted input), use [SECURITY.md](SECURITY.md) instead.
 
@@ -46,7 +46,7 @@ pip install -e .
 pip install pylint flake8 pytest cryptography
 ```
 
-eBPF-based capture (`daemon` / `live` modes) needs BCC (`python3-bcc` /
+eBPF-based capture (the agent, `--mode daemon`) needs BCC (`python3-bcc` /
 `python3-bpfcc`, plus kernel headers matching the running kernel) and root
 privileges. The `server` mode and the test suite do not need eBPF or root.
 

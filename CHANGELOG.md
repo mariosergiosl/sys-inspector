@@ -105,8 +105,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A process in a user namespace other than the host's that holds an
   AF_PACKET socket is High when it has a common user's UID on the host
   or changed namespace during the capture. Read from /proc at capture
-  time, with no new probe. The detection set is now 2026.12.7, with 13
-  modules.
+  time, with no new probe. The detection set is now 2026.12.8, with 18
+  modules (this one and the five below).
+- **Reads and writes that do not go through vfs_read.** The CO-RE object
+  goes from 44 to 67 probes: vector operations (readv, preadv, writev,
+  pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
+  fchmodat2, and seven fexit alternatives that replace a probe where the
+  kernel allows. Up to 60 run at once. Measured on 12 distributions, from
+  kernel 5.3 to 7.3.
+- **Program with the name of a kernel thread, and program that runs only
+  from memory.** Two findings: a process shown as [kworker/u8:3] that has
+  an executable (T1036), and one whose executable is an anonymous memory
+  file (T1620). The memory copy that runc and crun make of themselves is
+  left out.
+- **Three performance findings.** Processes held by a program that
+  inspects the files opened by the others; a disk that answers much more
+  slowly than the others of its kind, with WWID and LUN; and memory that
+  grows between captures until the program is restarted. The disks of
+  the report show their average response time during the capture.
 - **Setuid or setgid file outside any package (rule AM-001-L3).** Once a
   day per host, the agent walks the program and temporary folders
   (not other file systems, not container layers, at most 45 seconds;
@@ -168,6 +184,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Reads lost with many threads at once.** The return probes follow a
+  limited number of simultaneous calls: with 64 threads reading, 679 of
+  4,352 reads were counted. The same happened with the accepted
+  connections of a server with many threads. All of them count now.
+- **Disk time zero for databases.** Programs that read with preadv, AIO
+  or io_uring showed no reads and no disk time.
+- **First capture of a collection plan.** A plan made for "now" always
+  ended with one capture missing.
+- **Escalation started by ordinary programs.** The setuid programs of the
+  distribution (exim4, mount), runuser and the services systemd starts
+  were taken as a process that became root without sudo.
+- **Event channel of BCC on small hosts.** With 2 CPUs, 64 connections
+  accepted at once filled it. It is larger on hosts with up to 16 CPUs.
+- **SSH key reported without a new key.** An account created over a home
+  folder that already existed was reported as a key added. The keys are
+  now compared by file.
+- **Connections already open in the correlation.** The rule for a program
+  in a writable folder that keeps an outgoing connection and comes back
+  did not see a connection made before the capture.
+- **Bug report template.** It offered the run modes snapshot and live,
+  removed in 2.0.0. It now asks where the problem happens, the probe
+  engine and the outcome of each collector, and warns not to paste
+  capture content in a public issue.
 - The Portuguese screens and reports show the accents in every sentence
   of the product. Many explanations, badge descriptions and notices
   still came without them. Data collected from the hosts is not changed.

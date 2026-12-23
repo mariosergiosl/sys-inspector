@@ -183,7 +183,7 @@ Antes de acionar isolamento ou reinício de um servidor, o operador deve ler jun
 
 ## 4. Playbooks de cenários de ataque (do laboratório à resposta operacional)
 
-Os playbooks abaixo traduzem cada cenário exercitado por `tools/chaos_maker.sh` e pelos 13 detectores modulares em `src/detections/` para o comportamento de invasão equivalente observado em incidentes Linux, indicando exatamente o que aparece no painel e como o operador deve conduzir a triagem.
+Os playbooks abaixo traduzem cada cenário exercitado por `tools/chaos_maker.sh` e pelos 18 detectores modulares em `src/detections/` para o comportamento de invasão equivalente observado em incidentes Linux, indicando exatamente o que aparece no painel e como o operador deve conduzir a triagem.
 
 ### Playbook 1: Tentativa de captura de credenciais e chaves privadas (`credenciais.py`)
 

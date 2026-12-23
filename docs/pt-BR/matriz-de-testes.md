@@ -28,6 +28,23 @@ medido. Combinação que não aparece aqui, ou aparece como "não testado", não
 
 Nas 7 distribuições medidas em 2026-12-02 o agente rodou como root a partir do shell, não como serviço do systemd (quando essas execuções foram feitas, ainda não havia pacote para elas); nenhum bloqueio do SELinux foi registrado nas quatro em modo enforcing. A conferência de integridade pelo `dpkg --verify` foi provada no Debian 13 e no Ubuntu 24.04, alterando um arquivo de pacote e restaurando. O certificado por agente (registro, entrega só com o certificado, revogação) foi provado a partir do Debian 13 contra o servidor no openSUSE Leap 15.6.
 
+Contagem das leituras e gravações por sonda, em 2026-12-23: um programa de teste faz um número conhecido de operações num disco virtual com 20 ms de atraso (64 threads lendo ao mesmo tempo, leitura e gravação em vetor, AIO e `io_uring`), aceita 64 conexões simultâneas e abre arquivos pelas chamadas antigas. O objeto CO-RE foi compilado no kernel 6.4 e usado sem recompilar. A contagem ficou a até 1 operação do esperado nos casos menores e a cerca de 1% nos maiores.
+
+| Distribuição | Kernel | Motor | Resultado | `io_uring` |
+| --- | --- | --- | --- | --- |
+| openSUSE Leap 15.6 | 6.4.0-150600.23.103 | CO-RE / BCC | aprovado | medido |
+| openSUSE Leap 15.3 | 5.3.18-150300.59.49 | BCC | aprovado | medido |
+| SLES 15 SP7 | 6.4.0-150700.53.52 | CO-RE / BCC | aprovado | medido |
+| SLES 16.0 | 6.12.0-160000.35 | CO-RE | aprovado | medido |
+| SLES 16.1 | 6.12.0-160100.8 | CO-RE | aprovado | medido |
+| Debian 13 (trixie) | 6.12.118+deb13-amd64 | CO-RE | aprovado | medido |
+| Ubuntu 24.04.5 | 6.8.0-155-generic | CO-RE | aprovado | medido |
+| Rocky Linux 9.9 | 5.14.0-741.29.1.el9_9 | CO-RE | aprovado | bloqueado pelo sistema, não medido |
+| AlmaLinux 10.3 | 6.12.0-264.22.1.el10_3 | CO-RE | aprovado | bloqueado pelo sistema, não medido |
+| Oracle Linux 9.9 (UEK) | 5.15.0-326.224.5.3.el9uek | CO-RE | aprovado | medido |
+| Amazon Linux 2023 | 6.1.190-237.446.amzn2023 | CO-RE | aprovado | medido |
+| Fedora 45 | 7.3.6-300.fc45 | CO-RE | aprovado | medido |
+
 O agente no contêiner (`containers/agent/`) usa só o motor CO-RE. Em 2026-12-02 a imagem foi construída com o Podman 4.9.5 no openSUSE Leap 15.6 (353 MB) e rodou contra o próprio host, com capacidades em vez de `--privileged`: motor CO-RE, 0 perdidos, `systemd` do host como PID 1, 2278 pacotes lidos do banco `rpm` do host e captura entregue ao servidor. Em 2026-12-18 a imagem 2.0.3 foi cadastrada com o pacote de entrada do contêiner do servidor (ver seção 2): provisionamento na primeira subida, sem reinício, capturas entregues; o `--help` dela lista as capacidades do `run-agent.sh` e não cita `--privileged`.
 
 ## 2. Servidor
@@ -85,9 +102,10 @@ O `chaos_maker` planta artefatos que o projeto conhece. Em 2026-12-23 as situaç
 | Conta nova com UID 0 | Debian 13 | dois achados Altos |
 | Leitura de `/etc/shadow` por um programa comum | Debian 13 | achado Alto |
 | Chave SSH acrescentada a uma conta, bit setuid ligado num arquivo e regra nova de `sudo` | Debian 13 | achados Médios |
-| Programa executado só na memória | Debian 13 | achado Médio, por ser cópia de um utilitário do sistema; não há achado próprio para execução em memória |
-| Programa de segurança que atrasa a abertura dos arquivos de um PostgreSQL por `fanotify` | openSUSE Leap 15.6 | sem achado: o relatório identifica o inspetor e marca os processos do banco que esperam por ele; as conexões ao banco passaram de 20 atendidas em 20 para nenhuma em 90 |
-| Um disco com 80 ms de atraso entre seis usados em conjunto por um programa | Debian 13 | não detectado: a captura não compara o tempo de resposta dos discos; o programa caiu de 86 para 11 consultas por segundo |
-| Programa que acumula memória e se reinicia sozinho | Debian 13 | sem achado: as capturas mostram o crescimento e a troca do processo, sem ligar os dois |
+| Programa executado só na memória | Debian 13 | achado próprio de execução em memória, também para programa que não é cópia de utilitário do sistema |
+| Programa comum com nome de thread do kernel, executado de uma pasta temporária | Debian 13 | achado próprio de disfarce e escalada da captura |
+| Programa de segurança que atrasa a abertura dos arquivos de um PostgreSQL por `fanotify` | openSUSE Leap 15.6 | achado com o inspetor, os processos do banco que esperam por ele e em quantas leituras; as conexões ao banco passaram de 20 atendidas em 20 para nenhuma em 30 |
+| Um disco com 80 ms de atraso entre seis usados em conjunto por um programa | Debian 13 | achado do disco lento, com 84 ms por leitura contra 0,2 a 1,2 ms dos outros; o relatório mostra o tempo de resposta de cada disco; o programa caiu de 86 para 11 consultas por segundo |
+| Programa que acumula memória e se reinicia sozinho | Debian 13 | achado de memória que cresce até o reinício, a partir da segunda volta completa |
 
 No Debian, um plano de coleta fazia uma captura a cada 20 segundos, e os achados apareceram na primeira captura depois de cada simulação.

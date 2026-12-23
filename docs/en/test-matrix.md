@@ -28,6 +28,23 @@ measured. A combination missing here, or listed as "not tested", is not claimed 
 
 On the 7 distributions measured on 2026-12-02 the agent ran as root from a shell, not as a systemd service (when these runs were made, there was no package for them yet); no SELinux denial was logged on the four in enforcing mode. Integrity checking through `dpkg --verify` was proven on Debian 13 and Ubuntu 24.04 by changing a package file and restoring it. The per-agent certificate (enrollment, delivery with the certificate only, revocation) was proven from Debian 13 against the server on openSUSE Leap 15.6.
 
+Count of reads and writes per probe, on 2026-12-23: a test program makes a known number of operations on a virtual disk with a 20 ms delay (64 threads reading at once, vector reads and writes, AIO and `io_uring`), accepts 64 connections at once and opens files through the older calls. The CO-RE object was built on kernel 6.4 and used without rebuilding. The count was within 1 operation of the expected in the smaller cases and within about 1% in the larger ones.
+
+| Distribution | Kernel | Engine | Result | `io_uring` |
+| --- | --- | --- | --- | --- |
+| openSUSE Leap 15.6 | 6.4.0-150600.23.103 | CO-RE / BCC | passed | measured |
+| openSUSE Leap 15.3 | 5.3.18-150300.59.49 | BCC | passed | measured |
+| SLES 15 SP7 | 6.4.0-150700.53.52 | CO-RE / BCC | passed | measured |
+| SLES 16.0 | 6.12.0-160000.35 | CO-RE | passed | measured |
+| SLES 16.1 | 6.12.0-160100.8 | CO-RE | passed | measured |
+| Debian 13 (trixie) | 6.12.118+deb13-amd64 | CO-RE | passed | measured |
+| Ubuntu 24.04.5 | 6.8.0-155-generic | CO-RE | passed | measured |
+| Rocky Linux 9.9 | 5.14.0-741.29.1.el9_9 | CO-RE | passed | blocked by the system, not measured |
+| AlmaLinux 10.3 | 6.12.0-264.22.1.el10_3 | CO-RE | passed | blocked by the system, not measured |
+| Oracle Linux 9.9 (UEK) | 5.15.0-326.224.5.3.el9uek | CO-RE | passed | measured |
+| Amazon Linux 2023 | 6.1.190-237.446.amzn2023 | CO-RE | passed | measured |
+| Fedora 45 | 7.3.6-300.fc45 | CO-RE | passed | measured |
+
 The agent container (`containers/agent/`) uses only the CO-RE engine. On 2026-12-02 the image was built with Podman 4.9.5 on openSUSE Leap 15.6 (353 MB) and ran against its own host, with capabilities instead of `--privileged`: CO-RE engine, 0 lost, the host `systemd` as PID 1, 2278 packages read from the host `rpm` database and the capture delivered to the server. On 2026-12-18 the 2.0.3 image was enrolled with the entry bundle of the server container (see section 2): provisioning on the first start, no restart, captures delivered; its `--help` lists the capabilities of `run-agent.sh` and does not mention `--privileged`.
 
 ## 2. Server
@@ -85,9 +102,10 @@ Each repository was installed in a container of the distribution with the comman
 | New account with UID 0 | Debian 13 | two High findings |
 | `/etc/shadow` read by an ordinary program | Debian 13 | High finding |
 | SSH key added to an account, setuid bit set on a file and new `sudo` rule | Debian 13 | Medium findings |
-| Program run only from memory | Debian 13 | Medium finding, for being a copy of a system utility; there is no finding of its own for execution from memory |
-| Security program that delays the opening of the files of a PostgreSQL through `fanotify` | openSUSE Leap 15.6 | no finding: the report identifies the inspector and marks the database processes that wait for it; connections to the database went from 20 served out of 20 to none out of 90 |
-| One disk with an 80 ms delay among six used together by a program | Debian 13 | not detected: the capture does not compare the response time of the disks; the program went from 86 to 11 queries per second |
-| Program that accumulates memory and restarts itself | Debian 13 | no finding: the captures show the growth and the change of process, without relating them |
+| Program run only from memory | Debian 13 | finding of its own for execution from memory, also for a program that is not a copy of a system utility |
+| Ordinary program with a kernel thread name, run from a temporary folder | Debian 13 | finding of its own for the disguise, and escalation of the capture |
+| Security program that delays the opening of the files of a PostgreSQL through `fanotify` | openSUSE Leap 15.6 | finding with the inspector, the database processes that wait for it and in how many readings; connections to the database went from 20 served out of 20 to none out of 30 |
+| One disk with an 80 ms delay among six used together by a program | Debian 13 | slow disk finding, with 84 ms per read against 0.2 to 1.2 ms for the others; the report shows the response time of each disk; the program went from 86 to 11 queries per second |
+| Program that accumulates memory and restarts itself | Debian 13 | finding of memory that grows until the restart, from the second full cycle on |
 
 On Debian, a collection plan made one capture every 20 seconds, and the findings appeared in the first capture after each simulation.

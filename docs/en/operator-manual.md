@@ -183,7 +183,7 @@ Before isolating or rebooting a server, operators should read the three axes of 
 
 ## 4. Attack scenario playbooks (from lab calibration to operational response)
 
-The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and the 13 modular detectors in `src/detections/` to the equivalent intrusion behavior seen in Linux incidents, detailing what appears on screen and how the operator should triage it.
+The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and the 18 modular detectors in `src/detections/` to the equivalent intrusion behavior seen in Linux incidents, detailing what appears on screen and how the operator should triage it.
 
 ### Playbook 1: Credential and private key harvesting (`credenciais.py`)
 
