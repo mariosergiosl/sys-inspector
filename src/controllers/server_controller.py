@@ -85,6 +85,10 @@ def id_valido(valor):
 # in the range of a few MB; the ceiling exists so a huge Content-Length does not
 # make the server try to read (and allocate) gigabytes per request.
 MAX_CORPO_BYTES = 256 * 1024 * 1024
+# [F-503] A request refused before its body was read: how much of the rest is thrown
+# away, and for how long, before closing.
+MAX_DESCARTE_BYTES = 64 * 1024 * 1024
+TEMPO_DE_DESCARTE = 10.0
 
 
 # [F-484] Text of the reason of a declared loss, in the custody table.
@@ -3144,6 +3148,22 @@ CABECALHOS_SEGURANCA = (
 )
 
 
+class _CorpoContado(object):
+    """[F-503] The request body, counting what the routes read of it."""
+
+    def __init__(self, bruto):
+        self._bruto = bruto
+        self.lidos = 0
+
+    def read(self, *args):
+        dados = self._bruto.read(*args)
+        self.lidos += len(dados)
+        return dados
+
+    def __getattr__(self, nome):
+        return getattr(self._bruto, nome)
+
+
 class ServerHTTPHandler(BaseHTTPRequestHandler):
     """
     Handles API and Dashboard requests for the Server Mode.
@@ -3156,7 +3176,34 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """[F-492] The time limit covers only the request line and the headers."""
         certo = BaseHTTPRequestHandler.parse_request(self)
         self.connection.settimeout(None)
+        self.rfile = _CorpoContado(self.rfile)
         return certo
+
+    def finish(self):
+        """
+        [F-503] Throws away the body nobody read, before the connection closes.
+
+        Closing a socket with bytes still to read makes the system reset the connection,
+        and the client may lose the answer already sent: a refused credential (401)
+        reached the agent as "connection reset".
+        """
+        try:
+            self._descarta_o_resto()
+        except (OSError, ValueError):
+            pass                    # the client left, or the time ended: nothing to keep
+        BaseHTTPRequestHandler.finish(self)
+
+    def _descarta_o_resto(self):
+        if not isinstance(self.rfile, _CorpoContado):
+            return
+        falta = min((tamanho_do_corpo(self.headers) or 0) - self.rfile.lidos, MAX_DESCARTE_BYTES)
+        prazo = time.time() + TEMPO_DE_DESCARTE
+        while falta > 0 and time.time() < prazo:
+            self.connection.settimeout(max(0.1, prazo - time.time()))
+            pedaco = self.rfile.read1(min(falta, 65536))
+            if not pedaco:
+                return
+            falta -= len(pedaco)
 
     def version_string(self):
         """[F-461] Server header without the product or Python version."""

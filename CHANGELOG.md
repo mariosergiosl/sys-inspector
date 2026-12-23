@@ -115,6 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Refused credential seen as a network failure.** The server closed
+  the connection with the body of the request still to read, and the
+  agent could lose the 401 answer. The rest of the body is now thrown
+  away first, up to 64 MB and 10 seconds.
 - **Captures shown in the comparison form.** With a capture older than
   the 100 most recent, the lists showed another number.
 - **Vulnerabilities tab in English.** Filters, column titles, use in the
