@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 13: Referência Completa de Configuração (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) e CLI |
-| Versão do documento | `2.3` |
+| Versão do documento | `2.4` |
 | Versão do produto | `2.0.3` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-18 |
+| Data | 2026-12-23 |
 | Público | Administradores Linux, engenheiros de plataforma, analistas DFIR e operadores de automação |
 
 ## Controle de versões
@@ -19,6 +19,7 @@
 | 2.1 | 2026-12-15 | Mario Luz | Opção `-V`, `--version`. |
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.4 | 2026-12-23 | Mario Luz | Chaves `settings_screen` e comando `--refuse-agent-key`. |
 
 ## Documentos relacionados
 
@@ -225,12 +226,14 @@ Controlam carimbo de tempo externo, política de retenção, limiares de prioriz
 | `custody.tsa.ca_cert` | string | `""` | CA PEM da TSA para verificação offline via `openssl ts -verify`. |
 | `custody.tsa.timeout` / `verify_tls` | int / bool | `5` / `true` | Timeout em segundos e verificação TLS da TSA. |
 | `retention.mode` | string | `"security"` | `security` (remove payload mantendo lápide `TOMBSTONE` e cadeia intacta) ou `forensic` (nada é removido). |
-| `retention.by_type.full` / `escalation` / `chaos` / `idle` | mapa | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A configuração salva em `/retencao` prevalece sobre o arquivo. |
+| `retention.by_type.full` / `escalation` / `chaos` / `idle` | mapa | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A limpeza automática escolhida em `/retencao` e os limites alterados em `/configuracoes` prevalecem sobre o arquivo. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | Probabilidade EPSS (0 a 1) a partir da qual a exploração conta como provável. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Nota CVSS (v4 ou v3) mínima para classificar pacote em uso como prioridade `alta`. |
 | `exports.destinations` | lista | `[]` | Saídas com fila no banco (webhook assinado, Splunk, Elasticsearch, OpenTelemetry, e-mail, syslog, Graylog, TAXII). Ver a seção 2.1 de `api-e-integracoes.md`. |
 | `collection_plan.max_hosts` / `max_captures_per_minute` | int / float | `20` / `200` | Tetos do plano de coleta: hosts por plano e capturas por minuto somando os planos em curso. |
 | `collection_plan.max_mb` / `min_free_mb` | float | `2048` / `2048` | Espaço máximo de um plano e espaço livre que precisa sobrar no disco do servidor (SQLite). O plano para sozinho ao passar deles. |
+| `settings_screen.enabled` | bool | `true` | Tela Configurações do painel. Com `false`, ela não altera nada e o que tinha sido mudado por ela é ignorado. |
+| `settings_screen.allowed_hosts` | lista | `[]` | Endereços que a tela aceita para a TSA e os destinos (`siem.exemplo.org`, `*.exemplo.org`). Vazia, aceita qualquer um, menos a própria máquina e enlace local. |
 | `siem.enabled` | bool | `false` | Habilita envio assíncrono de achados em Syslog CEF (RFC 5424, fila de 1000 eventos com backoff de 5 a 300 s). |
 | `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destino e transporte (`udp`, `tcp` ou `tls`). |
 | `siem.min_severity` / `repeat_window` / `facility` | string / int | `"Medium"` / `3600` / `"local4"` | Severidade mínima enviada, janela de deduplicação em segundos e facility syslog. |
@@ -273,6 +276,7 @@ Comandos administrativos para custódia externa e regeneração de certificado T
 | --- | --- |
 | `sys-inspector --mode server --register-agent-key UUID PEM [--force]` | Cadastra a chave pública (RSA >= 2048 bits ou P-256, arquivo <= 16 KB) de assinatura de um agente; `--force` substitui uma chave já cadastrada. |
 | `sys-inspector --mode server --approve-agent-key UUID` | Aprova a troca de chave pendente de um agente após confirmar reinstalação legítima. |
+| `sys-inspector --mode server --refuse-agent-key UUID` | Recusa a troca de chave pendente de um agente. A chave recusada não volta a ficar pendente; para cadastrá-la depois, `--register-agent-key` pede `--force`. |
 | `sys-inspector --mode server --list-agent-keys` | Lista todas as chaves cadastradas, suas impressões `sha256:` e eventuais trocas pendentes. |
 | `sys-inspector --new-agent-key --config ARQUIVO` | No agente: cria outra chave de assinatura, no lugar definido por `security.agent_key_store`. A chave atual assina a troca, se ainda funcionar; senão, o servidor espera `--approve-agent-key`. |
 | `sys-inspector --mode server --regen-tls-cert` | Regenera o par TLS autoassinado incluindo os SANs de `server.tls_san`, preservando o par anterior com sufixo de data. |

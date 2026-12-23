@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.2` |
-| Date | 2026-12-18 |
+| Document version | `2.3` |
+| Date | 2026-12-23 |
 | Status | Published (`v2.0.3`) |
 
 ## Revision History
@@ -20,6 +20,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Initial Analyst and Web Interface Manual synchronized with `v2.0.0` (`a887d8a`), including unified top bar (`estilo_comum.py`), WCAG 2.2 AA, full i18n (`pt-BR`/`en-US`), `/custodia`, `/relatorios`, `/saude`, `/fontes`, `/retencao`, the OpenSCAP Compliance view, and explicit placeholders for `v2.0.0` screenshots. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.3 | 2026-12-23 | Mario Luz | Custody screen for all hosts, Settings and Reference machine; Calendar tabs, host / day / hour / capture path, go to date and time, 10-minute bands, inferred events, vulnerability with no fixed version and finding titles in the language of the screen. |
 
 ## Related Documents
 
@@ -65,6 +66,7 @@ The root route (`/`) lists all known agents with text filters, tags (`ambiente`,
 
 - **Collapse/expand all hosts:** a single arrow next to `Hostname / UUID` toggles between compact view (one row per host with full severity badges) and detailed view.
 - **Context badges:** show the active eBPF engine (`CO-RE` or `BCC`), container execution (`SI_EM_CONTEINER=1`), last contact status, and maximum observed severity (only `Medium` or higher findings trigger an alert).
+- **Waiting key notice:** when an agent shows up with another signing key, the Manager shows a notice with the link to the **Custody** screen, and the **Custody** menu item shows how many are waiting.
 - **Command queue and actions:** allows queuing the five closed commands (`collect`, `scap`, `cadence`, `restart`, and `chaos` according to RBAC role), with a warning before queuing for a silent agent, step-by-step progress (*stepper*), and individual or batch cancellation.
 
 ![Hosts screen v2.0.3 (silent agents and contact state)](../Capturas/v2.0.3/en/01_hosts.png)
@@ -73,13 +75,24 @@ The root route (`/`) lists all known agents with text filters, tags (`ambiente`,
 
 ## 3. Host Report (`/agent/{uuid}`) and Reading Contract
 
+Right below the menu is the title with the host, followed by the path **host / day / hour / capture**, where each part is a link.
+
 When opening a host, the navigation bar lets the analyst switch between previous, next, and latest captures (`capture N of M`), displaying the capture type (`completa`, `cenario de teste`, or `ociosa`) and the download button for the **standalone HTML report** (produced without the navigation bar for offline forensic archiving).
+
+The same bar has:
+
+- **Go to date and time:** opens the capture closest to the given moment.
+- **Compare:** opens the comparison with the previous capture.
+- **Before the scenario:** compares a test scenario capture with the last capture before it.
+- **Reference machine:** compares the host with a chosen capture of another machine (section 5).
+
+The titles of the findings and of the events show in the language of the screen. The stored data does not change: the translation is for display only, and the export keeps the original text.
 
 The report structures the investigation into dedicated tabs and follows the reading strip **Findings -> Processes -> ATT&CK**:
 
 1. **Findings:** list ordered by severity (`Critical` to `Info`), each item carrying a confidence badge (`confirmed`, `probable`, `heuristic`), custody level (`none`, `metadata`, `hash`, `full`), bidirectional pivot to the process in the tree, pivot to the MITRE ATT&CK technique, and an **Analysis referral** block (`referral`) when the finding requires benchtop collection.
 2. **Process Tree:** resizable columns, sticky header with two-axis scrolling, recursive alert propagation from children to ancestors, `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]` badges, and a detailed panel decoding the 31 risk bits.
-3. **Vulnerabilities (OVAL):** cross-references installed packages against multi-distribution OVAL feeds, CVSS v3.1/v4.0 (with vector tooltip), EPSS, and CISA KEV, grouped by contextual priority (`imediata`, `alta`, `planejar`, `conferir`), highlighting `em_uso`, `escuta` listening ports, and `copias_apagadas` (services requiring restart).
+3. **Vulnerabilities (OVAL):** cross-references installed packages against multi-distribution OVAL feeds, CVSS v3.1/v4.0 (with vector tooltip), EPSS, and CISA KEV, grouped by contextual priority (`imediata`, `alta`, `planejar`, `conferir`), highlighting `em_uso`, `escuta` listening ports, and `copias_apagadas` (services requiring restart). A vulnerable package with no published fix shows as "no fixed version", up to 1,000 rows on the page; the rest is counted there and fully listed in the vulnerability report.
 4. **Collection and Custody:** displays the 8 measured requirements (`standards.py`), `rsa-pss-sha256` signature status verified against `agent_signing_keys`, RFC 3161 timestamp status (`custody.tsa`), clock offset (`clock_offset`), and individual outcomes for each collector and detection module.
 5. **Controls and Standards:** lists MITRE D3FEND countermeasures (with official names), direct controls (NIST SP 800-53r5, CIS v8.1.2), indirect mappings via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022, PCI DSS), and dedicated **LGPD** and **GDPR** sections.
 
@@ -109,9 +122,12 @@ Three complementary per-host pages serve specific audiences without requiring na
 
 For temporal investigation and threat hunting across multiple servers:
 
-- **Timeline (`/timeline`):** paginated stream consolidating events and findings across all hosts (including `journald`/`auditd` logs from the window when enabled), ordered by `clock_offset`-corrected timestamp and displaying two timestamps per fact.
+Both views are tabs of a single menu item, **Calendar**, and keep the host filter when switching between them.
+
+- **Timeline (`/timeline`):** paginated stream consolidating events and findings across all hosts (including `journald`/`auditd` logs from the window when enabled), ordered by `clock_offset`-corrected timestamp and displaying two timestamps per fact. Each open hour shows up to 20,000 events, in 10-minute bands. An event marked as inferred was not measured at an instant: it comes from comparing two consecutive captures (a process that ended, that changed its command line or executable, a finding that stopped showing) and shows the interval between them.
 - **Calendar (`/calendario`):** global and per-host monthly view with a 24-hour strip per day, grouping consecutive identical captures, with a clear legend of colors and markers.
 - **History (`/history/<uuid>`) and Diff (`/diff/`):** compares two complete captures from the same host, separating the processes that appeared, vanished or changed (executable, owner, parent process or command line) from the new findings and the ones that stopped appearing. Everything opens its detail: the capture, the section, the process in the tree of the capture where it exists, and the finding. The filters hide kernel threads and what has no risk.
+- **Reference machine (`/referencia/<uuid>`):** compares the host with a capture of another machine, chosen by the analyst. Who chose it, when, and the digest of the capture are kept and checked. One row per kind of data (packages, listening ports by program, enabled services, local accounts and scheduled tasks), with the count and the list of what differs.
 
 ![Timeline v2.0.3](../Capturas/v2.0.3/en/02_timeline.png)
 
@@ -126,7 +142,8 @@ For temporal investigation and threat hunting across multiple servers:
 Three central screens consolidated in `v2.0.0` serve auditing, digital forensics, and governance:
 
 - **OpenSCAP Compliance (on the host page):** displays a visual summary of rules (`pass`, `fail`, `notapplicable`), table of failed rules, XCCDF profile selector, compact drift calculation between runs (`ScapStore`), a clear warning when the host's SCAP content belongs to another OS version, and download buttons for remediation scripts (`bash`/`ansible`, named with host, date, and UUID, never executed by the tool).
-- **Custody (`/custodia`):** presents the consolidated chain-of-custody status per host (`GENESIS`, `previous_digest` links, `rsa-pss-sha256` signature integrity against `agent_signing_keys`, pending keys or `key_mismatch` flags, and RFC 3161 timestamp status).
+- **Custody (`/custodia`, Custody menu item):** one row per agent. Those that showed up with another signing key come first, with both fingerprints and the **Approve** and **Refuse** buttons (administrator only). A refused key does not ask for approval again, and its captures stay marked. The host name opens its chain.
+- **Chain of custody of the host (`/custodia/<uuid>`):** presents the consolidated chain-of-custody status per host (`GENESIS`, `previous_digest` links, `rsa-pss-sha256` signature integrity against `agent_signing_keys`, pending keys or `key_mismatch` flags, and RFC 3161 timestamp status).
 - **Reporting Engine (`/relatorios`):** interactive catalog of the **28 reports** grouped by purpose (Management, GRC, SOC, Vulnerabilities, Operations, Forensics, and Exchange), with filters by agent, tags (`ambiente`, `criticidade`, `dono`), time range (`desde`/`ate`), and SCAP profile, generating output in **HTML**, **CSV**, **JSON**, or exchange attachments (**STIX 2.1**, **OCSF 1.1**, **CASE/UCO**).
 
 ![OpenSCAP Compliance v2.0.3](../Capturas/v2.0.3/en/18_conformidade_geral.png)
@@ -150,6 +167,7 @@ The table below summarizes the auxiliary operational and administrative screens,
 | `/planos` | `auditor` views, `analista` creates and cancels | Collection plan: captures scheduled for a while or once a day, with the estimate of space and load, progress per host and lost captures. |
 | `/exportacao` | `auditor` | Every format to download, for one host or for all, and the state of each automatic output. |
 | `/retencao` | `admin` | Storage usage by capture type (`full`, `chaos`, `idle`), retention policy adjustment, and on-demand tombstone (`TOMBSTONE`) cleanup. |
+| `/configuracoes` | `admin` | RFC 3161 timestamp, retention, export destinations and alerts: value in force, effect of each option, check before applying, confirmation with the password, history and undo. It also shows what only changes in the server file and how. See section 5.4 of the [Installation Guide](installation-configuration-guide.md#54-settings-screen). |
 | `/conta` | All | Password change, **TOTP** 2FA activation/deactivation (with SVG QR code), and creation/revocation of personal tokens (`si_...`) for the `/api/pub/v1/` public API. |
 | `/admin/usuarios` | `admin` | User creation, role editing (`admin`, `analista`, `auditor`), account locking, and session revocation. |
 | `/admin/certificados` | `admin` | Issuance of one-time mTLS enrollment tokens (optionally bound to one agent UUID; an agent already registered needs a bound token), viewing active agent certificates, and tracking renewals. |

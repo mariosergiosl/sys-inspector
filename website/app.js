@@ -214,7 +214,7 @@
     "dl.l1.idx": "CAMADA 01 \u00b7 PRINCIPAL",
     "dl.l1.badge": "BASEADA EM TTP",
     "dl.l1.title": "Comportamental no Kernel",
-    "dl.l1.desc": "44 sondas eBPF (CO-RE e BCC) e 8 detectores modulares observam a\u00e7\u00f5es no kernel independentemente do nome do processo: execu\u00e7\u00e3o em mem\u00f3ria (memfd + execveat), p\u00e1ginas W+X, shell reverso (dup2 + socket), setuid/setgid fora do gerenciador de pacotes, fuga de cont\u00eainer (setns/unshare) e PIDs ocultos.",
+    "dl.l1.desc": "44 sondas eBPF (CO-RE e BCC) e 13 detectores modulares observam a\u00e7\u00f5es no kernel independentemente do nome do processo: execu\u00e7\u00e3o em mem\u00f3ria (memfd + execveat), p\u00e1ginas W+X, shell reverso (dup2 + socket), setuid/setgid fora do gerenciador de pacotes, fuga de cont\u00eainer (setns/unshare) e PIDs ocultos.",
     "dl.l2.idx": "CAMADA 02 \u00b7 CONTEXTO",
     "dl.l2.badge": "HEUR\u00cdSTICA",
     "dl.l2.title": "Heur\u00edstica de Risco e Correla\u00e7\u00e3o",

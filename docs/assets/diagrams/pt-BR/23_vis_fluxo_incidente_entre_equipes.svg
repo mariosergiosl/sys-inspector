@@ -19,7 +19,7 @@
   <rect x="326" y="104" width="266" height="26" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
   <text x="459.0" y="121" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">2. Blue Team</text>
   <text x="336" y="149" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Analisa árvore eBPF e 31 bits</text>
-  <text x="336" y="166" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Cruza 8 detecções e regras YARA</text>
+  <text x="336" y="166" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Cruza 13 detecções e regras YARA</text>
   <text x="336" y="183" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Consulta contramedidas D3FEND</text>
   <line x1="592" y1="160.0" x2="628" y2="160.0" stroke="#0f4c81" stroke-width="1.4" />
   <polygon points="628.0,160.0 621.0,163.9 621.0,156.1" fill="#0f4c81" />

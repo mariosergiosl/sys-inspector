@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Versão do documento | `2.3` |
-| Data | 2026-12-18 |
+| Versão do documento | `2.4` |
+| Data | 2026-12-23 |
 | Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
@@ -24,9 +24,10 @@
 | 1.4 | 2026-11-30 | Mario Luz | Ajuste da contagem de bits na Seção 4 e ordenação por severidade; mapa de navegação na Seção 1; portas `UDP/53` e `TCP/443`, `eventos_perdidos`, exemplo numérico de escalada, MD5 em `process_tree.py`, `rule_fleet_campaign`, `acquire_file()`/`_abre_regular()`, `ASSINATURA_NAO_CONFERIDA`, insumos na Seção 6.5, `HTTP 200` (`duplicate`) e `acquired_at`. |
 | 1.5 | 2026-11-30 | Mario Luz | Correção do caminho JSON de `eventos_perdidos` na Seção 2.3 (transferido para o campo raiz do payload da captura em `src/controllers/daemon_controller.py`). |
 | 2.0 | 2026-12-03 | Mario Luz | Sincronização ao commit `648f7fc`: motor eBPF CO-RE como padrão (`backend_core.py`, `base_trace.bpf.c`) com BCC de reserva (`backend.py`) e expansão de 37 para **44 sondas** (`execveat`, `process_vm_writev`, `kexec_file_load`, `chmod`, `fchmodat`, `io_uring_setup`, `userfaultfd`); expansão de 28 para **31 bits de risco** (`2^28` a `2^30`); inclusão dos **6 módulos de detecção** em `src/detections/` (incluindo YARA); pré-validação de host (`requisitos.py`, código `78`); registro nominal de acessos (`acessos.py`) e dois tempos por fato (bitemporalidade). |
-| 2.1 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): expansão de `src/detections/` para **13 módulos** (`VERSAO_DOS_MECANISMOS = "2026.12.2"`, novos `bit_setid.py` e `utilitario_renomeado.py`); verificação criptográfica da assinatura `rsa-pss-sha256` do agente no servidor (`src/core/chaves_agentes.py`, `agent_signing_keys`, TOFU com prova de posse e CLI `--register-agent-key`/`--approve-agent-key`/`--list-agent-keys`); carimbo de tempo externo RFC 3161 opcional (`src/core/carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`), tela `/custodia`, certidão e CASE/UCO (`DigitalSignatureInfoFacet`). |
+| 2.1 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): expansão de `src/detections/` para **8 módulos** (`VERSAO_DOS_MECANISMOS = "2026.12.2"`, novos `bit_setid.py` e `utilitario_renomeado.py`); verificação criptográfica da assinatura `rsa-pss-sha256` do agente no servidor (`src/core/chaves_agentes.py`, `agent_signing_keys`, TOFU com prova de posse e CLI `--register-agent-key`/`--approve-agent-key`/`--list-agent-keys`); carimbo de tempo externo RFC 3161 opcional (`src/core/carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`), tela `/custodia`, certidão e CASE/UCO (`DigitalSignatureInfoFacet`). |
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
+| 2.4 | 2026-12-23 | Mario Luz | Seção 3.10: conferência com os registros do kernel, eventos inferidos e filas do `at`; contagem dos módulos de detecção; correção sobre o transporte do pedido RFC 3161. |
 
 ---
 
@@ -59,7 +60,7 @@ Quatro princípios de arquitetura governam o método de captura e impedem que a 
 
 A detecção combina três camadas complementares sem depender de nomes fixos de ferramentas ou hashes isolados:
 
-1. **Comportamental / por primitiva de kernel (núcleo principal):** as `44` sondas eBPF (`CO-RE`/`BCC`) e os `11` detectores modulares (`src/detections/`) observam diretamente a ação no kernel (`memfd_create` + `execveat`, memória `W+X`, shell reverso via `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, `setns`/`unshare` em contêiner e divergência de PID oculto).
+1. **Comportamental / por primitiva de kernel (núcleo principal):** as `44` sondas eBPF (`CO-RE`/`BCC`) e os `13` detectores modulares (`src/detections/`) observam diretamente a ação no kernel (`memfd_create` + `execveat`, memória `W+X`, shell reverso via `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, `setns`/`unshare` em contêiner e divergência de PID oculto).
 2. **Heurística de risco e correlação:** a máscara de `31` bits de risco (`src/core/risk.py`), o contexto de execução (`CONTAINER`, `SSH`, `SUDO`, binário apagado em disco, utilitário renomeado) e as regras de correlação entre processos e capturas.
 3. **Por assinatura e integridade determinística (camada complementar):** regras YARA sobre arquivos (`src/detections/yara_arquivos.py`), cruzamento OVAL com CISA KEV e EPSS, integridade de pacotes (`rpmverifyfile`/`dpkg`) e hashes `SHA-256`.
 
@@ -254,7 +255,7 @@ No servidor, `src/core/correlation.py` combina eventos normalizados (ordenados p
 
 ### 3.9 Módulos de detecção plugáveis (`src/detections/`, conjunto `2026.12.7`)
 
-Seguindo o princípio de detecção modular desacoplada do motor central ([decisão D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)), o pacote `src/detections/__init__.py` descobre e executa módulos independentes com contrato explícito (`META` com `nome`, `versao`, `descricao`, `custo` em `("captura", "ocioso")`, `precisa`, `motor_minimo` e `emite`, mais `detectar(contexto)`). Cada módulo tem versão própria, é registrado em `collector_outcome` (como `concluido`, `nao executado`, `recusado` ou `falhou`) e nunca derruba os demais em caso de erro. A tabela abaixo cataloga os **11 módulos ativos** no conjunto `VERSAO_DOS_MECANISMOS = "2026.12.7"`.
+Seguindo o princípio de detecção modular desacoplada do motor central ([decisão D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)), o pacote `src/detections/__init__.py` descobre e executa módulos independentes com contrato explícito (`META` com `nome`, `versao`, `descricao`, `custo` em `("captura", "ocioso")`, `precisa`, `motor_minimo` e `emite`, mais `detectar(contexto)`). Cada módulo tem versão própria, é registrado em `collector_outcome` (como `concluido`, `nao executado`, `recusado` ou `falhou`) e nunca derruba os demais em caso de erro. A tabela abaixo cataloga os **13 módulos ativos** no conjunto `VERSAO_DOS_MECANISMOS = "2026.12.7"`.
 
 | Módulo (`src/detections/`) | Custo | Técnicas ATT&CK emitidas | O que detecta |
 | --- | :---: | --- | --- |
@@ -273,6 +274,14 @@ Seguindo o princípio de detecção modular desacoplada do motor central ([decis
 | `yara_arquivos.py` | `captura` | Conforme regras YARA | Desligado por padrão (`forensics.yara.enabled: false`); aplica regras `.yar`/`.yara` depositadas localmente no host (`forensics.yara.rules_dir`, sem upload pelo painel web, exigindo `yara-python`) apenas sobre executáveis de processos com sinal ou em diretórios graváveis, sob tetos `max_files = 50`, `max_mb = 20` e `timeout_s = 10`. |
 
 Em complemento à cadeia de custódia do agente, o servidor mantém ainda o registro nominal de acessos encadeado por `SHA-256` (`src/core/acessos.py`), registrando instante, usuário autenticado, origem, rota e ação a cada decifragem de captura, e os registros de eventos carregam **dois tempos por fato** (instante em que o evento ocorreu e instante em que foi observado na captura, reduzindo ambiguidade cronológica em investigações).
+
+### 3.10 Conferência com os registros do kernel e eventos entre capturas
+
+**Processo sem registro de execução (`src/core/reconciliacao.py`).** Cada processo vivo que começou entre a captura anterior e a atual deve ter o registro de execução que as sondas guardam fora da janela. Sem registro e sem perda de eventos no kernel, é achado baixo. Com perda, a conferência informa que não pode concluir. A margem é de 5 segundos no instante de início, e filhos criados por `fork` contam como explicados. Processo que nasceu e terminou entre duas capturas não entra nesta conferência.
+
+**Eventos inferidos.** O servidor compara cada captura com a anterior do mesmo agente e acrescenta à linha do tempo o que só essa comparação mostra. O evento diz que é inferido e traz o intervalo entre as duas capturas, porque o instante não foi medido.
+
+**Tarefas do `at`.** As filas são lidas em `/var/spool/atjobs` (SUSE), `/var/spool/at` (Red Hat e Fedora) e `/var/spool/cron/atjobs` (Debian e Ubuntu).
 
 ## 4. Sistema de sinais e pontuação de risco
 
@@ -412,7 +421,7 @@ Ao gravar cada captura, o servidor executa `conferir_na_ingestao()`, avaliando q
 - **Elo da cadeia:** `primeira captura` (`GENESIS` sem captura anterior no servidor), `ok` (`previous_digest` coincide com o `digest` anterior), `cadeia reiniciada` (`GENESIS` recebido quando o servidor já guarda capturas anteriores), `anterior nao guardada aqui` ou `quebrado`.
 - **Continuidade da chave:** `ok`, `chave nova declarada` (troca acompanhada de `agent_key_event == "created"`), `trocada, com a troca assinada pela chave anterior` (`agent_key_event == "changed"`, com a declaração em `agent_key_change`), `trocada sem declaracao` (troca silenciosa registrada como problema) ou `sem impressao digital`.
 - **Assinatura RSA-PSS verificada no servidor (`src/core/chaves_agentes.py`):** a partir da `v2.0.0`, o servidor mantém o registro de chaves públicas de assinatura dos agentes na tabela `agent_signing_keys` (rejeitando chaves RSA abaixo de `2048` bits ou arquivos PEM maiores que `16 KiB`) e verifica criptograficamente a assinatura `rsa-pss-sha256` na ingestão. O cadastro ocorre de forma explícita (`sys-inspector --mode server --register-agent-key <UUID> <PEM>`), pelo `init-agent`, antes da primeira captura (`provisionamento`), ou por confiança no primeiro uso (`tofu`), que exige simultaneamente a impressão digital no registro de custódia e prova de posse (assinatura válida com a chave enviada). Uma chave divergente da cadastrada **nunca substitui a anterior**: a captura é sinalizada como `key_mismatch`, a nova chave fica pendente e somente o administrador pode aprovar a troca (`--approve-agent-key <UUID>`, consultável por `--list-agent-keys`). A exceção é a troca assinada pela chave cadastrada, quando esta ficava em arquivo: o servidor a aceita, registra e guarda a chave anterior para conferir as capturas antigas. Com a chave no TPM 2.0 (`security.agent_key_store: "tpm"`), a assinatura é `ecdsa-p256-sha256`, e o campo `signature_algorithm` do registro diz qual foi usada.
-- **Carimbo de tempo externo RFC 3161 opcional (`src/core/carimbo_tempo.py`):** desligado por padrão (`custody.tsa.enabled: false`) para não depender de rede externa em ambientes isolados. Quando habilitado, o servidor carimba em fila assíncrona o `SHA-256` do registro de custódia já assinado pelo agente (cobrindo `digest`, cadeia `previous_digest` e assinatura). O pedido `TimeStampReq` é montado em DER sem novas dependências, trafega apenas sobre TLS `1.2+` sem redirecionamento, exige correspondência estrita do `nonce` no `TSTInfo` (recusando `TSTInfo` malformado com `ErroDeCarimbo`), grava o token em modo `0600` e permite verificação offline do `digest` e da assinatura da TSA via `openssl ts -verify`. O estado completo aparece na aba **Coleta e Custódia**, na tela `/custodia`, na certidão de custódia (`src/reports/`) e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`).
+- **Carimbo de tempo externo RFC 3161 opcional (`src/core/carimbo_tempo.py`):** desligado por padrão (`custody.tsa.enabled: false`) para não depender de rede externa em ambientes isolados. Quando habilitado, o servidor carimba em fila assíncrona o `SHA-256` do registro de custódia já assinado pelo agente (cobrindo `digest`, cadeia `previous_digest` e assinatura). O pedido `TimeStampReq` é montado em DER sem novas dependências, não segue redirecionamento (TLS `1.2+` quando o endereço é `https`; `http` também é aceito, porque o pedido leva só o resumo), exige correspondência estrita do `nonce` no `TSTInfo` (recusando `TSTInfo` malformado com `ErroDeCarimbo`), grava o token em modo `0600` e permite verificação offline do `digest` e da assinatura da TSA via `openssl ts -verify`. O estado completo aparece na aba **Coleta e Custódia**, na tela `/custodia`, na certidão de custódia (`src/reports/`) e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`).
 
 Para validar a série histórica completa, `conferir_serie()` combina `verify_chain()` com o rastreamento da última impressão digital conhecida, detectando trocas de chave mesmo quando há registros intermediários sem impressão digital.
 

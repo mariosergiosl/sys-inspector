@@ -21,6 +21,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the administrator; the access record keeps who approved it. The
   captures that waited for the approval say so, also after a later
   change of key, and each capture of the table opens its report.
+- **Custody screen for all hosts.** "Custody" is now a menu item, with
+  the number of agents waiting for a decision, and the Manager shows a
+  notice. One row per agent, with the buttons to approve or refuse the
+  new key without opening each host. A refused key does not ask for
+  approval again; the command line has `--refuse-agent-key`, and
+  registering a refused key asks for `--force`.
+- **Settings screen.** The administrator changes the RFC 3161 timestamp,
+  the retention, the export destinations and the alerts on the panel,
+  without restarting the service. Each option says why it exists, what
+  it affects and what changes. A change is checked first, asks for the
+  password again, goes to the access record with the previous and the
+  new value and can be undone. A shorter retention waits 24 hours and
+  can be cancelled until then. The server file is never changed, secrets
+  are never typed or shown, and login, port, database, keys and folders
+  stay in the file. `settings_screen` restricts the screen or turns it
+  off.
 - **Collection plan.** Captures of some hosts for a limited time (every
   20 seconds for 2 hours) or once a day for some days, with the space and
   the load estimated before confirming. The plan always ends, can be
@@ -231,6 +247,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sources table, the collection result in the command log and the "last
   hour" link, which kept the browser default blue on the dark background,
   were fixed too. Literal quotes of Brazilian law stay in Portuguese.
+- **Titles in the language of the screen.** The titles of the findings
+  and of the timeline events, stored in English or Portuguese by the
+  rule that made them, are translated for display. The stored text, the
+  digests and the exports do not change.
+- **Title of the report.** The host title is right below the menu, in the
+  host report and in the executive report.
 - **Test scenario screen.** `chaos_maker.sh` shows only the module lines,
   warnings, errors and a final summary of what ran and what the cleanup
   undid; `--verbose` shows every step, as before. The help listed only part

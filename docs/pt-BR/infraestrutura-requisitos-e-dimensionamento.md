@@ -32,7 +32,7 @@ A tabela abaixo orienta a navegação entre esta referência de infraestrutura e
 | Documento | Relação com este guia |
 | --- | --- |
 | [Dossiê de Arquitetura, Segurança e Modelo de Ameaças](seguranca-e-auditoria.md) | Detalha as fronteiras de confiança, TLS, mTLS, RBAC/TOTP/OIDC, trilha nominal de acessos e modelo STRIDE que justificam o isolamento de rede e permissões descritos aqui. |
-| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Descreve as 44 sondas eBPF (CO-RE e BCC), os 11 módulos de detecção (`src/detections/`), a aquisição dirigida (`4 MiB`/captura) e a cadeia criptográfica. |
+| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Descreve as 44 sondas eBPF (CO-RE e BCC), os 13 módulos de detecção (`src/detections/`), a aquisição dirigida (`4 MiB`/captura) e a cadeia criptográfica. |
 | [Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades](conformidade-normas.md) | Explica como o servidor utiliza as bases OVAL, EPSS, KEV, CTID, NIST OLIR, MITRE D3FEND e OpenSCAP/ARF cujos endereços e diretórios estão mapeados neste documento. |
 | [Guia de Equipes de Segurança, Papéis e Casos de Uso](equipes-e-casos-de-uso.md) | Mapeia como SRE (Gray Team), DevSecOps (Green Team), SOC, Blue Team, DFIR e Auditores consomem a plataforma e dividem responsabilidades operacionais. |
 | [Catálogo Público de Decisões de Arquitetura (ADR)](decisoes-de-arquitetura.md) | Registra as decisões que delimitam o escopo passivo (`D-024`), HTTPS obrigatório (`D-033`), isolamento de downloads no servidor (`D-041`), ausência de bases no pacote (`D-042`) e CO-RE como motor padrão (`D-051`). |

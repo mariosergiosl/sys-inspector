@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Versão do documento | `2.3` |
-| Data | 2026-12-18 |
+| Versão do documento | `2.4` |
+| Data | 2026-12-23 |
 | Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
@@ -24,6 +24,7 @@
 | 2.1 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): verificação de assinatura `rsa-pss-sha256` do agente no servidor (`chaves_agentes.py`, `agent_signing_keys`, TOFU com prova de posse), carimbo RFC 3161 opcional (`carimbo_tempo.py`, `custody.tsa`), API pública `/api/pub/v1/`, Syslog CEF (`siem.*`), Prometheus `/metrics`, `--backup`/`--archive-cold`, governança de licença (`AGPL-3.0-only`, eBPF `GPL-2.0-only OR AGPL-3.0-only`, `CLA.md`, `TRADEMARK.md`, `SECURITY.md`, contato `sys-inspector@nordico.club`, Open Core em próximas versões (Open Core)) e assinatura GPG no OBS. |
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.4 | 2026-12-23 | Mario Luz | Limites de tempo das conexões na seção 5.3 e seção 5.4, alteração de configuração pelo painel. |
 
 ## Documentos relacionados
 
@@ -284,7 +285,8 @@ A tabela abaixo declara a classificação (boa prática, cálculo derivado ou de
 
 | Constante / Parâmetro | Valor padrão | Localização | Classificação, cálculo e justificativa técnica |
 | --- | --- | --- | --- |
-| `MAX_CORPO_BYTES` | `268.435.456` (`256 MiB`) | `server_controller.py:79` | **Decisão de engenharia (defesa de memória):** capturas comprimidas e cifradas ocupam poucos megabytes; o teto `256 * 1024 * 1024` impede que um `Content-Length` negativo, inválido ou de gigabytes force alocação ilimitada em `rfile.read()`. |
+| `MAX_CORPO_BYTES` | `268.435.456` (`256 MiB`) | `server_controller.py:87` | **Decisão de engenharia (defesa de memória):** capturas comprimidas e cifradas ocupam poucos megabytes; o teto `256 * 1024 * 1024` impede que um `Content-Length` negativo, inválido ou de gigabytes force alocação ilimitada em `rfile.read()`. |
+| Tempo do *handshake* TLS, do cabeçalho e fila de conexões | `10 s`, `60 s` e `128` | `server_controller.py` | **Decisão de engenharia (conexão parada):** o *handshake* tem 10 segundos e a linha do pedido com os cabeçalhos tem 60 segundos no total. Uma conexão que não envia nada é encerrada sem prender o painel nem a entrega dos agentes. O corpo que o servidor recusa é lido e descartado até `64 MiB` ou 10 segundos, para que o agente receba a resposta. |
 | `MAX_DESCOMPRIMIDO` | `536.870.912` (`512 MiB`) | `crypto.py` | **Boa prática (defesa contra bomba `zlib`):** `descomprime_com_teto()` interrompe a descompressão assim que a saída atinge `512 MiB` sem `eof`, impedindo exaustão de RAM mesmo dentro de um envelope autenticado. |
 | `DEFAULT_SLOTS` e teto de backlog | `10` vagas; pausa em `backlog >= 200` | `ingest.py:55,160` | **Cálculo derivado de backpressure:** `backlog >= max_slots * 20` (`10 * 20 = 200`) devolve `granted: false, retry_after` de `15` a `30` segundos, fixo por agente para que não voltem todos juntos. Com fila aberta, o espaço que resta nela é dividido entre os agentes que esperam e o que pede: `max(1, (200 - backlog) // (waiting + 1))` vagas, impedindo que um host com grande acúmulo monopolize o servidor. |
 | `BACKOFF_BASE` e `BACKOFF_MAX` | `5 s` a `300 s` | `outbox.py:50,51,159` | **Boa prática contra tempestade de reconexões (*thundering herd*):** fórmula `delay = min(5 * (2 ** (failures - 1)), 300)`, produzindo a sequência exata `5 s, 10 s, 20 s, 40 s, 80 s, 160 s, 300 s` (teto de 5 minutos) a cada falha consecutiva, zerando no primeiro sucesso. |
@@ -294,6 +296,19 @@ A tabela abaixo declara a classificação (boa prática, cálculo derivado ou de
 | `DEFAULT_TTL` / `STUCK_LIMIT` / `RETRY_AFTER` | `3.600 s` / `600 s` / `420 s` | `commands.py:64,71,77` | **Cálculo derivado:** `RETRY_AFTER = 420 s` equivale à duração máxima prevista do cenário de teste (`300 s`) mais `120 s` de folga para evitar reentrega durante execução legítima; `STUCK_LIMIT = 600 s` encerra ordens sem retorno; `DEFAULT_TTL = 3.600 s` descarta ordens vencidas antes da entrega. |
 | `CADENCIA_MINIMA` / `CADENCIA_MAXIMA` | `0` ou `60 s` a `604.800 s` (7 dias) | `cadencia.py:27,28` | **Cálculo derivado (`7 * 24 * 3600`):** validação dupla (servidor e agente) antes da gravação atômica de `config.yaml` com `fsync` + `os.replace()` e preservação do modo de permissão original. |
 | `DURACAO_CENARIO_MIN` / `MAX` | `30 s` a `3.600 s` (padrão `90 s`) | `daemon_controller.py:98-102` | **Decisão operacional:** `90 s` cobre ~20 s de montagem do cenário + janela de captura + margem de observação; o teto de 1 hora impede artefatos esquecidos em hosts de teste. |
+
+### 5.4 Alteração de configuração pelo painel
+
+Quem controla uma sessão de administrador não pode trocar o destino da evidência nem encurtar a retenção em silêncio. A tela Configurações (`src/core/config_painel.py`) aplica estes controles:
+
+| Risco | Controle |
+| --- | --- |
+| Sessão esquecida aberta ou roubada | Senha e segundo fator pedidos de novo em cada alteração, com o mesmo travamento por tentativas do login; pedido vindo de outro site é recusado. |
+| Segredo levado para fora | O segredo nunca é digitado nem mostrado. Só arquivos `export-*` da pasta do servidor podem ser escolhidos, e um arquivo usado com um endereço não segue para outro. |
+| Servidor usado para alcançar a rede interna (SSRF) | Endereço da própria máquina e de enlace local recusados, também quando o nome resolve para eles; `https` obrigatório nos destinos web; `settings_screen.allowed_hosts` restringe a lista. O nome é resolvido na conferência: quem precisa de garantia contra troca posterior no DNS usa a lista e o filtro de saída da rede. |
+| Perda de evidência | Retenção menor espera 24 horas e pode ser cancelada; o resumo, a assinatura e o carimbo ficam. |
+| Mudança do próprio controle de acesso | Login, OIDC, porta, TLS, credencial dos agentes, banco, chaves e pastas não mudam pela tela. |
+| Falta de rastro | Uma linha por opção no registro de acessos encadeado, com valor anterior e novo. |
 
 ---
 

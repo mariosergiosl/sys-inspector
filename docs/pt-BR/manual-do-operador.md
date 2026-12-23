@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 12: Manual do Operador e Playbooks de Cenários de Ataque |
-| Versão do documento | `2.3` |
+| Versão do documento | `2.4` |
 | Versão do produto | `2.0.3` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-22 |
+| Data | 2026-12-23 |
 | Público | Operadores de SOC, analistas de resposta a incidentes (DFIR), administradores Linux e equipes de segurança |
 
 ## Controle de versões
@@ -19,6 +19,7 @@
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-22 | Mario Luz | Seção 5.1: por que cada módulo do cenário aciona um EDR ou um antivírus e o aviso de combinar a execução com a equipe de segurança. |
+| 2.4 | 2026-12-23 | Mario Luz | Telas Custódia de todos os hosts, Configurações e Máquina de referência; recusa de chave; contagem dos módulos de detecção. |
 
 ## Documentos relacionados
 
@@ -124,6 +125,8 @@ Exibe o resumo da captura frente a **RFC 3227**, **ISO/IEC 27037** e **NIST SP 8
 
 ![Cadeia de Custódia do host v2.0.3](../Capturas/v2.0.3/pt-BR/17_custodia_host.png)
 
+**Todos os hosts de uma vez (menu Custódia).** A tela lista um agente por linha, com os que esperam decisão no topo. O item do menu mostra quantos são, e o Manager avisa. Em cada linha, o administrador aprova ou recusa a chave nova sem abrir o host.
+
 ### 2.9 Relatório Executivo (`/executivo/<uuid>`) e Comparação (`/diff/<uuid>`)
 
 O **Relatório Executivo** resume a situação do host em linguagem direta para gestão, destacando apenas os achados que exigem ação, o que cada ação pode destruir de evidência volátil, se o host pede aquisição externa de memória e o estado da integridade da captura, com layout pronto para impressão em fundo branco. A tela **Comparação** confronta duas capturas do mesmo host, com os processos que apareceram, sumiram ou mudaram de executável, dono, processo pai ou linha de comando e os achados novos e os que deixaram de aparecer; cada linha abre o processo ou o achado na captura em que ele existe.
@@ -131,6 +134,8 @@ O **Relatório Executivo** resume a situação do host em linguagem direta para 
 ![Relatório Executivo v2.0.3](../Capturas/v2.0.3/pt-BR/13_executivo.png)
 
 ![Comparação de capturas v2.0.3](../Capturas/v2.0.3/pt-BR/25_host_diff.png)
+
+**Máquina de referência.** O botão **maquina de referencia**, no relatório do host, escolhe a captura de outra máquina como padrão e mostra o que este host tem a mais, a menos ou diferente: pacotes, portas em escuta, serviços habilitados, contas e tarefas agendadas.
 
 ### 2.10 Catálogo de 28 Relatórios (`/relatorios`) e Visão em 3 Camadas
 
@@ -160,6 +165,8 @@ Estas telas concentram a governança operacional do servidor. Em **Usuários** g
 
 ![Conta e autenticação v2.0.3](../Capturas/v2.0.3/pt-BR/23_conta.png)
 
+**Configurações (menu Configurações, só administrador).** Carimbo RFC 3161, retenção, destinos de exportação e alertas. Cada opção diz por que existe, o que afeta e o que muda. Para alterar: preencha, clique em **Conferir**, leia o que muda e o efeito, digite a sua senha (e o código do segundo fator, se usar) e clique em **Aplicar**. O serviço não reinicia. O histórico no fim da tela permite voltar a uma alteração anterior ou ao arquivo do servidor. Uma retenção menor só vale 24 horas depois e pode ser cancelada até lá; o conteúdo que a limpeza apagar não volta. O que a tela não altera aparece com o motivo e o caminho no servidor.
+
 ---
 
 ## 3. Como interpretar selos, severidades e confiança
@@ -176,7 +183,7 @@ Antes de acionar isolamento ou reinício de um servidor, o operador deve ler jun
 
 ## 4. Playbooks de cenários de ataque (do laboratório à resposta operacional)
 
-Os playbooks abaixo traduzem cada cenário exercitado por `tools/chaos_maker.sh` e pelos 8 detectores modulares em `src/detections/` para o comportamento de invasão equivalente observado em incidentes Linux, indicando exatamente o que aparece no painel e como o operador deve conduzir a triagem.
+Os playbooks abaixo traduzem cada cenário exercitado por `tools/chaos_maker.sh` e pelos 13 detectores modulares em `src/detections/` para o comportamento de invasão equivalente observado em incidentes Linux, indicando exatamente o que aparece no painel e como o operador deve conduzir a triagem.
 
 ### Playbook 1: Tentativa de captura de credenciais e chaves privadas (`credenciais.py`)
 
@@ -294,7 +301,7 @@ O **Sys-Inspector** é estritamente passivo: ele observa e preserva fatos sem al
 1. **Não reiniciar o host antes de avaliar o aviso de aquisição de memória:** reinicializações apagam processos `execveat` *fileless*, regiões `W+X`, chaves em RAM e conexões ativas.
 2. **Não executar `chaos_maker.sh` em hosts de negócio:** o gerador de cenários cria arquivos, processos e tráfego de teste e só deve rodar em máquinas de laboratório descartáveis (como `examples/lab-vagrant/`).
 3. **Não alterar arquivos de custódia nem apagar capturas manualmente no banco:** toda remoção planejada deve ocorrer pela política de retenção (`retention.py`), que preserva a cadeia criptográfica via lápide (`TOMBSTONE`), ou por arquivamento frio (`--archive-cold`).
-4. **Não aprovar troca de chave de assinatura (na tela de custódia ou com `--approve-agent-key`) sem confirmar reinstalação legítima:** um alerta `key_mismatch` pode indicar clonagem indevida ou tentativa de substituição de um agente. A troca mostrada como assinada pela chave anterior já foi conferida pelo servidor; confira se ela foi pedida.
+4. **Não aprovar troca de chave de assinatura (no menu Custódia ou com `--approve-agent-key`) sem confirmar reinstalação legítima:** um alerta `key_mismatch` pode indicar clonagem indevida ou tentativa de substituição de um agente. A troca mostrada como assinada pela chave anterior já foi conferida pelo servidor; confira se ela foi pedida. Se a troca não for legítima, use **Recusar** na mesma tela (ou `--refuse-agent-key`).
 
 ![Controles e Resposta e integridade de custódia v2.0.3](../Capturas/v2.0.3/pt-BR/11_relatorio_controles.png)
 

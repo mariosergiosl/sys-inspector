@@ -28,7 +28,7 @@ A tabela abaixo orienta a navegação entre este guia de equipes e os demais doc
 
 | Documento | Relação com este guia |
 | --- | --- |
-| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Detalha as 44 sondas eBPF (CO-RE e BCC), os 11 módulos de detecção, os 31 bits de risco, a aquisição dirigida e a cadeia criptográfica consumidos por SOC, Blue Team e DFIR. |
+| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Detalha as 44 sondas eBPF (CO-RE e BCC), os 13 módulos de detecção, os 31 bits de risco, a aquisição dirigida e a cadeia criptográfica consumidos por SOC, Blue Team e DFIR. |
 | [Dossiê de Arquitetura, Segurança e Modelo de Ameaças](seguranca-e-auditoria.md) | Especifica o modelo RBAC (`admin`, `analista`, `auditor`), TOTP, OIDC, mTLS, trilha nominal de acesso (`acessos.py`), contêineres, PostgreSQL e pipeline de segurança do projeto. |
 | [Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades](conformidade-normas.md) | Detalha as três camadas normativas (`standards.py`, `vulndb.py`, `controls.py`), as 35 técnicas MITRE ATT&CK, OpenSCAP/ARF, OVAL multi-distribuição e LGPD. |
 | [Catálogo Público de Decisões de Arquitetura (ADR)](decisoes-de-arquitetura.md) | Documenta os trade-offs que definem as fronteiras de uso para cada equipe, em especial o escopo passivo (`D-024`), a forense distribuída (`D-027`) e a aquisição dirigida (`D-032`). |

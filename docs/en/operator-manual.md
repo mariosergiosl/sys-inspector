@@ -5,10 +5,10 @@
 | Field | Value |
 | --- | --- |
 | Document | Doc 12: Operator Manual and Attack Scenario Playbooks |
-| Document version | `2.3` |
+| Document version | `2.4` |
 | Product version | `2.0.3` (`src/version.py`) |
 | Author | Mario Luz |
-| Date | 2026-12-22 |
+| Date | 2026-12-23 |
 | Audience | SOC operators, incident response (DFIR) analysts, Linux administrators and security teams |
 
 ## Version history
@@ -19,6 +19,7 @@
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.3 | 2026-12-22 | Mario Luz | Section 5.1: why each scenario module triggers an EDR or antivirus and the advice to agree on the run with the security team. |
+| 2.4 | 2026-12-23 | Mario Luz | Custody screen for all hosts, Settings and Reference machine; refusal of a key; count of the detection modules. |
 
 ## Related documents
 
@@ -124,6 +125,8 @@ Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST S
 
 ![Host Chain of Custody v2.0.3](../Capturas/v2.0.3/en/17_custodia_host.png)
 
+**All hosts at once (Custody menu).** The screen lists one agent per row, with the ones waiting for a decision first. The menu item shows how many there are, and the Manager warns. On each row, the administrator approves or refuses the new key without opening the host.
+
 ### 2.9 Executive Report (`/executivo/<uuid>`) and Comparison (`/diff/<uuid>`)
 
 The **Executive Report** summarizes host posture in direct language for leadership, highlighting only actionable findings, what volatile evidence each action may destroy, whether external memory acquisition is advised and capture integrity status, formatted for clean white-background printing. **Comparison** diffs two captures of the same host, with the processes that appeared, vanished or changed executable, owner, parent process or command line, the new findings and the ones that stopped appearing; each row opens the process or the finding in the capture where it exists.
@@ -131,6 +134,8 @@ The **Executive Report** summarizes host posture in direct language for leadersh
 ![Executive Report v2.0.3](../Capturas/v2.0.3/en/13_executivo.png)
 
 ![Capture Comparison v2.0.3](../Capturas/v2.0.3/en/25_host_diff.png)
+
+**Reference machine.** The **reference machine** button, on the host report, picks the capture of another machine as the standard and shows what this host has more, less or different: packages, listening ports, enabled services, accounts and scheduled tasks.
 
 ### 2.10 Catalog of 28 Reports (`/relatorios`) and Three-Layer View
 
@@ -160,6 +165,8 @@ These screens handle server governance. **Users** manages accounts, RBAC roles a
 
 ![Account and Authentication v2.0.3](../Capturas/v2.0.3/en/23_conta.png)
 
+**Settings (Settings menu, administrator only).** RFC 3161 timestamp, retention, export destinations and alerts. Each option says why it exists, what it affects and what changes. To change one: fill it in, click **Check**, read what changes and the effect, type your password (and the second factor code, if you use one) and click **Apply**. The service does not restart. The history at the end of the screen goes back to an earlier change or to the server file. A shorter retention only takes effect 24 hours later and can be cancelled until then; content erased by the cleanup does not come back. What the screen does not change shows with the reason and the way to do it on the server.
+
 ---
 
 ## 3. How to read badges, severities and confidence
@@ -176,7 +183,7 @@ Before isolating or rebooting a server, operators should read the three axes of 
 
 ## 4. Attack scenario playbooks (from lab calibration to operational response)
 
-The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and the 8 modular detectors in `src/detections/` to the equivalent intrusion behavior seen in Linux incidents, detailing what appears on screen and how the operator should triage it.
+The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and the 13 modular detectors in `src/detections/` to the equivalent intrusion behavior seen in Linux incidents, detailing what appears on screen and how the operator should triage it.
 
 ### Playbook 1: Credential and private key harvesting (`credenciais.py`)
 
@@ -294,7 +301,7 @@ If the defense blocks or deletes a file, the scenario verification panel shows t
 1. **Do not reboot the host before reviewing the memory acquisition notice:** reboots erase fileless `execveat` processes, `W+X` memory regions, in-RAM keys and active sockets.
 2. **Do not run `chaos_maker.sh` on business hosts:** the scenario generator creates test files, processes and network traffic and must run only on disposable lab VMs (such as `examples/lab-vagrant/`).
 3. **Do not modify custody files or delete captures directly in the database:** scheduled removal must run through retention (`retention.py`), which preserves the hash chain via `TOMBSTONE` records, or cold archiving (`--archive-cold`).
-4. **Do not approve an agent signing key change (on the custody screen or with `--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation. A change shown as signed by the previous key was already verified by the server; check that it was requested.
+4. **Do not approve an agent signing key change (on the custody screen or with `--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation. A change shown as signed by the previous key was already verified by the server; check that it was requested. If the change is not legitimate, use **Refuse** on the same screen (or `--refuse-agent-key`).
 
 ![Controls and Response and Custody Integrity v2.0.3](../Capturas/v2.0.3/en/11_relatorio_controles.png)
 

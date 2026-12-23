@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Versão do documento | `2.4` |
-| Data | 2026-12-18 |
+| Versão do documento | `2.5` |
+| Data | 2026-12-23 |
 | Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
@@ -22,6 +22,7 @@
 | 2.2 | 2026-12-15 | Mario Luz | O SLES 15 SP7 instala pelo repositório próprio `15.7` do OBS. |
 | 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS com o teste de cada um, as imagens de contêiner e os arquivos da release; cadastro de agentes com o contêiner do servidor (`SI_TLS_SAN`, `--bundle-out`) na seção 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161 e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. |
 
 ## Documentos relacionados
 
@@ -423,11 +424,24 @@ A tabela abaixo lista os comandos de linha de comando para administrar chaves de
 | `sudo sys-inspector --mode server --register-agent-key <UUID> <caminho.pem>` | Cadastra previamente a chave pública do agente (RSA ou P-256) (evita TOFU). |
 | `sudo sys-inspector --mode server --list-agent-keys` | Lista agentes cadastrados, impressões digitais `sha256:...`, origem (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`, `troca assinada pela chave anterior`) e trocas pendentes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Aprova formalmente uma chave pendente após confirmar troca legítima no host. |
+| `sudo sys-inspector --mode server --refuse-agent-key <UUID>` | Recusa a chave pendente. Ela não volta a pedir aprovação, e as capturas dela continuam marcadas. |
 | `sudo sys-inspector --new-agent-key --config /etc/sys-inspector/config-agent.yaml` | No agente: cria outra chave de assinatura (seção 5.3). |
+
+O mesmo se faz no painel, no menu **Custódia**: uma linha por agente, com os botões **Aprovar** e **Recusar**. Para cadastrar depois uma chave que tinha sido recusada, o `--register-agent-key` pede `--force`.
 
 ### 5.2 Carimbo de tempo externo RFC 3161 (`src/core/carimbo_tempo.py`)
 
-Desligado por padrão (`custody.tsa.enabled: false`) para não criar dependência de rede externa em ambientes isolados. Para habilitar:
+Desligado por padrão (`custody.tsa.enabled: false`) para não criar dependência de rede externa em ambientes isolados. O carimbo prova, por uma autoridade de fora, que a captura já existia naquele instante. Só o resumo SHA-256 sai do servidor, nunca o conteúdo.
+
+Passo a passo:
+
+1. Escolha a TSA (interna ou pública) e anote o endereço dela.
+2. Baixe o certificado da CA dessa TSA e confira a impressão digital com a publicada por ela, por outro caminho (`openssl x509 -in tsa-ca.pem -noout -fingerprint -sha256`). É esse certificado que permite conferir se a resposta foi assinada pela TSA; um certificado trocado faria uma assinatura falsa parecer boa.
+3. Copie o arquivo para `/etc/sys-inspector/tsa-ca.pem`, no servidor.
+4. Ligue pelo menu **Configurações**, seção **Carimbo de tempo RFC 3161**: marque a opção, informe o endereço, escolha o certificado na lista, clique em **Conferir**, digite a senha e clique em **Aplicar**. Não é preciso reiniciar.
+5. Confira na próxima captura: menu **Custódia**, nome do host, coluna do carimbo. As capturas anteriores continuam sem carimbo.
+
+O carimbo é do servidor: ligado, vale para todos os hosts. Para ligar pelo arquivo, em vez da tela, edite `/etc/sys-inspector/config-server.yaml` e reinicie o serviço:
 
 ```yaml
 custody:
@@ -438,7 +452,9 @@ custody:
     timeout: 15
 ```
 
-O servidor solicita o carimbo de forma assíncrona em fila própria sobre TLS `1.2+` sem redirecionamento, valida estritamente o `nonce` e o `TSTInfo` da resposta, grava o token em modo `0600` e expõe o estado na tela `/custodia`, na aba **Coleta e Custódia**, na certidão de custódia e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`). A conferência offline independente do token e da assinatura da TSA é executada com `openssl ts -verify`.
+O servidor solicita o carimbo de forma assíncrona em fila própria, sem seguir redirecionamento, valida estritamente o `nonce` e o `TSTInfo` da resposta, grava o token em modo `0600` e expõe o estado na tela `/custodia`, na aba **Coleta e Custódia**, na certidão de custódia e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`). A conferência offline independente do token e da assinatura da TSA é executada com `openssl ts -verify`.
+
+Com endereço `https`, o pedido usa TLS `1.2+`. O endereço `http`, comum em TSA pública, também é aceito: ele leva só o resumo, e a resposta continua conferida pela assinatura da TSA.
 
 ### 5.3 Chave de assinatura no TPM 2.0 do host (`src/core/chave_tpm.py`)
 
@@ -465,6 +481,37 @@ Limites:
 - O lugar da chave é informado pelo agente. O servidor não tem prova independente de que ela está num TPM.
 - A imagem de contêiner do agente não traz as ferramentas do TPM: nela, use a chave em arquivo.
 - Cada assinatura leva cerca de 1 segundo, uma por captura.
+
+### 5.4 Tela Configurações
+
+Menu **Configurações**, só para o administrador. Altera quatro assuntos sem reiniciar o serviço: carimbo RFC 3161, retenção, destinos de exportação e alertas.
+
+Como funciona:
+
+- **O arquivo do servidor não é alterado.** O que muda na tela fica no banco e vale por cima dele, inclusive depois de reiniciar e nos outros servidores do mesmo banco. O backup leva junto. **Voltar ao arquivo do servidor** desfaz tudo da seção.
+- **Dois passos.** **Conferir** mostra o valor de hoje, o novo e o efeito, sem alterar nada. **Aplicar** pede a senha de novo, e o segundo fator quando a conta usa. Conta que entra pelo OIDC não tem senha aqui: um administrador local aplica.
+- **Registro.** Cada opção alterada vira uma linha no registro de acessos, com quem, quando, o valor anterior e o novo.
+- **Falha não derruba o servidor.** Se a parte nova não inicia, a anterior continua e a alteração é desfeita.
+- **Retenção menor espera 24 horas.** Antes de aplicar, a tela mostra quantas capturas perderiam o conteúdo. Até o prazo, a alteração pode ser cancelada. Desfazer depois não traz de volta o que já foi apagado.
+
+Limites, e o que fazer no servidor:
+
+- **Segredo não é digitado nem mostrado.** Crie no servidor, na pasta do certificado do servidor (`/etc/sys-inspector`), um arquivo com nome começado por `export-`, legível só pelo usuário do serviço, e escolha-o na tela. Um arquivo já usado com um endereço não é enviado a outro.
+- **Só `https` para os destinos web**, e nunca a própria máquina nem endereço de enlace local.
+- **Login, OIDC, porta, certificado TLS, credencial dos agentes, banco, chaves e pastas** aparecem só para leitura, com o motivo e o caminho para mudar no arquivo.
+- **Baixar cópia sanitizada** entrega a configuração em vigor em YAML, sem credenciais nem caminhos. Não há envio de YAML pela tela.
+
+No arquivo do servidor, `settings_screen` restringe ou desliga a tela. Com `enabled: false`, o que tinha sido mudado por ela é ignorado:
+
+```yaml
+settings_screen:
+  enabled: true
+  allowed_hosts:
+    - "siem.exemplo.org"
+    - "*.interno.exemplo.org"
+```
+
+Com `allowed_hosts` vazio, qualquer endereço permitido pelas regras acima é aceito.
 
 ---
 
@@ -503,7 +550,7 @@ O servidor recarrega automaticamente os índices quando o `sha256` do manifesto 
 
 ### 8.1 Retenção de capturas
 
-A política padrão em `config.yaml` (`retention.mode: security`) preserva a cadeia de custódia substituindo payloads expirados por lápide (`TOMBSTONE`): `full` (`90` dias, `10 GiB`, `500`/agente, `auto: false`), `chaos` (`30` dias, `2 GiB`, `100`/agente, `auto: false`) e `idle` (`7` dias, `auto: true`). Ajustes feitos pela tela `/retencao` prevalecem sobre o arquivo.
+A política padrão em `config.yaml` (`retention.mode: security`) preserva a cadeia de custódia substituindo payloads expirados por lápide (`TOMBSTONE`): `full` (`90` dias, `10 GiB`, `500`/agente, `auto: false`), `chaos` (`30` dias, `2 GiB`, `100`/agente, `auto: false`) e `idle` (`7` dias, `auto: true`). A limpeza automática de cada tipo, ligada ou desligada na tela `/retencao`, e os limites alterados em **Configurações** (seção 5.4) prevalecem sobre o arquivo.
 
 ### 8.2 Backup e restauração (`src/core/backup.py`)
 
@@ -574,6 +621,7 @@ A tabela abaixo consolida os blocos principais da configuração (`/etc/sys-insp
 | `storage.type`, `storage.sqlite_path`, `storage.postgresql_dsn` | Servidor | Motor de persistência (`sqlite` ou `postgresql`), caminho SQLite ou a cadeia de conexão do PostgreSQL 16. |
 | `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Servidor | Carimbo de tempo externo RFC 3161 (desligado por padrão), URL da TSA e CA para verificação `openssl ts -verify`. |
 | `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Servidor | Modo `forensic` (sem remoção automática) ou `security` (com lápides `TOMBSTONE`). |
+| `settings_screen.enabled`, `settings_screen.allowed_hosts` | Servidor | Liga a tela Configurações (`true` por padrão) e limita os endereços que ela aceita (seção 5.4). |
 | `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agente | Pasta local de regras YARA entregues pelo gerenciador de configuração e chave da aquisição dirigida (desligada por padrão). |
 
 ---

@@ -31,7 +31,7 @@ The table below guides navigation across the Sys-Inspector documentation suite f
 
 | Document | Relationship to this matrix |
 | --- | --- |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 44 eBPF probes (CO-RE and BCC), user-space collectors, 6 detection modules, targeted acquisition, and cryptographic chain that feed the facts evaluated in this document. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 44 eBPF probes (CO-RE and BCC), user-space collectors, 13 detection modules, targeted acquisition, and cryptographic chain that feed the facts evaluated in this document. |
 | [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | Presents the C4 architecture, trust boundaries, RBAC/TOTP/OIDC, mTLS, chained access trail, STRIDE model, LGPD privacy, and supply chain. |
 | [Public Architecture Decision Catalog (ADR)](architecture-decisions.md) | Records the context and trade-offs of the decisions (`D-019`, `D-020`, `D-024`, `D-025`, `D-027`, `D-032`, `D-033`, `D-034`, `D-038`) that bound compliance scope. |
 | [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) | Maps how SOC, Blue Team, DFIR/Forensic Examiners, Purple Team, Red Team, Green Team, Gray Team, and Auditors/GRC/DPO consume these evidences and standards in daily operations. |

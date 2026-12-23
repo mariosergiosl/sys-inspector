@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.3` |
-| Date | 2026-12-18 |
+| Document version | `2.4` |
+| Date | 2026-12-23 |
 | Status | Published (`v2.0.3`) |
 
 ## Revision History
@@ -27,6 +27,7 @@
 | 2.1 | 2026-12-08 | Mario Luz | Synchronized to `v2.0.0` (`a887d8a`): expansion of `src/detections/` to **8 modules** (`VERSAO_DOS_MECANISMOS = "2026.12.2"`, adding `bit_setid.py` and `utilitario_renomeado.py`); server-side cryptographic verification of the agent's `rsa-pss-sha256` signature (`src/core/chaves_agentes.py`, `agent_signing_keys`, TOFU with proof of possession, and CLI `--register-agent-key`/`--approve-agent-key`/`--list-agent-keys`); optional external RFC 3161 timestamping (`src/core/carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`), `/custodia` screen, custody certificate, and CASE/UCO (`DigitalSignatureInfoFacet`). |
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.4 | 2026-12-23 | Mario Luz | Section 3.10: check against the kernel records, inferred events and `at` queues; count of the detection modules; correction about the transport of the RFC 3161 request. |
 
 ---
 
@@ -59,7 +60,7 @@ Four architectural principles govern the capture method and prevent triage from 
 
 Detection combines three complementary layers rather than relying on fixed tool names or static hashes alone:
 
-1. **Kernel behavioral / TTP-based detection (primary layer):** the `44` eBPF probes (`CO-RE`/`BCC`) and `11` modular detectors (`src/detections/`) observe kernel actions directly (`memfd_create` + `execveat`, `W+X` memory, `dup2` + socket reverse shells, `setuid`/`setgid` outside package managers, `setns`/`unshare` container escapes, and hidden PID divergence).
+1. **Kernel behavioral / TTP-based detection (primary layer):** the `44` eBPF probes (`CO-RE`/`BCC`) and `13` modular detectors (`src/detections/`) observe kernel actions directly (`memfd_create` + `execveat`, `W+X` memory, `dup2` + socket reverse shells, `setuid`/`setgid` outside package managers, `setns`/`unshare` container escapes, and hidden PID divergence).
 2. **Heuristic risk scoring and correlation:** the `31`-bit risk bitmask (`src/core/risk.py`), execution context (`CONTAINER`, `SSH`, `SUDO`, deleted binary on disk, renamed utility), and multi-event correlation rules across processes and captures.
 3. **Signature and deterministic integrity (complementary layer):** YARA file rules (`src/detections/yara_arquivos.py`), multi-distro OVAL feeds crossed with CISA KEV and EPSS, package integrity checks (`rpmverifyfile`/`dpkg`), and `SHA-256` hashes.
 
@@ -274,6 +275,14 @@ Following the principle of modular detection decoupled from the core engine ([de
 
 Complementing the agent's chain of custody, the server maintains the `SHA-256`-chained named access log (`src/core/acessos.py`), recording timestamp, authenticated user, origin, route, and action on every capture decryption, and event records carry **two timestamps per fact** (when the event occurred and when it was observed in the capture, reducing chronological ambiguity during investigations).
 
+### 3.10 Check Against the Kernel Records and Events Between Captures
+
+**Process with no execution record (`src/core/reconciliacao.py`).** Each live process that started between the previous capture and this one must have the execution record the probes keep outside the window. With no record and no events dropped by the kernel, it is a Low finding. With dropped events, the check says it cannot conclude. The margin is 5 seconds on the start instant, and children created by `fork` count as explained. A process that was born and ended between two captures is not part of this check.
+
+**Inferred events.** The server compares each capture with the previous one of the same agent and adds to the timeline what only that comparison shows. The event says it is inferred and carries the interval between the two captures, because the instant was not measured.
+
+**Jobs of `at`.** The queues are read in `/var/spool/atjobs` (SUSE), `/var/spool/at` (Red Hat and Fedora) and `/var/spool/cron/atjobs` (Debian and Ubuntu).
+
 ## 4. Signal System and Risk Scoring
 
 The `anomaly_score` field stored on each process **is neither a score nor a sum of severities**: it is a **bitmask** interpreted exclusively by `src/core/risk.py`. Because this integer is often misread as a conventional score, the explanation below progresses from the intuitive concept to the exact computation rule:
@@ -412,7 +421,7 @@ When storing each capture, the server executes `conferir_na_ingestao()`, evaluat
 - **Chain link:** `primeira captura` (`GENESIS` with no prior capture on the server), `ok` (`previous_digest` matches the previous `digest`), `cadeia reiniciada` (`GENESIS` received when the server already holds earlier captures), `anterior nao guardada aqui`, or `quebrado`.
 - **Key continuity:** `ok`, `chave nova declarada` (key change accompanied by `agent_key_event == "created"`), `trocada, com a troca assinada pela chave anterior` (`agent_key_event == "changed"`, with the statement in `agent_key_change`), `trocada sem declaracao` (silent swap flagged as an issue), or `sem impressao digital`.
 - **Server-verified RSA-PSS signature (`src/core/chaves_agentes.py`):** starting in `v2.0.0`, the server maintains agent signing public keys in `agent_signing_keys` (rejecting RSA keys below `2048` bits or PEM files larger than `16 KiB`) and cryptographically verifies the `rsa-pss-sha256` signature upon ingestion. Registration occurs explicitly (`sys-inspector --mode server --register-agent-key <UUID> <PEM>`), through `init-agent`, before the first capture (`provisionamento`), or via trust on first use (`tofu`), requiring both the fingerprint in the custody record and proof of possession (valid signature with the submitted key). A key differing from the registered key **never replaces the previous one**: the capture is flagged as `key_mismatch`, the new key stays pending, and only an administrator can approve the swap (`--approve-agent-key <UUID>`, inspectable via `--list-agent-keys`). The exception is a change signed by the registered key, when that key was kept in a file: the server accepts it, records it and keeps the previous key to verify the old captures. With the key in the TPM 2.0 (`security.agent_key_store: "tpm"`), the signature is `ecdsa-p256-sha256`, and the `signature_algorithm` field of the record says which one was used.
-- **Optional external RFC 3161 timestamping (`src/core/carimbo_tempo.py`):** disabled by default (`custody.tsa.enabled: false`) to avoid external network dependency in isolated environments. When enabled, the server asynchronously timestamps the `SHA-256` of the custody record already signed by the agent (covering `digest`, `previous_digest` chain, and signature). The `TimeStampReq` is built in DER with no new dependencies, travels exclusively over TLS `1.2+` without redirects, enforces strict `nonce` matching in `TSTInfo` (rejecting malformed `TSTInfo` with `ErroDeCarimbo`), writes the token with mode `0600`, and supports offline verification of the `digest` and TSA signature via `openssl ts -verify`. Full status is displayed on the **Collection and Custody** tab, `/custodia`, the custody certificate (`src/reports/`), and **CASE/UCO** exports (`DigitalSignatureInfoFacet`).
+- **Optional external RFC 3161 timestamping (`src/core/carimbo_tempo.py`):** disabled by default (`custody.tsa.enabled: false`) to avoid external network dependency in isolated environments. When enabled, the server asynchronously timestamps the `SHA-256` of the custody record already signed by the agent (covering `digest`, `previous_digest` chain, and signature). The `TimeStampReq` is built in DER with no new dependencies, does not follow redirects (TLS `1.2+` when the address is `https`; `http` is accepted too, because the request carries only the digest), enforces strict `nonce` matching in `TSTInfo` (rejecting malformed `TSTInfo` with `ErroDeCarimbo`), writes the token with mode `0600`, and supports offline verification of the `digest` and TSA signature via `openssl ts -verify`. Full status is displayed on the **Collection and Custody** tab, `/custodia`, the custody certificate (`src/reports/`), and **CASE/UCO** exports (`DigitalSignatureInfoFacet`).
 
 To validate the complete historical series, `conferir_serie()` combines `verify_chain()` with tracking of the last known fingerprint, detecting key swaps even when intermediate records lack a fingerprint.
 

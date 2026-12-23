@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.4` |
-| Date | 2026-12-18 |
+| Document version | `2.5` |
+| Date | 2026-12-23 |
 | Status | Published (`v2.0.3`) |
 
 ## Revision History
@@ -22,6 +22,7 @@
 | 2.2 | 2026-12-15 | Mario Luz | SLES 15 SP7 installs from its own `15.7` OBS repository. |
 | 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets with the test of each, container images and release files updated; agent enrollment with the server container (`SI_TLS_SAN`, `--bundle-out`) in section 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.5 | 2026-12-23 | Mario Luz | Section 5.4, Settings screen; RFC 3161 timestamp step by step and correction: the TSA address may also be `http`; refusal of an agent key. |
 
 ## Related Documents
 
@@ -423,11 +424,24 @@ The table below lists the CLI commands for managing agent signing keys on the se
 | `sudo sys-inspector --mode server --register-agent-key <UUID> <path.pem>` | Pre-registers the agent's public key (RSA or P-256) (avoids TOFU). |
 | `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`, `troca assinada pela chave anterior`), and pending key changes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Formally approves a pending key after confirming a legitimate change on the host. |
+| `sudo sys-inspector --mode server --refuse-agent-key <UUID>` | Refuses the pending key. It does not ask for approval again, and its captures stay marked. |
 | `sudo sys-inspector --new-agent-key --config /etc/sys-inspector/config-agent.yaml` | On the agent: creates another signing key (section 5.3). |
+
+The same is done on the dashboard, in the **Custody** menu: one row per agent, with the **Approve** and **Refuse** buttons. To register later a key that had been refused, `--register-agent-key` asks for `--force`.
 
 ### 5.2 External RFC 3161 Timestamping (`src/core/carimbo_tempo.py`)
 
-Disabled by default (`custody.tsa.enabled: false`) so isolated environments have no external network dependency. To enable:
+Disabled by default (`custody.tsa.enabled: false`) so isolated environments have no external network dependency. The timestamp proves, through an outside authority, that the capture already existed at that moment. Only the SHA-256 digest leaves the server, never the content.
+
+Step by step:
+
+1. Choose the TSA (internal or public) and note its address.
+2. Download the CA certificate of that TSA and check its fingerprint against the one it publishes, by another path (`openssl x509 -in tsa-ca.pem -noout -fingerprint -sha256`). This certificate is what allows checking whether the answer was signed by the TSA; a swapped certificate would make a false signature look good.
+3. Copy the file to `/etc/sys-inspector/tsa-ca.pem`, on the server.
+4. Turn it on in the **Settings** menu, section **RFC 3161 timestamp**: tick the option, give the address, choose the certificate in the list, click **Check**, type the password and click **Apply**. No restart is needed.
+5. Check on the next capture: **Custody** menu, host name, timestamp column. Earlier captures stay without a timestamp.
+
+The timestamp belongs to the server: once on, it applies to all hosts. To turn it on in the file instead of on the screen, edit `/etc/sys-inspector/config-server.yaml` and restart the service:
 
 ```yaml
 custody:
@@ -438,7 +452,9 @@ custody:
     timeout: 15
 ```
 
-The server requests timestamps asynchronously through its own queue over TLS `1.2+` without redirects, strictly validates the `nonce` and `TSTInfo` in the response, writes the token with mode `0600`, and exposes its status on `/custodia`, on the **Collection and Custody** tab, in the custody certificate, and in **CASE/UCO** exports (`DigitalSignatureInfoFacet`). Independent offline verification of the token and TSA signature is performed with `openssl ts -verify`.
+The server requests timestamps asynchronously through its own queue, without following redirects, strictly validates the `nonce` and `TSTInfo` in the response, writes the token with mode `0600`, and exposes its status on `/custodia`, on the **Collection and Custody** tab, in the custody certificate, and in **CASE/UCO** exports (`DigitalSignatureInfoFacet`). Independent offline verification of the token and TSA signature is performed with `openssl ts -verify`.
+
+With an `https` address, the request uses TLS `1.2+`. An `http` address, common in public TSAs, is accepted too: it carries only the digest, and the answer is still checked by the TSA signature.
 
 ### 5.3 Signing key in the TPM 2.0 of the host (`src/core/chave_tpm.py`)
 
@@ -465,6 +481,37 @@ Limits:
 - The place of the key is stated by the agent. The server has no independent proof that it is in a TPM.
 - The agent container image does not include the TPM tools: there, use the file key.
 - Each signature takes about 1 second, one per capture.
+
+### 5.4 Settings Screen
+
+**Settings** menu, administrator only. It changes four subjects without restarting the service: RFC 3161 timestamp, retention, export destinations and alerts.
+
+How it works:
+
+- **The server file is not changed.** What changes on the screen stays in the database and prevails over it, also after a restart and on the other servers of the same database. The backup includes it. **Go back to the server file** undoes the whole section.
+- **Two steps.** **Check** shows the value of today, the new one and the effect, without changing anything. **Apply** asks for the password again, and for the second factor when the account uses one. An account that signs in through OIDC has no password here: a local administrator applies.
+- **Record.** Each changed option becomes a row in the access record, with who, when, the previous and the new value.
+- **A failure does not take the server down.** If the new part does not start, the previous one stays and the change is undone.
+- **A shorter retention waits 24 hours.** Before applying, the screen shows how many captures would lose their content. Until then the change can be cancelled. Undoing it later does not bring back what was already erased.
+
+Limits, and what to do on the server:
+
+- **A secret is never typed or shown.** On the server, in the folder of the server certificate (`/etc/sys-inspector`), create a file whose name starts with `export-`, readable only by the service user, and choose it on the screen. A file already used with one address is not sent to another.
+- **Only `https` for web destinations**, and never the machine itself or a link-local address.
+- **Login, OIDC, port, TLS certificate, agent credential, database, keys and folders** are read-only, with the reason and the way to change them in the file.
+- **Download sanitized copy** delivers the configuration in force in YAML, without credentials or paths. There is no YAML upload on the screen.
+
+In the server file, `settings_screen` restricts the screen or turns it off. With `enabled: false`, what had been changed on it is ignored:
+
+```yaml
+settings_screen:
+  enabled: true
+  allowed_hosts:
+    - "siem.example.org"
+    - "*.internal.example.org"
+```
+
+With `allowed_hosts` empty, any address allowed by the rules above is accepted.
 
 ---
 
@@ -503,7 +550,7 @@ The server automatically reloads the indexes when the manifest `sha256` changes,
 
 ### 8.1 Capture Retention
 
-The default policy in `config.yaml` (`retention.mode: security`) preserves the chain of custody by replacing expired payloads with a tombstone (`TOMBSTONE`): `full` (`90` days, `10 GiB`, `500`/agent, `auto: false`), `chaos` (`30` days, `2 GiB`, `100`/agent, `auto: false`), and `idle` (`7` days, `auto: true`). Adjustments made in the `/retencao` screen override the file.
+The default policy in `config.yaml` (`retention.mode: security`) preserves the chain of custody by replacing expired payloads with a tombstone (`TOMBSTONE`): `full` (`90` days, `10 GiB`, `500`/agent, `auto: false`), `chaos` (`30` days, `2 GiB`, `100`/agent, `auto: false`), and `idle` (`7` days, `auto: true`). The automatic cleanup of each type, turned on or off on the `/retencao` screen, and the limits changed in **Settings** (section 5.4) override the file.
 
 ### 8.2 Backup and Restore (`src/core/backup.py`)
 
@@ -574,6 +621,7 @@ The table below summarizes the primary sections of the configuration (`/etc/sys-
 | `storage.type`, `storage.sqlite_path`, `storage.postgresql_dsn` | Server | Storage engine (`sqlite` or `postgresql`), SQLite file path, or the PostgreSQL 16 connection string. |
 | `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Server | External RFC 3161 timestamping (disabled by default), TSA URL, and CA bundle for `openssl ts -verify`. |
 | `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Server | `forensic` mode (no automatic deletion) or `security` mode (with `TOMBSTONE` records). |
+| `settings_screen.enabled`, `settings_screen.allowed_hosts` | Server | Turns the Settings screen on (`true` by default) and limits the addresses it accepts (section 5.4). |
 | `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agent | Local YARA rules directory delivered via configuration management and targeted acquisition switch (disabled by default). |
 
 ---

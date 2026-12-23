@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.3` |
-| Date | 2026-12-18 |
+| Document version | `2.4` |
+| Date | 2026-12-23 |
 | Status | Published (`v2.0.3`) |
 
 ## Revision History
@@ -24,6 +24,7 @@
 | 2.1 | 2026-12-08 | Mario Luz | Synchronized to `v2.0.0` (`a887d8a`): server-side `rsa-pss-sha256` agent signature verification (`chaves_agentes.py`, `agent_signing_keys`, TOFU with proof of possession), optional RFC 3161 timestamping (`carimbo_tempo.py`, `custody.tsa`), public API `/api/pub/v1/`, Syslog CEF (`siem.*`), Prometheus `/metrics`, `--backup`/`--archive-cold`, license governance (`AGPL-3.0-only`, eBPF `GPL-2.0-only OR AGPL-3.0-only`, `CLA.md`, `TRADEMARK.md`, `SECURITY.md`, contact `sys-inspector@nordico.club`, Open Core in upcoming releases (Open Core)), and GPG signing on OBS. |
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.4 | 2026-12-23 | Mario Luz | Connection time limits in section 5.3 and section 5.4, changing the configuration on the dashboard. |
 
 ## Related Documents
 
@@ -284,7 +285,8 @@ The table below states the classification (best practice, derived formula, or en
 
 | Constant / Parameter | Default value | Location | Classification, calculation, and technical rationale |
 | --- | --- | --- | --- |
-| `MAX_CORPO_BYTES` | `268,435,456` (`256 MiB`) | `server_controller.py:79` | **Engineering decision (memory defense):** compressed and encrypted captures occupy a few megabytes; the `256 * 1024 * 1024` ceiling prevents negative, invalid, or multi-gigabyte `Content-Length` values from forcing unbounded `rfile.read()` allocation. |
+| `MAX_CORPO_BYTES` | `268,435,456` (`256 MiB`) | `server_controller.py:87` | **Engineering decision (memory defense):** compressed and encrypted captures occupy a few megabytes; the `256 * 1024 * 1024` ceiling prevents negative, invalid, or multi-gigabyte `Content-Length` values from forcing unbounded `rfile.read()` allocation. |
+| TLS handshake time, header time and connection queue | `10 s`, `60 s` and `128` | `server_controller.py` | **Engineering decision (idle connection):** the handshake has 10 seconds, and the request line with the headers has 60 seconds in total. A connection that sends nothing is closed without holding the dashboard or the delivery of the agents. A body the server refuses is read and thrown away up to `64 MiB` or 10 seconds, so that the agent receives the answer. |
 | `MAX_DESCOMPRIMIDO` | `536,870,912` (`512 MiB`) | `crypto.py` | **Best practice (`zlib` bomb defense):** `descomprime_com_teto()` halts decompression as soon as output reaches `512 MiB` without `eof`, preventing RAM exhaustion even inside an authenticated envelope. |
 | `DEFAULT_SLOTS` and backlog ceiling | `10` slots; pause at `backlog >= 200` | `ingest.py:55,160` | **Derived backpressure calculation:** `backlog >= max_slots * 20` (`10 * 20 = 200`) returns `granted: false, retry_after` of `15` to `30` seconds, fixed per agent so that they do not return all together. While open, the room left in the queue is split among the waiting agents and the one asking: `max(1, (200 - backlog) // (waiting + 1))` slots, preventing one heavily backlogged host from monopolizing the server. |
 | `BACKOFF_BASE` and `BACKOFF_MAX` | `5 s` to `300 s` | `outbox.py:50,51,159` | **Best practice against reconnect storms (*thundering herd*):** formula `delay = min(5 * (2 ** (failures - 1)), 300)`, producing the exact sequence `5 s, 10 s, 20 s, 40 s, 80 s, 160 s, 300 s` (5-minute cap) across consecutive failures, resetting on first success. |
@@ -294,6 +296,19 @@ The table below states the classification (best practice, derived formula, or en
 | `DEFAULT_TTL` / `STUCK_LIMIT` / `RETRY_AFTER` | `3,600 s` / `600 s` / `420 s` | `commands.py:64,71,77` | **Derived calculation:** `RETRY_AFTER = 420 s` equals the maximum expected test scenario duration (`300 s`) plus `120 s` margin to avoid redelivery during legitimate execution; `STUCK_LIMIT = 600 s` closes unresponsive orders; `DEFAULT_TTL = 3,600 s` expires undelivered orders. |
 | `CADENCIA_MINIMA` / `CADENCIA_MAXIMA` | `0` or `60 s` to `604,800 s` (7 days) | `cadencia.py:27,28` | **Derived calculation (`7 * 24 * 3600`):** double validation (server and agent) prior to atomic `config.yaml` write using `fsync` + `os.replace()` while preserving original file mode. |
 | `DURACAO_CENARIO_MIN` / `MAX` | `30 s` to `3,600 s` (default `90 s`) | `daemon_controller.py:98-102` | **Operational decision:** `90 s` covers ~20 s of scenario setup + capture window + observation margin; the 1-hour ceiling prevents forgotten artifacts on test hosts. |
+
+### 5.4 Changing the Configuration on the Dashboard
+
+Whoever controls an administrator session cannot silently change where the evidence goes or shorten the retention. The Settings screen (`src/core/config_painel.py`) applies these controls:
+
+| Risk | Control |
+| --- | --- |
+| Session left open or stolen | Password and second factor asked again on each change, with the same lock by attempts as the login; a request coming from another site is refused. |
+| Secret taken outside | The secret is never typed or shown. Only `export-*` files in the server folder can be chosen, and a file used with one address does not go to another. |
+| Server used to reach the internal network (SSRF) | Address of the machine itself and link-local refused, also when the name resolves to them; `https` mandatory for web destinations; `settings_screen.allowed_hosts` restricts the list. The name is resolved during the check: whoever needs protection against a later DNS change uses the list and the egress filter of the network. |
+| Loss of evidence | A shorter retention waits 24 hours and can be cancelled; the digest, the signature and the timestamp remain. |
+| Change of the access control itself | Login, OIDC, port, TLS, agent credential, database, keys and folders do not change on the screen. |
+| No trace | One row per option in the chained access record, with the previous and the new value. |
 
 ---
 
