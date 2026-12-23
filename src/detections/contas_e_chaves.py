@@ -21,7 +21,7 @@ from src.detections._comum import NaoExecutado, caminho, ler_estado, gravar_esta
 
 META = {
     "nome": "contas_e_chaves",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Conta criada, UID trocado e chave SSH acrescentada desde a captura anterior",
     "custo": "ocioso",
     "precisa": ["estado"],
@@ -89,6 +89,20 @@ def ler_chaves(contexto, home):
     return saida
 
 
+def _por_arquivo(contexto, chaves):
+    """{file: (accounts, keys)}: each file once, by its real path inside the root."""
+    raiz = os.path.realpath(caminho(contexto, "/"))
+    saida = {}
+    for nome, arquivos in sorted(chaves.items()):
+        for arquivo, linhas in arquivos.items():
+            pleno = os.path.realpath(caminho(contexto, arquivo))
+            dentro = os.path.join("/", os.path.relpath(pleno, raiz)) if pleno.startswith(raiz) else arquivo
+            nomes, todas = saida.setdefault(dentro, ([], set()))
+            nomes.append(nome)
+            todas.update(linhas)
+    return saida
+
+
 def detectar(contexto):
     contas = ler_contas(contexto)
     chaves = {}
@@ -128,19 +142,19 @@ def detectar(contexto):
                 description="The account now has the UID of root.",
                 evidence={"uid_antes": velho.get("uid"), "uid_agora": 0},
                 technique="T1136.001", confidence=CONF_CONFIRMED))
-    antes_chaves = anterior.get("chaves") or {}
-    for nome, arquivos in sorted(chaves.items()):
-        for arquivo, linhas in sorted(arquivos.items()):
-            velhas = set((antes_chaves.get(nome) or {}).get(arquivo) or [])
-            novas = [l for l in linhas if l not in velhas]
-            if novas:
-                achados.append(Finding(
-                    title="SSH key added to %s" % arquivo,
-                    severity=SEV_MEDIUM, source=SRC_HEURISTIC, category="accounts",
-                    target=arquivo,
-                    description=("authorized_keys gained keys since the previous capture: "
-                                 "whoever holds the matching private key logs in as %s." % nome),
-                    evidence={"conta": nome, "chaves_novas": len(novas),
-                              "impressoes_curtas": novas[:10]},
-                    technique="T1098.004", confidence=CONF_CONFIRMED))
+    # [F-517] Compared by FILE, not by account: two accounts with the same home share the
+    # file, and an account created over an existing home adds no key to it.
+    velhas = _por_arquivo(contexto, anterior.get("chaves") or {})
+    for arquivo, (nomes, linhas) in sorted(_por_arquivo(contexto, chaves).items()):
+        novas = sorted(linhas - velhas.get(arquivo, ((), set()))[1])
+        if novas:
+            achados.append(Finding(
+                title="SSH key added to %s" % arquivo,
+                severity=SEV_MEDIUM, source=SRC_HEURISTIC, category="accounts",
+                target=arquivo,
+                description=("authorized_keys gained keys since the previous capture: "
+                             "whoever holds the matching private key logs in as %s." % ", ".join(nomes)),
+                evidence={"conta": ", ".join(nomes), "chaves_novas": len(novas),
+                          "impressoes_curtas": novas[:10]},
+                technique="T1098.004", confidence=CONF_CONFIRMED))
     return achados
