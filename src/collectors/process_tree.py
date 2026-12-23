@@ -282,6 +282,16 @@ def _get_container_info(pid):
     return c_id, c_type
 
 
+def conteiner_deste_processo():
+    """
+    [AUD-262] Container id of the running agent, or None on the host.
+
+    Read by the same function as every process of the capture, so both ids are
+    comparable, and from the agent itself: a command line can be written by anyone.
+    """
+    return _get_container_info("self")[0]
+
+
 def _get_raw_cgroups(pid):
     """Reads all cgroup entries for detail display."""
     cgroups = []

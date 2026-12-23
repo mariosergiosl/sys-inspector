@@ -419,6 +419,8 @@ static __always_inline void read_fd_path(int fd, struct event_data_t *data) {
         return;
     struct dentry *de = BPF_CORE_READ(file, f_path.dentry);
     struct vfsmount *vfs = BPF_CORE_READ(file, f_path.mnt);
+    if (!de || !vfs)
+        return;
     struct mount *mnt = container_of(vfs, struct mount, mnt);
     int completo = 0;
 #pragma unroll

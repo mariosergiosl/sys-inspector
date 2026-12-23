@@ -292,11 +292,12 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     # (version of the set and of each module) that goes in the capture.
     try:
         from src import detections
+        from src.collectors.process_tree import conteiner_deste_processo
         banco = ((config or {}).get("storage") or {}).get("sqlite_path") or ""
         estado = os.path.dirname(os.path.abspath(banco)) if banco else None
         novos, inventario = detections.executar(
             detections.Contexto(processos=processos, config=config, estado_dir=estado,
-                                acquirer=acquirer), desfecho)
+                                acquirer=acquirer, conteiner_do_agente=conteiner_deste_processo()), desfecho)
         findings.extend(novos)
         if deteccao is not None:
             deteccao.update({"versao": detections.VERSAO_DOS_MECANISMOS,

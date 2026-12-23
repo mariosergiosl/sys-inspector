@@ -92,3 +92,10 @@ def test_constantes_iguais_nas_sondas_e_no_agente():
         valores = dict(re.findall(r"#define (SI_FD_\w+) (\d+)", fonte))
         assert valores == {"SI_FD_SEGS": str(F.SEGMENTOS_DO_DESCRITOR), "SI_FD_SEG_LEN": str(F.TAMANHO_DO_SEGMENTO),
                            "SI_FD_PATH": str(F.MARCA_CAMINHO_DO_FD), "SI_FD_PATH_CUT": str(F.MARCA_CAMINHO_CORTADO)}
+
+
+def test_dentry_ou_montagem_nula_encerra_a_leitura():
+    """[AUD-265] Neither pointer is followed when null."""
+    with io.open(os.path.join(RAIZ, "src/probes/core/base_trace.bpf.c"), encoding="utf-8") as fh:
+        corpo = _corpo(fh.read(), "static __always_inline void read_fd_path")
+    assert corpo.index("if (!de || !vfs)") < corpo.index("container_of(vfs")

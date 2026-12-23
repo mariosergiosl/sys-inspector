@@ -37,7 +37,6 @@ META = {
 # Bits of the capabilities that give a container the host (CAP_SYS_MODULE,
 # CAP_SYS_PTRACE, CAP_SYS_ADMIN, CAP_BPF); runtimes leave them out by default.
 CAPS_DO_HOST = {16: "CAP_SYS_MODULE", 19: "CAP_SYS_PTRACE", 21: "CAP_SYS_ADMIN", 39: "CAP_BPF"}
-MARCAS_DO_AGENTE = ("sys-inspector", "sys_inspector")
 
 
 def _bits(hexa):
@@ -56,9 +55,12 @@ def _pid1(processos):
     return no if isinstance(no, dict) else None
 
 
-def e_o_agente(no):
-    texto = ("%s %s" % (no.get("exe_path") or "", no.get("cmd") or "")).lower()
-    return any(m in texto for m in MARCAS_DO_AGENTE)
+def e_o_agente(no, conteiner_do_agente):
+    """
+    [AUD-262] By the container the agent reads for itself, never by the command line:
+    any process with "sys-inspector" in its arguments passed for the agent.
+    """
+    return bool(conteiner_do_agente) and no.get("container_id") == conteiner_do_agente
 
 
 def classificar(no, bnd_host):
@@ -95,7 +97,7 @@ def detectar(contexto):
             item["tipo"], item["no"] = tipo, (pid, no)
         item["pids"].append(pid)
         item["extras"].update(extras)
-        item["agente"] = item["agente"] or e_o_agente(no)
+        item["agente"] = item["agente"] or e_o_agente(no, contexto.conteiner_do_agente)
         item["sem_seccomp"] = item["sem_seccomp"] or _seg(no).get("seccomp") == 0
     achados = []
     for cid, item in sorted(por_conteiner.items()):

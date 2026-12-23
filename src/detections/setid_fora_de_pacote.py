@@ -45,6 +45,7 @@ PASTAS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt", "/etc", "/srv", "/h
 # Container images and layers: not programs of the host.
 FORA = ("/var/lib/containers", "/var/lib/docker", "/var/lib/containerd", "/var/lib/lxc", "/var/lib/lxd",
         "/var/lib/snapd/snaps", "/var/lib/machines", "/var/lib/kubelet", "/home/.snapshots", "/.snapshots")
+FORA_COM_BARRA = tuple(p + "/" for p in FORA)
 INSEGURAS = ("/tmp/", "/var/tmp/", "/dev/shm/", "/home/", "/root/")
 TETO_S = 45.0
 INTERVALO_S = 24 * 3600
@@ -83,7 +84,7 @@ def varrer(contexto, teto=TETO_S, relogio=time.time):
                     st = os.lstat(cheio)
                 except OSError:
                     continue
-                if rel_d.startswith(FORA) or st.st_dev != dispositivo or stat.S_ISLNK(st.st_mode):
+                if rel_d in FORA or rel_d.startswith(FORA_COM_BARRA) or st.st_dev != dispositivo or stat.S_ISLNK(st.st_mode):
                     continue
                 guardar.append(d)
             dirs[:] = guardar

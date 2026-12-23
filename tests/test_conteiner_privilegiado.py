@@ -26,10 +26,10 @@ def _no(pid, cid=None, bnd=COMUM, seccomp=2, eff="0000000000000000", cmd="/usr/b
     return no
 
 
-def _achados(*nos):
+def _achados(*nos, **kw):
     processos = {"1": _no(1, bnd=HOST, seccomp=0, cmd="/usr/lib/systemd/systemd")}
     processos.update({str(n["pid"]): n for n in nos})
-    return C.detectar(Contexto(processos=processos))
+    return C.detectar(Contexto(processos=processos, **kw))
 
 
 def test_privilegiado_com_root_e_com_usuario_comum():
@@ -70,7 +70,7 @@ def test_processo_do_host_nao_e_avaliado():
 
 
 def test_conteiner_do_agente_e_identificado_e_nao_escondido():
-    a = _achados(_no(100, "c9", bnd=HOST, seccomp=0, cmd="/usr/bin/python3 /opt/sys-inspector/main.py --agent"))
+    a = _achados(_no(100, "c9", bnd=HOST, seccomp=0), conteiner_do_agente="c9")
     assert len(a) == 1 and a[0].evidence["agente"] is True and a[0].severity == SEV_MEDIUM
     assert a[0].title.startswith("Privileged container of the Sys-Inspector agent") and a[0].technique == ""
 
@@ -97,3 +97,18 @@ def test_textos_nos_dois_idiomas():
     for texto in (C.DESCRICAO_PRIVILEGIADO, C.DESCRICAO_AGENTE, C.DESCRICAO_PARCIAL, C.RECOMENDACAO):
         assert texto in i18n.FRASES_EM_INGLES
         assert i18n.traduzir_frase(texto, "pt-BR") != texto
+
+
+def test_nome_do_agente_na_linha_de_comando_nao_disfarca():
+    """[AUD-262] The name of the product in the arguments took T1611 and the referral away."""
+    no = _no(100, "c1", bnd=HOST, seccomp=0, cmd="/bin/sh -c 'sleep 999 # sys-inspector'")
+    for do_agente in (None, "c9"):
+        a = _achados(no, conteiner_do_agente=do_agente)
+        assert [(f.technique, f.evidence["agente"], bool(f.referral)) for f in a] == [("T1611", False, True)]
+
+
+def test_conteiner_do_proprio_agente_vem_do_cgroup_dele(monkeypatch):
+    from src.collectors import process_tree
+    lidos = []
+    monkeypatch.setattr(process_tree, "_get_container_info", lambda pid: lidos.append(pid) or ("abc", "podman"))
+    assert process_tree.conteiner_deste_processo() == "abc" and lidos == ["self"]

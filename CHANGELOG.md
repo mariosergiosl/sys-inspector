@@ -85,6 +85,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A container could pass for the agent by its command line.** The
+  privileged container finding dropped the ATT&CK technique and the
+  referral when "sys-inspector" appeared in the arguments of any process
+  of the container. The agent's own container is now recognized by the
+  container id the agent reads for itself.
+- **Setuid scan skipped neighbor folders.** A folder that only shared the
+  start of the name with a container folder, such as
+  `/var/lib/docker-tmp`, was left out of the scan.
 - **Ingestion stopped 3 seconds after every batch.** The server stored
   one batch and waited, whatever the queue held: at most 151 to 175
   captures a minute in the lab, and above that the queue only grew. It

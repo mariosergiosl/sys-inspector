@@ -97,3 +97,12 @@ def test_varredura_parcial_tenta_de_novo_antes_do_intervalo(host, monkeypatch):
     M.detectar(Contexto(raiz=host[0], estado_dir=host[1], agora=1000.0 + 60))
     M.detectar(Contexto(raiz=host[0], estado_dir=host[1], agora=1000.0 + M.NOVA_TENTATIVA_S))
     assert chamadas == [1, 1]
+
+
+def test_pasta_vizinha_de_mesmo_prefixo_e_varrida(host):
+    """[AUD-263] /var/lib/docker-tmp is not /var/lib/docker: a setuid file there was skipped."""
+    _arquivo(host[0], "/var/lib/docker-tmp/sh", 0o4755)
+    _arquivo(host[0], "/var/lib/docker/overlay2/l1/su", 0o4755)
+    nomes = [a["arquivo"] for a in M.varrer(Contexto(raiz=host[0]))[0]]
+    assert "/var/lib/docker-tmp/sh" in nomes
+    assert not [n for n in nomes if n.startswith(("/var/lib/docker/", "/var/lib/containers/"))]

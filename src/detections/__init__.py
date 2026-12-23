@@ -49,13 +49,15 @@ class Contexto(object):
     """What a module receives: what this capture collected and where to keep state."""
 
     def __init__(self, processos=None, config=None, estado_dir=None, raiz="/", agora=None,
-                 acquirer=None):
+                 acquirer=None, conteiner_do_agente=None):
         self.processos = processos or {}
         self.config = config or {}
         self.estado_dir = estado_dir
         self.raiz = raiz
         self.agora = agora
         self.acquirer = acquirer
+        # Container id the running agent reads for itself; None when it runs on the host.
+        self.conteiner_do_agente = conteiner_do_agente
 
     def tem(self, requisito):
         """True when the capture has the requirement declared by the module."""
