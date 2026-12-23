@@ -59,7 +59,7 @@ Quatro princípios de arquitetura governam o método de captura e impedem que a 
 
 A detecção combina três camadas complementares sem depender de nomes fixos de ferramentas ou hashes isolados:
 
-1. **Comportamental / por primitiva de kernel (núcleo principal):** as `44` sondas eBPF (`CO-RE`/`BCC`) e os `8` detectores modulares (`src/detections/`) observam diretamente a ação no kernel (`memfd_create` + `execveat`, memória `W+X`, shell reverso via `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, `setns`/`unshare` em contêiner e divergência de PID oculto).
+1. **Comportamental / por primitiva de kernel (núcleo principal):** as `44` sondas eBPF (`CO-RE`/`BCC`) e os `9` detectores modulares (`src/detections/`) observam diretamente a ação no kernel (`memfd_create` + `execveat`, memória `W+X`, shell reverso via `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, `setns`/`unshare` em contêiner e divergência de PID oculto).
 2. **Heurística de risco e correlação:** a máscara de `31` bits de risco (`src/core/risk.py`), o contexto de execução (`CONTAINER`, `SSH`, `SUDO`, binário apagado em disco, utilitário renomeado) e as regras de correlação entre processos e capturas.
 3. **Por assinatura e integridade determinística (camada complementar):** regras YARA sobre arquivos (`src/detections/yara_arquivos.py`), cruzamento OVAL com CISA KEV e EPSS, integridade de pacotes (`rpmverifyfile`/`dpkg`) e hashes `SHA-256`.
 
@@ -252,9 +252,9 @@ No servidor, `src/core/correlation.py` combina eventos normalizados (ordenados p
 - `rule_fleet_campaign`: dispara achado `High` quando o mesmo caminho em diretório gravável (`_e_caminho_gravavel`) aparece em eventos `EV_PROCESS_START` ou `EV_FINDING` de **2 ou mais** `agent_uuid` distintos. Exemplo: se `/tmp/.kworker` aparece nos agentes `uuid-A` e `uuid-B`, a regra emite `"Mesmo artefato observado em 2 hosts"`, mudando a resposta de contenção local para busca de vetor comum.
 - `rule_attack_chain`: progressão envolvendo ao menos `3` táticas distintas (`MIN_TATICAS_CADEIA`) ordenadas pela sequência canônica de 12 táticas do MITRE ATT&CK.
 
-### 3.9 Módulos de detecção plugáveis (`src/detections/`, conjunto `2026.12.2`)
+### 3.9 Módulos de detecção plugáveis (`src/detections/`, conjunto `2026.12.3`)
 
-Seguindo o princípio de detecção modular desacoplada do motor central ([decisão D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)), o pacote `src/detections/__init__.py` descobre e executa módulos independentes com contrato explícito (`META` com `nome`, `versao`, `descricao`, `custo` em `("captura", "ocioso")`, `precisa`, `motor_minimo` e `emite`, mais `detectar(contexto)`). Cada módulo tem versão própria, é registrado em `collector_outcome` (como `concluido`, `nao executado`, `recusado` ou `falhou`) e nunca derruba os demais em caso de erro. A tabela abaixo cataloga os **8 módulos ativos** no conjunto `VERSAO_DOS_MECANISMOS = "2026.12.2"`.
+Seguindo o princípio de detecção modular desacoplada do motor central ([decisão D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)), o pacote `src/detections/__init__.py` descobre e executa módulos independentes com contrato explícito (`META` com `nome`, `versao`, `descricao`, `custo` em `("captura", "ocioso")`, `precisa`, `motor_minimo` e `emite`, mais `detectar(contexto)`). Cada módulo tem versão própria, é registrado em `collector_outcome` (como `concluido`, `nao executado`, `recusado` ou `falhou`) e nunca derruba os demais em caso de erro. A tabela abaixo cataloga os **9 módulos ativos** no conjunto `VERSAO_DOS_MECANISMOS = "2026.12.3"`.
 
 | Módulo (`src/detections/`) | Custo | Técnicas ATT&CK emitidas | O que detecta |
 | --- | :---: | --- | --- |
@@ -262,6 +262,7 @@ Seguindo o princípio de detecção modular desacoplada do motor central ([decis
 | `contas_e_chaves.py` | `ocioso` | `T1136.001`, `T1098.004` | Conta criada, UID alterado ou chave pública SSH acrescentada em `authorized_keys` desde a captura anterior (leve o suficiente para rodar no heartbeat ocioso). |
 | `credenciais.py` | `captura` | `T1552.004`, `T1555`, `T1555.003` | Abertura de chave privada, chaveiro ou banco de senhas por executável alheio ao programa dono da credencial. |
 | `fuga_de_conteiner.py` | `captura` | `T1611` | Processo originado em contêiner executando troca de namespace (`setns`/`unshare`), montagem (`mount`), substituição de raiz (`pivot_root`) ou carga de módulo de kernel. |
+| `pasta_temporaria.py` | `captura` | `T1059.004` (script entregue a um shell) | Programa executado de `/tmp`, `/dev/shm`, `/var/tmp` ou `/run/shm`: o executável está na pasta, ou um interpretador recebeu um programa que está nela. Gravidade média sozinho e alta com conexão para fora do host ou com o arquivo já apagado; vale também para processo encerrado durante a captura. Scripts de instalação iniciados pelo gerenciador de pacotes ficam de fora. |
 | `primeira_execucao.py` | `captura` | Dinâmico (heurístico) | Executável observado pela primeira vez na série histórica local do host (estado persistido em `estado_dir`). |
 | `shell_reverso.py` | `captura` | `T1059.004` | Interpretador de comandos (`sh`, `bash`, `dash`, `zsh`, `python`, `perl` e equivalentes) com entrada padrão (`fd 0`) ou saída padrão (`fd 1`/`fd 2`) associada a socket de rede. |
 | `utilitario_renomeado.py` | `captura` | `T1036.003` | Binário do sistema copiado com outro nome e executado fora dos diretórios padrão de programas, identificado por tamanho e `SHA-256` (com abertura sem bloqueio, verificação de arquivo regular no descritor e leitura limitada). |

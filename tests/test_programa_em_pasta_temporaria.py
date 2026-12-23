@@ -102,8 +102,23 @@ def test_appimage_e_instalador_run_ficam_em_medio(tmp_path, cmd, exe, arquivo):
     assert [a.severity for a in _achados(tmp_path, {"95": _p(95, cmd, exe)}, [arquivo])] == ["Medium"]
 
 
-def test_processo_encerrado_nao_e_avaliado(tmp_path):
-    assert _achados(tmp_path, {"96": _p(96, "/tmp/x", "/tmp/x", exited=True)}, ["/tmp/x"]) == []
+def test_processo_encerrado_na_janela_continua_achado(tmp_path):
+    """AUD-260: a short payload that ran from /tmp and ended before the end of the capture."""
+    achados = _achados(tmp_path, {"96": _p(96, "/tmp/x", "/tmp/x", exited=True)}, ["/tmp/x"])
+    assert [a.severity for a in achados] == ["Medium"] and achados[0].evidence["encerrado"] is True
+    assert [a.severity for a in _achados(tmp_path, {"97": _p(97, "/tmp/y", "/tmp/y", exited=True)})] == ["High"]
+
+
+@pytest.mark.parametrize("cmd,exe,esperada", [
+    ("/bin/bash /dev/shm/miner.sh", "/usr/bin/bash", "T1059.004"),
+    ("sh -c /tmp/a.sh", "/usr/bin/dash", "T1059.004"),
+    ("/dev/shm/sleep 600", "/dev/shm/sleep", ""),
+    ("python3 /tmp/a.py", "/usr/bin/python3.11", "")])
+def test_tecnica_so_quando_o_fato_tem_uma(tmp_path, cmd, exe, esperada):
+    """AUD-261: a script handed to a shell is T1059.004; no guessed technique for the folder."""
+    programa = PT.programa_executado({"cmd": cmd, "exe_path": exe})
+    achados = _achados(tmp_path, {"98": _p(98, cmd, exe)}, [programa])
+    assert [a.technique for a in achados] == [esperada]
 
 
 def test_modulo_descoberto_e_executado(tmp_path):
@@ -121,3 +136,11 @@ def test_encaminhamento_traduzido_no_relatorio_em_ingles():
                   "o conteudo do programa e quem o gravou dizem se e carga baixada ou instalador"):
         assert i18n.t(texto, "en") != texto
     assert os.path.basename(PT.__file__) == "pasta_temporaria.py"
+
+
+def test_descricoes_e_recomendacao_nos_dois_idiomas():
+    """Each description case is a whole sentence of the catalogue, so the Portuguese screen translates it."""
+    from src.core import i18n
+    for texto in list(PT.DESCRICOES.values()) + [PT.RECOMENDACAO]:
+        assert texto in i18n.FRASES_EM_INGLES
+        assert i18n.traduzir_frase(texto, "pt-BR") != texto

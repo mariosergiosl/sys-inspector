@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Program run from a temporary folder.** A program running from /tmp,
+  /dev/shm, /var/tmp or /run/shm was only a badge on the process tree.
+  It is now a Medium finding, High with an outgoing connection off the
+  host or with the file gone, also for a process that ended during the
+  capture; a script handed to a shell carries T1059.004. The detection
+  set is now 2026.12.3, with 9 modules.
+
 ### Security
 
 - **Silent connections.** One TCP connection that sent nothing stopped the

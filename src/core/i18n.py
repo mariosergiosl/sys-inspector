@@ -533,6 +533,16 @@ FRASES_EM_INGLES = {
         "est\u00e1 rodando de listas e regras que olham o nome.",
     "An operator YARA rule matched the executable of a running process.":
         "Uma regra YARA do operador casou com o execut\u00e1vel de um processo em execu\u00e7\u00e3o.",
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because the file is no longer on the disk.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque o arquivo n\xe3o est\xe1 mais no disco.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host and the file is no longer on the disk.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host e o arquivo n\xe3o est\xe1 mais no disco.',
+    'Keep a copy of the program (from /proc/<pid>/exe when the file is gone), then find who wrote it to the folder and what it connects to.':
+        'Guarde uma c\xf3pia do programa (de /proc/<pid>/exe quando o arquivo sumiu) e depois descubra quem o gravou na pasta e para onde ele se conecta.',
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.

@@ -29,13 +29,29 @@ from src.detections._comum import caminho, descricao_do_processo
 
 META = {
     "nome": "pasta_temporaria",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Programa executado de /tmp, /dev/shm, /var/tmp ou /run/shm",
     "custo": "captura",
     "precisa": ["processos"],
     "motor_minimo": "2.0.0",
-    "emite": [],
+    "emite": ["T1059.004"],
 }
+
+# Whole sentences, one per case, so the catalogue translates each one (src/core/i18n.py).
+_BASE = ("This process runs a program stored in a temporary folder, where any user can write and where a "
+         "downloaded payload is usually dropped. AppImage files and installers also run from there, so alone "
+         "this is Medium.")
+DESCRICOES = {
+    (False, False): _BASE,
+    (True, False): _BASE + " High because it has outgoing connections off the host.",
+    (False, True): _BASE + " High because the file is no longer on the disk.",
+    (True, True): _BASE + " High because it has outgoing connections off the host and the file is no longer "
+                          "on the disk.",
+}
+RECOMENDACAO = ("Keep a copy of the program (from /proc/<pid>/exe when the file is gone), then find who wrote "
+                "it to the folder and what it connects to.")
+
+_SHELLS = ("sh", "bash", "dash", "zsh", "ksh", "ash", "busybox")
 
 # "IPv4 -> 10.0.0.5:443" and "IPv6 -> [::1]:22", as written by src/core/eventfmt.py.
 _RE_DESTINO = re.compile(r"->\s*\[?([0-9A-Fa-f:.]+)\]?:\d+\s*$")
@@ -65,6 +81,20 @@ def conexoes_fora_do_host(no):
     return fora
 
 
+def tecnica(no, programa):
+    """
+    [AUD-261] ATT&CK technique of the fact, when there is one: a script handed to a Unix
+    shell is T1059.004. ATT&CK has no technique for the folder a binary runs from, so a
+    program executed directly, or by another interpreter, goes without one instead of a
+    guessed mapping.
+    """
+    exe = (no.get("exe_path") or "").replace(" (deleted)", "")
+    if exe == programa:
+        return ""
+    primeiro = (str(no.get("cmd") or "").split() or [""])[0].rsplit("/", 1)[-1].lower()
+    return "T1059.004" if primeiro in _SHELLS or exe.rsplit("/", 1)[-1] in _SHELLS else ""
+
+
 def _no_do_pai(processos, no):
     ppid = no.get("ppid")
     return processos.get(ppid) or processos.get(str(ppid)) or {}
@@ -75,9 +105,8 @@ def _apagado(contexto, pid, no, programa):
     exe = no.get("exe_path") or ""
     if no.get("exe_deleted") or exe.endswith(" (deleted)"):
         return True
-    if exe.replace(" (deleted)", "") == programa:
-        return False
-    # A script handed to an interpreter: the interpreter is on disk, the script may not be.
+    # The executable itself or a script handed to an interpreter: a process that ended
+    # has no deleted mark, so the disk answers (AUD-260).
     return not os.path.exists(caminho(contexto, programa))
 
 
@@ -85,7 +114,9 @@ def detectar(contexto):
     achados = []
     processos = contexto.processos or {}
     for pid, no in processos.items():
-        if not isinstance(no, dict) or no.get("exited"):
+        # [AUD-260] A process that ended inside the capture window counts too: a short
+        # payload run from /dev/shm is exactly the case, and it may be gone by the end.
+        if not isinstance(no, dict):
             continue
         programa = programa_executado(no)
         if not programa:
@@ -95,17 +126,8 @@ def detectar(contexto):
             continue
         fora = conexoes_fora_do_host(no)
         apagado = _apagado(contexto, pid, no, programa)
-        motivos = []
-        if fora:
-            motivos.append("it has outgoing connections off the host")
-        if apagado:
-            motivos.append("the file is no longer on the disk")
-        severidade = SEV_HIGH if motivos else SEV_MEDIUM
-        descricao = ("This process runs a program stored in a temporary folder, where any user can "
-                     "write and where a downloaded payload is usually dropped. AppImage files and "
-                     "installers also run from there, so alone this is Medium.")
-        if motivos:
-            descricao += " High because %s." % " and ".join(motivos)
+        severidade = SEV_HIGH if (fora or apagado) else SEV_MEDIUM
+        descricao = DESCRICOES[(bool(fora), bool(apagado))]
         achados.append(Finding(
             title="Program running from a temporary folder: %s" % programa,
             severity=severidade, source=SRC_HEURISTIC, category="process",
@@ -113,10 +135,10 @@ def detectar(contexto):
             description=descricao,
             evidence={"pid": pid, "programa": programa, "executavel": no.get("exe_path"),
                       "ppid": no.get("ppid"), "uid": no.get("uid"),
-                      "conexoes_fora_do_host": fora[:10], "arquivo_apagado": apagado},
-            confidence=CONF_CONFIRMED,
-            recommendation=("Keep a copy of the program (from /proc/<pid>/exe when the file is gone), "
-                            "then find who wrote it to the folder and what it connects to."),
+                      "conexoes_fora_do_host": fora[:10], "arquivo_apagado": apagado,
+                      "encerrado": bool(no.get("exited"))},
+            technique=tecnica(no, programa), confidence=CONF_CONFIRMED,
+            recommendation=RECOMENDACAO,
             referral=make_referral(
                 "Copia do programa da pasta temporaria e da linha do tempo da pasta",
                 "o conteudo do programa e quem o gravou dizem se e carga baixada ou instalador",
