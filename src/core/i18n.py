@@ -182,6 +182,7 @@ def _casar_molde(molde, texto):
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
 # sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
+    '%d processo(s)',
     "(%d dia(s))",
     "Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.",
     "%s de %d",
@@ -5322,6 +5323,92 @@ INGLES = {
         'package with the same name and version of a vulnerable one, signed by another key, which the source of the product does not evaluate',
     'Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao em CSV.':
         '%d more vulnerability(ies) with no fix published and outside the KEV are not on this page. The full list is in the Reports menu, in Vulnerability prioritization by execution, with CSV export.',
+    'ignora as permissoes de leitura, gravacao e execucao dos arquivos':
+        'bypasses the read, write and execute permissions of files',
+    'le qualquer arquivo e percorre qualquer pasta, sem olhar as permissoes':
+        'reads any file and searches any directory, regardless of permissions',
+    'troca de usuario, inclusive para root':
+        'switches to any user, including root',
+    'altera interfaces de rede, rotas e firewall':
+        'changes network interfaces, routes and firewall',
+    'abre sockets brutos: le e forja pacotes de rede':
+        'opens raw sockets: reads and forges network packets',
+    'carrega e remove modulos do kernel':
+        'loads and removes kernel modules',
+    'le e altera a memoria de outros processos':
+        'reads and changes the memory of other processes',
+    'administracao ampla do sistema (montagens, namespaces e outras); quase equivale a root':
+        'broad system administration (mounts, namespaces and others); almost the same as root',
+    'carrega programas eBPF no kernel':
+        'loads eBPF programs into the kernel',
+    'desligado: um programa executado por este processo pode ganhar privilegio, por setuid por exemplo':
+        'off: a program run by this process can gain privilege, through setuid for example',
+    'ligado: nenhum programa executado por este processo ganha privilegio':
+        'on: no program run by this process gains privilege',
+    'sem filtro de chamadas de sistema':
+        'no system call filter',
+    'modo estrito: so read, write, exit e sigreturn':
+        'strict mode: only read, write, exit and sigreturn',
+    'com filtro de chamadas de sistema':
+        'with a system call filter',
+    'mascara das capabilities efetivas: nenhuma ativa':
+        'mask of the effective capabilities: none active',
+    'mascara das capabilities efetivas: todas ativas, o normal de um processo de root sem restricao':
+        'mask of the effective capabilities: all active, normal for an unrestricted root process',
+    'mascara das capabilities efetivas: parte delas ativa':
+        'mask of the effective capabilities: some of them active',
+    'nao obtida':
+        'not obtained',
+    '%s; conteudo de %s; obtido %s; SHA-256 %s':
+        '%s; content of %s; obtained %s; SHA-256 %s',
+    'executa o binario':
+        'runs the binary',
+    'usa copia apagada':
+        'uses a deleted copy',
+    'escuta na rede':
+        'listens on the network',
+    '%d processo(s)':
+        '%d process(es)',
+    'pelo menos %d processo(s)':
+        'at least %d process(es)',
+    'Leva ao processo na arvore (PID %s)':
+        'Goes to the process in the tree (PID %s)',
+    'Mostra os achados destes processos':
+        'Shows the findings of these processes',
+    'sem uso observado':
+        'no use observed',
+    'sim, desde':
+        'yes, since',
+    'percentil':
+        'percentile',
+    'sem dado':
+        'no data',
+    'Gravidade':
+        'Severity',
+    'Pacote (instalado &rarr; corrigido)':
+        'Package (installed &rarr; fixed)',
+    'Uso nesta captura':
+        'Use in this capture',
+    'Fontes e criterio':
+        'Sources and criterion',
+    'Prioridade (regra da ferramenta): imediata = %s; alta = %s; planejar = %s; conferir = %s.':
+        'Priority (rule of the tool): immediate = %s; high = %s; to plan = %s; to check = %s.',
+    'Mostrar so:':
+        'Show only:',
+    'no KEV':
+        'in the KEV',
+    'em uso':
+        'in use',
+    'escutando na rede':
+        'listening on the network',
+    'Processos que ainda usam a copia apagada de um arquivo do pacote, a versao antiga em memoria (%d)':
+        'Processes still using the deleted copy of a package file, the old version in memory (%d)',
+    'Vulnerabilidades nao avaliadas':
+        'Vulnerabilities not evaluated',
+    'capturado em':
+        'captured at',
+    'coletado em':
+        'collected at',
 }
 
 
@@ -7534,4 +7621,48 @@ PORTUGUES = {
         'pacote com o mesmo nome e vers\xe3o de um vulner\xe1vel, assinado por outra chave, que a fonte do produto n\xe3o avalia',
     'Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao em CSV.':
         'Mais %d vulnerabilidade(s) sem corre\xe7\xe3o publicada e fora do KEV n\xe3o aparecem nesta p\xe1gina. A lista completa est\xe1 no menu Relat\xf3rios, em Prioriza\xe7\xe3o de vulnerabilidades por execu\xe7\xe3o, com exporta\xe7\xe3o em CSV.',
+    'ignora as permissoes de leitura, gravacao e execucao dos arquivos':
+        'ignora as permiss\xf5es de leitura, grava\xe7\xe3o e execu\xe7\xe3o dos arquivos',
+    'le qualquer arquivo e percorre qualquer pasta, sem olhar as permissoes':
+        'l\xea qualquer arquivo e percorre qualquer pasta, sem olhar as permiss\xf5es',
+    'troca de usuario, inclusive para root':
+        'troca de usu\xe1rio, inclusive para root',
+    'abre sockets brutos: le e forja pacotes de rede':
+        'abre sockets brutos: l\xea e forja pacotes de rede',
+    'carrega e remove modulos do kernel':
+        'carrega e remove m\xf3dulos do kernel',
+    'le e altera a memoria de outros processos':
+        'l\xea e altera a mem\xf3ria de outros processos',
+    'administracao ampla do sistema (montagens, namespaces e outras); quase equivale a root':
+        'administra\xe7\xe3o ampla do sistema (montagens, namespaces e outras); quase equivale a root',
+    'desligado: um programa executado por este processo pode ganhar privilegio, por setuid por exemplo':
+        'desligado: um programa executado por este processo pode ganhar privil\xe9gio, por setuid por exemplo',
+    'ligado: nenhum programa executado por este processo ganha privilegio':
+        'ligado: nenhum programa executado por este processo ganha privil\xe9gio',
+    'modo estrito: so read, write, exit e sigreturn':
+        'modo estrito: s\xf3 read, write, exit e sigreturn',
+    'mascara das capabilities efetivas: nenhuma ativa':
+        'm\xe1scara das capabilities efetivas: nenhuma ativa',
+    'mascara das capabilities efetivas: todas ativas, o normal de um processo de root sem restricao':
+        'm\xe1scara das capabilities efetivas: todas ativas, o normal de um processo de root sem restri\xe7\xe3o',
+    'mascara das capabilities efetivas: parte delas ativa':
+        'm\xe1scara das capabilities efetivas: parte delas ativa',
+    'nao obtida':
+        'n\xe3o obtida',
+    '%s; conteudo de %s; obtido %s; SHA-256 %s':
+        '%s; conte\xfado de %s; obtido %s; SHA-256 %s',
+    'executa o binario':
+        'executa o bin\xe1rio',
+    'usa copia apagada':
+        'usa c\xf3pia apagada',
+    'Leva ao processo na arvore (PID %s)':
+        'Leva ao processo na \xe1rvore (PID %s)',
+    'Fontes e criterio':
+        'Fontes e crit\xe9rio',
+    'Mostrar so:':
+        'Mostrar s\xf3:',
+    'Processos que ainda usam a copia apagada de um arquivo do pacote, a versao antiga em memoria (%d)':
+        'Processos que ainda usam a c\xf3pia apagada de um arquivo do pacote, a vers\xe3o antiga em mem\xf3ria (%d)',
+    'Vulnerabilidades nao avaliadas':
+        'Vulnerabilidades n\xe3o avaliadas',
 }

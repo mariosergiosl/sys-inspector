@@ -597,9 +597,9 @@ def test_aba_lista_as_vulnerabilidades_com_uso_rede_e_salto(tmp_path, oval):
     assert "data-pids='10'" in linha
     assert "9.3 <span style='color:#a0a0a0'>(v4.0)</span>" in linha
     bash = [l for l in html.split("<tr class='vuln-linha'") if "CVE-2026-0005" in l][0]
-    assert "data-kev='1'" in bash and "usa copia apagada" in bash
-    assert "CC-BY-4.0" in html and "Fontes e criterio" in html
-    assert "Processos que ainda usam a copia apagada" in html
+    assert "data-kev='1'" in bash and "usa c\xf3pia apagada" in bash
+    assert "CC-BY-4.0" in html and "Fontes e crit\xe9rio" in html
+    assert "Processos que ainda usam a c\xf3pia apagada" in html
 
 
 @pytest.mark.parametrize("idioma,partes", [
@@ -662,7 +662,7 @@ def test_aba_sem_avaliacao_diz_o_motivo_e_nao_conta_zero(tmp_path):
     html, n = hr.render_vulnerabilidades(r)
     assert n is None and "ainda nao obtido" in sem_acento(html)
     html, n = hr.render_vulnerabilidades(None)
-    assert n is None and "nao avaliadas nesta geracao" in html
+    assert n is None and "nao avaliadas nesta geracao" in sem_acento(html)
 
 
 def test_aba_entra_no_relatorio_antes_da_attack(tmp_path, oval):

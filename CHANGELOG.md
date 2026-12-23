@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Meaning of each privilege of a process.** The Capabilities row of
+  the process detail says, inside the block, what each capability
+  allows and what the values of CapEff, NoNewPrivs and Seccomp mean.
 - **Vulnerabilities of Fedora, Amazon Linux 2023, RHEL 10 and SLE
   Micro.** Fedora and Amazon Linux are read from the updateinfo.xml of
   their repositories, checked against repomd.xml. RHEL 10, Rocky 10 and
@@ -103,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Vulnerabilities tab in English.** Filters, column titles, use in the
+  capture, sources and the label of the capture time no longer stay in
+  Portuguese.
 - **Red Hat archive read with an error.** Any exception ends the zstd
   program, a malformed CVSS score counts as no score, and the open
   archive has a ceiling of 100 GiB and 1,000,000 files.

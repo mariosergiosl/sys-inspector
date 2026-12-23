@@ -4129,7 +4129,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "<span title=\"%s\" style=\"margin-left:16px; "
                     "font-size:11px; font-family:sans-serif; color:#949494\">"
                     "%s %s <b style=\"color:%s\">(%s)</b></span>"
-                    % (dica, rotulo,
+                    % (dica, t(rotulo),
                        datetime.datetime.fromtimestamp(referencia).strftime(fmt),
                        cor_idade, _human_age(idade_seg)))
 

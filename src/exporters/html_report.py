@@ -1514,6 +1514,53 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
 # ------------------------------------------------------------------------------
 # ENTRY POINTS
 # ------------------------------------------------------------------------------
+# What each capability of process_security.CAPS_ALTAS allows, from capabilities(7).
+_SIGNIFICADO_DAS_CAPS = {
+    "CAP_DAC_OVERRIDE": "ignora as permissoes de leitura, gravacao e execucao dos arquivos",
+    "CAP_DAC_READ_SEARCH": "le qualquer arquivo e percorre qualquer pasta, sem olhar as permissoes",
+    "CAP_SETUID": "troca de usuario, inclusive para root",
+    "CAP_NET_ADMIN": "altera interfaces de rede, rotas e firewall",
+    "CAP_NET_RAW": "abre sockets brutos: le e forja pacotes de rede",
+    "CAP_SYS_MODULE": "carrega e remove modulos do kernel",
+    "CAP_SYS_PTRACE": "le e altera a memoria de outros processos",
+    "CAP_SYS_ADMIN": "administracao ampla do sistema (montagens, namespaces e outras); quase equivale a root",
+    "CAP_BPF": "carrega programas eBPF no kernel",
+}
+_SIGNIFICADO_DO_NNP = {
+    0: "desligado: um programa executado por este processo pode ganhar privilegio, por setuid por exemplo",
+    1: "ligado: nenhum programa executado por este processo ganha privilegio",
+}
+_SIGNIFICADO_DO_SECCOMP = {
+    0: "sem filtro de chamadas de sistema",
+    1: "modo estrito: so read, write, exit e sigreturn",
+    2: "com filtro de chamadas de sistema",
+}
+
+
+def _significado_do_capeff(cap_eff):
+    """What the mask of effective capabilities says as a whole, or None when it was not read."""
+    try:
+        bits = int(cap_eff, 16)
+    except (TypeError, ValueError):
+        return None
+    if not bits:
+        return "mascara das capabilities efetivas: nenhuma ativa"
+    # Every bit up to the last one of the kernel (37 or more, from 3.16 on): root without restriction.
+    if bits >= (1 << 38) - 1 and not bits & (bits + 1):
+        return "mascara das capabilities efetivas: todas ativas, o normal de um processo de root sem restricao"
+    return "mascara das capabilities efetivas: parte delas ativa"
+
+
+def _significado_do_privilegio(seg):
+    """One line for each item shown in the row, with what it means, inside the block itself."""
+    itens = [(cap, _SIGNIFICADO_DAS_CAPS.get(cap)) for cap in seg.get("caps_altas") or []]
+    itens += [("CapEff", _significado_do_capeff(seg.get("cap_eff"))),
+              ("NoNewPrivs %s" % seg.get("no_new_privs"), _SIGNIFICADO_DO_NNP.get(seg.get("no_new_privs"))),
+              ("Seccomp %s" % seg.get("seccomp"), _SIGNIFICADO_DO_SECCOMP.get(seg.get("seccomp")))]
+    return "<div class='cap-sig' style='font-size:11px;color:#a0a0a0'>%s</div>" % "".join(
+        "<div><b>%s</b>: <span>%s</span></div>" % (_esc(nome), _esc(t(texto))) for nome, texto in itens if texto)
+
+
 def render_privilegio_e_ambiente(node):
     """
     Rows of effective privilege and risky environment in the process detail.
@@ -1537,6 +1584,7 @@ def render_privilegio_e_ambiente(node):
                   "NoNewPrivs %s, Seccomp %s</span>"
                   % (_esc(seg.get("cap_eff")), _esc(seg.get("no_new_privs")),
                      _esc(seg.get("seccomp"))))
+        valor += _significado_do_privilegio(seg)
     linhas += ("<tr><td class='ctx-lbl' title='Capabilities de alto impacto que o processo "
                "tem efetivas (CapEff), como CAP_SYS_ADMIN, CAP_SYS_PTRACE e CAP_NET_ADMIN, "
                "que dao poder de root parcial. NoNewPrivs 1 impede ganhar privilegio por "
@@ -2232,8 +2280,8 @@ def pids_escutando(process_tree):
 
 def _fonte_vuln(entrada):
     if not entrada:
-        return "nao obtida"
-    return ("%s; conteudo de %s; obtido %s; SHA-256 %s" % (
+        return t("nao obtida")
+    return (t("%s; conteudo de %s; obtido %s; SHA-256 %s") % (
         _esc(entrada.get("origem")), _esc(entrada.get("conteudo_de")),
         _esc(datetime.datetime.fromtimestamp(entrada.get("obtido_em") or 0)
              .strftime("%Y-%m-%d %H:%M")), _esc((entrada.get("sha256") or "")[:16])))
@@ -2329,40 +2377,37 @@ def _linha_vuln(linha, escutando):
     pacotes = _pacotes_da_linha(linha.get("pacotes") or [])
     marcas = []
     if exe:
-        marcas.append("executa o binario")
+        marcas.append(t("executa o binario"))
     if apagado:
-        marcas.append("usa copia apagada")
+        marcas.append(t("usa copia apagada"))
     if rede:
-        marcas.append("escuta na rede" + ((" (%s)" % _esc(", ".join(enderecos[:3])))
-                                          if enderecos else ""))
+        marcas.append(t("escuta na rede") + (" (%s)" % _esc(", ".join(enderecos[:3])) if enderecos else ""))
     if n_proc:
-        uso_txt = "%s%d processo(s)%s" % ("" if lista_inteira else "pelo menos ", n_proc,
-                                          (": " + ", ".join(marcas)) if marcas else "")
+        uso_txt = ((t("%d processo(s)") if lista_inteira else t("pelo menos %d processo(s)")) % n_proc
+                   + ((": " + ", ".join(marcas)) if marcas else ""))
         # [AUD-097] Without a cited PID, the button would lead nowhere.
         if pids:
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
-                        "this.dataset.pids); event.stopPropagation();\" title='Leva ao processo "
-                        "na arvore (PID %s)'>&#9654; Ver processo</span>"
+                        "this.dataset.pids); event.stopPropagation();\" title='%s'>&#9654; Ver processo</span>"
                         % (_esc(",".join(str(p) for p in pids)),
-                           _esc(", ".join(str(p) for p in pids[:5]))))
+                           _esc(t("Leva ao processo na arvore (PID %s)") % ", ".join(str(p) for p in pids[:5]))))
             # [F-428] Back to the findings of these processes.
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"filterFindingsByPids("
-                        "this.dataset.pids); event.stopPropagation();\" title='Mostra os achados "
-                        "destes processos'>&#9664; Ver achados</span>"
-                        % _esc(",".join(str(p) for p in pids)))
+                        "this.dataset.pids); event.stopPropagation();\" title='%s'>&#9664; Ver achados</span>"
+                        % (_esc(",".join(str(p) for p in pids)), _esc(t("Mostra os achados destes processos"))))
     else:
-        uso_txt = "<span style='color:#a0a0a0'>sem uso observado</span>"
+        uso_txt = "<span style='color:#a0a0a0'>%s</span>" % _esc(t("sem uso observado"))
     prio = linha.get("prioridade") or "planejar"
     url = "https://www.suse.com/security/cve/%s/" % cve
-    kev_txt = ("<span style='color:#ff4d4d'>sim, desde %s%s</span>%s" % (
-        _esc(kev.get("dateAdded")),
+    kev_txt = ("<span style='color:#ff4d4d'>%s %s%s</span>%s" % (
+        _esc(t("sim, desde")), _esc(kev.get("dateAdded")),
         "; ransomware" if (kev.get("ransomware") or "").lower() == "known" else "",
         ("<br><span style='color:#a0a0a0'>%s</span>" % _esc(", ".join(kev.get("cwes") or [])))
         if kev.get("cwes") else "")
         if kev else "<span style='color:#a0a0a0'>nao</span>")
-    epss_txt = ("%.3f <span style='color:#a0a0a0'>(percentil %.2f)</span>"
-                % (epss, linha.get("epss_percentil") or 0) if epss is not None
-                else "<span style='color:#a0a0a0'>sem dado</span>")
+    epss_txt = ("%.3f <span style='color:#a0a0a0'>(%s %.2f)</span>"
+                % (epss, t("percentil"), linha.get("epss_percentil") or 0) if epss is not None
+                else "<span style='color:#a0a0a0'>%s</span>" % t("sem dado"))
     # [UX-023] data-cve: the packages page points to the row through #cve=.
     return ("<tr class='vuln-linha' data-cve='%s' data-kev='%d' data-uso='%d' data-rede='%d' "
             "data-pids='%s'>"
@@ -2373,10 +2418,10 @@ def _linha_vuln(linha, escutando):
                _esc(",".join(str(p) for p in pids)),
                _pilula_prioridade(prio),
                _esc(url), _esc(cve),
-               _pilula(linha.get("gravidade") or "sem dado",
+               _pilula(linha.get("gravidade") or t("sem dado"),
                        _COR_GRAVIDADE.get((linha.get("gravidade") or "").lower(), "#a0a0a0")),
                _esc(vetor), ("%.1f <span style='color:#a0a0a0'>(v%s)</span>" % (nota, versao_cvss))
-               if nota is not None else "<span style='color:#a0a0a0'>sem dado</span>",
+               if nota is not None else "<span style='color:#a0a0a0'>%s</span>" % t("sem dado"),
                epss_txt, kev_txt, pacotes, uso_txt))
 
 
@@ -2388,11 +2433,11 @@ def _tabela_vuln(linhas, escutando):
             "Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista "
             "completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao "
             "em CSV.") % fora)
-    return ("<table class='fnd-ev-tab vuln-tab'><thead><tr><th>Prioridade</th><th>CVE</th>"
-            "<th>Gravidade</th><th>CVSS</th><th>EPSS</th><th>KEV</th>"
-            "<th>Pacote (instalado &rarr; corrigido)</th><th>Uso nesta captura</th></tr>"
+    return ("<table class='fnd-ev-tab vuln-tab'><thead><tr><th>%s</th><th>CVE</th>"
+            "<th>%s</th><th>CVSS</th><th>EPSS</th><th>KEV</th><th>%s</th><th>%s</th></tr>"
             "</thead><tbody>%s</tbody></table>%s"
-            % ("".join(_linha_vuln(l, escutando) for l in linhas), aviso))
+            % (t("Prioridade"), t("Gravidade"), t("Pacote (instalado &rarr; corrigido)"), t("Uso nesta captura"),
+               "".join(_linha_vuln(l, escutando) for l in linhas), aviso))
 
 
 def render_vulnerabilidades(resultado, process_tree=None):
@@ -2403,12 +2448,13 @@ def render_vulnerabilidades(resultado, process_tree=None):
     (D-020).
     """
     if not resultado:
-        return ("<div class='fnd-empty'>Vulnerabilidades nao avaliadas nesta geracao do "
-                "relatorio (sem dado de vulnerabilidade disponivel aqui).</div>", None)
+        return ("<div class='fnd-empty'>%s</div>" % t(
+            "Vulnerabilidades nao avaliadas nesta geracao do relatorio (sem dado de vulnerabilidade "
+            "disponivel aqui)."), None)
     if resultado.get("situacao") != "avaliado":
         apagadas = _copias_apagadas(resultado.get("copias_apagadas"))
-        return ("<div class='fnd-empty'>Vulnerabilidades nao avaliadas: %s.</div>%s"
-                % (_esc(traduzir_frase(resultado.get("situacao") or "motivo nao informado")),
+        return ("<div class='fnd-empty'>%s: %s.</div>%s"
+                % (t("Vulnerabilidades nao avaliadas"), _esc(traduzir_frase(resultado.get("situacao") or "motivo nao informado")),
                    apagadas), None)
     escutando = pids_escutando(process_tree)
     linhas = resultado.get("linhas") or []
@@ -2430,25 +2476,25 @@ def render_vulnerabilidades(resultado, process_tree=None):
                 "planejar. Sem correcao publicada: %d. Definicoes nao avaliadas: %d.")
               % (len(vulneraveis), _esc(produto), contagem["imediata"], contagem["alta"], contagem["planejar"],
                  sem_correcao, resultado.get("nao_avaliadas") or 0), aviso, MARCA_LINK_PACOTES))
-    fontes = ("<details class='det-recolhido'><summary>Fontes e criterio</summary>"
+    fontes = ("<details class='det-recolhido'><summary>%s</summary>"
               "<div class='list-box'><div>OVAL: %s</div><div>EPSS: %s</div><div>KEV: %s</div>"
-              "<div style='margin-top:4px'>Prioridade (regra da ferramenta): imediata = %s; "
-              "alta = %s; planejar = %s; conferir = %s.</div>"
+              "<div style='margin-top:4px'>%s</div>"
               "<div style='margin-top:4px;color:#a0a0a0'>%s</div></div></details>"
-              % (_fonte_vuln(resultado.get("fonte_oval")), _fonte_vuln(resultado.get("fonte_epss")),
-                 _fonte_vuln(resultado.get("fonte_kev")), t(_TEXTO_PRIORIDADE["imediata"]),
-                 t(_TEXTO_PRIORIDADE["alta"]), t(_TEXTO_PRIORIDADE["planejar"]),
-                 t(_TEXTO_PRIORIDADE["conferir"]),
+              % (t("Fontes e criterio"), _fonte_vuln(resultado.get("fonte_oval")),
+                 _fonte_vuln(resultado.get("fonte_epss")), _fonte_vuln(resultado.get("fonte_kev")),
+                 t("Prioridade (regra da ferramenta): imediata = %s; alta = %s; planejar = %s; conferir = %s.")
+                 % tuple(t(_TEXTO_PRIORIDADE[p]) for p in ("imediata", "alta", "planejar", "conferir")),
                  _esc(" | ".join(e.get("atribuicao", "") for e in (
                      resultado.get("fonte_oval"), resultado.get("fonte_epss"),
                      resultado.get("fonte_kev")) if e))))
-    filtros = ("<div class='vuln-filtros'>Mostrar so: "
+    filtros = ("<div class='vuln-filtros'>%s "
                "<label><input type='checkbox' data-vuln-filtro='kev' "
-               "onchange='filtraVulnerabilidades()'> no KEV</label> "
+               "onchange='filtraVulnerabilidades()'> %s</label> "
                "<label><input type='checkbox' data-vuln-filtro='uso' "
-               "onchange='filtraVulnerabilidades()'> em uso</label> "
+               "onchange='filtraVulnerabilidades()'> %s</label> "
                "<label><input type='checkbox' data-vuln-filtro='rede' "
-               "onchange='filtraVulnerabilidades()'> escutando na rede</label></div>")
+               "onchange='filtraVulnerabilidades()'> %s</label></div>"
+               % (t("Mostrar so:"), t("no KEV"), t("em uso"), t("escutando na rede")))
     corpo = (_tabela_vuln(vulneraveis, escutando) if vulneraveis else
              "<div class='fnd-empty'>%s</div>" % _esc(t(
                  "Nenhuma vulnerabilidade da fonte atinge os pacotes desta captura.")))
@@ -2467,16 +2513,16 @@ def _copias_apagadas(lista):
         return ""
     # [AUD-097] Button only with a cited PID.
     itens = "".join(
-        "<div>%s: %d processo(s)%s</div>"
-        % (_esc(c.get("pacote")), c.get("n") or 0,
+        "<div>%s: %s%s</div>"
+        % (_esc(c.get("pacote")), t("%d processo(s)") % (c.get("n") or 0),
            (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
             "this.dataset.pids); event.stopPropagation();\">&#9654; Ver processo</span>"
             % _esc(",".join(str(p) for p in c.get("pids"))))
            if c.get("pids") else "")
         for c in lista)
-    return ("<details class='det-recolhido'><summary>Processos que ainda usam a copia "
-            "apagada de um arquivo do pacote, a versao antiga em memoria (%d)</summary>"
-            "<div class='list-box'>%s</div></details>" % (len(lista), itens))
+    return ("<details class='det-recolhido'><summary>%s</summary><div class='list-box'>%s</div></details>"
+            % (t("Processos que ainda usam a copia apagada de um arquivo do pacote, a versao antiga em memoria (%d)")
+               % len(lista), itens))
 
 
 def _contagem_de_controles(tid, controles):
