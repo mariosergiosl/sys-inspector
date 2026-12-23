@@ -198,6 +198,10 @@ class ChavesDosAgentes(object):
                         "registrada_em": r[3], "pendente_impressao": r[4]} for r in linhas),
                       key=lambda d: d["agent_uuid"])
 
+    def pendentes(self):
+        """[F-511] UUID of the agents with a change of key waiting for a decision."""
+        return [c["agent_uuid"] for c in self.listar() if c["pendente_impressao"]]
+
     def cadastrar(self, agent_uuid, pem, por, substituir=False, guarda=""):
         """
         Explicit enrollment by the administrator. With a different key already
@@ -208,6 +212,10 @@ class ChavesDosAgentes(object):
         if atual and impressao in atual["anteriores"]:
             raise ErroDeChave("a chave %s ja foi substituida neste agente e nao volta a valer"
                               % impressao)
+        # [F-510] A refused key only comes in when the administrator insists.
+        if atual and impressao in atual["recusadas"] and atual["impressao"] != impressao and not substituir:
+            raise ErroDeChave("a chave %s foi recusada neste agente por %s; para cadastrar mesmo assim, "
+                              "use --force" % (impressao, atual["recusadas"][impressao]["recusada_por"]))
         if atual and atual["impressao"] != impressao and not substituir:
             raise ErroDeChave("o agente ja tem outra chave cadastrada (%s); use a troca "
                               "aprovada para substituir" % atual["impressao"])

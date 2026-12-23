@@ -516,6 +516,36 @@ class DatabaseManager:
             self.logger.error(f"Get Custody By Digest Failed: {e}")
             return None
 
+    def get_custody_problems(self, desde=0):
+        """
+        [F-511] Captures of every host, with id after "desde", stored with a custody problem
+        or without the check: {"ultimo": highest id read, "linhas": [...]}. None on failure.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                ultimo = conn.execute("SELECT MAX(id) FROM snapshots").fetchone()[0] or 0
+                linhas = conn.execute(
+                    "SELECT id, agent_uuid, timestamp, custody, custody_check FROM snapshots "
+                    "WHERE id > ? AND id <= ? AND (custody_check IS NULL OR custody_check LIKE ?) "
+                    "ORDER BY id", (int(desde), ultimo, '%"problemas": ["%')).fetchall()
+            return {"ultimo": ultimo, "linhas": [
+                {"id": r[0], "agent_uuid": r[1], "collected_at": r[2],
+                 "custody": json.loads(r[3]) if r[3] and r[4] else None,
+                 "check": json.loads(r[4]) if r[4] else None} for r in linhas]}
+        except Exception as e:
+            self.logger.error(f"Get Custody Problems Failed: {e}")
+            return None
+
+    def contar_capturas_por_host(self):
+        """[F-511] {agent_uuid: captures stored, tombstones included}."""
+        try:
+            with closing(self._get_conn()) as conn:
+                return dict((r[0], r[1]) for r in conn.execute(
+                    "SELECT agent_uuid, COUNT(*) FROM snapshots GROUP BY agent_uuid").fetchall())
+        except Exception as e:
+            self.logger.error(f"Count Captures Failed: {e}")
+            return {}
+
     def set_custody_check(self, snap_id, resultado):
         """Stores the custody check result of a capture."""
         try:

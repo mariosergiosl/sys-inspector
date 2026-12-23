@@ -37,13 +37,46 @@ def _esc(valor):
     return html.escape(str(valor if valor is not None else ""), quote=True)
 
 
-def _onde(guarda):
+def onde(guarda):
+    """Where the agent says a key is kept, in the request language."""
     return t(TEXTO_DA_GUARDA.get(guarda or "", guarda))
 
 
 def pode_aprovar(principal):
     """Whether who is asking may accept the new key of an agent."""
     return aut.pode((principal or {}).get("perfil"), aut.GERIR_USUARIOS)
+
+
+def aviso_do_resultado(resultado):
+    """Line with the result of the last approval or refusal, or ""."""
+    if resultado not in RESULTADOS:
+        return ""
+    cor, texto = RESULTADOS[resultado]
+    return "<p style='color:%s'>%s</p>" % (cor, _esc(t(texto)))
+
+
+def formulario(agent_uuid, chave, recusar, lista=False):
+    """
+    Form that approves, or refuses, the key waiting. The fingerprint goes along: a key that
+    changed since the screen was opened is not accepted.
+    PARAMETER lista: True goes back to the screen of all hosts.
+    """
+    if recusar:
+        confirma = t("Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. "
+                     "A chave recusada nao podera ser aprovada depois.")
+        botao = "<button class='btn' type='submit' style='border-color:#ff4d4d;color:#ff4d4d'>&#10007; %s</button>"
+        botao %= _esc(t("Recusar a chave nova"))
+    else:
+        confirma = t("Confirmei com o responsavel pelo host que esta troca foi feita de proposito.")
+        botao = "<button class='btn' type='submit'>&#10003; %s</button>" % _esc(t("Aprovar a chave nova"))
+    return ("<form method='post' action='%s' style='margin:10px 0 0'>%s%s"
+            "<input type='hidden' name='agent_uuid' value='%s'>"
+            "<input type='hidden' name='impressao' value='%s'>"
+            "<label style='display:block;margin-bottom:8px'><input type='checkbox' "
+            "name='conferi' value='1' required> %s</label>%s</form>"
+            % (ROTA, "<input type='hidden' name='acao' value='recusar'>" if recusar else "",
+               "<input type='hidden' name='volta' value='lista'>" if lista else "",
+               _esc(agent_uuid), _esc(chave["pendente_impressao"]), _esc(confirma), botao))
 
 
 def quadro(agent_uuid, chave, principal, momento, resultado=""):
@@ -54,10 +87,7 @@ def quadro(agent_uuid, chave, principal, momento, resultado=""):
     PARAMETER chave: ChavesDosAgentes.chave().
     PARAMETER momento: function that writes an instant (_fmt_ts of the panel).
     """
-    saida = ""
-    if resultado in RESULTADOS:
-        cor, texto = RESULTADOS[resultado]
-        saida = "<p style='color:%s'>%s</p>" % (cor, _esc(t(texto)))
+    saida = aviso_do_resultado(resultado)
     if not (chave or {}).get("pendente_impressao"):
         return saida
     if chave.get("pendente_assinada"):
@@ -70,34 +100,15 @@ def quadro(agent_uuid, chave, principal, momento, resultado=""):
         "<tr><td style='padding:3px 14px 3px 0;color:#a0a0a0'>%s</td><td><code>%s</code></td>"
         "<td style='padding-left:14px'>%s</td><td style='padding-left:14px'>%s</td></tr>" % colunas
         for colunas in (
-            (_esc(t("Chave cadastrada")), _esc(chave["impressao"]), _esc(_onde(chave.get("guarda"))),
+            (_esc(t("Chave cadastrada")), _esc(chave["impressao"]), _esc(onde(chave.get("guarda"))),
              _esc(t("desde")) + " " + momento(chave.get("registrada_em"))),
             (_esc(t("Chave nova")), _esc(chave["pendente_impressao"]),
-             _esc(_onde(chave.get("pendente_guarda"))),
+             _esc(onde(chave.get("pendente_guarda"))),
              _esc(t("recebida em")) + " " + momento(chave.get("pendente_desde")))))
     if pode_aprovar(principal):
-        acao = ("<form method='post' action='%s' style='margin:10px 0 0'>"
-                "<input type='hidden' name='agent_uuid' value='%s'>"
-                "<input type='hidden' name='impressao' value='%s'>"
-                "<label style='display:block;margin-bottom:8px'><input type='checkbox' "
-                "name='conferi' value='1' required> %s</label>"
-                "<button class='btn' type='submit'>&#10003; %s</button></form>"
-                % (ROTA, _esc(agent_uuid), _esc(chave["pendente_impressao"]),
-                   _esc(t("Confirmei com o responsavel pelo host que esta troca foi feita de "
-                          "proposito.")), _esc(t("Aprovar a chave nova"))))
-        acao += ("<form method='post' action='%s' style='margin:12px 0 0;padding-top:10px;"
-                 "border-top:1px solid #333'>"
-                 "<input type='hidden' name='acao' value='recusar'>"
-                 "<input type='hidden' name='agent_uuid' value='%s'>"
-                 "<input type='hidden' name='impressao' value='%s'>"
-                 "<label style='display:block;margin-bottom:8px'><input type='checkbox' "
-                 "name='conferi' value='1' required> %s</label>"
-                 "<button class='btn' type='submit' style='border-color:#ff4d4d'>&#10007; %s</button>"
-                 "</form>"
-                 % (ROTA, _esc(agent_uuid), _esc(chave["pendente_impressao"]),
-                    _esc(t("Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. "
-                           "A chave recusada nao podera ser aprovada depois.")),
-                    _esc(t("Recusar a chave nova"))))
+        acao = (formulario(agent_uuid, chave, False)
+                + "<div style='margin:20px 0 0;border-top:1px solid #333'>%s</div>"
+                % formulario(agent_uuid, chave, True))
     else:
         acao = "<p style='color:#ffd166;margin:8px 0 0'>%s</p>" % _esc(
             t("So um administrador do painel pode aprovar a chave nova."))
@@ -121,7 +132,9 @@ def problema_da_linha(registro, conferencia, viva, chave, momento):
         return None
     impressao = (registro or {}).get("agent_key_fingerprint")
     recusa = (chave.get("recusadas") or {}).get(impressao) if impressao else None
-    if recusa:
+    aceita = impressao == chave["impressao"] or impressao in (chave.get("anteriores") or {})
+    # [F-510] Refused and later enrolled by the administrator: it counts as an enrolled one.
+    if recusa and not aceita:
         return "%s %s" % (_esc(t("Assinada com uma chave recusada em")),
                           momento(recusa.get("recusada_em"))), False
     if impressao and impressao == chave.get("pendente_impressao"):
@@ -164,4 +177,5 @@ def aprovar(h, controller, principal):
             None, None, tipo="administracao",
             resultado="ok" if resultado in ("aprovada", "recusada") else "sem efeito",
             detalhe=impressao[:80], perfil=principal["perfil"])
-    _redireciona(h, "/custodia/%s?troca=%s" % (urlparse.quote(alvo, safe=""), resultado))
+    destino = "/custodia" if campos.get("volta") == "lista" else "/custodia/" + urlparse.quote(alvo, safe="")
+    _redireciona(h, "%s?troca=%s" % (destino, resultado))

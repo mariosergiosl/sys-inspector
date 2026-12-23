@@ -2340,8 +2340,6 @@ INGLES = {
         'approved change',
     'Chave de assinatura cadastrada: %s (%s, %s)':
         'Registered signing key: %s (%s, %s)',
-    'Troca de chave pendente de aprovacao: %s (main.py --approve-agent-key)':
-        'Key change waiting for approval: %s (main.py --approve-agent-key)',
     'Nenhuma chave de assinatura cadastrada para este agente: as assinaturas nao sao conferidas.':
         'No signing key registered for this agent: signatures are not checked.',
     'Assinaturas conferidas agora: %d de %d.':
@@ -5853,6 +5851,55 @@ INGLES = {
         'AppArmor Profile:\nName (Mode)',
     '[Outro]':
         '[Custom/Other]',
+    # [F-510] [F-511] Custody of all hosts and the refused key enrolled later.
+    'troca de chave esperando aprovacao':
+        'key change waiting for approval',
+    'com problema na gravacao':
+        'with a problem at storage time',
+    'sem captura conferida':
+        'no checked capture',
+    'nada pendente':
+        'nothing pending',
+    'nao lido':
+        'not read',
+    'assinada pela chave atual':
+        'signed by the current key',
+    'sem assinatura da chave atual':
+        'not signed by the current key',
+    'Aprovar':
+        'Approve',
+    'Recusar':
+        'Refuse',
+    'Confira cada chave nova com o responsavel pelo host. Ela aparece no log do agente como "Agent signing key".':
+        'Check each new key with the person responsible for the host. It appears in the agent log as "Agent signing key".',
+    'Chaves':
+        'Keys',
+    'Onde fica a chave nova':
+        'Where the new key is kept',
+    'Recebida em':
+        'Received at',
+    'Decisao':
+        'Decision',
+    '%d host(s): %d com troca de chave esperando, %d com problema na gravacao, %d sem captura conferida, %d sem nada pendente.':
+        '%d host(s): %d with a key change waiting, %d with a problem at storage time, %d with no checked capture, %d with nothing pending.',
+    'abrir a cadeia':
+        'open the chain',
+    'Os numeros vem da conferencia feita quando cada captura foi gravada. A serie inteira e as assinaturas sao conferidas de novo ao abrir a cadeia do host.':
+        'The numbers come from the check made when each capture was stored. The whole series and the signatures are checked again when the chain of the host is opened.',
+    'Com problema':
+        'With a problem',
+    'Ultimo problema':
+        'Last problem',
+    'Nao conferidas':
+        'Not checked',
+    'Hosts com troca de chave esperando aprovacao':
+        'Hosts with a key change waiting for approval',
+    'cadastrada depois pelo administrador, em %s':
+        'enrolled later by the administrator, at %s',
+    'Troca de chave pendente de aprovacao: %s':
+        'Key change waiting for approval: %s',
+    'Abrir a cadeia de custodia deste host':
+        'Open the custody chain of this host',
 }
 
 
@@ -7763,8 +7810,6 @@ PORTUGUES = {
         "inv\u00e1lido",
     'nao conferido':
         "n\u00e3o conferido",
-    'Troca de chave pendente de aprovacao: %s (main.py --approve-agent-key)':
-        "Troca de chave pendente de aprova\u00e7\u00e3o: %s (main.py --approve-agent-key)",
     'Nenhuma chave de assinatura cadastrada para este agente: as assinaturas nao sao conferidas.':
         "Nenhuma chave de assinatura cadastrada para este agente: as assinaturas n\u00e3o s\u00e3o conferidas.",
     'Carimbo de tempo RFC 3161 ligado (%s): %d captura(s) com carimbo valido.':
@@ -8271,4 +8316,29 @@ PORTUGUES = {
         'O processo roda sem controle de acesso obrigat\xf3rio (MAC) aplicado.',
     'Contexto SELinux:\nUsuario : Papel : Tipo : Nivel':
         'Contexto SELinux:\nUsu\xe1rio : Papel : Tipo : N\xedvel',
+    # [F-510] [F-511] Custody of all hosts and the refused key enrolled later.
+    'troca de chave esperando aprovacao':
+        'troca de chave esperando aprova\xe7\xe3o',
+    'com problema na gravacao':
+        'com problema na grava\xe7\xe3o',
+    'nao lido':
+        'n\xe3o lido',
+    'Confira cada chave nova com o responsavel pelo host. Ela aparece no log do agente como "Agent signing key".':
+        'Confira cada chave nova com o respons\xe1vel pelo host. Ela aparece no log do agente como "Agent signing key".',
+    'Decisao':
+        'Decis\xe3o',
+    '%d host(s): %d com troca de chave esperando, %d com problema na gravacao, %d sem captura conferida, %d sem nada pendente.':
+        '%d host(s): %d com troca de chave esperando, %d com problema na grava\xe7\xe3o, %d sem captura conferida, %d sem nada pendente.',
+    'Os numeros vem da conferencia feita quando cada captura foi gravada. A serie inteira e as assinaturas sao conferidas de novo ao abrir a cadeia do host.':
+        'Os n\xfameros v\xeam da confer\xeancia feita quando cada captura foi gravada. A s\xe9rie inteira e as assinaturas s\xe3o conferidas de novo ao abrir a cadeia do host.',
+    'Ultimo problema':
+        '\xdaltimo problema',
+    'Nao conferidas':
+        'N\xe3o conferidas',
+    'Hosts com troca de chave esperando aprovacao':
+        'Hosts com troca de chave esperando aprova\xe7\xe3o',
+    'Troca de chave pendente de aprovacao: %s':
+        'Troca de chave pendente de aprova\xe7\xe3o: %s',
+    'Abrir a cadeia de custodia deste host':
+        'Abrir a cadeia de cust\xf3dia deste host',
 }

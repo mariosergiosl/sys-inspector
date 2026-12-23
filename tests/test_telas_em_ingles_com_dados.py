@@ -140,7 +140,7 @@ def servidor_com_dados(tmp_path):
 
 
 ROTAS = ["/", "/timeline", "/timeline?min=1440", "/calendario", "/queue", "/log", "/cenarios", "/fontes",
-         "/conformidade", "/conformidade/{u}", "/custodia/{u}", "/diff/{u}?a={a}&b={b}",
+         "/conformidade", "/conformidade/{u}", "/custodia", "/custodia/{u}", "/diff/{u}?a={a}&b={b}",
          "/agent/{u}", "/executivo/{u}", "/normas/{u}", "/pacotes/{u}", "/history/{u}"]
 
 
@@ -152,6 +152,17 @@ def test_tela_com_dados_sem_portugues(servidor_com_dados, rota):
     status, corpo = _get_en(servidor_com_dados, caminho)
     assert status == 200, (caminho, status, corpo[:300])
     assert vazamentos(corpo) == [], caminho
+
+
+def test_manager_avisa_da_troca_de_chave(servidor_com_dados, monkeypatch):
+    """[F-511] The row of the host and the menu say that a change of key waits, with the link."""
+    from src.controllers import server_controller as srv
+    _s, antes = _get_en(servidor_com_dados, "/")
+    assert "class='selo-troca'" not in antes and "class='si-trocas'" not in antes
+    monkeypatch.setattr(srv.ServerHTTPHandler, "_trocas_de_chave", lambda self: {UUID})
+    _s, corpo = _get_en(servidor_com_dados, "/")
+    assert corpo.count("class='selo-troca' href='/custodia/%s#troca-de-chave'" % UUID) == 1
+    assert "class='si-trocas'" in corpo and vazamentos(corpo) == []
 
 
 def test_o_banco_de_teste_aparece_nas_telas(servidor_com_dados):

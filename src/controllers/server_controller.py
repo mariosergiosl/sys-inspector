@@ -176,6 +176,7 @@ from src.core import calendario
 from src.controllers import painel_acesso
 from src.controllers import agentes_mtls
 from src.controllers import tela_comparacao
+from src.controllers import tela_custodia
 from src.controllers import troca_de_chave
 from src.core.cenario import (estado_da_rodada, captura_da_rodada,
                               render_faixa, legenda_das_cores,
@@ -442,6 +443,8 @@ _NAVEGACAO = (("&#127968;", "/", "Manager"),
               ("&#9760;", "/cenarios", "Cenarios"),
               # OpenSCAP evaluations of all hosts.
               ("&#9989;", "/conformidade", "Conformidade"),
+              # [F-511] Custody chain of all hosts and the changes of key waiting.
+              ("&#128279;", "/custodia", "Custodia"),
               ("&#129513;", "/capacidades", "Capacidades"),
               ("&#128230;", "/fontes", "Fontes"),
               ("&#128465;", "/retencao", "Retencao"),
@@ -673,12 +676,17 @@ def _resumo_valor_probatorio(chave, vivas, tsa):
             texto += "<br>" + (t("Chave recusada: %s (%s), em %s, por %s")
                                % (_esc(recusa["impressao"]), _esc(_onde_fica(recusa["guarda"])),
                                   _fmt_ts(recusa["recusada_em"]), _esc(recusa["recusada_por"])))
+            # [F-510] Enrolled after the refusal, with --force: both facts stay on the screen.
+            depois = (chave if recusa["impressao"] == chave["impressao"]
+                      else (chave.get("anteriores") or {}).get(recusa["impressao"]))
+            if depois:
+                texto += "; " + t("cadastrada depois pelo administrador, em %s") % _fmt_ts(
+                    depois["registrada_em"])
         if chave.get("registrada_por"):
             texto += "<br>" + t("Aprovada ou cadastrada por: %s") % _esc(chave["registrada_por"])
         if chave.get("pendente_impressao"):
             texto += ("<br><span style='color:#ff4d4d'>%s</span>"
-                      % (t("Troca de chave pendente de aprovacao: %s (main.py "
-                           "--approve-agent-key)") % _esc(chave["pendente_impressao"])))
+                      % (t("Troca de chave pendente de aprovacao: %s") % _esc(chave["pendente_impressao"])))
     else:
         texto = t("Nenhuma chave de assinatura cadastrada para este agente: as "
                   "assinaturas nao sao conferidas.")
@@ -1067,12 +1075,13 @@ def botao_exportar(caminho):
         _esc("?" + urlparse.urlencode(sorted(destino.items()))) if destino else "", _esc(t("Exportar")))
 
 
-def menu_unico(atual=""):
+def menu_unico(atual="", trocas=0):
     """
     [F-313] [UX-033] The top bar of all screens: full width, above
     the header, aligned left and with the same height on every route.
+    PARAMETER trocas: hosts with a change of key waiting, shown beside "Custodia".
     """
-    return _CSS_MENU_UNICO + estilo_comum.barra_superior(_barra_navegacao(atual))
+    return _CSS_MENU_UNICO + estilo_comum.barra_superior(_barra_navegacao(atual, trocas))
 
 
 def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
@@ -1125,17 +1134,23 @@ def controle_de_detalhe(agent_uuid, captura_id, todos):
                _esc(t("Detalhe de todos os processos"))))
 
 
-def _barra_navegacao(atual=""):
+def _barra_navegacao(atual="", trocas=0):
     """Links between the server screens, with the current one marked."""
     saida = ""
     # [F-253] The timeline is a tab of the calendar: the menu marks Calendario.
     atual = "/calendario" if atual == "/timeline" else atual
+    atual = "/custodia" if atual.startswith("/custodia/") else atual
     for icone, destino, rotulo in _NAVEGACAO:
         # /capabilities is the route; the label is what gets translated.
         destino = "/capabilities" if destino == "/capacidades" else destino
         marca = " atual" if destino == atual else ""
-        saida += ("<a class='navlink%s' href='%s'>%s %s</a>"
-                  % (marca, destino, icone, t(rotulo)))
+        numero = ""
+        if destino == "/custodia" and trocas:
+            numero = (" <span class='si-trocas' title='%s' style='background:#ff8c42;color:#111;"
+                      "border-radius:8px;padding:0 6px;font-weight:bold'>%d</span>"
+                      % (_esc(t("Hosts com troca de chave esperando aprovacao")), trocas))
+        saida += ("<a class='navlink%s' href='%s'>%s %s%s</a>"
+                  % (marca, destino, icone, t(rotulo), numero))
     # [F-062] Language switch on every screen that has the menu.
     return saida + seletor_de_idioma()
 
@@ -4055,6 +4070,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._aplica_retencao(controller)
             return
 
+        elif rota == '/custodia':
+            self._serve_custodia_geral(controller)
+
         elif self.path.startswith('/custodia/'):
             alvo_cust = self.path.split('?')[0].split('/')[-1]
             if not id_valido(alvo_cust):
@@ -4380,7 +4398,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # [F-253] (D-070) Where one is: host, day, hour and capture, each a
                 # link, and the field to go to another date and time.
                 back += trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido, referencia)
-                back = (menu_unico("") + aviso_da_acao(self.path) + traduzir_html(back)
+                back = (menu_unico("", len(self._trocas_de_chave())) + aviso_da_acao(self.path) + traduzir_html(back)
                         + js_acoes_post() + JS_AJUDA)
                 if not detalhe_todos:
                     # [F-064] Where the reduced screen fetches the detail that
@@ -4808,7 +4826,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "<a class='btn' href='%s'>&larr; {VOLTAR}</a>"
                 "%s{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
-                   menu_unico(self.path.split("?")[0]),
+                   menu_unico(self.path.split("?")[0], len(self._trocas_de_chave())),
                    _cabecalho_identidade("", nome_tela=titulo),
                    # Screen of a host: the title is already in the header and the host
                    # band replaces it, without repeating.
@@ -5211,6 +5229,24 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self._set_headers()
         self.wfile.write(self._pagina("Historico do agente", corpo).encode("utf-8"))
 
+    def _trocas_de_chave(self):
+        """[F-511] UUIDs with a change of key waiting; the menu never fails because of it."""
+        try:
+            return set(self.server.controller.chaves.pendentes())
+        except Exception as exc:
+            logging.getLogger("ServerCtrl").debug("[KEYS] Trocas pendentes indisponiveis: %s", exc)
+            return set()
+
+    def _serve_custodia_geral(self, controller):
+        """[F-511] Custody of all hosts, the ones that need a decision first."""
+        cache = controller.__dict__.setdefault("problemas_de_custodia", tela_custodia.ProblemasDeCustodia())
+        consulta = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        corpo = tela_custodia.corpo(tela_custodia.resumo_dos_hosts(controller, cache),
+                                    getattr(self, "principal", None), _celulas_do_agente, _fmt_ts,
+                                    (consulta.get("troca") or [""])[0])
+        self._set_headers()
+        self.wfile.write(self._pagina("Custodia", corpo).encode("utf-8"))
+
     def _serve_custodia(self, controller, agent_uuid):
         """
         [C-171] On-demand check of the custody chain of an agent.
@@ -5417,7 +5453,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         pagina = gerar_relatorio_executivo(data, tree, __version__, link_tecnico=link)
         # [F-253] (D-070) The full menu and the breadcrumb also on the executive page,
         # so it is not a dead end: from it one reaches the host, the day and the hour.
-        pagina = no_inicio_do_corpo(pagina, menu_unico("") + trilha_da_captura(
+        pagina = no_inicio_do_corpo(pagina, menu_unico("", len(self._trocas_de_chave())) + trilha_da_captura(
             agent_uuid, _nome_do_host(controller, agent_uuid), escolhido,
             controller.db.get_captured_at(escolhido.get("id"))))
         dados = traduzir_html(pagina).encode("utf-8")
@@ -7138,6 +7174,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         # Tags and filter by environment, criticality and owner (?ambiente=...).
         from src.core.etiquetas import CAMPOS as _CAMPOS_ET, casa, filtro_do_pedido
+        trocas_de_chave = self._trocas_de_chave()
         try:
             etiquetas_todos = db.get_agent_labels() or {}
         except Exception:
@@ -7428,6 +7465,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             sev_max, chave_seen, chave_next,
                             float(a.get('host_uptime') or -1), 1 if is_online else 0,
                             _esc(" ".join(str(x) for x in nomes_busca if x).lower())))
+            if a.get("uuid") in trocas_de_chave:
+                selo_conteiner += (" <a class='selo-troca' href='/custodia/%s#%s' style='color:#ff8c42;"
+                                   "font-size:11px'>&#9888; %s</a>"
+                                   % (uuid, troca_de_chave.ANCORA,
+                                      _esc(t("troca de chave esperando aprovacao"))))
             inativo_attr = "" if is_online else " data-inativo='1'"
             ocultar_html = ("" if is_online else
                             "<a href='#' class='ocultar' role='button' title='Ocultar este "
@@ -7470,7 +7512,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 </td>
             </tr>""")
 
-        cabecalho = menu_unico("/") + _cabecalho_identidade(
+        cabecalho = menu_unico("/", len(trocas_de_chave)) + _cabecalho_identidade(
             # Whole formatting before concatenating: with the "+" in the middle, the "%"
             # applied only to the last literal and the Manager broke (2026-11-24).
             ("<div style='margin-top:6px'><span id='contagem-agentes'>%d "

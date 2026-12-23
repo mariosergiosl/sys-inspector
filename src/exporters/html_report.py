@@ -3430,6 +3430,20 @@ def _rotulo_aba_coleta(problemas, avisos):
     return "(%s)" % ", ".join(partes) if partes else ""
 
 
+def _link_da_cadeia(agent_uuid):
+    """
+    [F-511] Link to the custody chain of the host, shown only when the report is served by
+    the panel: a downloaded file has nowhere to go.
+    """
+    if not agent_uuid:
+        return ""
+    return ("<div><a class='fnd-pivot cadeia-painel' style='display:none' href='/custodia/%s'>%s</a></div>"
+            "<script>(function(){if(/^https?:$/.test(location.protocol)){"
+            "var a=document.querySelectorAll('.cadeia-painel');"
+            "for(var i=0;i<a.length;i++){a[i].style.display='';}}})();</script>"
+            % (_esc(urlquote(str(agent_uuid), safe="")), _esc(t("Abrir a cadeia de custodia deste host"))))
+
+
 def render_coleta_e_custodia(data):
     """
     Each collection and custody requirement (standards.REQUISITOS_DE_COLETA)
@@ -3441,6 +3455,7 @@ def render_coleta_e_custodia(data):
     problemas = sum(1 for l in linhas if l["estado"] == standards.PROBLEMA)
     avisos = sum(1 for l in linhas if l["estado"] == standards.ATENCAO)
     corpo = []
+    cadeia = _link_da_cadeia(data.get("agent_uuid"))
     for l in linhas:
         refs = "".join(
             "<div class='probe-sig' style='font-style:normal'>"
@@ -3451,7 +3466,8 @@ def render_coleta_e_custodia(data):
         corpo.append(
             "<tr><td>%s</td><td class='col-estado'>%s</td>"
             "<td>%s</td><td>%s</td></tr>"
-            % (_esc(l["fato"]), _pilula_coleta(l["estado"]), _esc(l["detalhe"]), refs))
+            % (_esc(l["fato"]) + (cadeia if l["id"] == "integridade" else ""),
+               _pilula_coleta(l["estado"]), _esc(l["detalhe"]), refs))
     fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(traduzir_frase(n["titulo"])),
                                                  _esc(traduzir_frase(n["base"])))
                      for n in standards.NORMAS.values())
