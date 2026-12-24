@@ -359,6 +359,52 @@ _MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U 
 ROTULOS_EM_INGLES = {
     # [F-532] Header and button of the process table.
     'CLEAR': 'LIMPAR',
+    'Credential Changes': 'Trocas de credencial',
+    'Kernel Modules Loaded': 'M\xf3dulos de kernel carregados',
+    'Listening': 'Em escuta',
+    'Accepted Connections': 'Conex\xf5es aceitas',
+    'Memory Access': 'Acesso \xe0 mem\xf3ria de outro processo',
+    'Memfd Created': 'Arquivos s\xf3 em mem\xf3ria (memfd)',
+    'Exec Mem Grants (mprotect)': 'Mem\xf3ria tornada execut\xe1vel (mprotect)',
+    'BPF Calls': 'Chamadas bpf()',
+    'Files Deleted': 'Arquivos apagados',
+    'Files Renamed': 'Arquivos renomeados',
+    'File Times Changed (utimensat)': 'Datas de arquivo alteradas (utimensat)',
+    'Files Truncated': 'Arquivos zerados ou cortados',
+    'Special Files Created (mknod)': 'Arquivos especiais criados (mknod)',
+    'Executed by Descriptor (execveat)': 'Executado por descritor (execveat)',
+    'Setuid/Setgid Bit Set (chmod)': 'Bit setuid ou setgid ligado (chmod)',
+    'Namespace Changes': 'Trocas de namespace',
+    'Kexec Calls': 'Chamadas kexec',
+    'DNS Queries': 'Consultas DNS',
+    'Mount Operations': 'Montagens',
+    'Pivot Root': 'Troca de raiz (pivot_root)',
+    'Probe Signals': 'Sinais das sondas',
+    'Modified (mtime)': 'Modificado (mtime)',
+    'Changed (ctime)': 'Alterado (ctime)',
+    'Accessed (atime)': 'Acessado (atime)',
+    'Standard Process': 'Processo comum',
+    'Security Inspector (EDR/AV)': 'Inspetor de seguran\xe7a (EDR/AV)',
+    'Running': 'Em execu\xe7\xe3o',
+    'BLOCKED PACKETS SUMMARY': 'PACOTES BLOQUEADOS',
+    'Drops': 'Descartes',
+    'Kernel Limits (v1/v2)': 'Limites do kernel (v1/v2)',
+    'Restart the agent (queued)': 'Reiniciar o agente (entra na fila)',
+    'Standard: Normal application.\nInspector: Security tool monitoring other processes via Fanotify.':
+        'Comum: aplica\xe7\xe3o normal.\nInspetor: ferramenta de seguran\xe7a que acompanha outros processos pelo fanotify.',
+    'Active SSH Connection': 'Sess\xe3o SSH ativa',
+    'Running via Sudo': 'Executado via sudo',
+    'Crypto Mining Signature': 'Assinatura de minera\xe7\xe3o de criptomoeda',
+    'Unsafe Path (/tmp, /dev/shm)': 'Caminho inseguro (/tmp, /dev/shm)',
+    'Security Inspectors - EDR/AV': 'Inspetores de seguran\xe7a (EDR/AV)',
+    'Process Frozen by EDR/AV (Wchan Wait)': 'Processo parado \xe0 espera do EDR/AV (wchan)',
+    'Accessing GPU Resources': 'Uso da GPU',
+    'Containerized Process': 'Processo em cont\xeainer',
+    'Zombie Process': 'Processo zumbi',
+    'Immutable File Attribute': 'Arquivo com atributo imut\xe1vel',
+    'restarting': 'reiniciando',
+    'Important': 'Importante',
+    'Moderate': 'Moderada',
     # Answer of an agent older than the request.
     'unknown command': 'comando desconhecido por este agente',
     # [F-532] Labels of the report written in English in the source.
@@ -447,6 +493,17 @@ ROTULOS_EM_INGLES = {
 # they are. With %s/%d they are templates; the values go in as they came, except the
 # reasons of MOTIVOS_EM_INGLES, which are fixed labels of the agent and not host data.
 FRASES_EM_INGLES = {
+    # [F-532] Values of the detail of a process, of the compliance history and of the custody.
+    'Exited (code %d)': 'Encerrado (c\xf3digo %d)',
+    'Total: %sms | Avg: %sms | Ops: %d': 'Total: %sms | M\xe9dia: %sms | Opera\xe7\xf5es: %d',
+    'Sudo:Yes / SSH:Yes': 'Sudo: sim / SSH: sim',
+    'Sudo:Yes / SSH:No': 'Sudo: sim / SSH: n\xe3o',
+    'Sudo:No / SSH:Yes': 'Sudo: n\xe3o / SSH: sim',
+    'Sudo:No / SSH:No': 'Sudo: n\xe3o / SSH: n\xe3o',
+    '%d pass': '%d aprovadas',
+    '%d fail': '%d violadas',
+    'record %d: agent key changed without a creation event':
+        'registro %d: chave do agente trocada sem evento de cria\xe7\xe3o',
     'Filter processes (PID, User, Disk, Alert)...':
         'Filtrar processos (PID, usu\xe1rio, disco, alerta)...',
     'record %d does not link to the previous capture (expected previous_digest %s, found %s)':
@@ -7237,6 +7294,22 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    'novos %d': 'new %d',
+    'Nome principal': 'Main name',
+    'Marcas': 'Marks',
+    '%s (plano %d)': '%s (plan %d)',
+    'revogado': 'revoked',
+    'vencido': 'expired',
+    'encerrado': 'finished',
+    'Comportamento ao longo do tempo': 'Behavior over time',
+    'Risco (maior observado)': 'Risk (highest seen)',
+    '%s vizinho(s)': '%s neighbor(s)',
+    'Objeto': 'Object',
+    'modo': 'mode',
+    'varredura': 'scan',
+    'varredura_completa': 'complete scan',
+    'total_com_bit': 'total with the bit',
+    'uid_efetivo': 'effective uid',
     "arquivo": "file",
     "captura #%s": "capture #%s",
     "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":

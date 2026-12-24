@@ -365,3 +365,24 @@ def test_module_loaded_at_boot_has_no_negative_distance(monkeypatch):
     monkeypatch.setattr(rootkit, "modulos_em_sysfs", lambda raiz="": {"x": {"loaded_at": 1000}})
     monkeypatch.setattr(rootkit, "_boot_time", lambda raiz="": 1001)
     assert rootkit._quando_carregou("x").endswith(", +0s)")
+
+
+def test_labels_of_the_probes_and_of_the_icons_in_portuguese():
+    """The detail of a process and the legend of the icons came in English on the Portuguese report."""
+    from src.core.badges import TAG_MAP
+    from src.exporters.html_report import _PROBE_SIGNAL_ROWS
+    rotulos = [linha[1] for linha in _PROBE_SIGNAL_ROWS] + [icone[2] for icone in TAG_MAP.values()]
+    # io_uring and userfaultfd are names of the kernel.
+    soltos = [r for r in rotulos if r not in i18n.ROTULOS_EM_INGLES and r not in i18n.INGLES
+              and i18n.sem_acento(r) not in i18n.INGLES and r != "io_uring / userfaultfd"]
+    assert soltos == []
+
+
+def test_values_that_were_equal_in_the_two_languages():
+    """Found by comparing each page in the two languages: these texts did not change."""
+    for portugues, ingles in (("novos 1125", "new 1125"), ("admin (plano 5)", "admin (plan 5)"),
+                              ("encerrado", "finished"), ("3 vizinho(s)", "3 neighbor(s)"), ("Marcas", "Marks")):
+        assert i18n.traduzir_html("<b>%s</b>" % portugues, i18n.EN) == "<b>%s</b>" % ingles
+    for ingles, portugues in (("Exited (code 0)", "Encerrado (c\u00f3digo 0)"), ("12 pass", "12 aprovadas"),
+                              ("Sudo:No / SSH:Yes", "Sudo: n\u00e3o / SSH: sim")):
+        assert i18n.traduzir_html("<b>%s</b>" % ingles, i18n.PT) == "<b>%s</b>" % portugues
