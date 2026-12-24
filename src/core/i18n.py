@@ -7237,6 +7237,12 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    'zerado': 'emptied',
+    'cortado para %d bytes': 'truncated to %d bytes',
+    'arquivo vigiado apareceu': 'watched file appeared',
+    'arquivo vigiado sumiu': 'watched file is gone',
+    'arquivo vigiado alterado': 'watched file changed',
+    'gatilho dos vitais': 'vitals trigger',
     'API REST': 'REST API',
     '%d de %d pacote(s)':
         '%d of %d package(s)',
@@ -7575,9 +7581,7 @@ PORTUGUES = {
         'carregada de diret\xf3rio n\xe3o confi\xe1vel (mesmo badge, dois caminhos de detec\xe7\xe3o: linha de '
         'comando e mapas de mem\xf3ria).',
     "Custodia: o que foi preservado do artefato para a pericia. A aquisicao e DIRIGIDA (D-%d): hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA e trabalho de analise aprofundada, fora do host.":
-        'Cust\xf3dia: o que foi preservado do artefato para a per\xedcia. A aquisi\xe7\xe3o e DIRIGIDA (D-%d): '
-        'hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA '
-        '\xe9 trabalho de an\xe1lise aprofundada, fora do host.',
+        'Cust\xf3dia: o que foi preservado do artefato para a per\xedcia. A aquisi\xe7\xe3o \xe9 DIRIGIDA (D-%d): hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA \xe9 trabalho de an\xe1lise aprofundada, fora do host.',
     "Custodia":
         "Cust\u00f3dia",
     "O achado nao aponta processo.":
@@ -7696,11 +7700,7 @@ PORTUGUES = {
         'Chamada a bpf() por um processo que n\xe3o \xe9 o pr\xf3prio coletor. \xc9 a mesma capacidade usada '
         'por rootkits modernos de eBPF; raro em processo comum.',
     "Nome do servidor declarado em claro pelo proprio ClientHello, no socket da conexao. Alcanca o que o DNS nao alcanca: destino resolvido por cache, endereco fixo sem consulta, ou resolucao por DoH. Puro registro, como o DNS: o valor esta em cruzar o nome com listas de ameaca e em amarrar o nome ao fluxo que de fato aconteceu, e nao a uma consulta feita ao lado dele.":
-        'Nome do servidor declarado em claro pelo pr\xf3prio ClientHello, no socket da conex\xe3o. Alcanca o '
-        'que o DNS n\xe3o alcanca: destino resolvido por cache, endere\xe7o fixo sem consulta, ou '
-        'resolu\xe7\xe3o por DoH. Puro registro, como o DNS: o valor est\xe1 em cruzar o nome com listas de '
-        'amea\xe7a e em amarrar o nome ao fluxo que de fato aconteceu, e n\xe3o a uma consulta feita ao lado '
-        'dele.',
+        'Nome do servidor declarado em claro pelo pr\xf3prio ClientHello, no socket da conex\xe3o. Alcan\xe7a o que o DNS n\xe3o alcan\xe7a: destino resolvido por cache, endere\xe7o fixo sem consulta, ou resolu\xe7\xe3o por DoH. Puro registro, como o DNS: o valor est\xe1 em cruzar o nome com listas de amea\xe7a e em amarrar o nome ao fluxo que de fato aconteceu, e n\xe3o a uma consulta feita ao lado dele.',
     "Apagar, mover ou editar o arquivo destroi o inode e as datas (mtime, ctime), que sustentam a linha do tempo. Copiar com hash e metadados antes.":
         "Apagar, mover ou editar o arquivo destr\u00f3i o inode e as datas (mtime, ctime), que sustentam a linha do tempo. Copiar com hash e metadados antes.",
     "Fila de ingestao por estado.":
@@ -7915,9 +7915,7 @@ PORTUGUES = {
     "Conferir a cadeia de custodia das capturas deste agente":
         "Conferir a cadeia de cust\u00f3dia das capturas deste agente",
     "O numero ao lado do rotulo e um campo de bits: cada bit e um sinal observado, e o valor em si nao mede gravidade. O nivel exibido e o maior entre os sinais presentes, elevado um degrau quando dois ou mais sinais de peso coincidem no mesmo processo.":
-        'O n\xfamero ao lado do r\xf3tulo e um campo de bits: cada bit \xe9 um sinal observado, e o valor em '
-        'si n\xe3o mede gravidade. O n\xedvel exibido e o maior entre os sinais presentes, elevado um degrau '
-        'quando dois ou mais sinais de peso coincidem no mesmo processo.',
+        'O n\xfamero ao lado do r\xf3tulo \xe9 um campo de bits: cada bit \xe9 um sinal observado, e o valor em si n\xe3o mede gravidade. O n\xedvel exibido e o maior entre os sinais presentes, elevado um degrau quando dois ou mais sinais de peso coincidem no mesmo processo.',
     "As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Reaparecer sempre indica persistencia ativa: o artefato volta depois de morto. Aparecer uma vez so sugere acao pontual. Sao incidentes diferentes.":
         'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca \xe9 '
         'uma captura em que o comando estava presente. Reaparecer sempre indica persist\xeancia ativa: o '
@@ -9767,8 +9765,6 @@ PORTUGUES = {
         'Onde voc\xea est\xe1',
     'abrir a captura mais proxima':
         'abrir a captura mais pr\xf3xima',
-    'ate':
-        'at\xe9',
     'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calendario ou compare por data e hora no quadro abaixo.':
         'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calend\xe1rio ou compare por data e hora no quadro abaixo.',
     'comparar com antes do cenario':
@@ -10631,6 +10627,15 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    'Processo de dentro de um conteiner que alcanca o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de modulo de kernel.':
+        'Processo de dentro de um cont\xeainer que alcan\xe7a o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de m\xf3dulo de kernel.',
+    'Comentario/identidade de cada chave, para reconhecer o dono.':
+        'Coment\xe1rio/identidade de cada chave, para reconhecer o dono.',
+    'Um mecanismo de agendamento relanca o payload sozinho, o que transforma uma execucao pontual em algo que volta.':
+        'Um mecanismo de agendamento relan\xe7a o payload sozinho, o que transforma uma execu\xe7\xe3o pontual em algo que volta.',
+    'Uma entrada de cron relanca o payload do atacante em horario marcado, restaurando o acesso mesmo depois de o processo ser morto.':
+        'Uma entrada de cron relan\xe7a o payload do atacante em hor\xe1rio marcado, restaurando o acesso mesmo depois de o processo ser morto.',
+    'ate': 'at\xe9',
     'integra nos registros existentes, com captura(s) sem registro de custodia':
         '\xedntegra nos registros existentes, com captura(s) sem registro de cust\xf3dia',
     'integra': '\xedntegra',

@@ -224,7 +224,7 @@ def test_state_with_a_comma_does_not_leave_the_series_line_in_portuguese():
 def test_portuguese_texts_carry_their_accents():
     """A word written without accent here and with accent in another text of the catalogue is a slip."""
     certas = re.compile(r"\b(catalogo|concluida|conteiner|encerra-lo|indisponivel|inocenta-lo|tipico|trafego|"
-                        r"remocao|inspecao|de pe)\b|(?:^|, )integra\b|captura e feita|\bn\u00e3o e (?:aceito|declara)", re.I)
+                        r"remocao|inspecao|de pe|alcanca|relanca|comentario)\b|(?:^|, )integra\b|captura e feita|\bn\u00e3o e (?:aceito|declara)", re.I)
     assert [v for v in (i18n.t(k, i18n.PT) for k in i18n.INGLES) if certas.search(v)] == []
 
 
@@ -291,3 +291,31 @@ def test_labels_of_the_report_written_in_english_are_in_the_catalogue():
             if texto not in iguais and i18n._no_catalogo(texto, i18n.EN) is None:
                 fora.add(texto)
     assert sorted(fora) == []
+
+
+def test_subject_of_the_events_follows_the_language():
+    """The subject written by the tool is translated; what is data of the host stays as it came."""
+    from src.core.textos_do_agente import assunto_do_evento
+    casos = [("kernel.observed", "arquivo zerado ou cortado: python3 /tmp/x (zerado)",
+              "file emptied or truncated: python3 /tmp/x (emptied)"),
+             ("kernel.observed", "arquivo apagado ou renomeado: rm arquivo dos dados", "file deleted or renamed: rm arquivo dos dados"),
+             ("finding.raised", "Modulo de kernel carregado fora do boot: bridge", "Kernel module loaded outside boot: bridge"),
+             ("host.signal", "arquivo vigiado sumiu: /etc/passwd", "watched file is gone: /etc/passwd"),
+             ("host.signal", "gatilho dos vitais: /var com 96% ocupado (limiar 95%)", "vitals trigger: /var 96% full (threshold 95%)"),
+             ("process.start", "captura 10", "captura 10"), ("log.journald", "cron: arquivo sumiu", "cron: arquivo sumiu")]
+    for tipo, assunto, esperado in casos:
+        assert assunto_do_evento({"type": tipo, "subject": assunto}, i18n.EN) == esperado
+    encerrado = {"type": "inferred.series", "subject": "captura 10", "detail": {"pid": 7}}
+    assert assunto_do_evento(encerrado, i18n.EN) == "captura 10"
+    assert assunto_do_evento({"type": casos[2][0], "subject": casos[2][1]}, i18n.PT).startswith("M\u00f3dulo de kernel")
+
+
+def test_priority_of_the_packages_and_of_the_standards_in_the_language():
+    """The internal key of the priority (planejar) and the missing signature came raw on the screen."""
+    from src.exporters import pagina_pacotes, visao_tres_camadas
+    linha = {"nome": "a", "versao": "1", "arch": "x", "fornecedor": "f", "chave": "", "licenca": "", "pids": [],
+             "n_proc": 0, "escuta": [], "cves": [("CVE-2026-1", "planejar", None)]}
+    tela = i18n.traduzir_html(pagina_pacotes._linha_html(linha, "/agent/u"), i18n.EN)
+    assert "sem assinatura" not in tela and ">planejar<" not in tela
+    assert '_pilula(l.get("prioridade")' not in open(
+        visao_tres_camadas.__file__.replace(".pyc", ".py"), encoding="utf-8").read()

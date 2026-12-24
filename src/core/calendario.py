@@ -810,14 +810,14 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
                         "<div class='cal-detalhe'>Baixo de %d a %d</div>"
                         % (min(baixos), max(baixos)))
             saida += ("<tr class='item cal-grupo'><td>%s a %s</td><td>varios</td>"
-                      "<td>ate %s</td><td>%s</td><td style='width:220px'>%s</td>"
+                      "<td>%s</td><td>%s</td><td style='width:220px'>%s</td>"
                       "<td>%s<b>%d capturas iguais</b>%s</td>"
                       "<td style='white-space:nowrap'>"
                       "<a class='cal-btn' href='%s'>primeira</a>"
                       "<a class='cal-btn' href='%s'>ultima</a></td></tr>"
                       % (_fmt_hora(primeira["captured_at"]),
                          _fmt_hora(ultima["captured_at"]),
-                         fmt_atraso(max(atrasos)) if atrasos else "nao medido",
+                         "&le; %s" % fmt_atraso(max(atrasos)) if atrasos else "nao medido",
                          selo(primeira["capture_type"]),
                          _faixa(pior, contexto="no maximo do grupo"),
                          _marcas_captura(primeira), len(grupo), variacao,

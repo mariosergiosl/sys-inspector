@@ -13,7 +13,7 @@
 # ==============================================================================
 
 from src.core.i18n import t, traduzir_frase
-from src.exporters.html_report import _COR_PRIORIDADE, _esc, _pilula
+from src.exporters.html_report import _esc, _pilula_prioridade
 from src.core.entrada_do_agente import inteiro_tolerante
 
 ORDEM_PRIORIDADE = ("imediata", "alta", "planejar", "conferir")
@@ -125,7 +125,7 @@ def _linha_html(l, link_tecnico):
     def _uma(c, p, n):
         return ("<a href='%s#cve=%s' target='_blank' rel='noopener'>%s</a> %s %s<br>"
                 % (_esc(link_tecnico), _esc(c), _esc(c),
-                   _pilula(p or "?", _COR_PRIORIDADE.get(p, "#a0a0a0")),
+                   _pilula_prioridade(p or "?"),
                    ("<span class='pk-sub'>CVSS %.1f</span>" % n) if n is not None
                    else "<span class='pk-sub'>sem CVSS</span>"))
     cves = "".join(_uma(*c) for c in l["cves"][:MAX_CVES_ABERTAS])
@@ -137,7 +137,7 @@ def _linha_html(l, link_tecnico):
                                  "".join(_uma(*c) for c in resto)))
     return ("<tr data-uso='%d' data-cve='%d' data-sem='%d' data-chave='%s' data-busca='%s'>"
             "<td><b>%s</b></td><td>%s</td><td class='pk-nq'>%s</td><td class='pk-forn'>%s</td>"
-            "<td class='pk-nq'><code>%s</code></td>"
+            "<td class='pk-nq'>%s</td>"
             "<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
             % (1 if l["n_proc"] else 0, 1 if l["cves"] else 0, 0 if l["chave"] else 1,
                _esc(l["chave"]),
@@ -145,7 +145,7 @@ def _linha_html(l, link_tecnico):
                                       " ".join(c[0] for c in l["cves"]))).lower()),
                _esc(l["nome"]), _esc(l["versao"]), _esc(l["arch"]),
                _esc(l["fornecedor"] or "nao informado"),
-               _esc(l["chave"] or "sem assinatura"), pids or "<span class='pk-sub'>nao</span>",
+               ("<code>%s</code>" % _esc(l["chave"])) if l["chave"] else "<span class='pk-sub'>sem assinatura</span>", pids or "<span class='pk-sub'>nao</span>",
                _esc(", ".join(l["escuta"])) or "<span class='pk-sub'>nao</span>",
                cves or "<span class='pk-sub'>nenhuma</span>",
                _esc(l["licenca"] or "nao informada")))
@@ -175,7 +175,7 @@ _CSS = (
     "overflow-wrap:break-word;word-break:normal}"
     "td.pk-nq{white-space:nowrap}td.pk-forn{font-size:11px;color:#bbb;max-width:220px}"
     # Identifier, action and CVSS of a vulnerability on the same line.
-    "th[data-col='7']{min-width:215px}"
+    "th[data-col='7']{min-width:245px}"
     "td code{color:#ce9178;font-size:11px}.pk-sub{color:#9a9a9a;font-size:11px}"
     ".pilula{color:#1e1e1e;border-radius:9px;padding:0 7px;font-size:10px;font-weight:bold;"
     "white-space:nowrap}"

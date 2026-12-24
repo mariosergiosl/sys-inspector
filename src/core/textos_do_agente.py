@@ -14,7 +14,7 @@
 
 import re
 
-from src.core.i18n import EN, t, traduzir_frase
+from src.core.i18n import EN, INGLES, t, traduzir_frase
 
 SUFIXO_MOLDE = "_molde"
 SUFIXO_PARTES = "_partes"
@@ -106,3 +106,28 @@ def achados_no_idioma(achados, idioma=None):
     if not isinstance(achados, list):
         return achados
     return [achado_no_idioma(a, idioma) for a in achados]
+
+
+# [F-532] Types of timeline event whose subject is written by the tool. In the others (processes,
+# connections, journal, audit) the subject is data of the host and stays as it came.
+_ASSUNTO_DA_FERRAMENTA = ("kernel.observed", "finding.raised", "persistence.created", "capture.taken",
+                          "host.signal", "inferred.series")
+_FIM_DO_ASSUNTO = re.compile(r"^(.*) \((zerado|cortado para \d+ bytes)\)$", re.S)
+GATILHO_DOS_VITAIS = "gatilho dos vitais"
+
+
+def assunto_do_evento(evento, idioma=None):
+    """Subject of a timeline event in the language; a command, a path and a name stay as they came."""
+    assunto = str(evento.get("subject") or "")
+    if evento.get("type") not in _ASSUNTO_DA_FERRAMENTA or (
+            evento.get("type") == "inferred.series" and (evento.get("detail") or {}).get("pid") is not None):
+        return assunto
+    inicio, separador, resto = assunto.partition(": ")
+    if not separador or inicio not in INGLES:
+        return traduzir_frase(assunto, idioma)
+    if inicio == GATILHO_DOS_VITAIS:
+        return t(inicio, idioma) + separador + traduzir_frase(resto, idioma)
+    fim = _FIM_DO_ASSUNTO.match(resto)
+    if fim:
+        resto = "%s (%s)" % (fim.group(1), traduzir_frase(fim.group(2), idioma))
+    return t(inicio, idioma) + separador + resto

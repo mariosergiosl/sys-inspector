@@ -22,8 +22,8 @@ from src.core.attack import describe
 from src.core.i18n import t, traduzir_frase
 from src.core.findings import SEVERITY_ORDER
 from src.exporters.html_report import (SEVERITY_COLORS, _COR_ESTADO_COLETA,
-                                       _COR_PRIORIDADE, _esc, _pids_do_achado,
-                                       _pilula)
+                                       _esc, _pids_do_achado, _pilula,
+                                       _pilula_prioridade)
 
 # Vulnerabilities shown per layer; the rest stays in the report tab.
 MAX_VULNERABILIDADES = 40
@@ -120,8 +120,7 @@ def _camada_fato(findings, vulns):
             pacotes = ", ".join(p.get("nome") or "?" for p in (l.get("pacotes") or []))
             partes.append(_item(_chaves(pids=pids, cve=l.get("cve")),
                                 "%s %s<div class='tc-sub'>%s%s%s</div>"
-                                % (_pilula(l.get("prioridade"),
-                                           _COR_PRIORIDADE.get(l.get("prioridade"), "#a0a0a0")),
+                                % (_pilula_prioridade(l.get("prioridade")),
                                    _esc(l.get("cve") or ""), _esc(pacotes),
                                    (" | CWE " + _esc(", ".join(cwes))) if cwes else
                                    " | " + _esc(t("CWE nao informado")),

@@ -169,6 +169,7 @@ from src.core.provisionamento import PATH_PUBKEY, PATH_AGENT_KEY
 from src.core.snapshot_diff import diff_snapshots, build_timeline
 from src.exporters.html_report import _esc
 # [F-062] Interface language per request (see src/core/i18n.py).
+from src.core.textos_do_agente import assunto_do_evento
 from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
                            seletor_de_idioma, traduzir_html,
                            traduzir_texto, traduzir_frase, lang_html)
@@ -6609,7 +6610,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='width:60px;text-align:right'>%s %s</td></tr>"
                        % (momento, delta, cor, _esc(nome_tipo), icone,
                           _esc(nomes.get(ev["agent_uuid"], ev["agent_uuid"][:8])),
-                          _esc((ev.get("subject") or "")[:150]), contexto,
+                          _esc(assunto_do_evento(ev)[:150]), contexto,
                           attck, risco, pivo, desvio))
             if destino_linha:
                 linhas = linhas.replace(

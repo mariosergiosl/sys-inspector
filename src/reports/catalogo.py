@@ -859,7 +859,7 @@ def persistencia_e_privilegio(fontes, filtros, agora=None):
         rel.acrescentar_resumo(cat.capitalize(), contagem.get(cat, 0))
     rel.secao("Eventos", ["Instante", "Host", "Categoria", "Severidade", "Evento", "Tecnica",
                           "Captura"], linhas, pilulas=("Severidade",), numericas=("Captura",),
-              traduzidas=("Categoria",))
+              traduzidas=("Categoria", "Evento"))
     rel.avisar("O detalhe de cada achado (evidencia, alvo completo) fica na captura cifrada; "
                "abra pela coluna Captura na pagina do host.")
     return rel
