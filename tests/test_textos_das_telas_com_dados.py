@@ -12,6 +12,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import datetime
 import html
 import re
 from contextlib import closing
@@ -24,7 +25,7 @@ from src.core.events import EventStore
 
 DADOS = {"cis", "sshd", "root", "aide", "Titulo da regra sshd_x", "sshd_x", "aide_y", "root_z", "ssg.xml", "oscap"}
 SO_EM_PORTUGUES = re.compile(
-    r"\b(nao|achados?|eventos?|hora|dia|rodadas?|regras?|ultima|perfil|conteudo|violadas?|aprovadas?|"
+    r"\b(nao|critico|alto|medio|baixo|achados?|eventos?|hora|dia|rodadas?|regras?|ultima|perfil|conteudo|violadas?|aprovadas?|"
     r"captura|chave|sem|desde|para|todos|todas|nenhuma?|cenario|deteccao|coletor|presente|arquivo)\b", re.I)
 
 
@@ -59,14 +60,34 @@ def _horas():
     return calendario.render_horas_achados(eventos, lambda h: "/timeline", 3)
 
 
-@pytest.mark.parametrize("tela", [_conformidade, _horas])
+def _dia_de_capturas():
+    """Hours and list of a day whose captures carry every mark: changed, off the pattern, gap and scenario."""
+    base = datetime.datetime(2026, 10, 9, 10, 0, 0).timestamp()
+    achados = [{"Low": 1}] * 5 + [{"Critical": 1, "High": 2, "Medium": 3, "Low": 4}, {"Low": 1}]
+    linhas = [{"id": n, "agent_uuid": "g", "captured_at": base + 60 * n + (7200 if n == 6 else 0),
+               "collected_at": base + 60 * n + 8000, "capture_type": "chaos" if n == 5 else "full",
+               "findings_summary": f} for n, f in enumerate(achados)]
+    preparadas = calendario.preparar(linhas)
+    assert any(c["mudou"] and c["fora_do_padrao"] for c in preparadas) and any(c["lacuna_antes"] for c in preparadas)
+    return (calendario.render_horas(preparadas, lambda h: "/h", 10)
+            + calendario.render_lista_do_dia(datetime.date(2026, 10, 9), preparadas, lambda x: "",
+                                             lambda u, i: "/r/%d" % i, hora=None, link_hora=lambda h: "/h"))
+
+
+@pytest.mark.parametrize("tela", [_conformidade, _horas, _dia_de_capturas])
 def test_screen_with_data_is_whole_in_each_language(tela):
-    pagina = tela()
-    ingles = [x for x in _nos(i18n.traduzir_html(pagina, i18n.EN))
+    paginas = {}
+    try:
+        for idioma in (i18n.EN, i18n.PT):
+            i18n.definir(idioma)        # part of the text is chosen while the page is written
+            paginas[idioma] = _nos(i18n.traduzir_html(tela(), idioma))
+    finally:
+        i18n.definir(i18n.PT)
+    ingles = [x for x in paginas[i18n.EN]
               if x not in DADOS and SO_EM_PORTUGUES.search(x)]
     assert ingles == []
-    portugues = _nos(i18n.traduzir_html(pagina, i18n.PT))
-    sem = re.compile(r"\b(nao|ultima|conteudo|dominios?|execucao|correcao|titulo|critico|medio|so|ha)\b(?!-scap)", re.I)
+    portugues = paginas[i18n.PT]
+    sem = re.compile(r"\b(nao|ultima|conteudo|dominios?|execucao|correcao|titulo|critico|medio|maximo|padrao|cenario|so|ha)\b(?!-scap)", re.I)
     assert [x for x in portugues if x not in DADOS and sem.search(x)] == []
 
 
@@ -143,7 +164,6 @@ def test_count_of_events_comes_from_the_summary_and_is_the_same(tmp_path):
 # [F-532] Weight of the whole day, sentences with a state or an instant inside
 # ------------------------------------------------------------------------------
 def _dia_com(quantas):
-    import datetime
     base = datetime.datetime(2026, 10, 9, 17, 0, 0).timestamp()
     linhas = [{"id": n, "agent_uuid": "g", "captured_at": base + 36 * n, "collected_at": base + 36 * n + 1,
                "capture_type": "full", "findings_summary": {"Low": 1}} for n in range(quantas)]

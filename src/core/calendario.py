@@ -668,8 +668,8 @@ def render_horas(do_dia, link_hora, hora_sel=None):
     saida = ("<div class='cal-titulo' style='margin-top:10px'><b>Horas do "
              "dia</b> %s</div><div class='cal-horas'>"
              % bolha("Horas do dia", "Cada coluna e uma hora: quantas capturas "
-                     "houve, a faixa da pior delas e as marcas (&Delta; mudaram, "
-                     "&ne; fora do padrao, cen cenario de teste). Clique numa "
+                     "houve, a faixa da pior delas e as marcas (<b>&Delta;</b> mudaram, "
+                     "<b>&ne;</b> fora do padrao, cen cenario de teste). Clique numa "
                      "hora para listar so ela.<br><br>" + AJUDA_FAIXA))
     for h in range(24):
         caps = por_hora.get(h)
@@ -874,7 +874,7 @@ def _diferenca(antes, depois):
     for sv in RELEVANTES:
         a, d = (antes or {}).get(sv, 0), depois.get(sv, 0)
         if a != d:
-            partes.append("%s %d&rarr;%d" % (NOME[sv], a, d))
+            partes.append("%s %d&rarr;%d" % (t(NOME[sv]), a, d))
     return ", ".join(partes)
 
 

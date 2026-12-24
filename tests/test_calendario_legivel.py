@@ -18,7 +18,7 @@ import datetime
 import io
 import os
 
-from src.core import calendario
+from src.core import calendario, i18n
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = datetime.datetime(2026, 10, 9, 17, 16, 3).timestamp()
@@ -70,7 +70,7 @@ def test_o_grupo_mostra_a_variacao_do_baixo():
 def test_marcas_dizem_o_que_mudou_e_qual_e_o_padrao():
     html = calendario.render_lista_do_dia(DIA, _dia_09(), lambda t: t,
                                           lambda u, i: "/r")
-    assert "Critico 2&rarr;3" in html and "Alto 2&rarr;4" in html
+    assert "Critico 2&rarr;3" in i18n.sem_acento(html) and "Alto 2&rarr;4" in html
     # [F-275] The text says how many captures formed the pattern, and no longer "in the previous 24h": the window now
     # has a
     # cap on captures.

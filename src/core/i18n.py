@@ -7168,6 +7168,38 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    'Cada coluna e uma hora: quantas capturas houve, a faixa da pior delas e as marcas (':
+        'Each column is one hour: how many captures there were, the bar of the worst of them and the marks (',
+    'mudaram,':
+        'changed,',
+    'fora do padrao, cen cenario de teste). Clique numa hora para listar so ela.':
+        'off the pattern, cen test scenario). Click an hour to list only it.',
+    'Critico': 'Critical',
+    'Alto': 'High',
+    'Medio': 'Medium',
+    'Baixo': 'Low',
+    'Critico: %d achado(s) no maximo do grupo':
+        'Critical: %d finding(s) in the maximum of the group',
+    'Alto: %d achado(s) no maximo do grupo':
+        'High: %d finding(s) in the maximum of the group',
+    'Medio: %d achado(s) no maximo do grupo':
+        'Medium: %d finding(s) in the maximum of the group',
+    'Baixo: %d achado(s) no maximo do grupo':
+        'Low: %d finding(s) in the maximum of the group',
+    'Critico: %d achado(s) na pior captura desta hora':
+        'Critical: %d finding(s) in the worst capture of this hour',
+    'Alto: %d achado(s) na pior captura desta hora':
+        'High: %d finding(s) in the worst capture of this hour',
+    'Medio: %d achado(s) na pior captura desta hora':
+        'Medium: %d finding(s) in the worst capture of this hour',
+    'Baixo: %d achado(s) na pior captura desta hora':
+        'Low: %d finding(s) in the worst capture of this hour',
+    '%d captura(s) com achados Medio ou acima diferentes da anterior':
+        '%d capture(s) with findings Medium or above different from the previous one',
+    '%d captura(s) fora do padrao do host':
+        '%d capture(s) off the pattern of the host',
+    '%d captura(s) de cenario de teste':
+        '%d capture(s) of a test scenario',
     "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador.":
         "the capture was signed with a key other than the one enrolled for the agent; the change needs the approval of the administrator.",
     "CWE nao informado":
@@ -10552,6 +10584,30 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    'Cada coluna e uma hora: quantas capturas houve, a faixa da pior delas e as marcas (':
+        'Cada coluna \xe9 uma hora: quantas capturas houve, a faixa da pior delas e as marcas (',
+    'fora do padrao, cen cenario de teste). Clique numa hora para listar so ela.':
+        'fora do padr\xe3o, cen cen\xe1rio de teste). Clique numa hora para listar s\xf3 ela.',
+    'Critico': 'Cr\xedtico',
+    'Medio': 'M\xe9dio',
+    'Critico: %d achado(s) no maximo do grupo':
+        'Cr\xedtico: %d achado(s) no m\xe1ximo do grupo',
+    'Alto: %d achado(s) no maximo do grupo':
+        'Alto: %d achado(s) no m\xe1ximo do grupo',
+    'Medio: %d achado(s) no maximo do grupo':
+        'M\xe9dio: %d achado(s) no m\xe1ximo do grupo',
+    'Baixo: %d achado(s) no maximo do grupo':
+        'Baixo: %d achado(s) no m\xe1ximo do grupo',
+    'Critico: %d achado(s) na pior captura desta hora':
+        'Cr\xedtico: %d achado(s) na pior captura desta hora',
+    'Medio: %d achado(s) na pior captura desta hora':
+        'M\xe9dio: %d achado(s) na pior captura desta hora',
+    '%d captura(s) com achados Medio ou acima diferentes da anterior':
+        '%d captura(s) com achados M\xe9dio ou acima diferentes da anterior',
+    '%d captura(s) fora do padrao do host':
+        '%d captura(s) fora do padr\xe3o do host',
+    '%d captura(s) de cenario de teste':
+        '%d captura(s) de cen\xe1rio de teste',
     "%s, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de custodia.":
         "%s, %d registro(s) de cust\u00f3dia, %d captura(s) s\u00f3 com l\u00e1pide (conte\u00fado removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de cust\u00f3dia.",
     "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador.":
