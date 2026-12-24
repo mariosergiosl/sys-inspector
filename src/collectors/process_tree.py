@@ -254,6 +254,12 @@ def _eh_sudo(cmd):
 # "conmon2026ed"). "/docker/<64 hex>" covers cgroup v1.
 _CGROUP_DOCKER = re.compile(r"/docker[-/]([0-9a-f]{64})(?:\.scope)?(?:/|$)")
 _CGROUP_LIBPOD = re.compile(r"/libpod-([0-9a-f]{64})\.scope(?:/|$)")
+# [F-535] Kubernetes: the container id is the last part of the path, after the pod
+# (systemd driver: .../kubepods-besteffort-pod<uid>.slice/cri-containerd-<64 hex>.scope;
+# cgroupfs driver: /kubepods/besteffort/pod<uid>/<64 hex>). crio-conmon-<64 hex> is the
+# monitor of CRI-O, a process of the host, as libpod-conmon.
+_CGROUP_K8S = re.compile(r"kubepods.*/(?:cri-containerd-|crio-)?([0-9a-f]{64})(?:\.scope)?(?:/|$)")
+_CGROUP_K8S_POD = re.compile(r"kubepods.*[-/]pod([0-9a-f][0-9a-f_-]{7,})")
 
 
 def _get_container_info(pid):
@@ -268,11 +274,12 @@ def _get_container_info(pid):
                     c_id = m.group(1)[:12]
                     c_type = "docker"
                     break
-                elif "kubepods" in line:
-                    c_type = "k8s"
-                    if "pod" in line:
-                        parts = line.split("pod")[-1]
-                        c_id = ''.join(filter(str.isalnum, parts))[:12]
+                elif "kubepods" in line and "/crio-conmon-" not in line:
+                    m, pod = _CGROUP_K8S.search(line), _CGROUP_K8S_POD.search(line)
+                    if m or pod:
+                        # Container not named by the runtime: the pod, said as such.
+                        c_type = "k8s"
+                        c_id = m.group(1)[:12] if m else "pod-" + pod.group(1)[:8]
                         break
                 elif _CGROUP_LIBPOD.search(line):
                     c_type = "podman"

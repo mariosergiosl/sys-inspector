@@ -74,3 +74,29 @@ def test_nome_parecido_sem_id_nao_e_conteiner(monkeypatch):
     """A systemd unit that only MENTIONS docker in its name is not a container."""
     linha = "0::/system.slice/docker-cleanup.service\n"
     assert _info(monkeypatch, linha) == (None, "host")
+
+
+POD = "0a1b2c3d_1111_2222_3333_444455556666"
+
+
+@pytest.mark.parametrize("linha", [
+    "0::/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod%s.slice/cri-containerd-%s.scope" % (
+        POD, DOCKER_HEX),
+    "0::/kubepods.slice/kubepods-pod%s.slice/crio-%s.scope" % (POD, DOCKER_HEX),
+    "11:memory:/kubepods/besteffort/pod%s/%s" % (POD.replace("_", "-"), DOCKER_HEX),
+    "0::/kubelet.slice/kubelet-kubepods.slice/kubelet-kubepods-pod%s.slice/cri-containerd-%s.scope" % (
+        POD, DOCKER_HEX)])
+def test_kubernetes_container_is_not_named_after_the_pod(monkeypatch, linha):
+    """The first characters of the pod uid were stored as the id of the container."""
+    assert _info(monkeypatch, linha + "\n") == (DOCKER_HEX[:12], "k8s")
+
+
+def test_two_containers_of_a_pod_have_different_ids(monkeypatch):
+    molde = "0::/kubepods.slice/kubepods-pod%s.slice/cri-containerd-%s.scope\n"
+    assert _info(monkeypatch, molde % (POD, DOCKER_HEX)) != _info(monkeypatch, molde % (POD, PODMAN_HEX))
+
+
+def test_kubernetes_without_container_id_says_pod_and_conmon_is_the_host(monkeypatch):
+    pod = "0::/kubepods.slice/kubepods-pod%s.slice/" % POD
+    assert _info(monkeypatch, pod + "other-runtime.scope\n") == ("pod-0a1b2c3d", "k8s")
+    assert _info(monkeypatch, pod + "crio-conmon-%s.scope\n" % DOCKER_HEX) == (None, "host")
