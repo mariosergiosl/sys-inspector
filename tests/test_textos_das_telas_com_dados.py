@@ -386,3 +386,21 @@ def test_values_that_were_equal_in_the_two_languages():
     for ingles, portugues in (("Exited (code 0)", "Encerrado (c\u00f3digo 0)"), ("12 pass", "12 aprovadas"),
                               ("Sudo:No / SSH:Yes", "Sudo: n\u00e3o / SSH: sim")):
         assert i18n.traduzir_html("<b>%s</b>" % ingles, i18n.PT) == "<b>%s</b>" % portugues
+
+
+def test_reasons_of_a_process_in_the_language():
+    """The reasons of a marked process came in English on the Portuguese report and on the comparison."""
+    from src.exporters.html_report import _ICONE_POR_TRECHO_DO_MOTIVO
+    for ingles, portugues in (
+            ("Executed from unsafe path: /tmp/x [+4]", "Executado de caminho inseguro: /tmp/x [+4]"),
+            ("Process is ZOMBIE/DEFUNCT. Parent: 12", "Processo zumbi (defunct). Processo pai: 12"),
+            ("... and 7 more unique blocked targets.", "... e mais 7 destinos bloqueados.")):
+        assert i18n.traduzir_html("<b>%s</b>" % ingles, i18n.PT) == "<b>%s</b>" % portugues
+        assert i18n.traduzir_html("<b>%s</b>" % ingles, i18n.EN) == "<b>%s</b>" % ingles
+    # The icon stays out of the node of the text: two symbols before it are not a frame of a label.
+    with open("src/exporters/html_report.py", encoding="utf-8") as arquivo:
+        assert "&bull; {prefixo}<span>{_esc(r)}</span>" in arquivo.read()
+    # Every reason with an icon has its text in the catalogue.
+    textos = list(i18n.FRASES_EM_INGLES) + list(i18n.ROTULOS_EM_INGLES)
+    faltam = [trecho for trecho, _tag in _ICONE_POR_TRECHO_DO_MOTIVO if not any(trecho in x for x in textos)]
+    assert faltam == []

@@ -359,6 +359,13 @@ _MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U 
 ROTULOS_EM_INGLES = {
     # [F-532] Header and button of the process table.
     'CLEAR': 'LIMPAR',
+    'UNSAFE': 'INSEGURO',
+    'PROCESS ROLE: Security Inspector. Holds FANOTIFY handle.':
+        'PAPEL DO PROCESSO: inspetor de seguran\xe7a. Tem um descritor do fanotify aberto.',
+    'IMPACT: Sync mode causes direct I/O latency on target processes.':
+        'IMPACTO: o modo s\xedncrono atrasa a E/S dos processos inspecionados.',
+    'INTEGRITY: Binary file has been deleted from disk while running':
+        'INTEGRIDADE: o execut\xe1vel foi apagado do disco com o processo em execu\xe7\xe3o',
     'Credential Changes': 'Trocas de credencial',
     'Kernel Modules Loaded': 'M\xf3dulos de kernel carregados',
     'Listening': 'Em escuta',
@@ -494,6 +501,20 @@ ROTULOS_EM_INGLES = {
 # reasons of MOTIVOS_EM_INGLES, which are fixed labels of the agent and not host data.
 FRASES_EM_INGLES = {
     # [F-532] Values of the detail of a process, of the compliance history and of the custody.
+    'Executed from unsafe path: %s': 'Executado de caminho inseguro: %s',
+    'LOCATION: Executed from temporary directory: %s': 'LOCAL: executado de diret\xf3rio tempor\xe1rio: %s',
+    'Executable deleted from disk while running: %s':
+        'Execut\xe1vel apagado do disco com o processo em execu\xe7\xe3o: %s',
+    'Fileless execution from memory: %s': 'Execu\xe7\xe3o a partir da mem\xf3ria, sem arquivo em disco: %s',
+    'GPU Hardware Access: %s': 'Acesso \xe0 GPU: %s',
+    'GPU Library Loaded: %s': 'Biblioteca de GPU carregada: %s',
+    'Unsafe Library Path: %s': 'Biblioteca carregada de caminho inseguro: %s',
+    'Heuristic Name Match: %s': 'Nome suspeito pela heur\xedstica: %s',
+    'Latency: Waiting for %s': 'Lat\xeancia: \xe0 espera de %s',
+    'Process is ZOMBIE/DEFUNCT. Parent: %s': 'Processo zumbi (defunct). Processo pai: %s',
+    'Filesystem Anomaly: %s': 'Anomalia no sistema de arquivos: %s',
+    'INSPECTION TYPE: %s (Flags: %s)': 'TIPO DE INSPE\xc7\xc3O: %s (op\xe7\xf5es: %s)',
+    '... and %d more unique blocked targets.': '... e mais %d destinos bloqueados.',
     'Exited (code %d)': 'Encerrado (c\xf3digo %d)',
     'Total: %sms | Avg: %sms | Ops: %d': 'Total: %sms | M\xe9dia: %sms | Opera\xe7\xf5es: %d',
     'Sudo:Yes / SSH:Yes': 'Sudo: sim / SSH: sim',
@@ -7294,6 +7315,10 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    'io_uring_setup (%d entradas)': 'io_uring_setup (%d entries)',
+    '%s (linha de comando)': '%s (command line)',
+    'login da conta de emergencia': 'login of the emergency account',
+    'inseguro': 'unsafe',
     'novos %d': 'new %d',
     'Nome principal': 'Main name',
     'Marcas': 'Marks',
@@ -10708,6 +10733,7 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    'login da conta de emergencia': 'login da conta de emerg\xeancia',
     "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":
         "Rajada do plano de coleta: v\xe1rias capturas seguidas no intervalo do plano.",
     "Avaliacao do OpenSCAP no host, com o perfil pedido.":

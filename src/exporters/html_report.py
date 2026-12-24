@@ -1012,7 +1012,7 @@ def _get_details_html(node, mounts, tree=None):
         for r in reasons:
             icone = _icone_do_motivo(r)
             prefixo = f"{icone} " if icone else ""
-            html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}{_esc(r)}</div>"
+            html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}<span>{_esc(r)}</span></div>"
             # [F-425] What the reason means, below it, in the same form
             # as the explanation of the probe signals.
             explicacao = _explicacao_do_motivo(r)
@@ -1040,7 +1040,7 @@ def _get_details_html(node, mounts, tree=None):
             if is_suspicious_lib(lib):
                 icone_unsafe = badges_reg.TAG_MAP["UNSAFE"][0]
                 safe_lib = (f"<span style='color:var(--red);font-weight:bold'>{_esc(lib)} "
-                            f"<span class='tag t-unsafe'>{icone_unsafe} [UNSAFE]</span></span>")
+                            f"<span class='tag t-unsafe'>{icone_unsafe} UNSAFE</span></span>")
             elif lib.startswith(_DIRS_LIB_SISTEMA):
                 ls_sistema.append(f"<div>{safe_lib} {dstr}</div>")
                 continue
