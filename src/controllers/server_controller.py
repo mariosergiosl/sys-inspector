@@ -7184,7 +7184,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "<th>Host</th><th>IP</th><th>ID</th>"
                  "<th>Estado</th><th>Pedido (Local)</th><th>Pedido (UTC)</th><th>Espera</th>"
                  "<th>Duracao</th><th>Solicitante</th>"
-                 "<th>Resultado e para onde ele leva</th></tr></thead><tbody>"
+                 "<th>Resultado</th></tr></thead><tbody>"
                  % (len(registros), ajuda)
                  + linhas + "</tbody></table>")
         # This was the last screen with its own stylesheet, and so the only one

@@ -4592,8 +4592,6 @@ INGLES = {
         "and the default is 50, which leaves room both to move ahead and to move back.",
     "falhou, ou passou de 600s sem desfecho e foi encerrado como sem retorno.":
         "failed, or went past 600s without an outcome and was closed as without return.",
-    "Resultado e para onde ele leva":
-        "Result and where it leads",
     "Nenhum pedido registrado.":
         "No request recorded.",
     "Nenhuma rodada de cenario registrada.":

@@ -319,3 +319,17 @@ def test_priority_of_the_packages_and_of_the_standards_in_the_language():
     assert "sem assinatura" not in tela and ">planejar<" not in tela
     assert '_pilula(l.get("prioridade")' not in open(
         visao_tres_camadas.__file__.replace(".pyc", ".py"), encoding="utf-8").read()
+
+
+def test_counts_of_a_busy_hour_are_not_cut():
+    """The last count of the hour was cut at the edge of the cell: 373 was read as 37."""
+    from src.core import calendario
+    assert ".cal-hora .cal-faixa{flex-wrap:wrap;height:auto}" in calendario.CSS
+
+
+def test_heading_of_the_result_does_not_widen_the_command_log():
+    """The long heading pushed the table of the commands past the margin of the page."""
+    from src.controllers import server_controller as srv
+    with open(srv.__file__.replace(".pyc", ".py"), encoding="utf-8") as arquivo:
+        fonte = arquivo.read()
+    assert "Resultado e para onde" not in fonte and "<th>Resultado</th></tr></thead><tbody>" in fonte

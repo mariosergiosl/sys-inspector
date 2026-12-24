@@ -312,8 +312,9 @@ CSS = (
     "text-decoration:none;text-align:center;display:block}"
     # [F-276] In the hour cell the narrow piece shrank until it cut the
     # letter ("C1" became a dash). Each piece takes at least its own
-    # text; if the cell does not fit, what gets cut is the end of the bar,
-    # Low, and not Critical, which comes first.
+    # text. [F-532] What does not fit goes to a second row: a number cut at the
+    # edge of the cell (373 shown as 37) reads as another number.
+    ".cal-hora .cal-faixa{flex-wrap:wrap;height:auto}.cal-hora .cal-faixa span{height:14px}"
     ".cal-hora .cal-faixa span{min-width:max-content;flex-shrink:0}"
     ".cal-hora.sel{outline:2px solid var(--cyn)}"
     # Buttons drawn like those of the Manager screen, and not underlined links.
