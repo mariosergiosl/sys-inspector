@@ -503,7 +503,8 @@ def _resumir_achados(eventos, chave_tempo):
     Aggregates events by a time key (day or hour) for the findings
     calendar: distinct findings by severity, new ones, other events,
     captures and hosts. "New" is the first time, in the received sequence, that
-    that host shows that finding.
+    that host shows that finding. A row of the summary ([F-529]) stands for
+    "quantos" events; an event stands for one.
     """
     ordem = {sv: i for i, sv in enumerate(reversed(SEVERIDADES))}
     ja_visto = set()
@@ -513,14 +514,15 @@ def _resumir_achados(eventos, chave_tempo):
         r = saida.setdefault(k, {"achados": {}, "novos": 0, "descobertas": 0,
                                  "capturas": 0, "eventos": 0, "hosts": set(),
                                  "hosts_atencao": set()})
-        r["eventos"] += 1
+        quantos = ev.get("quantos", 1)
+        r["eventos"] += quantos
         r["hosts"].add(ev.get("agent_uuid"))
         tipo = ev.get("type")
         if tipo == EV_CAPTURA:
-            r["capturas"] += 1
+            r["capturas"] += quantos
             continue
         if tipo != EV_ACHADO:
-            r["descobertas"] += 1
+            r["descobertas"] += quantos
             continue
         sev = ev.get("severity")
         if sev not in SEVERIDADES:
@@ -549,7 +551,7 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
     .161 had 3140 events, 1367 of them the same finding re-emitted at every
     capture. Grouping the repeated event in the list is what solves it (F-266).
 
-    PARAMETER eventos_do_dia: dicts of EventStore.daily_rows of the day.
+    PARAMETER eventos_do_dia: dicts of EventStore.rows_for_calendar of the day.
     PARAMETER link_hora: function(hour or None) -> URL; None goes back to the whole day.
     """
     horas = _resumir_achados(
@@ -598,7 +600,7 @@ def resumir_dias_achados(eventos):
     finding in the loaded window), discoveries (the other events, except the
     record of the capture itself), captures and hosts.
 
-    PARAMETER eventos: dicts of EventStore.daily_rows, in time order.
+    PARAMETER eventos: dicts of EventStore.rows_for_calendar, in time order.
     """
     return _resumir_achados(eventos, _dia)
 

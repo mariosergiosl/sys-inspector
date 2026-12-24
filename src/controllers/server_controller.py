@@ -5093,8 +5093,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return
         agente, ano, mes, _dia, _hora = params
         inicio, fim = self._janela_do_mes(ano, mes)
-        eventos = controller.events.daily_rows(inicio, fim,
-                                               agent_uuid=agente or None)
+        eventos = controller.events.rows_for_calendar(inicio, fim, agent_uuid=agente or None)
         nomes = controller.db.get_agent_names()
         dias = calendario.resumir_dias_achados(eventos)
 
@@ -6286,7 +6285,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # [F-258] 24-hour band, the same as the captures calendar,
                 # requested on 2026-10-10. It uses the WHOLE day, even
                 # with an hour chosen, so the band does not change on click.
-                eventos_dia = controller.events.daily_rows(
+                eventos_dia = controller.events.rows_for_calendar(
                     inicio_dia, inicio_dia + 86400 - 0.001,
                     agent_uuid=agente)
 
@@ -8182,6 +8181,12 @@ class ServerController:
             if n:
                 self.logger.debug("[EVENTS] %d event(s) from capture %s",
                                   n, snap_id)
+
+        # [F-529] Does nothing when every event is already in the summary.
+        t_resumo = threading.Thread(target=self.events.fill_summary,
+                                    kwargs={"parar": self.shutdown_event.is_set})
+        t_resumo.daemon = True
+        t_resumo.start()
 
         self.saidas.iniciar(self.shutdown_event)
         self.planos.iniciar(self.shutdown_event)

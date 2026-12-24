@@ -38,7 +38,7 @@ import hashlib
 import logging
 from contextlib import closing
 
-from src.core import sqldb
+from src.core import events_summary, sqldb
 
 from src.core.risk import level as risk_level, base_summary as risk_summary
 
@@ -213,6 +213,9 @@ class EventStore(object):
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_agente "
                              "ON events(agent_uuid, corrected_ts)")
                 conn.commit()
+                # [F-529] Count by host and 15 minutes, read by the calendar.
+                events_summary.preparar(conn)
+                conn.commit()
         except Exception as exc:
             LOG.error("Event schema failed: %s", exc)
 
@@ -238,28 +241,59 @@ class EventStore(object):
             except Exception:
                 continue
         gravados = 0
+        novos = []
         try:
             with closing(self._conn()) as conn:
+                # [F-529] The write lock comes before the check of what is already
+                # stored: only the new events enter the summary.
+                sqldb.travar_para_escrita(conn, "events")
                 if len(linhas) > EVENTOS_POR_COMANDO and sqldb.motor_da_conexao(conn) == sqldb.MOTOR_SQLITE:
                     # The fingerprints fall all over their index, and the default 2 MB of
                     # cache reads the same pages again: with 690 thousand events stored, 38 ms
                     # per capture against 25 ms with 32 MB (2026-12-22). Released on close.
                     conn.execute("PRAGMA cache_size=-32000")
                 for n in range(0, len(linhas), EVENTOS_POR_COMANDO):
-                    lote = linhas[n:n + EVENTOS_POR_COMANDO]
+                    lote = self._ainda_nao_gravados(conn, linhas[n:n + EVENTOS_POR_COMANDO])
+                    if not lote:
+                        continue
                     try:
                         gravados += self._inserir(conn, lote)
+                        novos.extend(lote)
                     except Exception:
                         # One bad event does not take the others with it: one at a time.
                         for linha in lote:
                             try:
                                 gravados += self._inserir(conn, [linha])
+                                novos.append(linha)
                             except Exception:
                                 continue
+                self._resumir(conn, novos)
                 conn.commit()
         except Exception as exc:
             LOG.error("Storing events failed: %s", exc)
         return gravados
+
+    @staticmethod
+    def _ainda_nao_gravados(conn, linhas):
+        """The rows whose fingerprint is not in the table, each one once."""
+        por_impressao = {}
+        for linha in linhas:
+            por_impressao.setdefault(linha[0], linha)
+        existentes = set(r[0] for r in conn.execute(
+            "SELECT fingerprint FROM events WHERE fingerprint IN (%s)"
+            % ", ".join("?" * len(por_impressao)), list(por_impressao)))
+        return [linha for fp, linha in por_impressao.items() if fp not in existentes]
+
+    @staticmethod
+    def _resumir(conn, linhas):
+        """[F-529] A failure of the summary does not lose the events: it is marked to be made again."""
+        if not linhas:
+            return
+        try:
+            events_summary.somar(conn, [(ln[2], ln[4], ln[3], ln[5], ln[7]) for ln in linhas])
+        except Exception as exc:
+            LOG.error("Summary of the events failed, to be made again at the next start: %s", exc)
+            events_summary.pedir_de_novo(conn)
 
     @staticmethod
     def _inserir(conn, linhas):
@@ -377,6 +411,58 @@ class EventStore(object):
                         yield dict(r)
         except Exception as exc:
             LOG.error("Reading daily rows failed: %s", exc)
+
+    def rows_for_calendar(self, inicio, fim, agent_uuid=None):
+        """
+        [F-529] What the calendar of findings counts, from the summary.
+
+        Same columns as daily_rows, plus "quantos", the number of events of the
+        row. While old events are still being summarized, or for a period that is
+        not made of whole intervals, it returns the events themselves.
+        """
+        try:
+            with closing(self._conn()) as conn:
+                cursor = events_summary.linhas(conn, inicio, fim, agent_uuid)
+                while cursor is not None:
+                    lote = cursor.fetchmany(5000)
+                    if not lote:
+                        return
+                    for r in lote:
+                        yield dict(r)
+        except Exception as exc:
+            LOG.error("Reading the summary of the events failed: %s", exc)
+            return
+        for r in self.daily_rows(inicio, fim, agent_uuid=agent_uuid):
+            yield r
+
+    def fill_summary(self, parar=None, lote=20000, pausa=0.05):
+        """
+        [F-529] Summarizes, in steps, the events stored before the summary existed.
+
+        PARAMETER parar: function that says whether to stop; what is missing
+                         continues at the next start.
+        PARAMETER pausa: seconds between steps, for the ingestion to write.
+        """
+        inicio = time.time()
+        passos = 0
+        try:
+            while not (parar and parar()):
+                with closing(self._conn()) as conn:
+                    situacao = events_summary.preencher(conn, lote)
+                if situacao is None:
+                    break
+                if passos == 0:
+                    LOG.info("[EVENTS] Summarizing the events already stored, up to id %d", situacao[1])
+                passos += 1
+                time.sleep(pausa)
+            else:
+                return False
+        except Exception as exc:
+            LOG.error("Summarizing the stored events failed: %s", exc)
+            return False
+        if passos:
+            LOG.info("[EVENTS] Stored events summarized in %.0f s", time.time() - inicio)
+        return True
 
     def stats(self):
         """How many events, of which type, for the panel."""

@@ -189,6 +189,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Timeline of all hosts slow with many events.** The calendar read
+  every event of the month: 66 seconds with 8.8 million of them. The
+  server now keeps a count by host and 15 minutes, written with the
+  events. On the first start after the upgrade it counts the events
+  already stored, in the background; until it ends, the screen reads the
+  events as before.
 - **Reads lost with many threads at once.** The return probes follow a
   limited number of simultaneous calls: with 64 threads reading, 679 of
   4,352 reads were counted. The same happened with the accepted

@@ -111,6 +111,9 @@ LOTE = 500
 # destination they are deleted too with --substituir: an old session must not
 # be valid for the user with the same id that the copy writes.
 SEM_COPIA = ("painel_sessoes", "painel_tentativas")
+# [F-529] Made from the events. Not copied and no reason to refuse a destination:
+# they are emptied, and the server summarizes the copied events when it starts.
+DERIVADAS = ("events_summary", "events_summary_state")
 
 SAIDA_OK = 0
 SAIDA_DIFERENCA = 1
@@ -240,7 +243,7 @@ def copiar(origem, destino, substituir=False, saida=print):
         try:
             presentes_o = sqldb.tabelas(orig)
             presentes_d = sqldb.tabelas(dest)
-            conhecidas = {t for t, _ in TABELAS} | set(SEM_COPIA)
+            conhecidas = {t for t, _ in TABELAS} | set(SEM_COPIA) | set(DERIVADAS)
             for sobra in sorted(presentes_o - conhecidas):
                 saida("[AVISO] tabela %s da origem nao e do sys-inspector; "
                       "nao copiada" % sobra)
@@ -280,6 +283,9 @@ def copiar(origem, destino, substituir=False, saida=print):
                 dest.commit()
 
             criar_esquema(destino, pasta)
+            for t in DERIVADAS:
+                dest.execute("DELETE FROM %s" % t)
+            dest.commit()
             for tabela, chave in plano:
                 cols_o = sqldb.colunas(orig, tabela)
                 cols_d = sqldb.colunas(dest, tabela)
