@@ -161,6 +161,13 @@ SUBSECAO = re.compile(r"^###\s+(.*)$")
 # item: kept in a separate list, it would go stale without anyone noticing.
 DEP = re.compile(r"\(dep:\s*([A-Z]{1,2}-\d{3}(?:\s*,\s*[A-Z]{1,2}-\d{3})*)\)")
 
+# Where a fix was found, once the code of a version is approved and the work on
+# the next one starts: "(nasceu na 3.0: 2026-12-30, grupos de hosts)". The item
+# still belongs to the version it is written under; the mark only says that it
+# appeared later, during the work on the other one.
+NASCEU = re.compile(r"\(nasceu na (\d+\.\d+)([^)]*)\)", re.I)
+NASCEU_COM_DATA = re.compile(r"^: \d{4}-\d{2}-\d{2}, \S")
+
 
 LEGENDA = """## Legenda
 
@@ -258,7 +265,7 @@ def limpa(texto):
     """Readable text in a cell: no markup and without breaking the column."""
     # The dependency has its own column; repeating it in the text only wastes
     # space.
-    t = DEP.sub("", texto)
+    t = NASCEU.sub("", DEP.sub("", texto))
     t = re.sub(r"\*\*|~~", "", t)
     t = t.replace("`", "").replace("|", "/").replace("\n", " ")
     return re.sub(r"\s+", " ", t).strip()
@@ -305,6 +312,7 @@ def ler_itens(caminho):
         corpo = m.group(3)
         existente = ID_JA.match(corpo)
         deps = DEP.search(corpo)
+        nasceu = NASCEU.search(corpo)
         # Continuation of the item, for the theme CLASSIFICATION only. A
         # multi-line item often states its subject only from the second line
         # on, and classifying by the first line sent those items to "Sem tema
@@ -328,6 +336,8 @@ def ler_itens(caminho):
             "secao": secao,
             "subsecao": subsecao,
             "dep": [d.strip() for d in deps.group(1).split(",")] if deps else [],
+            "nasceu": nasceu.group(1) + nasceu.group(2) if nasceu else "",
+            "marca_errada": bool(nasceu) and not NASCEU_COM_DATA.match(nasceu.group(2)),
         })
     return itens, soltos, linhas
 
@@ -383,8 +393,8 @@ def carimbar(itens, linhas):
 
 def _linha_da_fila(pos, i, destrava):
     """One row of the queue: what the item waits for and what it unblocks."""
-    return "| %d | `%s` | %s | %s | %s | %s | %s |\n" % (
-        pos, i["id"] or "-", ROTULO[i["estado"]], i["tema"], limpa(i["texto"])[:110],
+    return "| %d | `%s` | %s | %s | %s | %s | %s | %s |\n" % (
+        pos, i["id"] or "-", ROTULO[i["estado"]], i["tema"], limpa(i["texto"])[:110], i["nasceu"] or "-",
         ", ".join("`%s`" % d for d in i["espera"]) or "-",
         ", ".join("`%s`" % a for a in destrava.get(i["id"], [])) or "-")
 
@@ -425,16 +435,19 @@ def gerar(itens, soltos, saida, origens):
            "> Regenerar: `python3 tools/gerar_tabela_backlog.py`\n\n",
            "Letra do ID: `F` ferramenta, `C` capacidade, `AM` ameaca (D-023). \"Depende de\" vazio\n",
            "significa dependencia nao declarada: so entra aqui a que foi escrita como `(dep: ...)`.\n\n",
-           "## Resumo\n\n| Grupo | Abertos ou em parte | Outros | Concluidos |\n|---|---:|---:|---:|\n"]
+           "\"Nasceu na\": versao em cujo trabalho a correcao apareceu, depois de aprovado o codigo da versao do grupo.\n\n",
+           "## Resumo\n\n| Grupo | Abertos ou em parte | Outros | Concluidos | Nasceram em outra versao |\n"
+           "|---|---:|---:|---:|---:|\n"]
     for g in grupos:
         deles = [i for i in itens if i["grupo"] == g]
         ab = len([i for i in deles if i["estado"] in ("--", "PARC")])
         ok = len([i for i in deles if i["estado"] == "OK"])
-        out.append("| %s | %d | %d | %d |\n" % (g, ab, len(deles) - ab - ok, ok))
-    out.append("| **Total** | %d | %d | %d |\n\n" % (
+        out.append("| %s | %d | %d | %d | %d |\n" % (
+            g, ab, len(deles) - ab - ok, ok, len([i for i in deles if i["nasceu"]])))
+    out.append("| **Total** | %d | %d | %d | %d |\n\n" % (
         len([i for i in itens if i["estado"] in ("--", "PARC")]),
         len([i for i in itens if i["estado"] not in ("--", "PARC", "OK")]),
-        len([i for i in itens if i["estado"] == "OK"])))
+        len([i for i in itens if i["estado"] == "OK"]), len([i for i in itens if i["nasceu"]])))
 
     # Queue order: first what can already start, and within it what unblocks
     # most. Then what waits on something.
@@ -445,7 +458,8 @@ def gerar(itens, soltos, saida, origens):
         deles.sort(key=lambda i: (len(i["espera"]), -len(destrava.get(i["id"], [])),
                                   ORDEM_TEMA.index(i["tema"]), i["linha"]))
         out.append("## %s\n\n" % g)
-        out.append("| # | ID | Estado | Tema | Item | Depende de | Libera |\n|---:|---|---|---|---|---|---|\n")
+        out.append("| # | ID | Estado | Tema | Item | Nasceu na | Depende de | Libera |\n"
+                   "|---:|---|---|---|---|---|---|---|\n")
         for pos, i in enumerate(deles, 1):
             out.append(_linha_da_fila(pos, i, destrava))
         out.append("\n")
@@ -461,10 +475,11 @@ def gerar(itens, soltos, saida, origens):
         deles = [i for i in feitos if i["grupo"] == g]
         if not deles:
             continue
-        out.append("## Concluidos: %s\n\n| ID | Tema | Estado | Item |\n|---|---|---|---|\n" % g)
+        out.append("## Concluidos: %s\n\n| ID | Tema | Estado | Item | Nasceu na |\n"
+                   "|---|---|---|---|---|\n" % g)
         for i in deles:
-            out.append("| `%s` | %s | %s | %s |\n"
-                       % (i["id"] or "-", i["tema"], ROTULO[i["estado"]], limpa(i["texto"])[:110]))
+            out.append("| `%s` | %s | %s | %s | %s |\n" % (
+                i["id"] or "-", i["tema"], ROTULO[i["estado"]], limpa(i["texto"])[:110], i["nasceu"] or "-"))
         out.append("\n")
 
     with io.open(saida, "w", encoding="utf-8", newline="\n") as fh:
@@ -500,7 +515,7 @@ def main():
         elif a in ("--help", "-h"):
             usage()
         elif a in ("--version", "-v"):
-            print("gerar_tabela_backlog.py versao 2.0")
+            print("gerar_tabela_backlog.py versao 2.1")
             sys.exit(0)
         else:
             print("Opcao desconhecida: %s" % a)
@@ -516,6 +531,11 @@ def main():
     duas = repetidos(itens)
     if duas:
         print("ID em mais de um item: %s" % ", ".join(duas))
+        sys.exit(1)
+    erradas = [i["id"] or "linha %d" % (i["linha"] + 1) for i in itens if i["marca_errada"]]
+    if erradas:
+        print("Marca de origem sem data ou sem o trabalho em que apareceu: %s" % ", ".join(erradas))
+        print("Forma: (nasceu na 3.0: AAAA-MM-DD, trabalho em que apareceu)")
         sys.exit(1)
     if stamp:
         novos = carimbar(itens, linhas)
