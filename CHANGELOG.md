@@ -420,6 +420,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer counts as a process held by itself.
 - **Return probes that cannot attach.** When the `fexit` of one function is
   refused, only that function goes back to its `kprobe`.
+- **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the
+  export queue and the TAXII collection behind, with a warning. It takes them
+  now, and the numbering goes on from the largest id ever used, so that a
+  destination does not skip the first events after the move. The copy of a
+  server with changes made on the Settings screen no longer stops halfway.
+- **Containers of Kubernetes.** The id shown was a part of the pod uid, equal
+  for all the containers of the pod; it is now the id of the container.
 
 ## [2.0.3] - 2026-12-18
 

@@ -815,10 +815,12 @@ def ler_em_lotes(conn, sql, parametros=(), pagina=500):
         yield lote
 
 
-def acertar_sequencia(conn, tabela, coluna="id"):
+def acertar_sequencia(conn, tabela, coluna="id", minimo=0):
     """
     After writing explicit ids, makes the next automatic id come after
     the largest existing one. Only PostgreSQL needs it: SQLite starts from the largest id.
+
+    PARAMETER minimo: largest id ever used, when the rows that had it may be gone.
     """
     if motor_da_conexao(conn) != MOTOR_POSTGRESQL:
         return
@@ -826,5 +828,5 @@ def acertar_sequencia(conn, tabela, coluna="id"):
     _nome_valido(coluna, "coluna")
     conn.execute(
         "SELECT setval(pg_get_serial_sequence('%s', '%s'), "
-        "COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)"
-        % (tabela, coluna, coluna, tabela))
+        "GREATEST(COALESCE((SELECT MAX(%s) FROM %s), 0), %d) + 1, false)"
+        % (tabela, coluna, coluna, tabela, int(minimo)))
