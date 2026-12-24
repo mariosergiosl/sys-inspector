@@ -664,9 +664,10 @@ def _onde_fica(guarda):
 
 def _resumo_valor_probatorio(chave, vivas, tsa):
     """Registered key, count of signatures and state of the external timestamp."""
+    from src.core.chaves_agentes import TEXTO_DA_ORIGEM
     if chave:
         texto = (t("Chave de assinatura cadastrada: %s (%s, %s)")
-                 % (_esc(chave["impressao"]), _esc(t(chave["origem"])),
+                 % (_esc(chave["impressao"]), _esc(t(TEXTO_DA_ORIGEM.get(chave["origem"], chave["origem"]))),
                     _fmt_ts(chave["registrada_em"])))
         texto += "<br>" + t("Onde a chave fica, informado pelo agente: %s") % _esc(
             _onde_fica(chave.get("guarda")))

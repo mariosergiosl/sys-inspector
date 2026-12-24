@@ -1312,7 +1312,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
     # each record (since 2026-12-08). Without the table, the column says there was
     # no check.
     try:
-        from src.core.chaves_agentes import ChavesDosAgentes, TEXTO_DA_GUARDA
+        from src.core.chaves_agentes import ChavesDosAgentes, TEXTO_DA_GUARDA, TEXTO_DA_ORIGEM
         chaves = ChavesDosAgentes(db.db_path)
     except Exception:
         chaves = None
@@ -1333,7 +1333,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         for k in ([] if not chave else list(chave["anteriores"].values()) + [chave]):
             das_chaves.append([
                 _nome(a), k["impressao"], TEXTO_DA_GUARDA.get(k["guarda"], k["guarda"]),
-                k["origem"], data_legivel(k["registrada_em"]),
+                TEXTO_DA_ORIGEM.get(k["origem"], k["origem"]), data_legivel(k["registrada_em"]),
                 data_legivel(k["substituida_em"]) if k.get("substituida_em") else "em uso"])
         vivas = [(r.get("id"), conferencia_viva(r["custody"], chave, r.get("check")))
                  for r in todos if r.get("custody")]

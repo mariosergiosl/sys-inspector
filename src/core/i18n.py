@@ -7315,6 +7315,7 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    "confianca no primeiro contato": "trust on first use",
     "avaliado": "evaluated",
     "atualizado as": "updated at",
     "Carregando o detalhe do PID": "Loading the detail of PID",
@@ -10737,6 +10738,7 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    'confianca no primeiro contato': 'confian\xe7a no primeiro contato',
     'atualizado as': 'atualizado \xe0s',
     'login da conta de emergencia': 'login da conta de emerg\xeancia',
     "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":

@@ -40,6 +40,8 @@ ORIGEM_APROVADA = "troca aprovada"
 ORIGEM_ASSINADA = "troca assinada pela chave anterior"
 # [C-190] Text of where the private key is kept. "" is an agent that does not say.
 TEXTO_DA_GUARDA = {"file": "arquivo no host", "tpm": "TPM 2.0 do host", "": "nao informado"}
+# [F-532] How the key was registered, in words: "tofu" is the stored value.
+TEXTO_DA_ORIGEM = {"tofu": "confianca no primeiro contato"}
 TETO_PEM = 16 * 1024
 TAMANHO_MINIMO = 2048
 

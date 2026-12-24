@@ -337,6 +337,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sources table, the collection result in the command log and the "last
   hour" link, which kept the browser default blue on the dark background,
   were fixed too. Literal quotes of Brazilian law stay in Portuguese.
+- **English on the Portuguese report.** The names of the probe signals, of
+  the icons and of the process fields, and the reasons of a marked process
+  showed in English. The letters of the severity strips now follow the
+  language: C, H, M and L in English; C, A, M and B in Portuguese.
 - **Titles in the language of the screen.** The titles of the findings
   and of the timeline events, stored in English or Portuguese by the
   rule that made them, are translated for display. The stored text, the

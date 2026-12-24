@@ -430,3 +430,11 @@ def test_count_of_processes_in_the_language():
     script = "<script>x = '%s';y = 'atualizado as ' + z;</script>" % chave
     assert i18n.traduzir_html(script, i18n.EN) == (
         "<script>x = 'Showing __V__ of __T__ processes';y = 'updated at ' + z;</script>")
+
+
+def test_origin_of_the_key_in_words():
+    """The Portuguese custody screen showed "tofu", the stored value of the first registration."""
+    from src.controllers.server_controller import _resumo_valor_probatorio
+    chave = {"impressao": "sha256:abc", "origem": "tofu", "registrada_em": 1700000000.0, "anteriores": {}}
+    texto = _resumo_valor_probatorio(chave, {}, {})
+    assert "tofu" not in texto and "primeiro contato" in texto
