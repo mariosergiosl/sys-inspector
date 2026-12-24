@@ -34,8 +34,8 @@ import re
 import sys
 import datetime
 
-BACKLOG = "docs/internal/backlog-completo.md"
-SAIDA = "docs/internal/TABELA-acompanhamento.md"
+BACKLOG = "../sys-inspector-internal/backlog-completo.md"
+SAIDA = "../sys-inspector-internal/TABELA-acompanhamento.md"
 
 # Recognized states, from done to not started. This order is also the display
 # order within each theme.
