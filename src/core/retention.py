@@ -38,7 +38,7 @@ import logging
 import threading
 from contextlib import closing
 
-from src.core import sqldb
+from src.core import screen_data, sqldb
 
 from src.core.database import TOMBSTONE, HAS_PAYLOAD, apagar_detalhe_do_indice
 
@@ -417,34 +417,48 @@ class RetentionPolicy(object):
         """Current state, for the panel and to decide whether the policy is enough."""
         try:
             with closing(self._conn()) as conn:
-                dados = conn.execute(
-                    "SELECT COUNT(*) AS n, "
-                    "COALESCE(SUM(LENGTH(json_blob)), 0) AS peso, "
-                    "SUM(CASE WHEN json_blob IS NULL OR json_blob = ? "
-                    "THEN 1 ELSE 0 END) AS lapides "
-                    "FROM snapshots", (TOMBSTONE,)).fetchone()
+                por_tipo = self._somas_por_tipo(conn)
                 ocupado, recuperavel = sqldb.tamanho(conn)
                 return {"mode": self.mode,
-                        "snapshots": dados["n"],
-                        "tombstones": dados["lapides"] or 0,
-                        "payload_mb": round((dados["peso"] or 0) / 1048576.0, 1),
+                        "snapshots": sum(d["n"] for d in por_tipo.values()),
+                        "tombstones": sum(d["lapides"] for d in por_tipo.values()),
+                        "payload_mb": round(sum(d["peso"] for d in por_tipo.values()) / 1048576.0, 1),
                         "file_mb": round(ocupado / 1048576.0, 1),
                         "reclaimable_mb": round(recuperavel / 1048576.0, 1),
-                        "por_tipo": self._uso_por_tipo(conn)}
+                        "por_tipo": self._uso_por_tipo(conn, por_tipo)}
         except Exception as exc:
             LOG.error("Reading usage failed: %s", exc)
             return {}
 
-    def _uso_por_tipo(self, conn):
+    @staticmethod
+    def _somas_por_tipo(conn):
+        """
+        [F-530] Count, size, tombstones and oldest capture of each type, in one
+        reading. There were four readings of the whole content. The tombstone is
+        known by its size, which the index has; an encrypted content is far longer.
+        """
+        tamanho = screen_data.tamanho_do_texto(conn, "json_blob")
+        somas = {}
+        for r in conn.execute(
+                "SELECT capture_type AS tipo, COUNT(*) AS n, COALESCE(SUM(%s), 0) AS peso, "
+                "SUM(CASE WHEN COALESCE(%s, %d) = %d THEN 1 ELSE 0 END) AS lapides, "
+                "MIN(timestamp) AS mais_antiga FROM snapshots GROUP BY capture_type"
+                % (tamanho, tamanho, len(TOMBSTONE), len(TOMBSTONE))):
+            # A capture without a type is a full one (FILTRO_DO_TIPO).
+            tipo = r["tipo"] if r["tipo"] in ("chaos", "idle", "escalation") else "full"
+            d = somas.setdefault(tipo, {"n": 0, "peso": 0, "lapides": 0, "mais_antiga": r["mais_antiga"]})
+            d["n"] += r["n"]
+            d["peso"] += r["peso"]
+            d["lapides"] += r["lapides"] or 0
+            d["mais_antiga"] = min(d["mais_antiga"], r["mais_antiga"])
+        return somas
+
+    def _uso_por_tipo(self, conn, somas):
         """[C-118] Count, weight, tombstones and automatic setting of each type."""
         self._ensure_schema(conn)
         saida = {}
         for tipo in ("full", "escalation", "chaos"):
-            d = conn.execute(
-                "SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(json_blob)), 0) AS peso, "
-                "SUM(CASE WHEN json_blob = ? THEN 1 ELSE 0 END) AS lapides, "
-                "MIN(timestamp) AS mais_antiga FROM snapshots WHERE "
-                + FILTRO_DO_TIPO[tipo], (TOMBSTONE,)).fetchone()
+            d = somas.get(tipo) or {"n": 0, "peso": 0, "lapides": 0, "mais_antiga": None}
             auto, origem = self.automatico(conn, tipo)
             saida[tipo] = {"capturas": d["n"], "lapides": d["lapides"] or 0,
                            "payload_mb": round((d["peso"] or 0) / 1048576.0, 1),
@@ -453,8 +467,8 @@ class RetentionPolicy(object):
                            "politica": dict(self.por_tipo[tipo])}
         try:
             d = conn.execute("SELECT COUNT(*) AS n, MIN(received_at) AS mais_antiga, "
-                             "COALESCE(SUM(LENGTH(data)), 0) AS peso FROM heartbeats"
-                             ).fetchone()
+                             "COALESCE(SUM(%s), 0) AS peso FROM heartbeats"
+                             % screen_data.tamanho_do_texto(conn, "data")).fetchone()
             n, antigo, peso = d["n"], d["mais_antiga"], d["peso"]
         except Exception:
             n, antigo, peso = 0, None, 0

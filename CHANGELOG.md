@@ -195,6 +195,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   events. On the first start after the upgrade it counts the events
   already stored, in the background; until it ends, the screen reads the
   events as before.
+- **Retention, Scenarios and Captures screens slow with many captures.**
+  With 65 thousand captures they took from 5 to 10 seconds, because the
+  database walked over the content of each one. Indexes with what these
+  screens show are made in the background on the first start after the
+  upgrade.
 - **Reads lost with many threads at once.** The return probes follow a
   limited number of simultaneous calls: with 64 threads reading, 679 of
   4,352 reads were counted. The same happened with the accepted

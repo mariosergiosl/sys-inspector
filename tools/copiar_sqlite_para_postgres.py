@@ -111,9 +111,9 @@ LOTE = 500
 # destination they are deleted too with --substituir: an old session must not
 # be valid for the user with the same id that the copy writes.
 SEM_COPIA = ("painel_sessoes", "painel_tentativas")
-# [F-529] Made from the events. Not copied and no reason to refuse a destination:
-# they are emptied, and the server summarizes the copied events when it starts.
-DERIVADAS = ("events_summary", "events_summary_state")
+# [F-529] [F-530] Made from the events and the captures. Not copied and no reason to
+# refuse a destination: they are emptied, and the server fills them when it starts.
+DERIVADAS = ("events_summary", "events_summary_state", "capture_instants")
 
 SAIDA_OK = 0
 SAIDA_DIFERENCA = 1

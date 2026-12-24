@@ -184,11 +184,11 @@ def test_every_time_zone_begins_the_day_at_an_edge(minutos):
 def test_server_fills_the_summary_and_the_copy_tool_does_not_copy_it():
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(raiz, "src", "controllers", "server_controller.py"), encoding="utf-8") as f:
-        assert "target=self.events.fill_summary" in f.read()
+        assert "self.events.fill_summary(parar=self.shutdown_event.is_set)" in f.read()
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "copia_529", os.path.join(raiz, "tools", "copiar_sqlite_para_postgres.py"))
     copia = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(copia)
-    assert copia.DERIVADAS == events_summary.TABELAS
+    assert set(events_summary.TABELAS) | {"capture_instants"} == set(copia.DERIVADAS)
     assert not set(copia.DERIVADAS) & (set(dict(copia.TABELAS)) | set(copia.SEM_COPIA))

@@ -6066,15 +6066,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         frota_cen = dict((a.get("uuid"), a) for a in (controller.db.get_fleet_status() or []))
         rodadas = [c for c in (controller.commands.list_for(None, limit=200)
                                or []) if c.get("command") == "chaos"]
-        # History read ONCE per agent, from its oldest run on;
-        # it was one query per row (AUD-060).
-        capturas_por_agente = {}
-        for ag in set(c.get("agent_uuid") for c in rodadas):
-            entregas = [float(c["delivered_at"]) for c in rodadas
-                        if c.get("agent_uuid") == ag and c.get("delivered_at")]
-            capturas_por_agente[ag] = (controller.db.get_history(
-                min(entregas) - 5, time.time(), agent_filter=ag)
-                if entregas else [])
+        # The scenario captures of every host, read ONCE, from the oldest run on: it
+        # was one query per row (AUD-060), then the whole history of each host (F-530).
+        entregas = [float(c["delivered_at"]) for c in rodadas if c.get("delivered_at")]
+        capturas_por_agente = (controller.db.get_captures_of_type("chaos", min(entregas) - 5)
+                               if entregas else {})
         # Delivery of the NEXT run of the same agent, which bounds the capture of
         # each run (the list comes from the most recent to the oldest).
         seguinte = {}
@@ -8182,9 +8178,12 @@ class ServerController:
                 self.logger.debug("[EVENTS] %d event(s) from capture %s",
                                   n, snap_id)
 
-        # [F-529] Does nothing when every event is already in the summary.
-        t_resumo = threading.Thread(target=self.events.fill_summary,
-                                    kwargs={"parar": self.shutdown_event.is_set})
+        def _preparar_telas():
+            """[F-530] [F-529] Does nothing when the database is already prepared."""
+            self.db.prepare_screens(self.shutdown_event.is_set)
+            self.events.fill_summary(parar=self.shutdown_event.is_set)
+
+        t_resumo = threading.Thread(target=_preparar_telas)
         t_resumo.daemon = True
         t_resumo.start()
 

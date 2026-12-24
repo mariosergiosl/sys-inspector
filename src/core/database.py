@@ -24,7 +24,7 @@ import logging
 from contextlib import closing
 
 from src.core import risk
-from src.core import sqldb
+from src.core import screen_data, sqldb
 from src.core.entrada_do_agente import (sanear_metricas, sanear_resumo_achados,
                                         inteiro_tolerante, numero_finito, real_tolerante)
 
@@ -118,8 +118,9 @@ def eh_alerta(score, findings_summary):
 
 # Columns the calendar reads from each capture (get_calendar_rows and
 # get_calendar_rows_before use the same assembly).
-CALENDARIO_SELECT = ("SELECT id, agent_uuid, timestamp, capture_type, "
-                     "findings_summary, custody FROM snapshots")
+CALENDARIO_SELECT = ("SELECT id, agent_uuid, timestamp, capture_type, findings_summary, "
+                     "captured_at, snapshot_id FROM snapshots "
+                     "LEFT JOIN capture_instants ON snapshot_id = id")
 
 
 def _numeros_tolerantes(linha, reais, inteiros):
@@ -423,6 +424,8 @@ class DatabaseManager:
                     )
                 """))
 
+                # [F-530] Instant of each capture, outside the custody record.
+                conn.execute(sqldb.ddl(screen_data.TABELA_DO_INSTANTE))
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_synced ON snapshots(synced)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_agent_ts ON snapshots(agent_uuid, timestamp)")
 
@@ -705,6 +708,7 @@ class DatabaseManager:
                     agora if loss else None,
                     0 if loss else len(blob_json)
                 ))
+                screen_data.guardar_instante(conn, snap_id, json.dumps(custody) if custody else None)
                 # Keeps the id of the freshly inserted row to return to the caller
                 # (before it returned True, which made the log show "ID: True").
                 # The id comes from sqldb.inserir, which on SQLite is lastrowid.
@@ -1474,6 +1478,33 @@ class DatabaseManager:
             _numeros_tolerantes(linha, ("cpu_avg", "mem_used_mb"), ("alert_score", "is_alert"))
         return linhas
 
+    def get_captures_of_type(self, capture_type, start_ts):
+        """
+        [F-530] Captures of one type since an instant, by agent: {uuid: [{id,
+        timestamp, capture_type}]}. The Scenarios screen read the whole history of
+        each host to find the scenario captures.
+        """
+        por_agente = {}
+        try:
+            with closing(self._get_conn()) as conn:
+                for sid, uuid, ts in conn.execute(
+                        "SELECT id, agent_uuid, timestamp FROM snapshots "
+                        "WHERE capture_type = ? AND timestamp >= ? ORDER BY timestamp DESC, id DESC",
+                        (capture_type, float(start_ts))):
+                    por_agente.setdefault(uuid, []).append(
+                        {"id": sid, "timestamp": ts, "capture_type": capture_type})
+        except Exception as e:
+            self.logger.error(f"Get Captures Of Type Failed: {e}")
+        return por_agente
+
+    def prepare_screens(self, parar=None):
+        """[F-530] Indexes and instants the screens use (src/core/screen_data.py)."""
+        try:
+            return screen_data.preparar(self._get_conn, parar)
+        except Exception as e:
+            self.logger.error(f"Prepare Screens Failed: {e}")
+            return False
+
     def capture_at(self, agent_uuid, instant):
         """
         [F-253] [F-495] Id of the capture of the agent at or before the instant (the state
@@ -1533,7 +1564,7 @@ class DatabaseManager:
         PARAMETER end_ts: window end (epoch, inclusive).
         PARAMETER agent_filter: if given, restricts to one agent_uuid.
         """
-        sql = CALENDARIO_SELECT + " WHERE timestamp BETWEEN ? AND ?"
+        sql = " WHERE timestamp BETWEEN ? AND ?"
         params = [start_ts, end_ts]
         if agent_filter:
             sql += " AND agent_uuid = ?"
@@ -1546,27 +1577,31 @@ class DatabaseManager:
             self.logger.error(f"Get Calendar Rows Failed: {e}")
             return []
 
-    def _linhas_de_calendario(self, sql, params):
-        """Runs the calendar query and builds the dicts (raises)."""
-        linhas = []
+    def _linhas_de_calendario(self, filtro, params):
+        """
+        Runs the calendar query and builds the dicts (raises).
+
+        [F-530] The custody record is read only for the captures whose instant is
+        not in capture_instants yet; the rest comes from the index.
+        """
+        linhas, sem_instante = [], {}
         with closing(self._get_conn()) as conn:
-            for sid, uuid, ts, tipo, resumo, custodia in conn.execute(
-                    sql, params):
-                def _json(bruto):
-                    try:
-                        return json.loads(bruto) if bruto else {}
-                    except Exception:
-                        return {}
-                capturado = _json(custodia).get("captured_at")
-                try:
-                    capturado = float(capturado) if capturado else None
-                except (TypeError, ValueError):
-                    capturado = None
+            for sid, uuid, ts, tipo, resumo, capturado, guardado in conn.execute(
+                    CALENDARIO_SELECT + filtro, params):
                 linhas.append({"id": sid, "agent_uuid": uuid,
                                "collected_at": ts,
                                "captured_at": capturado,
                                "capture_type": tipo,
-                               "findings_summary": _json(resumo)})
+                               "findings_summary": _json_ou(resumo, {}) if resumo else {}})
+                if guardado is None:
+                    sem_instante[sid] = linhas[-1]
+            ids = sorted(sem_instante)
+            for i in range(0, len(ids), 500):
+                fatia = ids[i:i + 500]
+                for sid, custodia in conn.execute(
+                        "SELECT id, custody FROM snapshots WHERE id IN (%s)"
+                        % ",".join("?" * len(fatia)), fatia):
+                    sem_instante[sid]["captured_at"] = screen_data.instante_da_custodia(custodia)
         return linhas
 
     def get_calendar_rows_before(self, start_ts, n=6, agent_filter=None):
@@ -1607,7 +1642,7 @@ class DatabaseManager:
             for i in range(0, len(ids), 500):
                 fatia = ids[i:i + 500]
                 linhas += self._linhas_de_calendario(
-                    CALENDARIO_SELECT + " WHERE id IN (%s)"
+                    " WHERE id IN (%s)"
                     % ",".join("?" * len(fatia)), fatia)
             linhas.sort(key=lambda l: l["collected_at"] or 0)
             return linhas
