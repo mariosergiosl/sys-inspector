@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.5` |
-| Data | 2026-12-23 |
+| Versão do documento | `2.6` |
+| Data | 2026-12-24 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -29,6 +29,7 @@
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 | 2.4 | 2026-12-23 | Mario Luz | Seção 3.10: conferência com os registros do kernel, eventos inferidos e filas do `at`; contagem dos módulos de detecção; correção sobre o transporte do pedido RFC 3161. |
 | 2.5 | 2026-12-23 | Mario Luz | Conexões abertas antes da captura e um achado por programa em pasta temporária. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.6 | 2026-12-24 | Mario Luz | Seção 6.3: prazo dos eventos da Linha do tempo. |
 
 ---
 
@@ -446,6 +447,8 @@ A política de retenção (`src/core/retention.py`) opera em dois modos declarad
 
 - **`forensic`:** nenhum payload é removido (`RetentionPolicy.apply()` retorna `purged: 0`).
 - **`security` (padrão):** aplica tetos combinados por tipo de captura (completa: `max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`; escalada: 365, 4096, 200; cenário: 30, 2048, 100; batimentos ociosos: 7 dias). A remoção automática vem ligada só para os batimentos ociosos; os demais tipos dependem de `auto: true` ou da tela `/retencao`. Nunca executa `DELETE` bruto sobre a tabela `snapshots`. O conteúdo cifrado é substituído pelo marcador `TOMBSTONE` com registro de `purged_at`, preservando `digest`, `previous_digest`, `signature`, `agent_key_fingerprint` e carimbos para que a cadeia continue verificável ponta a ponta.
+
+Os eventos da Linha do tempo não fazem parte da cadeia: são tirados das capturas quando elas chegam. No modo `security`, os que passam de `retention.events_max_age_days` (365 dias de fábrica) são apagados; no modo `forensic`, nenhum. Quem precisa da linha do tempo por mais tempo aumenta o prazo ou usa `0`, que guarda todos.
 
 ### 6.4 Medição de desvio de relógio
 

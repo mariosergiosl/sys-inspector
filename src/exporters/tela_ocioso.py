@@ -351,6 +351,22 @@ ESTILO_DA_RETENCAO = (
     "color:#bbb;font-size:12px;line-height:1.6;margin-bottom:12px}</style>")
 
 
+def _linha_dos_eventos(ev, modo):
+    """[F-538] Row of the timeline events: the age is changed in Settings, and there is no manual cleanup."""
+    dias = ev.get("dias") or 0
+    sai = bool(dias) and modo != "forensic"
+    quantos = ev.get("quantos")
+    return ("<tr class='item'><td><b>%s</b><br><code>events</code></td><td>%s<br>"
+            "<span style='color:#999;font-size:11px'>%s %s</span></td>"
+            "<td><span style='color:%s'>%s</span></td><td><span style='color:#999;font-size:11px'>%s</span></td></tr>"
+            % (_esc(t("Eventos da Linha do tempo")),
+               _esc("%s %s" % (quantos, t("registros")) if quantos is not None else t("contagem em andamento")),
+               _esc(t("mais antigo:")), _esc(_quando(ev.get("mais_antigo"))),
+               VERDE if sai else AMBAR, _esc(t("automatico ligado") if sai else t("automatico desligado")),
+               _esc(t("Saem os que passam de %d dias. O prazo muda em Configuracoes.") % dias if sai
+                    else t("Nenhum evento sai. O prazo muda em Configuracoes."))))
+
+
 def corpo_da_retencao(uso):
     """/retencao screen: use per type, automatic switch and manual cleanup."""
     modo = (uso or {}).get("mode")
@@ -408,6 +424,7 @@ def corpo_da_retencao(uso):
                _esc(t("Limpar agora? Capturas viram lapide (o conteudo sai, digest e "
                       "assinatura ficam); heartbeats saem de vez.")),
                _esc(t("limpar"))))
+    linhas += _linha_dos_eventos((uso or {}).get("eventos") or {}, modo)
     return ("%s<p style='color:#999;font-size:11px'>%s</p><table class='ret si-ordenavel'><tr><th>%s</th>"
             "<th>%s</th><th>%s</th><th>%s</th></tr>%s</table>"
             % (topo, nota, _esc(t("Tipo")), _esc(t("Uso")), _esc(t("Automatico")),

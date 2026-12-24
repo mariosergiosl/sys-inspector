@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.3` |
-| Date | 2026-12-23 |
+| Document version | `2.4` |
+| Date | 2026-12-24 |
 | Status | Published (`v2.1.0`) |
 
 ## Version history
@@ -22,6 +22,7 @@
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.3 | 2026-12-23 | Mario Luz | Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.4 | 2026-12-24 | Mario Luz | Coverage matrix: 31 techniques emitted and the three possible situations. |
 
 ## Related documents
 
@@ -162,7 +163,7 @@ The Purple Team bridges offense and defense to answer an objective, measurable q
 
 The project provides direct instrumentation for continuous coverage validation cycles:
 
-- **Automated coverage matrix (`src/core/cobertura.py`, run via CLI or CI against the codebase):** correlates every one of the 35 techniques emitted across `src/collectors/`, `src/detections/`, and `src/core/correlation.py` against the test scenario manifest (`detection_check.ARTEFATOS` and tests aligned with **Atomic Red Team**), listing exercised and detected techniques, detected-without-scenario techniques, and measured gaps without manual spreadsheets.
+- **Automated coverage matrix (`src/core/cobertura.py`, run via CLI or CI against the codebase):** correlates every one of the 31 techniques emitted across `src/collectors/`, `src/detections/`, and `src/core/correlation.py` against the test scenario manifest (`detection_check.ARTEFATOS` and tests aligned with **Atomic Red Team**), listing techniques exercised and detected, detected with proof only in the automatic tests (those that would need a change in the host), and measured gaps, without manual spreadsheets.
 - **Versioned detection modules (`src/detections/`, `VERSAO_DOS_MECANISMOS = "2026.12.8"`):** track exactly which version of the detection set produced or missed a finding in each experiment.
 - **Local YARA rules (`yara_arquivos`) and `/diff/` comparator (`snapshot_diff.py`):** allow testing new `.yar`/`.yara` signatures placed in `forensics.yara.rules_dir` on a lab host and measuring false-positive rates before distributing them via automation (Ansible/RPM) to other hosts.
 

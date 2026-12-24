@@ -273,8 +273,8 @@ def _por(config, nome, bloco):
 def valores(config, nome):
     """What the section is worth, with the defaults filled in: what the form shows and compares."""
     if nome == RETENCAO:
-        modo, tipos = limites_de_retencao(config)
-        return {"mode": modo, "by_type": tipos}
+        modo, tipos, dos_eventos = limites_de_retencao(config)
+        return {"mode": modo, "by_type": tipos, "events_max_age_days": dos_eventos}
     bloco = secao(config, nome)
     if nome == CARIMBO:
         from src.core.carimbo_tempo import config_tsa
@@ -291,18 +291,19 @@ def valores(config, nome):
 
 
 def limites_de_retencao(config):
-    """(mode, {type: limits}) as the policy reads them."""
+    """(mode, {type: limits}, days of the events) as the policy reads them."""
     from src.core.retention import RetentionPolicy
     p = RetentionPolicy(None, config)
-    return p.mode, copy.deepcopy(p.por_tipo)
+    return p.mode, copy.deepcopy(p.por_tipo), p.events_max_age_days
 
 
 def retencao_menor(antes, depois):
-    """True when some capture may leave earlier than before."""
-    (modo_a, tipos_a), (modo_d, tipos_d) = limites_de_retencao(antes), limites_de_retencao(depois)
+    """True when some capture or event may leave earlier than before."""
+    modo_a, tipos_a, eventos_a = limites_de_retencao(antes)
+    modo_d, tipos_d, eventos_d = limites_de_retencao(depois)
     if modo_d == "forensic":
         return False
-    if modo_a == "forensic":
+    if modo_a == "forensic" or (eventos_d > 0 and (eventos_a <= 0 or eventos_d < eventos_a)):
         return True
     for tipo in tipos_d:
         for chave, valor in tipos_d[tipo].items():
@@ -463,7 +464,7 @@ class ConfigDoPainel(object):
                 "ca_cert": _escolhido(campos.get("ca_cert"), certificados(self.arquivo), aceito.get("ca_cert"))}
 
     def _retencao(self, campos, _atual):
-        modo, tipos = limites_de_retencao(self.efetiva())
+        tipos = limites_de_retencao(self.efetiva())[1]
         novo = campos.get("mode")
         if novo not in ("security", "forensic"):
             raise ErroDeConfig(t("Modo de retencao desconhecido."))
@@ -471,7 +472,8 @@ class ConfigDoPainel(object):
             for chave in LIMITES_POR_TIPO:
                 if chave in limites:
                     limites[chave] = _inteiro(campos, "%s.%s" % (tipo, chave), 0, 100000000)
-        return {"mode": novo, "by_type": tipos}
+        return {"mode": novo, "by_type": tipos,
+                "events_max_age_days": _inteiro(campos, "events_max_age_days", 0, 36500)}
 
     def _alertas(self, campos, _atual):
         return {"enabled": campos.get("enabled") == "1", "min_severity": _severidade(campos),

@@ -25,6 +25,7 @@ from src.core import config_painel as cp
 from src.core import i18n, sqldb
 from src.core.carimbo_tempo import FilaDeCarimbos, config_tsa
 from src.core.database import DatabaseManager
+from src.core.events import EventStore, make_event
 from src.core.fila_de_saida import FilaDeSaida
 from src.core.notify import Notifier
 from src.core.retention import RetentionPolicy
@@ -93,7 +94,7 @@ SOAR = {"type": "webhook", "name": "soar", "min_severity": "High", "url": "https
 
 
 def _retencao(**troca):
-    campos = {"mode": "security"}
+    campos = {"mode": "security", "events_max_age_days": 365}
     for tipo, limites in RetentionPolicy(None, {"retention": {"by_type": {"full": {"max_age_days": 90}}}}
                                          ).por_tipo.items():
         campos.update(("%s.%s" % (tipo, k), v) for k, v in limites.items() if k != "auto")
@@ -641,6 +642,19 @@ def test_retencao_menor_vale_depois_do_prazo(cena):
     assert ctl.politica.apply()["purged"] == 2
 
 
+def test_shorter_period_of_the_events_waits_and_the_check_says_how_many_leave(cena):
+    """[F-538] Same rule as the captures: a shorter period can still be cancelled."""
+    ctl, cookie = cena.controller, _login(cena, "chefe")
+    velhos = [make_event(time.time() - 60 * 86400, "process.start", "a1", "/bin/x%d" % i) for i in range(4)]
+    assert EventStore(ctl.db.db_path).add(velhos) == 4
+    campos = _retencao(events_max_age_days=30)
+    base = ctl.config_painel.base(cp.RETENCAO)
+    _r, pagina = _envia(cena, cookie, secao=cp.RETENCAO, op="editar", base=base, acao="conferir", **campos)
+    assert "events_max_age_days" in pagina and re.search(r"\b3 (evento|Timeline event)", pagina)
+    r = _muda(cena, cookie, cp.RETENCAO, **campos)
+    assert "feito=agendada" in r.getheader("Location") and ctl.politica.events_max_age_days == 365
+
+
 def test_retencao_maior_vale_na_hora(cena):
     ctl, cookie = cena.controller, _login(cena, "chefe")
     r = _muda(cena, cookie, cp.RETENCAO, **_retencao(full__max_age_days=120))
@@ -657,6 +671,13 @@ def test_quando_a_retencao_diminui(antes, depois, menor):
         modo = c.pop("mode", "security")
         return {"retention": {"mode": modo, "by_type": {"full": c}}}
     assert cp.retencao_menor(config(antes), config(depois)) is menor
+
+
+@pytest.mark.parametrize("antes, depois, menor", [(365, 90, True), (90, 365, False), (0, 365, True), (365, 0, False),
+                                                  (90, 90, False)])
+def test_shorter_period_of_the_events_is_a_shorter_retention(antes, depois, menor):
+    assert cp.retencao_menor({"retention": {"events_max_age_days": antes}},
+                             {"retention": {"events_max_age_days": depois}}) is menor
 
 
 @pytest.mark.parametrize("limites", [{"max_age_days": 30}, {"max_per_agent": 2}, {"max_total_mb": 1},

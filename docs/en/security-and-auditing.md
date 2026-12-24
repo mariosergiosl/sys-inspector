@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.4` |
-| Date | 2026-12-23 |
+| Document version | `2.5` |
+| Date | 2026-12-24 |
 | Status | Published (`v2.1.0`) |
 
 ## Revision History
@@ -25,6 +25,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.4 | 2026-12-23 | Mario Luz | Connection time limits in section 5.3 and section 5.4, changing the configuration on the dashboard. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.5 | 2026-12-24 | Mario Luz | Period of the Timeline events in the row of retention limits and deletion. |
 
 ## Related Documents
 
@@ -366,7 +367,7 @@ To assist the Data Protection Officer (DPO) and legal reviewers, the table below
 | --- | --- |
 | **Purpose and necessity (Art. 6, I and III)** | Collection strictly bounded to forensic telemetry and security posture; password hashes and environment variables outside the 8 security keys are discarded at the source. |
 | **Security and prevention (Art. 6, VII and VIII; Art. 46)** | `AES-256-GCM` + `RSA-4096-OAEP` hybrid encryption before disk write; `HTTPS`-only transport (`TLS >= 1.2`); Zero-Knowledge mode allows operating the central server without the decryption private key. |
-| **Retention limits and deletion (Art. 15 and Art. 16)** | `RetentionPolicy` (`src/core/retention.py`) in `security` mode removes captures past the per-type limits (full: 90 days, `10,240 MiB`, 500 per agent; escalation: 365 days, `4,096 MiB`, 200; scenario: 30 days, `2,048 MiB`, 100). Automatic removal is optional and comes off for these three types (`auto: false`): with the default `config.yaml` only idle heartbeats (7 days) are removed without operator action, and the others wait for the `/retencao` screen or `auto: true`. Removal deletes the encrypted payload and keeping only the `TOMBSTONE` to preserve audit chain integrity. |
+| **Retention limits and deletion (Art. 15 and Art. 16)** | `RetentionPolicy` (`src/core/retention.py`) in `security` mode removes captures past the per-type limits (full: 90 days, `10,240 MiB`, 500 per agent; escalation: 365 days, `4,096 MiB`, 200; scenario: 30 days, `2,048 MiB`, 100). Automatic removal is optional and is off by default for these three types (`auto: false`): with the default `config.yaml` only idle heartbeats (7 days) are removed without operator action, and the others wait for the `/retencao` screen or `auto: true`. Removal deletes the encrypted payload and keeps the `TOMBSTONE`, to preserve the integrity of the audit chain. Timeline events older than 365 days (`retention.events_max_age_days`) leave without operator action. |
 | **Accountability (Art. 6, X)** | Auditable command trail (`agent_commands`), cryptographic identity log (`custody`), and explicit per-collector outcomes ([D-038](architecture-decisions.md#13-d-038-active-custody-verification-and-per-collector-outcome)). |
 
 ---

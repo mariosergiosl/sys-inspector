@@ -20,7 +20,7 @@
 | 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-22 | Mario Luz | Seção 5.1: por que cada módulo do cenário aciona um EDR ou um antivírus e o aviso de combinar a execução com a equipe de segurança. |
 | 2.4 | 2026-12-23 | Mario Luz | Telas Custódia de todos os hosts, Configurações e Máquina de referência; recusa de chave; contagem dos módulos de detecção. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
-| 2.5 | 2026-12-24 | Mario Luz | Endereço das telas de um host que faltavam; o registro de acessos fica em `/admin/acessos`, não em `/log`. |
+| 2.5 | 2026-12-24 | Mario Luz | Endereço das telas de um host que faltavam; o registro de acessos fica em `/admin/acessos`, não em `/log`. Seção 5: etapas novas do `--atomic`, uma por técnica que o agente detecta num processo. |
 
 ## Documentos relacionados
 
@@ -182,7 +182,7 @@ Estas telas concentram a governança operacional do servidor. Em **Usuários** g
 
 ![Conta e autenticação v2.1.0](../Capturas/v2.1.0/pt-BR/23_conta.png)
 
-**Configurações (menu Configurações, só administrador).** Carimbo RFC 3161, retenção, destinos de exportação e alertas. Cada quadro explica o que é, o que preencher, onde conseguir cada valor e como confirmar que funcionou, com o link para o manual. Para alterar: preencha, clique em **Conferir**, leia o que muda e o efeito, digite a sua senha (e o código do segundo fator, se usar) e clique em **Aplicar**. O serviço não reinicia. O histórico no fim da tela permite voltar a uma alteração anterior ou ao arquivo do servidor. Uma retenção menor só vale 24 horas depois e pode ser cancelada até lá; o conteúdo que a limpeza apagar não volta. O que a tela não altera aparece com o motivo e o caminho no servidor.
+**Configurações (menu Configurações, só administrador).** Carimbo RFC 3161, retenção, destinos de exportação e alertas. Cada quadro explica o que é, o que preencher, onde conseguir cada valor e como confirmar que funcionou, com o link para o manual. Para alterar: preencha, clique em **Conferir**, leia o que muda e o efeito, digite a sua senha (e o código do segundo fator, se usar) e clique em **Aplicar**. O serviço não reinicia. O histórico no fim da tela permite voltar a uma alteração anterior ou ao arquivo do servidor. O prazo dos eventos da Linha do tempo também fica ali. Uma retenção menor só vale 24 horas depois e pode ser cancelada até lá; o conteúdo que a limpeza apagar não volta. O que a tela não altera aparece com o motivo e o caminho no servidor.
 
 ![Configurações v2.1.0](../Capturas/v2.1.0/pt-BR/31_configuracoes.png)
 
@@ -290,10 +290,12 @@ A tela **Cenários** (`/cenarios`) mostra o que cada passo do cenário produz e 
 | `--net` | Tráfego de rede anômalo e conexões de teste | Coluna de rede, sockets e eventos TCP/UDP |
 | `--disk` | Leitura/escrita intensa e arquivos temporários/apagados | I/O por processo e marca `DELETED` |
 | `--sondas-novas` | `execveat`, `process_vm_writev`, `chmod` SUID/SGID, `io_uring_setup`, `userfaultfd`, `kexec_file_load` | Selos `EXECVEAT`, `SETID_BIT`, `KERNEL_PRIMITIVE` e achado `bit_setid` |
-| `--atomic` | Técnicas inspiradas no Atomic Red Team (credenciais, persistência, camuflagem) | Achados em `credenciais.py`, `utilitario_renomeado.py`, `contas_e_chaves.py` |
+| `--atomic` | Uma etapa para cada técnica do MITRE ATT&CK que o agente detecta num processo (credenciais, camuflagem, memória, privilégio, contêiner) | Uma linha por etapa na conferência do cenário, com a técnica esperada; a tela **Cobertura ATT&CK** (`/cobertura`) mostra quais técnicas têm etapa |
 | `--container` | Atividade em namespace/contêiner | Achados em `fuga_de_conteiner.py` |
 | `--rootkit` | Módulo de kernel de demonstração que se esconde da lista, em VM descartável (o `/etc/ld.so.preload` vem do `--lote2`) | Achados `Critical` de `rootkit.py` |
 | `--all` | Conjunto completo de calibração | Quadro de conferência do cenário com todos os módulos previstos como detectados |
+
+As etapas do `--atomic` só mexem no que elas mesmas criam: arquivos na pasta do cenário, a própria memória, namespaces e grupo de controle próprios. O arquivo de senhas, a chave, o chaveiro e as senhas de navegador que elas leem são falsos; o `/etc/shadow` do host não é aberto. Etapa que o host não permite (sem namespaces de usuário ou sem cgroup v2, por exemplo) aparece como não gerada, com o motivo no resumo do script. As técnicas que exigiriam mudar contas, serviços, tarefas agendadas ou configuração do host não têm etapa: a detecção delas é provada com dados simulados, nos testes automáticos.
 
 Sem outra opção, a tela mostra a linha de cada módulo, os avisos, os erros e o resumo final. Com `--verbose` (ou `-v`), mostra também cada passo, processo e arquivo. O cenário disparado pelo painel roda com `--verbose`.
 
@@ -304,7 +306,7 @@ O cenário reproduz de propósito os comportamentos que as regras de um EDR ou d
 | Módulo | O que ele faz no host | Por que a defesa reage |
 | --- | --- | --- |
 | `--proc` | Programas executados fora das pastas do sistema, `LD_PRELOAD`, memória gravável e executável ao mesmo tempo, binário substituído | São sinais de injeção de código e de execução de carga baixada |
-| `--atomic` | Shell reverso para uma porta local, cópia com bit `setuid`, histórico do shell zerado, data de arquivo alterada, texto em base64 entregue ao shell, leitura de uma chave SSH falsa e utilitário do sistema copiado com outro nome | Cada um é uma técnica do MITRE ATT&CK que esses produtos têm regra para detectar (`T1059.004`, `T1548.001`, `T1070.003`, `T1070.006`, `T1140`, `T1552.004` e `T1036.003`) |
+| `--atomic` | Shell reverso para uma porta local, cópia com bit `setuid`, histórico do shell zerado, data de arquivo alterada, texto em base64 entregue ao shell, leitura de uma chave SSH falsa, utilitário do sistema copiado com outro nome, leitura de arquivo de senhas, chaveiro e senhas de navegador falsos, programa com nome de thread do kernel, página de memória gravável e executável, socket de pacotes em namespace próprio, arquivo imutável em pasta temporária, processo sem root com `CAP_NET_RAW`, `LD_PRELOAD` no ambiente de um processo, processo com cara de contêiner que monta e troca de namespace e programa executado só da memória | Cada um é uma técnica do MITRE ATT&CK que esses produtos têm regra para detectar (`T1059.004`, `T1548.001`, `T1070.003`, `T1070.006`, `T1140`, `T1552.004`, `T1036.003`, `T1003.008`, `T1555`, `T1555.003`, `T1036`, `T1055`, `T1068`, `T1222.002`, `T1548`, `T1574.006`, `T1611` e `T1620`) |
 | `--sondas-novas` | `execveat` a partir de memória, `process_vm_writev` no próprio processo, `kexec_file_load` com descritores inválidos, bit `setuid` num arquivo do cenário, `io_uring_setup` e `userfaultfd` | São as chamadas usadas em injeção de código e em exploração do kernel, mesmo quando não têm efeito |
 | `--lote2` | Conexão TLS para a porta 443 local, montagem e `pivot_root` em namespace próprio e `/etc/ld.so.preload` com uma biblioteca do cenário | Pré-carga global de biblioteca e troca de raiz são sinais de rootkit e de fuga de contêiner |
 | `--rootkit` | Carrega um módulo de kernel de demonstração, sem assinatura, que se esconde da lista de módulos | Módulo sem assinatura que se esconde é sinal de rootkit; o kernel fica marcado até o próximo reinício |

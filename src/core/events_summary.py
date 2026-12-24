@@ -114,6 +114,12 @@ def somar(conn, eventos):
     conn.execute("UPDATE events_summary_state SET ultimo = ? WHERE id = 1", (_ultimo_evento(conn),))
 
 
+def esquecer(conn, corte):
+    """[F-538] The intervals before the cut leave with their events; the cut is at an edge."""
+    return conn.execute("DELETE FROM events_summary WHERE intervalo < ?",
+                        (int(corte // INTERVALO_S),)).rowcount or 0
+
+
 def pedir_de_novo(conn):
     """After a failure: the calendar goes back to the events until the next start of the server."""
     conn.execute("UPDATE events_summary_state SET feito = ? WHERE id = 1", (REFAZER,))

@@ -180,6 +180,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host or with the file gone, also for a process that ended during the
   capture; a script handed to a shell carries T1059.004.
 
+- **A step of the test scenario for each technique detected on a
+  process.** `chaos_maker.sh --atomic` gained 11 steps (T1003.008, T1036,
+  T1055, T1068, T1222.002, T1548, T1555, T1555.003, T1574.006, T1611 and
+  T1620): 15 of the 31 techniques the tool detects have a step, against 4
+  before. The steps only touch what they create, and the files of
+  passwords and keys they read are fake. The other 16 would need a change
+  in the host or several captures; the coverage screen says so, and the
+  automatic tests prove each one with simulated data.
+
+### Changed
+
+- **Timeline events older than 365 days are deleted.** Nothing removed
+  them, and the database only grew. The period is
+  `retention.events_max_age_days`, also on the Settings screen: 0 keeps
+  them all, and forensic mode deletes none. The cleanup starts minutes
+  after the upgrade and cannot be undone: to keep older events, write the
+  period in the file before upgrading. Captures, signatures and the
+  custody chain are not touched.
+
 ### Security
 
 - **Silent connections.** One TCP connection that sent nothing stopped the
@@ -201,6 +220,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Texts of screens with data.** The compliance of a host, the hours of a
   day in the timeline, the custody and coverage screens showed Portuguese
   on the English screen and words without accents on the Portuguese one.
+- **Scenario check in Portuguese on the English screen.** The description
+  of each artifact was not translated.
 - **Timeline of one day wider than the window.** The hours are now in two
   rows of 12, the calendar tabs mark the one in use, and the notice of the
   most recent events names the strip of hours instead of its position.

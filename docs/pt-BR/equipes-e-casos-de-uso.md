@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.3` |
-| Data | 2026-12-23 |
+| Versão do documento | `2.4` |
+| Data | 2026-12-24 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -22,6 +22,7 @@
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 | 2.3 | 2026-12-23 | Mario Luz | Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.4 | 2026-12-24 | Mario Luz | Matriz de cobertura: 31 técnicas emitidas e as três situações possíveis. |
 
 ## Documentos relacionados
 
@@ -162,7 +163,7 @@ O Purple Team integra ataque e defesa para responder de forma mensurável a uma 
 
 O projeto oferece instrumentação direta para ciclos contínuos de validação de cobertura:
 
-- **Matriz automática de cobertura (`src/core/cobertura.py`, executada em linha de comando ou CI sobre o código-fonte):** correlaciona cada uma das 35 técnicas emitidas em `src/collectors/`, `src/detections/` e `src/core/correlation.py` contra o manifesto do cenário de testes (`detection_check.ARTEFATOS` e testes alinhados ao **Atomic Red Team**), apontando técnicas exercitadas e detectadas, detectadas sem cenário e lacunas medidas sem depender de planilhas manuais.
+- **Matriz automática de cobertura (`src/core/cobertura.py`, executada em linha de comando ou CI sobre o código-fonte):** correlaciona cada uma das 31 técnicas emitidas em `src/collectors/`, `src/detections/` e `src/core/correlation.py` contra o manifesto do cenário de testes (`detection_check.ARTEFATOS` e testes alinhados ao **Atomic Red Team**), apontando técnicas exercitadas e detectadas, detectadas com prova só nos testes automáticos (as que exigiriam mudar o host) e lacunas medidas, sem depender de planilhas manuais.
 - **Módulos de detecção versionados (`src/detections/`, `VERSAO_DOS_MECANISMOS = "2026.12.8"`):** permitem rastrear exatamente qual versão do conjunto de detecções produziu ou deixou de produzir um achado em cada experimento.
 - **Regras YARA locais (`yara_arquivos`) e comparador `/diff/` (`snapshot_diff.py`):** possibilitam testar novas assinaturas `.yar`/`.yara` depositadas em `forensics.yara.rules_dir` no host de laboratório e medir taxa de falsos positivos antes de distribuí-las por automação (Ansible/RPM) para outros hosts.
 

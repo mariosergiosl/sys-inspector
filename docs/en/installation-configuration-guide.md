@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.5` |
-| Date | 2026-12-23 |
+| Document version | `2.6` |
+| Date | 2026-12-24 |
 | Status | Published (`v2.1.0`) |
 
 ## Revision History
@@ -23,6 +23,7 @@
 | 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets with the test of each, container images and release files updated; agent enrollment with the server container (`SI_TLS_SAN`, `--bundle-out`) in section 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.5 | 2026-12-23 | Mario Luz | Section 5.4, Settings screen; RFC 3161 timestamp step by step, with FreeTSA and DigiCert walkthroughs, and correction: the TSA address may also be `http`; refusal of an agent key. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.6 | 2026-12-24 | Mario Luz | Section 8.1: period of the Timeline events. |
 
 ## Related Documents
 
@@ -622,6 +623,8 @@ The server automatically reloads the indexes when the manifest `sha256` changes,
 ### 8.1 Capture Retention
 
 The default policy in `config.yaml` (`retention.mode: security`) preserves the chain of custody by replacing expired payloads with a tombstone (`TOMBSTONE`): `full` (`90` days, `10 GiB`, `500`/agent, `auto: false`), `chaos` (`30` days, `2 GiB`, `100`/agent, `auto: false`), and `idle` (`7` days, `auto: true`). The automatic cleanup of each type, turned on or off on the `/retencao` screen, and the limits changed in **Settings** (section 5.4) override the file.
+
+**Timeline events.** Events older than `retention.events_max_age_days` (365 days by default) leave by themselves. The period is changed in **Settings** or in the file; `0` keeps them all and `forensic` mode deletes none. **Before upgrading a server with events older than 365 days that have to stay**, write the period you want in the file: the cleanup begins minutes after the first start of `v2.1.0` and cannot be undone.
 
 ### 8.2 Backup and Restore (`src/core/backup.py`)
 

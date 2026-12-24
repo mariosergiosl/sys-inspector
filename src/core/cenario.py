@@ -428,6 +428,7 @@ def render_aferimento(afericao):
     """Gauge block in the report of a scenario capture."""
     if afericao is None:
         return ""
+    from src.core.i18n import t
     simbolo = {OK: ("detectado", "#6bcB77"),
                NAO_GERADO: ("nao gerado", "#ababab"),
                NAO_VISTO: ("NAO DETECTADO", "#ff4d4d"),
@@ -437,12 +438,11 @@ def render_aferimento(afericao):
         rot, cor = simbolo.get(l["state"], (_esc(l["state"]), "#949494"))
         if l["state"] == NAO_GERADO:
             rot = "%s (%s)" % (rot, _esc(motivo_nao_gerado(l, afericao)))
-        obs = l["description"]
+        obs = t(l["description"])
         if l["state"] == SEM_ROTULO:
             # [UX-043] Says what was missing; before, "(esperava )" when the
             # expectation was the technique and not the mark.
             from src.core.detection_check import o_que_faltou
-            from src.core.i18n import t
             obs += " (%s %s)" % (t("esperava"), o_que_faltou(l))
         linhas += ("<tr><td><code>%s</code></td><td style='color:%s;"
                    "font-weight:bold'>%s</td><td>%s</td></tr>"

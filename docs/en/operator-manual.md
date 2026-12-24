@@ -20,7 +20,7 @@
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.3 | 2026-12-22 | Mario Luz | Section 5.1: why each scenario module triggers an EDR or antivirus and the advice to agree on the run with the security team. |
 | 2.4 | 2026-12-23 | Mario Luz | Custody screen for all hosts, Settings and Reference machine; refusal of a key; count of the detection modules. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
-| 2.5 | 2026-12-24 | Mario Luz | Address of the screens of a host that were missing; the access record is at `/admin/acessos`, not at `/log`. |
+| 2.5 | 2026-12-24 | Mario Luz | Address of the screens of a host that were missing; the access record is at `/admin/acessos`, not at `/log`. Section 5: new steps of `--atomic`, one for each technique the agent detects on a process. |
 
 ## Related documents
 
@@ -182,7 +182,7 @@ These screens handle server governance. **Users** manages accounts, RBAC roles a
 
 ![Account and Authentication v2.1.0](../Capturas/v2.1.0/en/23_conta.png)
 
-**Settings (Settings menu, administrator only).** RFC 3161 timestamp, retention, export destinations and alerts. Each section explains what it is, what to fill in, where to get each value and how to confirm that it worked, with the link to the manual. To change one: fill it in, click **Check**, read what changes and the effect, type your password (and the second factor code, if you use one) and click **Apply**. The service does not restart. The history at the end of the screen goes back to an earlier change or to the server file. A shorter retention only takes effect 24 hours later and can be cancelled until then; content erased by the cleanup does not come back. What the screen does not change shows with the reason and the way to do it on the server.
+**Settings (Settings menu, administrator only).** RFC 3161 timestamp, retention, export destinations and alerts. Each section explains what it is, what to fill in, where to get each value and how to confirm that it worked, with the link to the manual. To change one: fill it in, click **Check**, read what changes and the effect, type your password (and the second factor code, if you use one) and click **Apply**. The service does not restart. The history at the end of the screen goes back to an earlier change or to the server file. The period of the Timeline events is also there. A shorter retention only takes effect 24 hours later and can be cancelled until then; content erased by the cleanup does not come back. What the screen does not change shows with the reason and the way to do it on the server.
 
 ![Settings v2.1.0](../Capturas/v2.1.0/en/31_configuracoes.png)
 
@@ -290,10 +290,12 @@ The **Scenarios** screen (`/cenarios`) shows what each step of the scenario prod
 | `--net` | Anomalous network traffic and test connections | Network column, sockets and TCP/UDP events |
 | `--disk` | Heavy read/write I/O and temporary/deleted files | Per-process I/O and `DELETED` badge |
 | `--sondas-novas` | `execveat`, `process_vm_writev`, `chmod` SUID/SGID, `io_uring_setup`, `userfaultfd`, `kexec_file_load` | `EXECVEAT`, `SETID_BIT`, `KERNEL_PRIMITIVE` badges and `bit_setid` finding |
-| `--atomic` | Atomic Red Team inspired techniques (credentials, persistence, masquerading) | Findings in `credenciais.py`, `utilitario_renomeado.py`, `contas_e_chaves.py` |
+| `--atomic` | One step for each MITRE ATT&CK technique the agent detects on a process (credentials, masquerading, memory, privilege, container) | One row per step in the scenario check, with the expected technique; the **ATT&CK coverage** screen (`/cobertura`) shows which techniques have a step |
 | `--container` | Namespace/container activity | Findings in `fuga_de_conteiner.py` |
 | `--rootkit` | Demonstration kernel module that hides from the list, on a disposable VM (`/etc/ld.so.preload` comes from `--lote2`) | `Critical` findings from `rootkit.py` |
 | `--all` | Full calibration suite | Scenario verification panel listing all expected modules as detected |
+
+The steps of `--atomic` only touch what they create: files in the scenario folder, their own memory, namespaces and control group. The password file, the key, the keyring and the browser passwords they read are fake; the `/etc/shadow` of the host is not opened. A step the host does not allow (no user namespaces or no cgroup v2, for example) shows as not produced, with the reason in the summary of the script. The techniques that would need a change in accounts, services, scheduled tasks or configuration of the host have no step: their detection is proven with simulated data, in the automatic tests.
 
 With no other option, the screen shows the line of each module, the warnings, the errors and the final summary. With `--verbose` (or `-v`), it also shows each step, process and file. The scenario started from the dashboard runs with `--verbose`.
 
@@ -304,7 +306,7 @@ The scenario reproduces, on purpose, the behaviors that EDR and antivirus rules 
 | Module | What it does on the host | Why the defense reacts |
 | --- | --- | --- |
 | `--proc` | Programs executed outside the system folders, `LD_PRELOAD`, memory that is writable and executable at the same time, replaced binary | These are signs of code injection and of running a downloaded payload |
-| `--atomic` | Reverse shell to a local port, copy with the `setuid` bit, shell history wiped, file date changed, base64 text handed to the shell, read of a fake SSH key and system utility copied under another name | Each one is a MITRE ATT&CK technique these products have rules for (`T1059.004`, `T1548.001`, `T1070.003`, `T1070.006`, `T1140`, `T1552.004` and `T1036.003`) |
+| `--atomic` | Reverse shell to a local port, copy with the `setuid` bit, shell history wiped, file date changed, base64 text handed to the shell, read of a fake SSH key, system utility copied under another name, read of a fake password file, keyring and browser passwords, program with the name of a kernel thread, memory page writable and executable, packet socket in a namespace of its own, immutable file in a temporary folder, process without root with `CAP_NET_RAW`, `LD_PRELOAD` in the environment of a process, process that looks like one of a container, mounts and changes namespace, and program run only from memory | Each one is a MITRE ATT&CK technique these products have rules for (`T1059.004`, `T1548.001`, `T1070.003`, `T1070.006`, `T1140`, `T1552.004`, `T1036.003`, `T1003.008`, `T1555`, `T1555.003`, `T1036`, `T1055`, `T1068`, `T1222.002`, `T1548`, `T1574.006`, `T1611` and `T1620`) |
 | `--sondas-novas` | `execveat` from memory, `process_vm_writev` on its own process, `kexec_file_load` with invalid descriptors, `setuid` bit on a scenario file, `io_uring_setup` and `userfaultfd` | These are the calls used in code injection and kernel exploitation, even when they have no effect |
 | `--lote2` | TLS connection to local port 443, mount and `pivot_root` in its own namespace and `/etc/ld.so.preload` with a scenario library | A global library preload and a root switch are rootkit and container escape signs |
 | `--rootkit` | Loads an unsigned demonstration kernel module that hides from the module list | An unsigned module that hides is a rootkit sign; the kernel stays marked until the next reboot |

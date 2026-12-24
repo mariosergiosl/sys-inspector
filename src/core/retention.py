@@ -38,7 +38,7 @@ import logging
 import threading
 from contextlib import closing
 
-from src.core import screen_data, sqldb
+from src.core import events_summary, screen_data, sqldb
 
 from src.core.database import TOMBSTONE, HAS_PAYLOAD, apagar_detalhe_do_indice
 
@@ -56,6 +56,12 @@ DEFAULT_MAX_AGE_DAYS = 90        # maximum payload age
 DEFAULT_MAX_TOTAL_MB = 10240     # disk ceiling for the captures (10 GB)
 DEFAULT_MAX_PER_AGENT = 500      # ceiling per agent, so a chatty host does not push the others out
 DEFAULT_VACUUM_EVERY = 500       # every N removals, gives space back to the system
+DEFAULT_EVENTS_MAX_AGE_DAYS = 365   # events of the timeline; 0 keeps them all
+# [F-538] The first cleanup of an old database has millions of events to remove. Each
+# command holds the write lock for a moment, and each round stops after this time: the
+# next rounds go on from there, and the captures that arrive do not wait.
+EVENTOS_POR_LOTE = 2000
+SEGUNDOS_POR_RODADA = 5.0
 
 # [C-116] Policy per capture type. "full" and "chaos" are costly, probative
 # evidence: automatic cleanup OFF by default, because deleting evidence
@@ -112,6 +118,12 @@ class RetentionPolicy(object):
         self.max_total_mb = int(cfg.get("max_total_mb", DEFAULT_MAX_TOTAL_MB))
         self.max_per_agent = int(cfg.get("max_per_agent", DEFAULT_MAX_PER_AGENT))
         self.vacuum_every = int(cfg.get("vacuum_every", DEFAULT_VACUUM_EVERY))
+        try:
+            self.events_max_age_days = max(0, int(cfg.get("events_max_age_days", DEFAULT_EVENTS_MAX_AGE_DAYS)))
+        except (TypeError, ValueError):
+            LOG.error("[RETENTION] events_max_age_days is not a number: %r. No event is removed.",
+                      cfg.get("events_max_age_days"))
+            self.events_max_age_days = 0
         # [C-116] Policy of each type. Without a by_type block, limits written at the
         # top level (previous format) apply to full and chaos and stay
         # automatic, as they were: whoever wrote them asked for them to be applied.
@@ -213,6 +225,7 @@ class RetentionPolicy(object):
         """
         with self._trava:
             feito = self._aplicar()
+            feito["events"] = self._limpar_eventos()
         # Removed heartbeat rows also free pages (AUD-118). Outside the lock: a VACUUM takes long.
         self._since_vacuum += feito["purged"] + feito.get("heartbeats", 0)
         if self._since_vacuum >= self.vacuum_every and "error" not in feito:
@@ -261,16 +274,69 @@ class RetentionPolicy(object):
         except Exception:
             return 0          # server without the table (never received a heartbeat)
 
+    def _corte_dos_eventos(self):
+        """Instant before which the events leave, at an edge of the summary; None keeps them all."""
+        if self.preserves_everything or self.events_max_age_days <= 0:
+            return None
+        passo = events_summary.INTERVALO_S
+        return (time.time() - self.events_max_age_days * 86400) // passo * passo
+
+    def _limpar_eventos(self, segundos=SEGUNDOS_POR_RODADA):
+        """
+        [F-538] Events past the age leave, oldest first, with their part of the summary.
+
+        The newest event stored never leaves: the summary recognizes itself by the id of
+        it, and without that row it would be made again at each start of the server. The
+        space goes back to the database, which uses it for the next events; the file is
+        compacted by the removals of captures and heartbeats, never by this one.
+        """
+        corte, total = self._corte_dos_eventos(), 0
+        if corte is None:
+            return 0
+        fim = time.monotonic() + segundos
+        try:
+            with closing(self._conn()) as conn:
+                if "events" not in sqldb.tabelas(conn):
+                    return 0
+                sqldb.travar_para_escrita(conn, "events")
+                if "events_summary" in sqldb.tabelas(conn):
+                    events_summary.esquecer(conn, corte)
+                conn.commit()
+                while True:
+                    sqldb.travar_para_escrita(conn, "events")
+                    n = conn.execute(
+                        "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE corrected_ts < ? "
+                        "AND id < (SELECT MAX(id) FROM events) ORDER BY corrected_ts LIMIT ?)",
+                        (corte, EVENTOS_POR_LOTE)).rowcount or 0
+                    conn.commit()
+                    total += n
+                    if n < EVENTOS_POR_LOTE or time.monotonic() >= fim:
+                        break
+        except Exception as exc:
+            LOG.error("[RETENTION] Removing old events failed: %s", exc)
+        if total:
+            LOG.info("[RETENTION] %d event(s) older than %d days removed", total, self.events_max_age_days)
+        return total
+
+    def _eventos_previstos(self, conn):
+        corte = self._corte_dos_eventos()
+        if corte is None or "events" not in sqldb.tabelas(conn):
+            return 0
+        return conn.execute("SELECT COUNT(*) FROM events WHERE corrected_ts < ? "
+                            "AND id < (SELECT MAX(id) FROM events)", (corte,)).fetchone()[0]
+
     def previsao(self):
         """
         [F-513] {type: captures that the next automatic cleanup would take}, without removing
-        anything. A type with the automatic cleanup off takes none.
+        anything. A type with the automatic cleanup off takes none. "events": the events
+        of the timeline past their age.
         """
-        saida = dict.fromkeys(TIPOS_DE_CAPTURA, 0)
+        saida = dict.fromkeys(TIPOS_DE_CAPTURA + ("events",), 0)
         if self.preserves_everything:
             return saida
         with closing(self._conn()) as conn:
             self._ensure_schema(conn)
+            saida["events"] = self._eventos_previstos(conn)
             for tipo in ("full", "escalation", "chaos"):
                 if self.automatico(conn, tipo)[0]:
                     saida[tipo] = self._previstas(conn, tipo)
@@ -425,10 +491,22 @@ class RetentionPolicy(object):
                         "payload_mb": round(sum(d["peso"] for d in por_tipo.values()) / 1048576.0, 1),
                         "file_mb": round(ocupado / 1048576.0, 1),
                         "reclaimable_mb": round(recuperavel / 1048576.0, 1),
-                        "por_tipo": self._uso_por_tipo(conn, por_tipo)}
+                        "por_tipo": self._uso_por_tipo(conn, por_tipo),
+                        "eventos": self._uso_dos_eventos(conn)}
         except Exception as exc:
             LOG.error("Reading usage failed: %s", exc)
             return {}
+
+    def _uso_dos_eventos(self, conn):
+        """[F-538] Age limit, count (from the summary, when complete) and oldest event."""
+        quantos = mais_antigo = None
+        existentes = sqldb.tabelas(conn)
+        if "events" in existentes:
+            mais_antigo = conn.execute("SELECT MIN(corrected_ts) FROM events").fetchone()[0]
+            if "events_summary_state" in existentes:
+                contagem = events_summary.por_tipo(conn)
+                quantos = None if contagem is None else sum(contagem.values())
+        return {"dias": self.events_max_age_days, "quantos": quantos, "mais_antigo": mais_antigo}
 
     @staticmethod
     def _somas_por_tipo(conn):

@@ -110,7 +110,8 @@ def test_matriz_de_cobertura():
     # modules.
     assert linhas["T1036.003"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
     assert linhas["T1548.001"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
-    assert linhas["T1611"]["situacao"] == cobertura.SO_DETECTADA
+    assert linhas["T1611"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
+    assert linhas["T1136.001"]["situacao"] == cobertura.PROVA_AUTOMATICA and linhas["T1136.001"]["motivo"]
     assert "detections/shell_reverso.py" in linhas["T1059.004"]["detectada_por"]
     lacuna = dict(linhas["T1036.003"], situacao=cobertura.LACUNA, detectada_por=[])
     html = cobertura.corpo_da_tela(cobertura.matriz() + [lacuna], lambda x: str(x))

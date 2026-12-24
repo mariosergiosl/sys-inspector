@@ -139,6 +139,12 @@ EXPLICACOES = {
         "Antes de reduzir, confira o prazo exigido pela sua organizacao ou por ordem judicial, porque um prazo "
         "menor perde evidencia. Por isso uma reducao so comeca a valer 24 horas depois de aplicada e pode ser "
         "cancelada ate la. Um aumento vale na hora.",),
+    "retention.events": (
+        "Os eventos sao as linhas da Linha do tempo: programas iniciados, conexoes e achados, tirados das "
+        "capturas. Os mais antigos que este prazo saem sozinhos, aos poucos, e nao voltam. O valor 0 guarda "
+        "todos, e no modo Forense nenhum sai.",
+        "Os eventos ocupam boa parte do banco. A captura de onde vieram segue os limites acima, por isso um prazo "
+        "menor aqui nao apaga evidencia assinada: apaga a linha do tempo pronta para consulta.",),
     "exports.repeat_window": (
         "Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host e enviado uma vez "
         "e so volta a ser enviado depois deste intervalo. 86400 e um dia e 3600 e uma hora. Vale para todos os "
@@ -272,6 +278,7 @@ ROTULOS = {
     "timestamp.enabled": "Pedir o carimbo de cada captura nova", "timestamp.url": "Endereco da TSA",
     "timestamp.ca_cert": "Certificado da CA da TSA", "timestamp.timeout": "Espera por pedido, em segundos",
     "retention.mode": "Modo", "retention.limits": "Limites de cada tipo de captura",
+    "retention.events": "Prazo dos eventos da Linha do tempo, em dias",
     "exports.repeat_window": "Nao repetir o mesmo achado por, em segundos",
     "exports.max_age_hours": "Descartar o que nao foi entregue em, em horas",
     "alerts.enabled": "Enviar alertas", "alerts.min_severity": "A partir da severidade",
@@ -490,6 +497,7 @@ def _retencao(painel, v, base):
              + "<div class='cf-o' style='grid-template-columns:1fr'><div><b>%s</b><table class='cf-t'><tr>%s</tr>%s"
                "</table></div>%s</div>" % (_esc(t(ROTULOS["retention.limits"])), cabeca, linhas,
                                            _paragrafos(painel, EXPLICACOES["retention.limits"]))
+             + _opcao(painel, "retention.events", _numero("events_max_age_days", v["events_max_age_days"], 0, 36500))
              + "<p class='cf-f'>%s <a href='/retencao'>%s</a></p>" % (
                  _esc(t("A limpeza automatica de cada tipo se liga e desliga na tela")), _esc(t("Retencao"))))
     return _formulario(cp.RETENCAO, "editar", corpo, base)
@@ -676,6 +684,9 @@ def _avisos(controller, nome, valor, config, vale, agora):
             if depois[tipo] > antes[tipo]:
                 saida.append(t("%s: %d captura(s) perderiam o conteudo na primeira limpeza, contra %d hoje.") % (
                     t(TIPOS[tipo]), depois[tipo], antes[tipo]))
+        if depois["events"] > antes["events"]:
+            saida.append(t("%d evento(s) da Linha do tempo sairiam na primeira limpeza, contra %d hoje.") % (
+                depois["events"], antes["events"]))
         if vale > agora:
             saida.append(t("Como o prazo ou o limite diminui, a alteracao so comeca a valer em %s. Ate la ela pode ser "
                            "cancelada; depois, o conteudo apagado nao volta.") % _hora(vale))

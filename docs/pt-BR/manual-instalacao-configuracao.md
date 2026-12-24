@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.5` |
-| Data | 2026-12-23 |
+| Versão do documento | `2.6` |
+| Data | 2026-12-24 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -23,6 +23,7 @@
 | 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS com o teste de cada um, as imagens de contêiner e os arquivos da release; cadastro de agentes com o contêiner do servidor (`SI_TLS_SAN`, `--bundle-out`) na seção 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161, com roteiros da FreeTSA e da DigiCert, e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.6 | 2026-12-24 | Mario Luz | Seção 8.1: prazo dos eventos da Linha do tempo. |
 
 ## Documentos relacionados
 
@@ -622,6 +623,8 @@ O servidor recarrega automaticamente os índices quando o `sha256` do manifesto 
 ### 8.1 Retenção de capturas
 
 A política padrão em `config.yaml` (`retention.mode: security`) preserva a cadeia de custódia substituindo payloads expirados por lápide (`TOMBSTONE`): `full` (`90` dias, `10 GiB`, `500`/agente, `auto: false`), `chaos` (`30` dias, `2 GiB`, `100`/agente, `auto: false`) e `idle` (`7` dias, `auto: true`). A limpeza automática de cada tipo, ligada ou desligada na tela `/retencao`, e os limites alterados em **Configurações** (seção 5.4) prevalecem sobre o arquivo.
+
+**Eventos da Linha do tempo.** Os eventos com mais de `retention.events_max_age_days` (365 dias de fábrica) saem sozinhos. O prazo muda em **Configurações** ou no arquivo; `0` guarda todos e o modo `forensic` não apaga nenhum. **Antes de atualizar um servidor com eventos de mais de 365 dias que precisam ficar**, escreva o prazo desejado no arquivo: a limpeza começa minutos depois da primeira partida da `v2.1.0` e não tem volta.
 
 ### 8.2 Backup e restauração (`src/core/backup.py`)
 

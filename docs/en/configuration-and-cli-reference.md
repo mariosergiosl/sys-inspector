@@ -20,7 +20,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.4 | 2026-12-23 | Mario Luz | `settings_screen` keys and `--refuse-agent-key` command. Synchronized to `v2.1.0`: version numbers, container images and release files updated. Key `daemon.escalation.systemd_exemption`. |
-| 2.5 | 2026-12-24 | Mario Luz | Added the keys that the program reads and were missing (`notify`, `detections`, `exports`, YARA, OpenSCAP, delivery and agent key). Removed `security.crypto_backend` and the `features` section, which had no effect. |
+| 2.5 | 2026-12-24 | Mario Luz | Added the keys that the program reads and were missing (`notify`, `detections`, `exports`, YARA, OpenSCAP, delivery and agent key). Removed `security.crypto_backend` and the `features` section, which had no effect. Key `retention.events_max_age_days`. |
 
 ## Related documents
 
@@ -236,6 +236,7 @@ Control external timestamping, retention policies, vulnerability priority thresh
 | `retention.mode` | string | `"security"` | `security` (removes payloads while keeping `TOMBSTONE` custody chain intact) or `forensic` (never deletes). |
 | `retention.by_type.full` / `escalation` / `chaos` / `idle` | map | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 days) | Per-type limits (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). The automatic cleanup chosen in `/retencao` and the limits changed in `/configuracoes` override this file. |
 | `retention.max_age_days` / `max_total_mb` / `max_per_agent` | int | *(previous format)* | Apply to every type except `idle`, only when there is no `by_type`. Prefer `by_type`. |
+| `retention.events_max_age_days` | int | `365` | Period, in days, of the Timeline events; the older ones leave by themselves, little by little. `0` keeps them all. In `forensic` mode none leaves. The captures the events came from follow the limits of each type. |
 | `retention.vacuum_every` | int | `500` | Number of removals after which the server gives the free space of the database back to the system. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | EPSS probability threshold (0 to 1) above which exploitation counts as probable. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Minimum CVSS (v4 or v3) score for an in-use package to rank as `alta` priority. |

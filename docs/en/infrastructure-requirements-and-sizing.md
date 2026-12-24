@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.5` |
-| Date | 2026-12-23 |
+| Document version | `2.6` |
+| Date | 2026-12-24 |
 | Status | Published (`v2.1.0`) |
 
 ## Version history
@@ -25,6 +25,7 @@
 | 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.5 | 2026-12-23 | Mario Luz | Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.6 | 2026-12-24 | Mario Luz | Period of 365 days of the Timeline events and the space they take. |
 
 ## Related documents
 
@@ -267,6 +268,8 @@ The agent runs 2 threads; in the 10 s sample its CPU stayed between 0 % and 8 % 
 **Server** (SQLite database, local agent on the same 6-vCPU, 7,943 MB VM): RSS of 2,198 MB at rest after dashboard use, peak of 2,346 MB; average CPU of 33.7 % of one core with heavy dashboard use and 13.7 % in the 10 s sample. With 4 GB in the VM, the unfiltered timeline reached 1.8 GB and the vulnerability reports 2.2 GB; the process does not return peak memory to the system. With 4 GB in the VM the server was once killed for lack of memory (3.4 GB of anonymous memory); with 8 GB this did not happen again.
 
 **Server database** (SQLite, 29,673 captures and 2,955,361 events from 13 agents): 3.18 GB, of which captures 1,695 MB, events 891 MB, event indexes about 350 MB, ingestion queue 46 MB, SCAP 20 MB and heartbeats 20 MB. Size of each encrypted capture: full from 31 to 118 KB per host, escalation from 55 to 174 KB, test scenario from 116 to 270 KB. Each event takes about 420 bytes, counting the indexes.
+
+**Period of the events:** `retention.events_max_age_days` (365 days by default) limits the growth of the Timeline. The space of the events, once stable, is the number of events per day times the period times 420 bytes: 100 thousand events per day give about 15 GB in 365 days and 3.8 GB in 90. The first cleanup of an old database goes little by little, at most 5 seconds per round, so that the captures that arrive are not delayed. The database reuses the space set free.
 
 **Estimates** (computed from the measurements above, not measured over a whole day): at the lab cadence, about 80 MB of captures and 50 MB of events per agent per day. At the default cadence (`capture_every: 3600`, 24 full captures per day), from 0.7 to 2.8 MB of captures per agent per day, from the measured size range; the event volume depends on host activity, not on the cadence. Check the consumption of each environment on the `/retencao` screen after the first 7 days.
 

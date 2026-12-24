@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.5` |
-| Date | 2026-12-23 |
+| Document version | `2.6` |
+| Date | 2026-12-24 |
 | Status | Published (`v2.1.0`) |
 
 ## Revision History
@@ -29,6 +29,7 @@
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.4 | 2026-12-23 | Mario Luz | Section 3.10: check against the kernel records, inferred events and `at` queues; count of the detection modules; correction about the transport of the RFC 3161 request. |
 | 2.5 | 2026-12-23 | Mario Luz | Connections open before the capture and one finding per program in a temporary folder. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.6 | 2026-12-24 | Mario Luz | Section 6.3: period of the Timeline events. |
 
 ---
 
@@ -446,6 +447,8 @@ The retention policy (`src/core/retention.py`) operates in two modes declared in
 
 - **`forensic`:** no payload is removed (`RetentionPolicy.apply()` returns `purged: 0`).
 - **`security` (default):** applies combined caps per capture type (full: `max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`; escalation: 365, 4096, 200; scenario: 30, 2048, 100; idle heartbeats: 7 days). Automatic removal is on only for idle heartbeats; the other types need `auto: true` or the `/retencao` screen. It never executing a raw `DELETE` on the `snapshots` table. The encrypted payload is replaced by the `TOMBSTONE` marker with a `purged_at` timestamp, preserving `digest`, `previous_digest`, `signature`, `agent_key_fingerprint`, and timestamps so the chain remains verifiable end to end.
+
+The Timeline events are not part of the chain: they are taken from the captures when these arrive. In `security` mode, those older than `retention.events_max_age_days` (365 days by default) are deleted; in `forensic` mode, none is. Whoever needs the timeline for longer raises the period or uses `0`, which keeps them all.
 
 ### 6.4 Clock Offset Measurement
 

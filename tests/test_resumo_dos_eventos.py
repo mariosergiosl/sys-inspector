@@ -11,14 +11,18 @@
 # ==============================================================================
 
 import datetime
+import html
 import os
 import random
+import time
 from contextlib import closing
 
 import pytest
 
-from src.core import calendario, events_summary, sqldb
+from src.core import calendario, events_summary, i18n, retention, sqldb
+from src.core.database import DatabaseManager
 from src.core.events import EventStore, make_event
+from src.core.retention import RetentionPolicy
 
 DSN = os.environ.get("SI_PG_DSN", "")
 INICIO = datetime.datetime(2026, 12, 1).timestamp()
@@ -192,3 +196,106 @@ def test_server_fills_the_summary_and_the_copy_tool_does_not_copy_it():
     spec.loader.exec_module(copia)
     assert set(events_summary.TABELAS) | {"capture_instants"} == set(copia.DERIVADAS)
     assert not set(copia.DERIVADAS) & (set(dict(copia.TABELAS)) | set(copia.SEM_COPIA))
+
+
+# ------------------------------------------------------------------------------
+# AGE LIMIT OF THE EVENTS (F-538)
+# ------------------------------------------------------------------------------
+DIA = 86400
+
+
+def _por_dias(idades, agente="a1"):
+    agora = time.time()
+    return [make_event(agora - d * DIA, "process.start", agente, "/bin/p%s" % d) for d in idades]
+
+
+def _quantos(destino):
+    with closing(sqldb.conectar(destino)) as conn:
+        return (conn.execute("SELECT COUNT(*) FROM events").fetchone()[0],
+                conn.execute("SELECT COALESCE(SUM(quantos), 0) FROM events_summary").fetchone()[0])
+
+
+def _politica(destino, dias=None, **mais):
+    return RetentionPolicy(destino, {"retention": dict({} if dias is None else {"events_max_age_days": dias}, **mais)})
+
+
+def test_old_events_leave_with_their_part_of_the_summary(destino):
+    DatabaseManager(db_path=destino)
+    store = EventStore(destino)
+    assert store.add(_por_dias([900, 400, 366, 300, 10, 1])) == 6
+    politica = _politica(destino)
+    assert politica.previsao()["events"] == 3
+    assert politica.apply()["events"] == 3
+    assert _quantos(destino) == (3, 3)
+    assert politica.usage()["eventos"]["quantos"] == 3
+    assert politica.previsao()["events"] == 0 and politica.apply()["events"] == 0
+    # The next start of the server recognizes the summary: it is not made again.
+    with closing(sqldb.conectar(destino)) as conn:
+        antes = tuple(events_summary._estado(conn))
+    EventStore(destino)
+    with closing(sqldb.conectar(destino)) as conn:
+        assert tuple(events_summary._estado(conn)) == antes and events_summary.pronto(conn)
+
+
+@pytest.mark.parametrize("dias, mais", [(0, {}), (30, {"mode": "forensic"}), ("dois", {})])
+def test_events_that_never_leave(destino, dias, mais):
+    DatabaseManager(db_path=destino)
+    EventStore(destino).add(_por_dias([900, 400, 1]))
+    politica = _politica(destino, dias, **mais)
+    assert politica.previsao()["events"] == 0 and politica.apply()["events"] == 0
+    assert _quantos(destino) == (3, 3)
+
+
+def test_a_long_cleanup_goes_on_in_the_next_rounds(destino, monkeypatch):
+    """The first cleanup of an old database may have millions of rows: each round stops at its time."""
+    DatabaseManager(db_path=destino)
+    EventStore(destino).add(_por_dias([400 + i for i in range(25)] + [1]))
+    monkeypatch.setattr(retention, "EVENTOS_POR_LOTE", 10)
+    politica = _politica(destino)
+    assert [politica._limpar_eventos(segundos=0) for _ in range(4)] == [10, 10, 5, 0]
+    assert _quantos(destino) == (1, 1)
+
+
+def test_the_newest_row_stays_even_when_it_is_old(destino):
+    """A capture kept for long by an agent arrives last: its id is what the summary recognizes."""
+    DatabaseManager(db_path=destino)
+    store = EventStore(destino)
+    store.add(_por_dias([1]))
+    store.add(_por_dias([500]))
+    assert _politica(destino).apply()["events"] == 0 and _quantos(destino)[0] == 2
+    store.add(_por_dias([2]))
+    assert _politica(destino).apply()["events"] == 1 and _quantos(destino) == (2, 2)
+
+
+def test_events_do_not_ask_for_the_file_to_be_compacted(destino, monkeypatch):
+    """Compacting rewrites the whole database: with events leaving every day, it would happen all the time."""
+    DatabaseManager(db_path=destino)
+    EventStore(destino).add(_por_dias([400 + i for i in range(30)] + [1]))
+    politica = _politica(destino, vacuum_every=5)
+    monkeypatch.setattr(politica, "reclaim_space", lambda: pytest.fail("compacted"))
+    assert politica.apply()["events"] == 30
+
+
+def test_server_without_events_table_is_not_an_error(tmp_path):
+    caminho = str(tmp_path / "v.db")
+    DatabaseManager(db_path=caminho)
+    politica = _politica(caminho)
+    assert politica.apply()["events"] == 0 and politica.previsao()["events"] == 0
+    assert politica.usage()["eventos"]["dias"] == 365
+
+
+@pytest.mark.parametrize("idioma, ligado, parado", [
+    ("pt", "Saem os que passam de 365 dias", "Nenhum evento sai"),
+    ("en", "Those older than 365 days leave", "No event leaves")])
+def test_retention_screen_says_the_period_of_the_events(tmp_path, idioma, ligado, parado):
+    from src.exporters.tela_ocioso import corpo_da_retencao
+    caminho = str(tmp_path / "t.db")
+    DatabaseManager(db_path=caminho)
+    EventStore(caminho).add(_por_dias([3, 2]))
+    i18n.definir(idioma)
+    try:
+        com = html.unescape(corpo_da_retencao(_politica(caminho).usage()))
+        sem = html.unescape(corpo_da_retencao(_politica(caminho, mode="forensic").usage()))
+    finally:
+        i18n.definir("pt")
+    assert ligado in com and "2 " in com and parado in sem

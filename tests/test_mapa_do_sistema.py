@@ -293,7 +293,6 @@ SEM_LIMPEZA = {
     "agent_commands": "record of who asked for what", "archive_files": "one row per archive written",
     "snapshots": "the content leaves by tombstone; the row holds the chain",
     "capture_instants": "one row per capture, a few bytes", "ingest_queue": "the content leaves when it is processed",
-    "events": "evidence: no cleanup by decision, sized in the infrastructure guide",
     "evidence_access": "append-only by decision", "evidence_access_conferencia": "history of the check",
     "collection_plans": "record of who asked for what", "collection_bursts": "record of who asked for what",
     "painel_usuarios": "one row per user", "painel_tokens_api": "one row per token, with who created it",

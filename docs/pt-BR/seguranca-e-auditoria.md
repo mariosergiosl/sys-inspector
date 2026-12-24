@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.4` |
-| Data | 2026-12-23 |
+| Versão do documento | `2.5` |
+| Data | 2026-12-24 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -25,6 +25,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.4 | 2026-12-23 | Mario Luz | Limites de tempo das conexões na seção 5.3 e seção 5.4, alteração de configuração pelo painel. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.5 | 2026-12-24 | Mario Luz | Prazo dos eventos da Linha do tempo na linha de temporalidade e eliminação. |
 
 ## Documentos relacionados
 
@@ -366,7 +367,7 @@ Para apoiar a análise do Encarregado pelo Tratamento de Dados Pessoais (DPO) e 
 | --- | --- |
 | **Finalidade e necessidade (Art. 6, I e III)** | Coleta estritamente delimitada a telemetria forense e postura de segurança; hashes de senha e variáveis de ambiente fora das 8 chaves de segurança são descartados na origem. |
 | **Segurança e prevenção (Art. 6, VII e VIII; Art. 46)** | Cifra híbrida `AES-256-GCM` + `RSA-4096-OAEP` antes da gravação em disco; transporte exclusivamente `HTTPS` (`TLS >= 1.2`); modo Zero-Knowledge permite manter o servidor central sem a chave privada de leitura. |
-| **Temporalidade e eliminação (Art. 15 e Art. 16)** | `RetentionPolicy` (`src/core/retention.py`) em modo `security` remove capturas acima dos limites de cada tipo (completa: 90 dias, `10.240 MiB`, 500 por agente; escalada: 365 dias, `4.096 MiB`, 200; cenário: 30 dias, `2.048 MiB`, 100). A remoção automática é opcional e vem desligada nesses três tipos (`auto: false`): com o `config.yaml` padrão, só os batimentos ociosos (7 dias) são removidos sem ação do operador, e os demais aguardam a tela `/retencao` ou `auto: true`. A remoção apaga o payload cifrado e mantendo apenas a lápide (`TOMBSTONE`) para preservar a integridade da cadeia de auditoria. |
+| **Temporalidade e eliminação (Art. 15 e Art. 16)** | `RetentionPolicy` (`src/core/retention.py`) em modo `security` remove capturas acima dos limites de cada tipo (completa: 90 dias, `10.240 MiB`, 500 por agente; escalada: 365 dias, `4.096 MiB`, 200; cenário: 30 dias, `2.048 MiB`, 100). A remoção automática é opcional e vem desligada nesses três tipos (`auto: false`): com o `config.yaml` padrão, só os batimentos ociosos (7 dias) são removidos sem ação do operador, e os demais aguardam a tela `/retencao` ou `auto: true`. A remoção apaga o payload cifrado e mantém a lápide (`TOMBSTONE`), para preservar a integridade da cadeia de auditoria. Os eventos da Linha do tempo com mais de 365 dias (`retention.events_max_age_days`) saem sem ação do operador. |
 | **Prestação de contas (Art. 6, X)** | Trilha auditável de comandos (`agent_commands`), registro de identidade criptográfica (`custody`) e desfecho explícito por coletor ([D-038](decisoes-de-arquitetura.md#13-d-038-conferência-ativa-de-custódia-e-desfecho-por-coletor)). |
 
 ---

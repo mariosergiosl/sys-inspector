@@ -8100,6 +8100,9 @@ class ServerController:
                              "custodia e preservada por lapide.",
                              politica.max_age_days, politica.max_total_mb,
                              politica.max_per_agent)
+            self.logger.info("[RETENTION] Timeline events: %s",
+                             "removed after %d days" % politica.events_max_age_days
+                             if politica.events_max_age_days else "all kept")
 
         def _registrar_eventos(snap_id, agent_uuid, payload):
             """

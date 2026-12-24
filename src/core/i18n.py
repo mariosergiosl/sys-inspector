@@ -2442,12 +2442,6 @@ INGLES = {
     "No modo forensic nada e apagado, nem pela limpeza manual.":
         "In forensic mode nothing is deleted, not even by manual cleanup.",
     "Nome e tatica": "Name and tactic",
-    "O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao "
-    "detectada e lacuna medida; detectada e nao exercitada ainda nao tem prova pelo cenario. A "
-    "afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.":
-        "What the test scenario exercises against what the tool detects. A technique exercised and not "
-        "detected is a measured gap; one detected and not exercised has no proof from the scenario yet. "
-        "The check of each round, in the scenario capture, says whether the detection actually happened.",
     "O valor em vigor aparece em negrito, com a origem. O global e o config.yaml do agente "
     "(daemon.escalation), informado no heartbeat. Campo vazio volta ao global. O agente recebe os "
     "ajustes no proximo check-in. O intervalo minimo e obrigatorio no modo auto: sem ele, um host em "
@@ -6884,6 +6878,102 @@ INGLES = {
         'Changing settings on the screen is turned off in the server file (settings_screen.enabled). What had been changed here is ignored, and only the file counts.',
     'A configuracao em vigor, em YAML, sem credenciais nem caminhos.':
         'The configuration in force, in YAML, without credentials or paths.',
+    'contagem em andamento':
+        'count in progress',
+    'Eventos da Linha do tempo':
+        'Timeline events',
+    'Saem os que passam de %d dias. O prazo muda em Configuracoes.':
+        'Those older than %d days leave. The period is changed in Settings.',
+    'Nenhum evento sai. O prazo muda em Configuracoes.':
+        'No event leaves. The period is changed in Settings.',
+    'Prazo dos eventos da Linha do tempo, em dias':
+        'Period of the Timeline events, in days',
+    '%d evento(s) da Linha do tempo sairiam na primeira limpeza, contra %d hoje.':
+        '%d Timeline event(s) would leave at the first cleanup, against %d today.',
+    'Os eventos sao as linhas da Linha do tempo: programas iniciados, conexoes e achados, tirados das capturas. Os mais antigos que este prazo saem sozinhos, aos poucos, e nao voltam. O valor 0 guarda todos, e no modo Forense nenhum sai.':
+        'The events are the rows of the Timeline: programs started, connections and findings, taken from the captures. Those older than this period leave by themselves, little by little, and do not come back. The value 0 keeps them all, and in Forensic mode none leaves.',
+    'Os eventos ocupam boa parte do banco. A captura de onde vieram segue os limites acima, por isso um prazo menor aqui nao apaga evidencia assinada: apaga a linha do tempo pronta para consulta.':
+        'The events take a good part of the database. The capture they came from follows the limits above, so a shorter period here does not delete signed evidence: it deletes the timeline ready to be read.',
+    'trafego TCP/UDP/DNS':
+        'TCP/UDP/DNS traffic',
+    'conexoes bloqueadas por firewall':
+        'connections blocked by a firewall',
+    'carga de disco':
+        'disk load',
+    'biblioteca carregada de caminho gravavel':
+        'library loaded from a writable path',
+    'processo zumbi':
+        'zombie process',
+    'simulacao de fanotify':
+        'fanotify simulation',
+    'binario executado de caminho gravavel':
+        'program run from a writable path',
+    'binario apagado com o processo vivo':
+        'program deleted while its process runs',
+    'assinatura de mineracao':
+        'mining signature',
+    'processo que se apresenta como seguranca':
+        'process that presents itself as a security product',
+    'processo congelado pelo falso EDR':
+        'process frozen by the fake EDR',
+    'execucao por descritor (memfd)':
+        'execution by descriptor (memfd)',
+    'kexec_file_load de kernel do cenario':
+        'kexec_file_load of a kernel of the scenario',
+    'bit setuid em arquivo do cenario':
+        'setuid bit on a file of the scenario',
+    'io_uring e userfaultfd':
+        'io_uring and userfaultfd',
+    'escrita na memoria de outro processo':
+        'write to the memory of another process',
+    'shell reverso para ouvinte local':
+        'reverse shell to a local listener',
+    'setuid numa copia propria':
+        'setuid on a copy of its own',
+    'utilitario renomeado (cp de /bin/sleep)':
+        'renamed utility (cp of /bin/sleep)',
+    'historico do shell apagado':
+        'shell history wiped',
+    'data de arquivo alterada':
+        'file date changed',
+    'base64 decodificado para o shell':
+        'base64 decoded to the shell',
+    'chave privada falsa lida por programa alheio':
+        'fake private key read by a program that does not own it',
+    'arquivo de senhas falso lido por programa alheio':
+        'fake password file read by a program that does not own it',
+    'programa com nome de thread do kernel':
+        'program with the name of a kernel thread',
+    'pagina de memoria gravavel e executavel':
+        'memory page writable and executable',
+    'socket de pacotes em namespace de usuario proprio':
+        'packet socket in a user namespace of its own',
+    'arquivo imutavel em pasta temporaria':
+        'immutable file in a temporary folder',
+    'processo sem root com capacidade de rede':
+        'process without root with a network capability',
+    'chaveiro falso lido por programa alheio':
+        'fake keyring read by a program that does not own it',
+    'senhas falsas de navegador lidas por programa alheio':
+        'fake browser passwords read by a program that does not own them',
+    'LD_PRELOAD no ambiente de um processo':
+        'LD_PRELOAD in the environment of a process',
+    'processo com cara de conteiner que monta e troca de namespace':
+        'process that looks like one of a container, mounts and changes namespace',
+    'programa executado so da memoria':
+        'program run only from memory',
+    'detectada, provada so nos testes automaticos':
+        'detected, proven only in the automatic tests',
+    'detectada, provada so nos testes automaticos: %d':
+        'detected, proven only in the automatic tests: %d',
+    'sem etapa: mudaria contas, servicos ou configuracao do host':
+        'no step: it would change accounts, services or the configuration of the host',
+    'sem etapa: o servidor compara varias capturas ou varios hosts':
+        'no step: the server compares several captures or several hosts',
+    'sem etapa: exige carregar modulo no kernel':
+        'no step: it needs a module loaded in the kernel',
+    'O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao detectada e lacuna medida. O cenario so mexe no que ele mesmo cria: a tecnica que exigiria mudar o host e provada com dados simulados, nos testes automaticos. A afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.':
+        'What the test scenario exercises against what the tool detects. A technique exercised and not detected is a measured gap. The scenario only touches what it creates: a technique that would need a change in the host is proven with simulated data, in the automatic tests. The check of each round, in the scenario capture, says whether the detection actually happened.',
     'A limpeza automatica de cada tipo se liga e desliga na tela':
         'The automatic cleanup of each type is turned on and off on the screen',
     'A partir da severidade':
@@ -8923,13 +9013,6 @@ PORTUGUES = {
         "No modo forensic nada \u00e9 apagado, nem pela limpeza manual.",
     "Nome e tatica":
         "Nome e t\u00e1tica",
-    "O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao "
-    "detectada e lacuna medida; detectada e nao exercitada ainda nao tem prova pelo cenario. A "
-    "afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.":
-        "O que o cen\u00e1rio de teste exercita contra o que a ferramenta detecta. T\u00e9cnica "
-        "exercitada e n\u00e3o detectada \u00e9 lacuna medida; detectada e n\u00e3o exercitada ainda "
-        "n\u00e3o tem prova pelo cen\u00e1rio. A aferi\u00e7\u00e3o de cada rodada, na captura do "
-        "cen\u00e1rio, diz se a detec\u00e7\u00e3o de fato aconteceu.",
     "O valor em vigor aparece em negrito, com a origem. O global e o config.yaml do agente "
     "(daemon.escalation), informado no heartbeat. Campo vazio volta ao global. O agente recebe os "
     "ajustes no proximo check-in. O intervalo minimo e obrigatorio no modo auto: sem ele, um host em "
@@ -10177,6 +10260,66 @@ PORTUGUES = {
         'A altera\xe7\xe3o pela tela est\xe1 desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido mudado por aqui est\xe1 ignorado, e vale s\xf3 o arquivo.',
     'A configuracao em vigor, em YAML, sem credenciais nem caminhos.':
         'A configura\xe7\xe3o em vigor, em YAML, sem credenciais nem caminhos.',
+    'Saem os que passam de %d dias. O prazo muda em Configuracoes.':
+        'Saem os que passam de %d dias. O prazo muda em Configura\xe7\xf5es.',
+    'Nenhum evento sai. O prazo muda em Configuracoes.':
+        'Nenhum evento sai. O prazo muda em Configura\xe7\xf5es.',
+    'Os eventos sao as linhas da Linha do tempo: programas iniciados, conexoes e achados, tirados das capturas. Os mais antigos que este prazo saem sozinhos, aos poucos, e nao voltam. O valor 0 guarda todos, e no modo Forense nenhum sai.':
+        'Os eventos s\xe3o as linhas da Linha do tempo: programas iniciados, conex\xf5es e achados, tirados das capturas. Os mais antigos que este prazo saem sozinhos, aos poucos, e n\xe3o voltam. O valor 0 guarda todos, e no modo Forense nenhum sai.',
+    'Os eventos ocupam boa parte do banco. A captura de onde vieram segue os limites acima, por isso um prazo menor aqui nao apaga evidencia assinada: apaga a linha do tempo pronta para consulta.':
+        'Os eventos ocupam boa parte do banco. A captura de onde vieram segue os limites acima, por isso um prazo menor aqui n\xe3o apaga evid\xeancia assinada: apaga a linha do tempo pronta para consulta.',
+    'trafego TCP/UDP/DNS':
+        'tr\xe1fego TCP/UDP/DNS',
+    'conexoes bloqueadas por firewall':
+        'conex\xf5es bloqueadas por firewall',
+    'biblioteca carregada de caminho gravavel':
+        'biblioteca carregada de caminho grav\xe1vel',
+    'simulacao de fanotify':
+        'simula\xe7\xe3o de fanotify',
+    'binario executado de caminho gravavel':
+        'bin\xe1rio executado de caminho grav\xe1vel',
+    'binario apagado com o processo vivo':
+        'bin\xe1rio apagado com o processo vivo',
+    'assinatura de mineracao':
+        'assinatura de minera\xe7\xe3o',
+    'processo que se apresenta como seguranca':
+        'processo que se apresenta como seguran\xe7a',
+    'execucao por descritor (memfd)':
+        'execu\xe7\xe3o por descritor (memfd)',
+    'kexec_file_load de kernel do cenario':
+        'kexec_file_load de kernel do cen\xe1rio',
+    'bit setuid em arquivo do cenario':
+        'bit setuid em arquivo do cen\xe1rio',
+    'escrita na memoria de outro processo':
+        'escrita na mem\xf3ria de outro processo',
+    'setuid numa copia propria':
+        'setuid numa c\xf3pia pr\xf3pria',
+    'utilitario renomeado (cp de /bin/sleep)':
+        'utilit\xe1rio renomeado (cp de /bin/sleep)',
+    'historico do shell apagado':
+        'hist\xf3rico do shell apagado',
+    'pagina de memoria gravavel e executavel':
+        'p\xe1gina de mem\xf3ria grav\xe1vel e execut\xe1vel',
+    'socket de pacotes em namespace de usuario proprio':
+        'socket de pacotes em namespace de usu\xe1rio pr\xf3prio',
+    'arquivo imutavel em pasta temporaria':
+        'arquivo imut\xe1vel em pasta tempor\xe1ria',
+    'processo com cara de conteiner que monta e troca de namespace':
+        'processo com cara de cont\xeainer que monta e troca de namespace',
+    'programa executado so da memoria':
+        'programa executado s\xf3 da mem\xf3ria',
+    'detectada, provada so nos testes automaticos':
+        'detectada, provada s\xf3 nos testes autom\xe1ticos',
+    'detectada, provada so nos testes automaticos: %d':
+        'detectada, provada s\xf3 nos testes autom\xe1ticos: %d',
+    'sem etapa: mudaria contas, servicos ou configuracao do host':
+        'sem etapa: mudaria contas, servi\xe7os ou configura\xe7\xe3o do host',
+    'sem etapa: o servidor compara varias capturas ou varios hosts':
+        'sem etapa: o servidor compara v\xe1rias capturas ou v\xe1rios hosts',
+    'sem etapa: exige carregar modulo no kernel':
+        'sem etapa: exige carregar m\xf3dulo no kernel',
+    'O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao detectada e lacuna medida. O cenario so mexe no que ele mesmo cria: a tecnica que exigiria mudar o host e provada com dados simulados, nos testes automaticos. A afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.':
+        'O que o cen\xe1rio de teste exercita contra o que a ferramenta detecta. T\xe9cnica exercitada e n\xe3o detectada \xe9 lacuna medida. O cen\xe1rio s\xf3 mexe no que ele mesmo cria: a t\xe9cnica que exigiria mudar o host \xe9 provada com dados simulados, nos testes autom\xe1ticos. A aferi\xe7\xe3o de cada rodada, na captura do cen\xe1rio, diz se a detec\xe7\xe3o de fato aconteceu.',
     'A limpeza automatica de cada tipo se liga e desliga na tela':
         'A limpeza autom\xe1tica de cada tipo se liga e desliga na tela',
     'A tela esta desligada no arquivo do servidor (settings_screen.enabled).':

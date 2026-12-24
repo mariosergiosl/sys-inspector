@@ -20,7 +20,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.4 | 2026-12-23 | Mario Luz | Chaves `settings_screen` e comando `--refuse-agent-key`. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. Chave `daemon.escalation.systemd_exemption`. |
-| 2.5 | 2026-12-24 | Mario Luz | Incluídas as chaves que o programa lê e faltavam (`notify`, `detections`, `exports`, YARA, OpenSCAP, entrega e chave do agente). Retiradas `security.crypto_backend` e o bloco `features`, que não tinham efeito. |
+| 2.5 | 2026-12-24 | Mario Luz | Incluídas as chaves que o programa lê e faltavam (`notify`, `detections`, `exports`, YARA, OpenSCAP, entrega e chave do agente). Retiradas `security.crypto_backend` e o bloco `features`, que não tinham efeito. Chave `retention.events_max_age_days`. |
 
 ## Documentos relacionados
 
@@ -236,6 +236,7 @@ Controlam carimbo de tempo externo, política de retenção, limiares de prioriz
 | `retention.mode` | string | `"security"` | `security` (remove payload mantendo lápide `TOMBSTONE` e cadeia intacta) ou `forensic` (nada é removido). |
 | `retention.by_type.full` / `escalation` / `chaos` / `idle` | mapa | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A limpeza automática escolhida em `/retencao` e os limites alterados em `/configuracoes` prevalecem sobre o arquivo. |
 | `retention.max_age_days` / `max_total_mb` / `max_per_agent` | int | *(formato anterior)* | Valem para todos os tipos, menos `idle`, só quando não há `by_type`. Prefira `by_type`. |
+| `retention.events_max_age_days` | int | `365` | Prazo, em dias, dos eventos da Linha do tempo; os mais antigos saem sozinhos, aos poucos. `0` guarda todos. No modo `forensic` nenhum sai. As capturas de onde os eventos vieram seguem os limites de cada tipo. |
 | `retention.vacuum_every` | int | `500` | Número de remoções depois do qual o servidor devolve ao sistema o espaço livre do banco. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | Probabilidade EPSS (0 a 1) a partir da qual a exploração conta como provável. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Nota CVSS (v4 ou v3) mínima para classificar pacote em uso como prioridade `alta`. |

@@ -366,6 +366,26 @@ cleanup() {
             chattr -i "${TEMP_DIR}/immutable.dat" 2>/dev/null
         fi
     fi
+    # What a step could not do on this host (no user namespaces, no cgroup v2).
+    if [ -s "${TEMP_DIR}/passos.err" ]; then
+        grep -v '^ \|^Traceback' "${TEMP_DIR}/passos.err" | sort -u | while read -r linha; do
+            log_msg "INFO" "[ATOMIC] step not run: ${linha}"
+        done
+    fi
+    # [F-539] The same for the file of the T1222.002 step, and the control
+    # group of the T1611 step, which the kernel only removes when empty.
+    if [ -f "${TEMP_DIR}/atomic_t1222_002_imutavel.dat" ]; then
+        chattr -i "${TEMP_DIR}/atomic_t1222_002_imutavel.dat" 2>/dev/null
+    fi
+    if [ -f "${TEMP_DIR}/grupo_criado" ]; then
+        GRUPO=$(cat "${TEMP_DIR}/grupo_criado")
+        for _ in 1 2 3 4 5; do
+            [ -d "$GRUPO" ] || break
+            rmdir "$GRUPO" 2>/dev/null && cleaned "control group of the scenario removed" && break
+            sleep 1
+        done
+        [ -d "$GRUPO" ] && log_msg "WARN" "[ATOMIC] control group not removed: ${GRUPO}"
+    fi
     
     # Clean fake handles
     if [ -f "$FAKE_GPU_HANDLE" ]; then
@@ -1647,10 +1667,222 @@ while True:
     time.sleep(5)
 EOF
 
+    # [F-539] Steps of the techniques the agent detects on a process. Each one
+    # touches only what it creates: files of the scenario folder, its own
+    # memory, namespaces and control group. A step the host does not allow ends
+    # at once and shows as "not produced", never as a detection failure.
+    cat << 'EOF' > "${TEMP_DIR}/passo_lib.py"
+import ctypes
+import os
+import signal
+import subprocess
+import sys
+import time
+
+libc = ctypes.CDLL(None, use_errno=True)
+PASTA = os.environ["SI_CHAOS_DIR"]
+CLONE_NEWNS, CLONE_NEWUTS = 0x00020000, 0x04000000
+CLONE_NEWUSER, CLONE_NEWNET = 0x10000000, 0x40000000
+MS_BIND, MS_REC, MS_PRIVATE = 0x1000, 0x4000, 0x40000
+
+
+def exigir(retorno, oque):
+    """Ends the step when the host does not allow it."""
+    if retorno < 0:
+        sys.exit("%s: %s" % (oque, os.strerror(ctypes.get_errno())))
+
+
+def montagens_proprias():
+    """Mount namespace of this process only: nothing mounted here reaches the host."""
+    exigir(libc.unshare(CLONE_NEWNS), "unshare")
+    exigir(libc.mount(b"none", b"/", None, MS_REC | MS_PRIVATE, None), "mount private")
+
+
+def montar(origem, destino):
+    exigir(libc.mount(origem.encode(), destino.encode(), None, MS_BIND, None), "mount")
+
+
+def filho(argumentos, **mais):
+    """Child that ends together with this process (PR_SET_PDEATHSIG)."""
+    p = subprocess.Popen(argumentos, preexec_fn=lambda: libc.prctl(1, signal.SIGKILL, 0, 0, 0), **mais)
+    time.sleep(1)
+    if p.poll() is not None:
+        sys.exit("child ended with code %s" % p.returncode)
+    return p
+
+
+def arquivo_falso(caminho, texto):
+    """File of the scenario folder, with no valid credential inside."""
+    completo = os.path.join(PASTA, caminho)
+    os.makedirs(os.path.dirname(completo), exist_ok=True)
+    with open(completo, "w") as arq:
+        arq.write(texto)
+    return completo
+
+
+def ler_sempre(caminho):
+    while True:
+        with open(caminho) as arq:
+            arq.read()
+        time.sleep(5)
+EOF
+
+    # T1003.008: password file read by an unexpected program. The file under
+    # that name is a FAKE one, mounted over it in the mount namespace of this
+    # process only: the password file of the host is never opened.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1003_008_senhas.py"
+import os
+from passo_lib import arquivo_falso, ler_sempre, montagens_proprias, montar
+
+FALSO = arquivo_falso("home/shadow_falso", "ninguem:!:19000:0:99999:7:::\n")
+montagens_proprias()
+montar(FALSO, "/etc/shadow")
+if not os.path.samefile(FALSO, "/etc/shadow"):
+    raise SystemExit("the fake file is not in place")
+ler_sempre("/etc/shadow")
+EOF
+
+    # T1036: program that shows the name of a kernel thread (copy of sleep).
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1036_nome_de_thread.py"
+import os
+import shutil
+from passo_lib import PASTA, filho
+
+COPIA = os.path.join(PASTA, "copia_thread")
+shutil.copy("/bin/sleep", COPIA)
+filho(["[kworker/7:3-events]", "3600"], executable=COPIA).wait()
+EOF
+
+    # T1055: one page of this process kept writable and executable. Nothing is
+    # executed from it.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1055_memoria.py"
+import mmap
+import time
+
+pagina = mmap.mmap(-1, mmap.PAGESIZE, prot=mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC)
+pagina.write(b"si-chaos")
+while True:
+    time.sleep(5)
+EOF
+
+    # T1068: packet socket inside its own user and network namespaces, where
+    # there is no interface of the host. No exploit: only what precedes one.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1068_namespace.py"
+import socket
+import time
+from passo_lib import CLONE_NEWNET, CLONE_NEWUSER, CLONE_NEWUTS, exigir, libc
+
+exigir(libc.unshare(CLONE_NEWUSER | CLONE_NEWNET), "unshare")
+bruto = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+while True:
+    libc.unshare(CLONE_NEWUTS)
+    time.sleep(5)
+EOF
+
+    # T1222.002: immutable file in the scenario folder; the cleanup removes the
+    # attribute before the folder.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1222_002_imutavel.py"
+import subprocess
+import time
+from passo_lib import arquivo_falso
+
+ALVO = arquivo_falso("atomic_t1222_002_imutavel.dat", "arquivo do cenario\n")
+if subprocess.call(["chattr", "+i", ALVO], stderr=subprocess.DEVNULL):
+    raise SystemExit("this filesystem has no immutable attribute")
+while True:
+    time.sleep(5)
+EOF
+
+    # T1548: this process leaves uid 0 for nobody and keeps CAP_NET_RAW.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1548_capacidade.py"
+import ctypes
+import os
+import time
+from passo_lib import exigir, libc
+
+NET_RAW = 1 << 13
+exigir(libc.prctl(8, 1, 0, 0, 0), "PR_SET_KEEPCAPS")
+os.setgroups([])
+os.setresgid(65534, 65534, 65534)
+os.setresuid(65534, 65534, 65534)
+cabecalho = (ctypes.c_uint32 * 2)(0x20080522, 0)
+exigir(libc.capset(cabecalho, (ctypes.c_uint32 * 6)(NET_RAW, NET_RAW, 0, 0, 0, 0)), "capset")
+while True:
+    time.sleep(5)
+EOF
+
+    # T1555 and T1555.003: FAKE keyring and FAKE browser passwords, read by a
+    # program that does not own them.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1555_chaveiro.py"
+from passo_lib import arquivo_falso, ler_sempre
+
+ler_sempre(arquivo_falso("home/.local/share/keyrings/login.keyring", "chaveiro falso do cenario\n"))
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1555_003_navegador.py"
+from passo_lib import arquivo_falso, ler_sempre
+
+ler_sempre(arquivo_falso("home/.mozilla/firefox/perfil/logins.json", "{}\n"))
+EOF
+
+    # T1574.006: LD_PRELOAD in the environment of one child only, with a
+    # library of the system. /etc/ld.so.preload is not touched.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1574_006_preload.py"
+import ctypes.util
+import os
+from passo_lib import filho
+
+filho(["/bin/sleep", "3600"], env=dict(os.environ, LD_PRELOAD=ctypes.util.find_library("m") or "libm.so.6")).wait()
+EOF
+
+    # T1611: process that looks like one of a container (control group of its
+    # own, below the one of this script, with the name a runtime would give)
+    # and then changes namespace and mounts, all inside its own namespaces.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1611_conteiner.py"
+import os
+import time
+from passo_lib import CLONE_NEWUTS, PASTA, libc, montagens_proprias, montar
+
+with open("/proc/self/cgroup") as arq:
+    proprio = [ln.strip()[3:] for ln in arq if ln.startswith("0::")]
+grupo = "/sys/fs/cgroup%s/docker-%s.scope" % ((proprio or [""])[0].rstrip("/"), "51c4a05" + "0" * 57)
+if not proprio or not os.path.isfile("/sys/fs/cgroup/cgroup.controllers"):
+    raise SystemExit("this host does not use cgroup v2")
+with open(os.path.join(PASTA, "grupo_criado"), "w") as arq:
+    arq.write(grupo)
+os.makedirs(grupo, exist_ok=True)
+with open(os.path.join(grupo, "cgroup.procs"), "w") as arq:
+    arq.write(str(os.getpid()))
+montagens_proprias()
+os.makedirs(os.path.join(PASTA, "montagem_propria"), exist_ok=True)
+while True:
+    montar(PASTA, os.path.join(PASTA, "montagem_propria"))
+    libc.umount2(os.path.join(PASTA, "montagem_propria").encode(), 2)
+    libc.unshare(CLONE_NEWUTS)
+    time.sleep(5)
+EOF
+
+    # T1620: program that runs from an anonymous memory file (copy of sleep).
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1620_so_na_memoria.py"
+import os
+from passo_lib import exigir, filho, libc
+
+NUMERO = {"x86_64": 319, "aarch64": 279, "ppc64le": 360, "s390x": 350}.get(os.uname().machine)
+if NUMERO is None:
+    raise SystemExit("memfd_create number not known for this architecture")
+fd = libc.syscall(NUMERO, b"si_chaos_memoria", 0)
+exigir(fd, "memfd_create")
+with open("/bin/sleep", "rb") as arq:
+    os.write(fd, arq.read())
+filho(["sleep", "3600"], executable="/proc/self/fd/%d" % fd, pass_fds=(fd,)).wait()
+EOF
+
     for f in atomic_t1059_004_shell_reverso atomic_t1548_001_setuid \
              atomic_t1070_003_historico atomic_t1070_006_data atomic_t1140_decodifica \
-             atomic_t1552_004_chave; do
-        python3 "${TEMP_DIR}/${f}.py" &
+             atomic_t1552_004_chave atomic_t1003_008_senhas atomic_t1036_nome_de_thread \
+             atomic_t1055_memoria atomic_t1068_namespace atomic_t1222_002_imutavel \
+             atomic_t1548_capacidade atomic_t1555_chaveiro atomic_t1555_003_navegador \
+             atomic_t1574_006_preload atomic_t1611_conteiner atomic_t1620_so_na_memoria; do
+        python3 "${TEMP_DIR}/${f}.py" 2>> "${TEMP_DIR}/passos.err" &
         detail "      * ${f} PID: $!"
     done
 

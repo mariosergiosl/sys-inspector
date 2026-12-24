@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.5` |
-| Data | 2026-12-23 |
+| Versão do documento | `2.6` |
+| Data | 2026-12-24 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -25,6 +25,7 @@
 | 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.5 | 2026-12-23 | Mario Luz | Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.6 | 2026-12-24 | Mario Luz | Prazo de 365 dias dos eventos da Linha do tempo e o espaço que eles ocupam. |
 
 ## Documentos relacionados
 
@@ -267,6 +268,8 @@ O agente roda com 2 threads; na amostra de 10 s a CPU ficou entre 0 % e 8 % de u
 **Servidor** (banco SQLite, agente local na mesma VM de 6 vCPU e 7.943 MB): RSS de 2.198 MB em repouso depois do uso do painel, pico de 2.346 MB; CPU média de 33,7 % de um núcleo com uso intenso do painel e 13,7 % na amostra de 10 s. Com 4 GB na VM, a linha do tempo sem filtro chegou a 1,8 GB e os relatórios de vulnerabilidades a 2,2 GB; o processo não devolve ao sistema a memória dos picos. Com 4 GB na VM o servidor chegou a ser encerrado por falta de memória (3,4 GB de memória anônima); com 8 GB isso não se repetiu.
 
 **Banco do servidor** (SQLite, 29.673 capturas e 2.955.361 eventos de 13 agentes): 3,18 GB, dos quais capturas 1.695 MB, eventos 891 MB, índices de eventos cerca de 350 MB, fila de ingestão 46 MB, SCAP 20 MB e batimentos 20 MB. Tamanho de cada captura cifrada: completa de 31 a 118 KB por host, escalada de 55 a 174 KB, cenário de teste de 116 a 270 KB. Cada evento ocupa cerca de 420 bytes, contando os índices.
+
+**Prazo dos eventos:** `retention.events_max_age_days` (365 dias de fábrica) limita o crescimento da Linha do tempo. O espaço dos eventos no regime permanente é o número de eventos por dia, vezes o prazo, vezes 420 bytes: 100 mil eventos por dia dão cerca de 15 GB em 365 dias e 3,8 GB em 90. A primeira limpeza de um banco antigo anda aos poucos, no máximo 5 segundos por rodada, para não atrasar as capturas que chegam. O espaço liberado é reutilizado pelo banco.
 
 **Estimativas** (calculadas a partir das medidas acima, não medidas por dia inteiro): na cadência do laboratório, cerca de 80 MB de capturas e 50 MB de eventos por agente e por dia. Na cadência padrão (`capture_every: 3600`, 24 capturas completas por dia), de 0,7 a 2,8 MB de capturas por agente e por dia, pela faixa de tamanho medida; o volume de eventos depende da atividade do host, não da cadência. Conferir o consumo de cada ambiente na tela `/retencao` depois dos primeiros 7 dias.
 
