@@ -81,13 +81,19 @@ Both calendars share colors and a 24-hour strip inside each day. **Timeline** co
 
 ![Captures and Collections Calendar v2.1.0](../Capturas/v2.1.0/en/03_calendario.png)
 
+![Day of the timeline, with the strip of hours v2.1.0](../Capturas/v2.1.0/en/03b_timeline_dia.png)
+
 ### 2.4 Queue (`/queue`), Commands (`/log`) and Capabilities (`/capabilities`)
 
 The queue shows prioritized server ingestion and any load-shedding drops. **Commands** records every action sent to agents in a closed, audited queue (`enqueued`, `on agent`, `done` or `failed`) with a live timer. **Capabilities** reports the active eBPF engine (`CO-RE` or `BCC`), kernel version, `/sys/kernel/btf/vmlinux` presence, `libbpf` version and enabled collectors, separating "nothing found" from "not measured due to missing host capability".
 
 **Collection plan (`/planos`).** Schedules captures of one or more hosts, picked one by one or by label: now, for a while (every 20 seconds for 2 hours, for example), or once a day, for some days. The **Estimate** button shows the captures, the space and the load before creating it. A plan always has an end, can be cancelled and records who asked for it. The server sends the requests in bursts of up to 3 minutes: when the agent or the server restarts, at most the burst in progress and the ones due during the outage are lost. What was not captured on time shows as a lost capture and is not made later. The agent skips a capture when the host load is above the ceiling. With an interval under 1 minute, the host is capturing almost all the time; when a capture takes longer than the interval, the agent observes for less time (at least 5 seconds) and the screen says how long each capture takes on that host.
 
+![Collection plan v2.1.0](../Capturas/v2.1.0/en/27_planos.png)
+
 **Exports (`/exportacao`).** Gathers every format to download, for one host or for all, and shows the state of each automatic output.
+
+![Exports v2.1.0](../Capturas/v2.1.0/en/26_exportacao.png)
 
 ![Ingestion Queue v2.1.0](../Capturas/v2.1.0/en/04_fila.png)
 
@@ -102,6 +108,8 @@ The **Findings** tab aggregates all deviations detected in the capture, sorted b
 ![Technical Report: Findings tab v2.1.0](../Capturas/v2.1.0/en/07_relatorio_achados.png)
 
 ![Technical Report: MITRE ATT&CK tab v2.1.0](../Capturas/v2.1.0/en/12_relatorio_attack.png)
+
+![Technical Report: inventory with disks and network v2.1.0](../Capturas/v2.1.0/en/28_relatorio_rede.png)
 
 ### 2.6 Technical Report: Process Tree tab
 
@@ -125,7 +133,11 @@ Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST S
 
 ![Host Chain of Custody v2.1.0](../Capturas/v2.1.0/en/17_custodia_host.png)
 
+![Approval of the new key of an agent v2.1.0](../Capturas/v2.1.0/en/29_custodia_chave_nova.png)
+
 **All hosts at once (Custody menu).** The screen lists one agent per row, with the ones waiting for a decision first. The menu item shows how many there are, and the Manager warns. On each row, the administrator approves or refuses the new key without opening the host.
+
+![Custody of all hosts v2.1.0](../Capturas/v2.1.0/en/30_custodia_hosts.png)
 
 ### 2.9 Executive Report (`/executivo/<uuid>`) and Comparison (`/diff/<uuid>`)
 
@@ -166,6 +178,8 @@ These screens handle server governance. **Users** manages accounts, RBAC roles a
 ![Account and Authentication v2.1.0](../Capturas/v2.1.0/en/23_conta.png)
 
 **Settings (Settings menu, administrator only).** RFC 3161 timestamp, retention, export destinations and alerts. Each section explains what it is, what to fill in, where to get each value and how to confirm that it worked, with the link to the manual. To change one: fill it in, click **Check**, read what changes and the effect, type your password (and the second factor code, if you use one) and click **Apply**. The service does not restart. The history at the end of the screen goes back to an earlier change or to the server file. A shorter retention only takes effect 24 hours later and can be cancelled until then; content erased by the cleanup does not come back. What the screen does not change shows with the reason and the way to do it on the server.
+
+![Settings v2.1.0](../Capturas/v2.1.0/en/31_configuracoes.png)
 
 ---
 

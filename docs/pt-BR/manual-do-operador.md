@@ -81,13 +81,19 @@ Os dois calendários compartilham escala de cores e faixa horária de 24 horas d
 
 ![Calendário de Capturas e Coletas v2.1.0](../Capturas/v2.1.0/pt-BR/03_calendario.png)
 
+![Dia da linha do tempo, com a faixa de horas v2.1.0](../Capturas/v2.1.0/pt-BR/03b_timeline_dia.png)
+
 ### 2.4 Fila (`/queue`), Comandos (`/log`) e Capacidades (`/capabilities`)
 
 A fila mostra a ingestão priorizada no servidor e eventuais descartes por pressão de carga. A tela **Comandos** registra toda ação enviada aos agentes em fila fechada e auditável (`enqueued`, `on agent`, `done` ou `failed`), com cronômetro ao vivo. A tela **Capacidades** informa o motor eBPF ativo no host (`CO-RE` ou `BCC`), versão do kernel, presença de `/sys/kernel/btf/vmlinux`, versão da `libbpf` e coletores habilitados, permitindo distinguir imediatamente "nada encontrado" de "não medido por falta de recurso no host".
 
 **Plano de coleta (`/planos`).** Agenda capturas de um ou mais hosts, marcados um a um ou por etiqueta: agora, por um tempo (a cada 20 segundos por 2 horas, por exemplo), ou uma vez por dia, por alguns dias. O botão **Calcular** mostra as capturas, o espaço e a carga antes de criar. O plano sempre tem fim, pode ser cancelado e registra quem pediu. O servidor manda os pedidos em rajadas de até 3 minutos: se o agente ou o servidor reinicia, perde-se no máximo a rajada em curso e as que venceriam durante a parada. O que não saiu na hora aparece como captura perdida e não é refeito depois. O agente pula a captura quando a carga do host passa do teto. Com intervalo menor que 1 minuto, o host captura quase o tempo todo; se a captura demora mais que o intervalo, o agente observa por menos tempo (no mínimo 5 segundos) e a tela diz quanto cada captura leva naquele host.
 
+![Plano de coleta v2.1.0](../Capturas/v2.1.0/pt-BR/27_planos.png)
+
 **Exportação (`/exportacao`).** Reúne todos os formatos para baixar, de um host ou de todos, e mostra o estado de cada saída automática.
+
+![Exportação v2.1.0](../Capturas/v2.1.0/pt-BR/26_exportacao.png)
 
 ![Fila de ingestão v2.1.0](../Capturas/v2.1.0/pt-BR/04_fila.png)
 
@@ -102,6 +108,8 @@ A aba **Achados** reúne todos os desvios detectados na captura, ordenados por s
 ![Relatório técnico: aba Achados v2.1.0](../Capturas/v2.1.0/pt-BR/07_relatorio_achados.png)
 
 ![Relatório técnico: aba MITRE ATT&CK v2.1.0](../Capturas/v2.1.0/pt-BR/12_relatorio_attack.png)
+
+![Relatório técnico: inventário com discos e rede v2.1.0](../Capturas/v2.1.0/pt-BR/28_relatorio_rede.png)
 
 ### 2.6 Relatório Técnico: aba Árvore de Processos
 
@@ -125,7 +133,11 @@ Exibe o resumo da captura frente a **RFC 3227**, **ISO/IEC 27037** e **NIST SP 8
 
 ![Cadeia de Custódia do host v2.1.0](../Capturas/v2.1.0/pt-BR/17_custodia_host.png)
 
+![Aprovação da chave nova de um agente v2.1.0](../Capturas/v2.1.0/pt-BR/29_custodia_chave_nova.png)
+
 **Todos os hosts de uma vez (menu Custódia).** A tela lista um agente por linha, com os que esperam decisão no topo. O item do menu mostra quantos são, e o Manager avisa. Em cada linha, o administrador aprova ou recusa a chave nova sem abrir o host.
+
+![Custódia de todos os hosts v2.1.0](../Capturas/v2.1.0/pt-BR/30_custodia_hosts.png)
 
 ### 2.9 Relatório Executivo (`/executivo/<uuid>`) e Comparação (`/diff/<uuid>`)
 
@@ -166,6 +178,8 @@ Estas telas concentram a governança operacional do servidor. Em **Usuários** g
 ![Conta e autenticação v2.1.0](../Capturas/v2.1.0/pt-BR/23_conta.png)
 
 **Configurações (menu Configurações, só administrador).** Carimbo RFC 3161, retenção, destinos de exportação e alertas. Cada quadro explica o que é, o que preencher, onde conseguir cada valor e como confirmar que funcionou, com o link para o manual. Para alterar: preencha, clique em **Conferir**, leia o que muda e o efeito, digite a sua senha (e o código do segundo fator, se usar) e clique em **Aplicar**. O serviço não reinicia. O histórico no fim da tela permite voltar a uma alteração anterior ou ao arquivo do servidor. Uma retenção menor só vale 24 horas depois e pode ser cancelada até lá; o conteúdo que a limpeza apagar não volta. O que a tela não altera aparece com o motivo e o caminho no servidor.
+
+![Configurações v2.1.0](../Capturas/v2.1.0/pt-BR/31_configuracoes.png)
 
 ---
 
