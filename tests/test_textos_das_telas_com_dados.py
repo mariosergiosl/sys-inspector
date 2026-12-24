@@ -252,3 +252,42 @@ def test_legend_of_the_calendar_is_a_single_block():
     """In a flex container each piece of the sentence became a column."""
     fonte = open(calendario.__file__.replace(".pyc", ".py"), encoding="utf-8").read()
     assert "cal-legenda cal-titulo'>%s<span>%s</span></div>" in fonte
+
+
+def test_finding_of_the_comparison_and_collector_not_run_with_accents():
+    """The title of a finding in the comparison and the collectors of the executive page came as stored."""
+    from src.controllers import tela_comparacao
+    from src.core.textos_do_agente import no_idioma
+    achado = {"title": "Memoria gravavel e executavel em python3.6 (PID 20223)"}
+    assert no_idioma(achado, "title", i18n.PT).startswith("Mem\u00f3ria grav\u00e1vel e execut\u00e1vel em")
+    assert no_idioma(achado, "title", i18n.EN) != achado["title"]
+    fonte = open(tela_comparacao.__file__.replace(".pyc", ".py"), encoding="utf-8").read()
+    assert 'achado.get("title")' not in fonte
+    assert i18n.traduzir_frase("deteccao espera_por_inspetor v1.0", i18n.PT).startswith("detec\u00e7\u00e3o ")
+
+
+def test_menu_at_the_top_reaches_both_edges():
+    """With a fixed width, the menu inside a page with margins ended before the edge and cut PT | EN."""
+    from src.exporters import html_report, pagina_pacotes, visao_tres_camadas
+    for modulo in (html_report, pagina_pacotes, visao_tres_camadas):
+        with open(modulo.__file__.replace(".pyc", ".py"), encoding="utf-8") as f:
+            assert re.search(r"body>\.si-menu\{[^}]*width:auto;margin:-", f.read()), modulo.__name__
+
+
+def test_labels_of_the_report_written_in_english_are_in_the_catalogue():
+    """Row labels, section headings and column titles of the report, read from the source."""
+    from src.exporters import html_report, web_assets
+    # The same word in both languages, an acronym or a piece of a longer sentence of the source.
+    iguais = set("Agente Avaliado CPU CPU% FQDN Hostname Info Interfaces Kernel Nice PID RSS NEW Objeto Rotas ARP DNS "
+                 "GW ID MD5 Container Namespaces Sys-Inspector LGPD Sudo/SSH Referencias Titulo".split())
+    iguais |= {"NET ERR", "CIS Controls", "PCI DSS", "ARF: SHA-256", "ISO/IEC 27001:2022"}
+    fora = set()
+    for modulo in (html_report, web_assets):
+        with open(modulo.__file__.replace(".pyc", ".py"), encoding="utf-8") as f:
+            fonte = f.read()
+        achados = re.findall(r"_campo\(\"([^\"]+)\"", fonte) + re.findall(
+            r"<(?:h[1-6]|td class='ctx-lbl'|b|div class='sec-title')[^>]*>([A-Z][A-Za-z/() ]{2,60}):?<", fonte)
+        for texto in (a.strip() for a in achados):
+            if texto not in iguais and i18n._no_catalogo(texto, i18n.EN) is None:
+                fora.add(texto)
+    assert sorted(fora) == []

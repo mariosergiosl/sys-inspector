@@ -104,7 +104,7 @@ def test_ordenar_com_filtro_ligado_mantem_o_filtro():
     r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       document.getElementById('search').value = 'BASH';
       filterTable();
-      sortView('cpu', document.querySelector('.btn-act[title="Top CPU Usage"]'));
+      sortView('cpu', document.querySelector('.btn-act[onclick*="cpu"]'));
       siResultado({v: visiveis()});
     """)
     assert r["v"] == ["200"]
@@ -114,7 +114,7 @@ def test_ordenar_com_filtro_ligado_mantem_o_filtro():
 def test_limpar_filtro_depois_de_ordenar_mantem_a_vista_ordenada():
     """AUD-034: filtering after sorting and clearing returned a collapsed tree in the wrong order."""
     r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
-      var bt = document.querySelector('.btn-act[title="Top CPU Usage"]');
+      var bt = document.querySelector('.btn-act[onclick*="cpu"]');
       sortView('cpu', bt);
       document.getElementById('search').value = 'BASH';
       filterTable();
@@ -130,7 +130,7 @@ def test_limpar_filtro_depois_de_ordenar_mantem_a_vista_ordenada():
 @precisa_chrome
 def test_reset_volta_a_ordem_hierarquica_e_tira_os_destaques():
     r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
-      sortView('cpu', document.querySelector('.btn-act[title="Top CPU Usage"]'));
+      sortView('cpu', document.querySelector('.btn-act[onclick*="cpu"]'));
       setFilter('SSH', botao('SSH'));
       resetTree();
       toggleBranch(1);

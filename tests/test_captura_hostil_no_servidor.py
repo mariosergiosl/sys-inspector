@@ -104,7 +104,7 @@ def test_text_in_numeric_field_keeps_the_report(campo):
     gerado, html = _render(tree)
     assert gerado
     assert MARCA not in html
-    assert "Invalid in capture" in html
+    assert "Inv\u00e1lido na captura" in html
 
 
 @pytest.mark.parametrize("campo,valor", [("uid", "root"), ("prio", "x"), ("ppid", "1x"),

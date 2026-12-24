@@ -357,7 +357,65 @@ _MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U 
 # capture report, severities). Not catalogue keys, which are Portuguese text:
 # on the Portuguese screen they show in Portuguese, on the English one as they are.
 ROTULOS_EM_INGLES = {
-    # [F-532] Header of the process table.
+    # [F-532] Header and button of the process table.
+    'CLEAR': 'LIMPAR',
+    # [F-532] Labels of the report written in English in the source.
+    'System': 'Sistema',
+    'Storage Topology': 'Topologia de armazenamento',
+    'Network Topology': 'Topologia de rede',
+    'Print': 'Imprimir',
+    'Other names': 'Outros nomes',
+    'Agent UUID': 'UUID do agente',
+    'OS': 'Sistema operacional',
+    'Uptime': 'Tempo ligado',
+    'Memory': 'Mem\xf3ria',
+    'Active Connections': 'Conex\xf5es ativas',
+    'Active Files': 'Arquivos em uso',
+    'Anomaly Score Rules': 'Regras do anomaly score',
+    'Disk Latency': 'Lat\xeancia de disco',
+    'Executable Provenance': 'Proced\xeancia do execut\xe1vel',
+    'Exit Status': 'C\xf3digo de sa\xedda',
+    'Full Command': 'Comando completo',
+    'Invalid in capture': 'Inv\xe1lido na captura',
+    'Life Time': 'Tempo de vida',
+    'Loaded Libraries': 'Bibliotecas carregadas',
+    'Memory Usage': 'Uso de mem\xf3ria',
+    'N/A (No libs captured)': 'N/A (nenhuma biblioteca capturada)',
+    'Network Errors': 'Erros de rede',
+    'Network Resilience': 'Resili\xeancia de rede',
+    'New Process': 'Processo novo',
+    'New Processes': 'Processos novos',
+    'No active connections': 'Nenhuma conex\xe3o ativa',
+    'No file activity': 'Nenhuma atividade de arquivo',
+    'No process data captured. Check permissions or BPF status.':
+        'Nenhum dado de processo capturado. Confira as permiss\xf5es ou o estado do BPF.',
+    'Process Ancestry': 'Ascend\xeancia do processo',
+    'Process Role': 'Papel do processo',
+    'Reset Tree View': 'Restaurar a \xe1rvore',
+    'Resource Limits': 'Limites de recursos',
+    'Risky env': 'Vari\xe1veis de risco',
+    'Save PDF': 'Salvar em PDF',
+    'Security Forensics': 'Seguran\xe7a e evid\xeancias',
+    'Security': 'Seguran\xe7a',
+    'Session I/O': 'E/S na sess\xe3o',
+    'Session Network': 'Rede na sess\xe3o',
+    'Started ON': 'Iniciado em',
+    'Top CPU Usage': 'Maior uso de CPU',
+    'Top Disk I/O': 'Maior E/S de disco',
+    'Top Memory (RSS)': 'Maior uso de mem\xf3ria (RSS)',
+    'Top Network Activity': 'Maior atividade de rede',
+    'Top Priority (Nice)': 'Maior prioridade (Nice)',
+    'User/UID': 'Usu\xe1rio/UID',
+    'Current Disk I/O (Bytes/sec) - Hot Activity': 'E/S de disco atual (bytes por segundo)',
+    'Total Disk I/O during Session (Accumulated in Tree)': 'E/S de disco total na sess\xe3o (acumulada na \xe1rvore)',
+    'Network Receive: Current Delta / Total Session': 'Rede recebida: varia\xe7\xe3o atual / total da sess\xe3o',
+    'Network Transmit: Current Delta / Total Session': 'Rede enviada: varia\xe7\xe3o atual / total da sess\xe3o',
+    'Disk \u0394': 'Disco \u0394',
+    'Disk \u03a3': 'Disco \u03a3',
+    'I/O Hot': 'E/S atual',
+    'I/O Hist': 'E/S total',
+    'Net TX': 'Rede TX',
+    'Net RX': 'Rede RX',
     'Command Tree': '\xc1rvore de comandos',
     'Duration': 'Dura\xe7\xe3o',
     'User': 'Usu\xe1rio',
@@ -5138,7 +5196,7 @@ INGLES = {
         "processes.",
     "Isto e uma resposta, e nao uma falha: o sinal":
         "This is an answer, not a failure: the signal",
-    "procurado nao esta presente nesta captura. Use CLEAR para voltar a":
+    "procurado nao esta presente nesta captura. Use LIMPAR para voltar a":
         "searched for is not present in this capture. Use CLEAR to go back to the",
     "arvore inteira.":
         "whole tree.",
@@ -7179,6 +7237,7 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    'API REST': 'REST API',
     '%d de %d pacote(s)':
         '%d of %d package(s)',
     'Cada coluna e uma hora: quantas capturas houve, a faixa da pior delas e as marcas (':
@@ -8102,8 +8161,8 @@ PORTUGUES = {
         "(arvore: ramos recolhidos n\u00e3o contam)",
     "Isto e uma resposta, e nao uma falha: o sinal":
         'Isto \xe9 uma resposta, e n\xe3o uma falha: o sinal',
-    "procurado nao esta presente nesta captura. Use CLEAR para voltar a":
-        'procurado n\xe3o est\xe1 presente nesta captura. Use CLEAR para voltar a',
+    "procurado nao esta presente nesta captura. Use LIMPAR para voltar a":
+        'procurado n\xe3o est\xe1 presente nesta captura. Use LIMPAR para voltar a',
     "nao esta nesta captura. Ele":
         'n\xe3o est\xe1 nesta captura. Ele',
     "pode ter terminado antes dela: procure-o no historico":

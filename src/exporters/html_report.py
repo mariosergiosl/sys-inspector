@@ -3946,8 +3946,8 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
                       % (len(ruins), _esc(t("coletor(es) nao concluiram; a ausencia "
                                             "de achado deles nao significa nada "
                                             "encontrado:")),
-                         "".join("<li>%s: %s</li>" % (_esc(d.get("coletor", "?")),
-                                                      _esc(d.get("situacao", "?")))
+                         "".join("<li>%s: %s</li>" % (_esc(traduzir_frase(d.get("coletor", "?"))),
+                                                      _esc(traduzir_frase(d.get("situacao", "?"))))
                                  for d in ruins)))
 
     if isinstance(inventory.get("escalation"), dict) and inventory["escalation"]:
@@ -3976,7 +3976,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;"
         "margin:0;padding:24px}"
         # The reading width is that of the text; the menu of the server uses the whole window.
-        "body>*{max-width:960px}body>.si-menu{max-width:none;margin:-24px -24px 16px}"
+        "body>*{max-width:960px}body>.si-menu{max-width:none;width:auto;margin:-24px -24px 16px}"
         "h1{font-weight:300;margin:0 0 4px}h2{font-weight:400;font-size:16px;"
         "margin:22px 0 8px;color:#4ec9b0}"
         ".ex-meta{color:#a0a0a0;font-size:12px}"

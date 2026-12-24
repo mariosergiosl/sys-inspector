@@ -23,6 +23,7 @@ import urllib.parse as urlparse
 
 from src.core import risk
 from src.core.i18n import t, traduzir_frase
+from src.core.textos_do_agente import no_idioma
 from src.core.snapshot_diff import (ROTULO_CAMINHO, ROTULO_CRITICO, ROTULO_ORFAO, ROTULO_REDE, ROTULO_ROOT, thread_do_kernel,
                                     classify, summarize_risk)
 
@@ -169,7 +170,7 @@ def _linha_de_achado(achado, agent_uuid, captura):
             "<td><a class='cmp-cmd' href='%s' title='%s'><code>%s</code></a></td><td style='width:110px'>%s</td></tr>"
             % (destino, _COR_SEVERIDADE.get(severidade, "#a0a0a0"), _esc(severidade), destino,
                _esc(t("Abrir este achado na captura #%s") % captura),
-               _esc(achado.get("title") or achado.get("description") or ""), _esc(achado.get("source"))))
+               _esc(no_idioma(achado, "title") or no_idioma(achado, "description")), _esc(achado.get("source"))))
 
 
 def _secao(ancora, titulo, explicacao, itens, cor, linha, de_processo):

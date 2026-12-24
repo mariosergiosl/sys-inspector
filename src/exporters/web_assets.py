@@ -221,7 +221,7 @@ body {
    sticky bar and the tabs have their own height, and the tree gets what is left. Only the tree
    scrolls. */
 .tabela-rolagem {
-    overflow: auto; flex: 1 1 auto; min-height: 120px;
+    overflow: auto; flex: 1 1 auto; min-height: 120px; scrollbar-color: #555 #1a1a1a;
     border: 1px solid var(--border); border-radius: 4px;
 }
 /* Fixed header while scrolling: losing the column name after twenty rows turns a number into a
@@ -1118,7 +1118,7 @@ function alternarInventario(){
             'Filtro aplicado: <span class="fv-termo"></span>. ' +
             'Foram examinados ' + total + ' processos.' + '<br>' +
             '<span class="fv-dica">Isto e uma resposta, e nao uma falha: o sinal ' +
-            'procurado nao esta presente nesta captura. Use CLEAR para voltar a ' +
+            'procurado nao esta presente nesta captura. Use LIMPAR para voltar a ' +
             'arvore inteira.</span>';
         // The term comes from the search box, that is, from the operator. It goes in as TEXT, never
         // concatenated into HTML.

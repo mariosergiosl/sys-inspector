@@ -155,7 +155,7 @@ _CSS = (
     "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;margin:0;"
     "padding:20px}h1{font-weight:300;margin:0 0 4px}a{color:#6cb6ff}"
     # The menu of the panel, when the server puts it: whole window, with the fixed parts below it.
-    "body>.si-menu{margin:-20px -20px 14px}"
+    "body>.si-menu{width:auto;margin:-20px -20px 14px}"
     ".pk-meta{color:#a0a0a0;font-size:12px;margin-bottom:10px}"
     ".pk-btn{color:#4ec9b0;border:1px solid #4ec9b0;border-radius:4px;padding:4px 12px;"
     "text-decoration:none;font-size:12px;margin-right:8px;cursor:pointer;background:transparent}"

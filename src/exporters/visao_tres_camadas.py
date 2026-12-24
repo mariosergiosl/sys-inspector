@@ -289,7 +289,7 @@ def _camada_governanca(inventory, controles):
 
 _CSS = (
     "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;margin:0;"
-    "padding:20px}h1{font-weight:300;margin:0 0 4px}body>.si-menu{margin:-20px -20px 14px}"
+    "padding:20px}h1{font-weight:300;margin:0 0 4px}body>.si-menu{width:auto;margin:-20px -20px 14px}"
     "h2{font-weight:400;font-size:15px;color:#4ec9b0;margin:0 0 6px;text-transform:uppercase;"
     "letter-spacing:1px}h3{font-size:12px;color:#9a9a9a;margin:14px 0 6px;"
     "text-transform:uppercase;letter-spacing:1px}"

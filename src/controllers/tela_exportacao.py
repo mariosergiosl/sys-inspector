@@ -151,7 +151,7 @@ def corpo(controller, consulta, admin, agora=None):
     enderecos = "".join(
         "<tr class='item'><td><b>%s</b></td><td>%s</td><td><code>%s</code></td></tr>" % (_esc(n), _esc(p), _esc(u))
         for n, p, u in (
-            ("API REST", t("Hosts, capturas e achados em JSON."), "/api/pub/v1"),
+            (t("API REST"), t("Hosts, capturas e achados em JSON."), "/api/pub/v1"),
             ("Prometheus", t("Metricas do servidor."), "/metrics"),
             ("TAXII 2.1", t("Colecao STIX que o outro programa vem buscar.")
              if getattr(getattr(controller, "saidas", None), "colecao_taxii", None) else
