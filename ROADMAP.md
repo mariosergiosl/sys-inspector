@@ -10,14 +10,13 @@ Major milestones of **Sys-Inspector**, the Linux-only forensic observability, ru
 | `v1.1` to `v1.2` | 2026-08 to 2026-09 | Single execution path and HTTPS as the only transport |
 | `v1.3` to `v1.4` | 2026-09 to 2026-10 | Persistent signing identity, idle mode, explicit field states and calendars |
 | `v2.0` | 2026-12 | CO-RE eBPF engine, modular detection, chain of custody with agent signatures, compliance and vulnerability prioritization, reporting engine, access profiles with 2FA, OIDC and mTLS, public API, packages for 15 targets and container images |
+| `v2.1` | 2026-12 | Server capacity measured with 500 simulated agents, optional agent signing key in the TPM 2.0, custody, settings and exports screens, collection plans and TAXII 2.1 |
 
-## Planned (Post-v2.0.3)
+## Planned
 
-### Open core (2.x)
+### Open core (2.1.x)
 
-- [ ] **Measured server capacity**
-- [ ] **Hardware protection (TPM 2.0) of the agent signing keys**
-- [ ] **GPU monitoring** against unauthorized crypto-mining
+After `v2.1`, the open core receives security updates, fixes and compatibility with new systems. New features go to the commercial version, starting at 3.0.
 
 ### Commercial modules (3.0)
 
