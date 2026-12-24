@@ -3004,7 +3004,7 @@ _NOME_DO_PEDIDO = {"collect": "captura sob demanda",
 
 
 # [AUD-228] Last Seen, Uptime and Action were English also on the Portuguese screen.
-_CABECALHOS_DA_MANAGER = ("Severidade", "Next / cadencia", "Status do agente",
+_CABECALHOS_DA_MANAGER = ("Severidade", "Proxima / cadencia", "Status do agente",
                           "Ultimo contato", "Tempo ligado")
 
 
@@ -4857,12 +4857,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "table{width:100%%;border-collapse:separate;border-spacing:0 3px}"
                 "th{text-align:left;color:#a0a0a0;text-transform:uppercase;"
                 "font-size:10px;padding:0 8px 6px}td{padding:5px 8px}"
-                "tr.item{background:var(--drk)}"
+                "tr.item{background:var(--drk)}tr.item a:not(.btn){color:#4ec9b0}"
                 "code{color:#ce9178;font-size:11px;word-break:break-all}"
                 "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s%s"
                 "<div class='conteudo'>"
-                "<a class='btn' href='%s'>&larr; {VOLTAR}</a>"
-                "%s{AVISO}%s</div>{ACOES}</body></html>"
+                "<div style='margin-bottom:12px'><a class='btn' href='%s'>&larr; {VOLTAR}</a>"
+                "%s</div>{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
                    menu_unico(self.path.split("?")[0], len(self._trocas_de_chave()), self._administrador()),
                    _cabecalho_identidade("", nome_tela=titulo),
@@ -5475,6 +5475,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corpo)
 
+    def _com_menu(self, pagina):
+        """[F-532] Finished page of a capture with the menu of the panel at the top."""
+        return no_inicio_do_corpo(pagina, traduzir_html(
+            menu_unico("", len(self._trocas_de_chave()), self._administrador())))
+
     def _serve_executivo(self, controller, agent_uuid):
         """[F-061] Executive page of the requested capture (or the most recent)."""
         from src.exporters.html_report import gerar_relatorio_executivo
@@ -5495,8 +5500,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         pagina = pagina.replace(ANCORA_EXECUTIVO, trilha_da_captura(
             agent_uuid, _nome_do_host(controller, agent_uuid), escolhido,
             controller.db.get_captured_at(escolhido.get("id"))) + ANCORA_EXECUTIVO, 1)
-        pagina = no_inicio_do_corpo(pagina, menu_unico("", len(self._trocas_de_chave()), self._administrador()))
-        dados = traduzir_html(pagina).encode("utf-8")
+        dados = self._com_menu(traduzir_html(pagina)).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
@@ -5520,7 +5524,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._responde_erro(404, "Esta captura nao traz o inventario de pacotes "
                                 "(agente anterior ao coletor, ou coletor desligado).")
             return
-        dados = html.encode("utf-8")
+        dados = self._com_menu(html).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
@@ -5630,8 +5634,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._responde_sem_captura()
             return
         link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
-        dados = gerar_visao_tres_camadas(data, __version__,
-                                         link_tecnico=link).encode("utf-8")
+        dados = self._com_menu(gerar_visao_tres_camadas(data, __version__, link_tecnico=link)).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
@@ -6710,7 +6713,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         atalhos = ""
         for m, rotulo in ((15, "15min"), (60, "1h"), (360, "6h"), (1440, "24h")):
-            ativo = ("background:#333;" if m == minutos else "")
+            # A chosen day replaces the window: no button of the window is in use.
+            ativo = ("background:#333;" if m == minutos and not dia_txt else "")
             atalhos += ("<a class='btn' href='%s' "
                         "style='margin-right:6px;padding:3px 10px;%s'>%s</a>"
                         % (_url(min_=m, agent=agente, types=tipos), ativo,
@@ -7779,7 +7783,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <th data-ordem="fqdn" tabindex="0" title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
                 <th data-ordem="sev" tabindex="0" title="Achados da ultima captura, por severidade">Severidade{rotulos_de_severidade()}<span class="col-grip" data-col="--m-w-sev"></span></th>
                 <th class="col-agente" data-ordem="seen" tabindex="0" title="Momento da ultima captura recebida, hora local e UTC">Ultimo contato<span class="col-grip" data-col="--m-w-seen"></span></th>
-                <th class="col-agente" data-ordem="next" tabindex="0" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Next / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
+                <th class="col-agente" data-ordem="next" tabindex="0" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Proxima / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
                 <th class="col-agente" data-ordem="uptime" tabindex="0" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Tempo ligado<span class="col-grip" data-col="--m-w-up"></span></th>
                 <th class="col-agente" data-ordem="status" tabindex="0" title="Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar">Status do agente<span class="col-grip" data-col="--m-w-stat"></span></th>
                 <th title="Abrir relatorio, historico, pedir captura agora, cenario de teste (lab), reiniciar">Acao</th>

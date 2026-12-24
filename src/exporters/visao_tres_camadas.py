@@ -289,7 +289,7 @@ def _camada_governanca(inventory, controles):
 
 _CSS = (
     "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;margin:0;"
-    "padding:20px}h1{font-weight:300;margin:0 0 4px}"
+    "padding:20px}h1{font-weight:300;margin:0 0 4px}body>.si-menu{margin:-20px -20px 14px}"
     "h2{font-weight:400;font-size:15px;color:#4ec9b0;margin:0 0 6px;text-transform:uppercase;"
     "letter-spacing:1px}h3{font-size:12px;color:#9a9a9a;margin:14px 0 6px;"
     "text-transform:uppercase;letter-spacing:1px}"
@@ -303,7 +303,7 @@ _CSS = (
     # [UX-024] A single page scroll: the three inner bars per column
     # (UX-022) got in the way; with "So ligados" turned on by itself on click, the
     # columns shrink to the linked items and stay aligned at the top.
-    ".tc-barra{position:sticky;top:0;z-index:5;background:#1e1e1e;border-bottom:1px solid #3a3a3a;"
+    ".tc-barra{position:sticky;top:var(--si-menu-altura,0px);z-index:5;background:#1e1e1e;border-bottom:1px solid #3a3a3a;"
     "padding:6px 0;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"
     "font-size:12px}#tc-sel{color:#ddd}#tc-contas{color:#a0a0a0}"
     ".tc-barra label{color:#ddd;cursor:pointer}"

@@ -117,7 +117,7 @@ def test_relatorio_e_executivo_usam_a_trilha():
     fonte = _fonte()
     assert "trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido, referencia)" in fonte
     execu = fonte.split("    def _serve_executivo(")[1].split("\n    def ")[0]
-    assert "menu_unico(" in execu and "trilha_da_captura(" in execu
+    assert "self._com_menu(" in execu and "trilha_da_captura(" in execu
     assert 'instante_do_formulario((args.get("quando")' in fonte
 
 

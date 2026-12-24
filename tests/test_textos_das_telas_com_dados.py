@@ -216,3 +216,39 @@ def test_state_with_a_comma_does_not_leave_the_series_line_in_portuguese():
     assert "<" not in "".join(sc.estado_da_serie(*c)[1] for c in ((False, 5, 0, 0), (True, 0, 0, 0), (True, 5, 0, 1)))
     linha = i18n.t(molde, i18n.EN) % (i18n.t("elos integros, com problema na gravacao", i18n.EN), 5, 0, 0, "none", 0)
     assert linha.startswith("links intact, with a problem at write time, 5 custody record(s)")
+
+
+# ------------------------------------------------------------------------------
+# [F-532] Seen on the screens while taking the captures of 2.1.0
+# ------------------------------------------------------------------------------
+def test_portuguese_texts_carry_their_accents():
+    """A word written without accent here and with accent in another text of the catalogue is a slip."""
+    certas = re.compile(r"\b(catalogo|concluida|conteiner|encerra-lo|indisponivel|inocenta-lo|tipico|trafego|"
+                        r"remocao|inspecao|de pe)\b|(?:^|, )integra\b|captura e feita|\bn\u00e3o e (?:aceito|declara)", re.I)
+    assert [v for v in (i18n.t(k, i18n.PT) for k in i18n.INGLES) if certas.search(v)] == []
+
+
+def test_break_of_the_series_follows_the_language():
+    quebra = "<li>record 7391 does not link to the previous capture (expected previous_digest ab1, found cd2)</li>"
+    portugues = i18n.traduzir_html(quebra, i18n.PT)
+    assert "registro 7391 n\u00e3o se liga \u00e0 captura anterior (previous_digest esperado ab1, encontrado cd2)" in portugues
+    assert i18n.traduzir_html(quebra, i18n.EN) == quebra
+
+
+def test_count_of_packages_follows_the_language():
+    from src.exporters import pagina_pacotes
+    assert "pacote(s)" not in pagina_pacotes._JS and "data-modelo" in pagina_pacotes._JS
+    assert i18n.t("%d de %d pacote(s)", i18n.EN) == "%d of %d package(s)"
+
+
+def test_menu_of_the_executive_report_uses_the_whole_window():
+    from src.exporters import html_report
+    with open(html_report.__file__.replace(".pyc", ".py"), encoding="utf-8") as f:
+        fonte = f.read()
+    assert "padding:24px;max-width:960px}" not in fonte and "body>.si-menu{max-width:none" in fonte
+
+
+def test_legend_of_the_calendar_is_a_single_block():
+    """In a flex container each piece of the sentence became a column."""
+    fonte = open(calendario.__file__.replace(".pyc", ".py"), encoding="utf-8").read()
+    assert "cal-legenda cal-titulo'>%s<span>%s</span></div>" in fonte

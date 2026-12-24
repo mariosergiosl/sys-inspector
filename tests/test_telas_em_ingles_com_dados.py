@@ -154,6 +154,14 @@ def test_tela_com_dados_sem_portugues(servidor_com_dados, rota):
     assert vazamentos(corpo) == [], caminho
 
 
+@pytest.mark.parametrize("rota", ["/executivo/{u}", "/normas/{u}", "/pacotes/{u}"])
+def test_tela_de_uma_captura_tem_o_menu(servidor_com_dados, rota):
+    """[F-532] FAILS on 99b38f4 for standards and packages, which only had the way back to the report."""
+    _s, corpo = _get_en(servidor_com_dados, rota.format(u=UUID))
+    assert corpo.count("<nav class='si-menu'") == 1 and "href='/calendario'" in corpo
+    assert corpo.index("<body") < corpo.index("<nav class='si-menu'") < corpo.index("<h1")
+
+
 def test_manager_avisa_da_troca_de_chave(servidor_com_dados, monkeypatch):
     """[F-511] The row of the host and the menu say that a change of key waits, with the link."""
     from src.controllers import server_controller as srv

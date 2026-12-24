@@ -496,7 +496,7 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
                 qr = ("<p style='color:#ffd166'>O endereco deste segredo nao cabe num QR "
                       "code; use a entrada manual abaixo.</p>")
             partes.append(
-                "<h3>Segundo fator</h3><p>Leia o QR code no aplicativo autenticador (Ente Auth, "
+                "<h3 style='margin-top:0'>Segundo fator</h3><p>Leia o QR code no aplicativo autenticador (Ente Auth, "
                 "por exemplo) e confirme com o primeiro codigo. O QR e o segredo aparecem so "
                 "agora.</p><div style='margin:8px 0'>%s</div>"
                 "<p style='font-size:12px;color:#a0a0a0'>Entrada manual: segredo <code>%s</code>, "
@@ -506,11 +506,11 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
                 "%s</form>" % (qr, _esc(segredo[0]), campo,
                                _botao("Confirmar")))
         elif principal.get("totp_ligado"):
-            partes.append("<h3>Segundo fator</h3><p>Ligado.</p>"
+            partes.append("<h3 style='margin-top:0'>Segundo fator</h3><p>Ligado.</p>"
                           + _form_com_senha("totp_desligar", "Desligar o segundo fator",
                                             campo, "#ff8c42"))
         else:
-            partes.append("<h3>Segundo fator</h3><p>Desligado. Codigo de 6 digitos de um "
+            partes.append("<h3 style='margin-top:0'>Segundo fator</h3><p>Desligado. Codigo de 6 digitos de um "
                           "aplicativo autenticador, pedido a cada login.</p>"
                           + _form_com_senha("totp_iniciar", "Ligar o segundo fator", campo))
     if principal["origem"] == aut.ORIGEM_LOCAL:

@@ -432,7 +432,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
     # was cut by the bottom edge of the window.
     ajuda = bolha("Como ler o calendario",
                   AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
-    saida += ("<div class='cal-legenda cal-titulo'>%s %s</div>" % (ajuda, legenda))
+    saida += ("<div class='cal-legenda cal-titulo'>%s<span>%s</span></div>" % (ajuda, legenda))
     saida += "<div class='cal-grade'>"
     saida += "".join("<div class='cal-sem'>%s</div>" % t(d) for d in DIAS_SEMANA)
     for semana in calendar.Calendar(firstweekday=0).monthdatescalendar(ano, mes):
@@ -886,9 +886,9 @@ def _marcas_captura(c):
     """
     marcas = ""
     if c["mudou"]:
-        marcas += ("<div><span class='cal-marca cal-delta'>&Delta; mudou</span>"
+        marcas += ("<div><span class='cal-marca cal-delta'>&Delta; %s</span>"
                    "<span class='cal-detalhe'>%s</span></div>"
-                   % _diferenca(c["anterior_sev"], c["sev"]))
+                   % (t("mudou"), _diferenca(c["anterior_sev"], c["sev"])))
     if c["fora_do_padrao"]:
         marcas += ("<div><span class='cal-marca cal-desvio'>&ne; fora do "
                    "padrao</span><span class='cal-detalhe'>%d achado(s) Medio ou "

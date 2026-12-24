@@ -127,7 +127,7 @@ def _quadro_das_trocas(hosts, principal, celulas, momento):
                  else t("sem assinatura da chave atual"))
         if pode:
             decisao = "".join(
-                "<td style='vertical-align:top'><details><summary style='cursor:pointer;color:%s'>%s</summary>"
+                "<td style='vertical-align:top'><details><summary style='cursor:pointer;white-space:nowrap;color:%s'>%s</summary>"
                 "%s</details></td>" % (cor, _esc(t(rotulo)),
                                        troca_de_chave.formulario(h["uuid"], chave, recusar, lista=True))
                 for cor, rotulo, recusar in (("#4ec9b0", "Aprovar", False), ("#ff4d4d", "Recusar", True)))

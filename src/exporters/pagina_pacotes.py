@@ -154,24 +154,28 @@ def _linha_html(l, link_tecnico):
 _CSS = (
     "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;margin:0;"
     "padding:20px}h1{font-weight:300;margin:0 0 4px}a{color:#6cb6ff}"
+    # The menu of the panel, when the server puts it: whole window, with the fixed parts below it.
+    "body>.si-menu{margin:-20px -20px 14px}"
     ".pk-meta{color:#a0a0a0;font-size:12px;margin-bottom:10px}"
     ".pk-btn{color:#4ec9b0;border:1px solid #4ec9b0;border-radius:4px;padding:4px 12px;"
     "text-decoration:none;font-size:12px;margin-right:8px;cursor:pointer;background:transparent}"
     ".pk-resumo{border-left:4px solid #4ec9b0;background:#252526;padding:8px 12px;"
     "font-size:13px;margin:10px 0}"
-    ".pk-filtros{position:sticky;top:0;background:#1e1e1e;padding:8px 0;display:flex;"
+    ".pk-filtros{position:sticky;top:var(--si-menu-altura,0px);background:#1e1e1e;padding:8px 0;display:flex;"
     "flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;z-index:2}"
     ".pk-filtros input[type=search]{background:#252526;color:#ddd;border:1px solid #555;"
     "border-radius:3px;padding:4px 8px;min-width:260px}"
     ".pk-filtros select{background:#252526;color:#ddd;border:1px solid #555}"
     "table{width:100%;border-collapse:collapse;font-size:12px}"
     "th{text-align:left;color:#a0a0a0;border-bottom:1px solid #444;padding:6px;cursor:pointer;"
-    "white-space:nowrap;position:sticky;top:44px;background:#1e1e1e}"
+    "white-space:nowrap;position:sticky;top:calc(44px + var(--si-menu-altura,0px));background:#1e1e1e}"
     # Breaks only between words (and a word too long breaks inside it); architecture
     # and key on a single line: "x86_64" split in the middle cannot be read.
     "td{padding:5px 6px;border-bottom:1px solid #333;vertical-align:top;"
     "overflow-wrap:break-word;word-break:normal}"
     "td.pk-nq{white-space:nowrap}td.pk-forn{font-size:11px;color:#bbb;max-width:220px}"
+    # Identifier, action and CVSS of a vulnerability on the same line.
+    "th[data-col='7']{min-width:215px}"
     "td code{color:#ce9178;font-size:11px}.pk-sub{color:#9a9a9a;font-size:11px}"
     ".pilula{color:#1e1e1e;border-radius:9px;padding:0 7px;font-size:10px;font-weight:bold;"
     "white-space:nowrap}"
@@ -193,7 +197,8 @@ _JS = (
     "&&(!f.uso||r.getAttribute('data-uso')==='1')&&(!f.cve||r.getAttribute('data-cve')==='1')"
     "&&(!f.sem||r.getAttribute('data-sem')==='1')&&(!ch||r.getAttribute('data-chave')===ch);"
     "r.style.display=ok?'':'none';if(ok){n++;}});"
-    "document.getElementById('pk-conta').textContent=n+' de '+corpo.rows.length+' pacote(s)';}"
+    "var conta=document.getElementById('pk-conta');conta.textContent=conta.getAttribute('data-modelo')"
+    ".replace('%d',n).replace('%d',corpo.rows.length);}"
     "document.getElementById('pk-busca').addEventListener('input',function(){"
     "clearTimeout(t);t=setTimeout(aplica,180);});"
     "['pk-uso','pk-cve','pk-sem','pk-chave'].forEach(function(i){"
@@ -270,7 +275,7 @@ def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecni
         "<label title='Chave GPG que assinou o pacote, lida da assinatura do cabecalho RPM "
         "(Key ID); o numero entre parenteses e de pacotes'>Chave GPG: <select id='pk-chave'>"
         "<option value=''>todas</option>%s</select></label>"
-        "<span id='pk-conta' role='status' class='pk-sub'></span></div>"
+        "<span id='pk-conta' role='status' class='pk-sub' data-modelo='%s'></span></div>"
         "<table><thead>%s</thead><tbody id='pk-corpo'>%s</tbody></table>"
         "<script>%s</script></body></html>"
         % (_esc(host), _CSS,
@@ -279,5 +284,5 @@ def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecni
            _esc(host), _esc(inventory.get("generated") or "?"), _esc(version),
            _resumo(linhas, bloco.get("manager")), nota_vuln,
            "".join("<option value='%s'>%s (%d)</option>" % (_esc(k), _esc(k), n)
-                   for k, n in chaves),
+                   for k, n in chaves), _esc(t("%d de %d pacote(s)")),
            cab, "".join(_linha_html(l, link_tecnico) for l in linhas), _JS))

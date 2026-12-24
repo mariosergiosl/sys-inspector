@@ -40,6 +40,7 @@ CSS_MENU = (
     "border-radius:4px;font-size:11px;padding:1px 4px}"
     # [AUD-226] [F-513] Up to 1700px the links are tighter, so the bar of the administrator (one
     # more item) fits 1440px, and up to 1400px a little more, so it fits 1280px without cutting PT|EN.
+    "@media print{.si-menu{display:none}}"
     "@media (max-width:1700px){.si-menu{gap:2px;padding:0 8px}"
     ".si-menu .navlink{font-size:11px;padding:3px 5px}}"
     "@media (max-width:1400px){.si-menu{gap:0;padding:0 4px}.si-menu .navlink{padding:3px 2px}}" % ALTURA_DO_MENU)

@@ -357,6 +357,11 @@ _MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U 
 # capture report, severities). Not catalogue keys, which are Portuguese text:
 # on the Portuguese screen they show in Portuguese, on the English one as they are.
 ROTULOS_EM_INGLES = {
+    # [F-532] Header of the process table.
+    'Command Tree': '\xc1rvore de comandos',
+    'Duration': 'Dura\xe7\xe3o',
+    'User': 'Usu\xe1rio',
+    'Alerts': 'Alertas',
     "DONE": "CONCLU\u00cdDO",
     "FAILED": "FALHOU",
     "PENDING": "PENDENTE",
@@ -382,6 +387,12 @@ ROTULOS_EM_INGLES = {
 # they are. With %s/%d they are templates; the values go in as they came, except the
 # reasons of MOTIVOS_EM_INGLES, which are fixed labels of the agent and not host data.
 FRASES_EM_INGLES = {
+    'Filter processes (PID, User, Disk, Alert)...':
+        'Filtrar processos (PID, usu\xe1rio, disco, alerta)...',
+    'record %d does not link to the previous capture (expected previous_digest %s, found %s)':
+        'registro %d n\xe3o se liga \xe0 captura anterior (previous_digest esperado %s, encontrado %s)',
+    'record %d has no digest':
+        'registro %d sem digest',
     "This file belongs to package %s but no longer matches what the package installed (%s), which indicates "
     "tampering.":
         "Este arquivo pertence ao pacote %s, mas n\u00e3o confere mais com o que o pacote instalou (%s), o que "
@@ -2083,7 +2094,7 @@ INGLES = {
     # Manager
     "Hostname / UUID": "Hostname / UUID",
     "Severidade": "Severity",
-    "Next / cadencia": "Next / cadence",
+    "Proxima / cadencia": "Next / cadence",
     "Status do agente": "Agent status",
     "agente(s)": "agent(s)",
     "Detalhe de todos os processos": "Detail of all processes",
@@ -7168,6 +7179,8 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    '%d de %d pacote(s)':
+        '%d of %d package(s)',
     'Cada coluna e uma hora: quantas capturas houve, a faixa da pior delas e as marcas (':
         'Each column is one hour: how many captures there were, the bar of the worst of them and the marks (',
     'mudaram,':
@@ -7377,10 +7390,7 @@ PORTUGUES = {
     'servico que larga privilegio ao subir, e e a rotina do host. Por isso o sinal e so '
     'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
     'proprio (processo root sem mediador).':
-        'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
-        'servi\xe7o que larga privil\xe9gio ao subir, e \xe9 a rotina do host. Por isso o sinal \xe9 s\xf3 '
-        'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
-        'pr\xf3prio (processo root sem mediador).',
+        'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e servi\xe7o que larga privil\xe9gio ao subir, e \xe9 a rotina do host. Por isso o sinal \xe9 s\xf3 informativo: a troca para root sem sudo, su ou PAM entre os processos pais t\xeam achado pr\xf3prio (processo root sem mediador).',
     'Rodando via sudo. Rotina de elevacao administrativa por si so; o que pede atencao e a '
     'troca de uid sem sudo, su ou PAM entre os processos pais, que tem achado proprio '
     '(processo root sem mediador).':
@@ -7641,15 +7651,13 @@ PORTUGUES = {
     "cenario de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.":
         "cen\u00e1rio de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.",
     "Nao remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload tambem NAO desmapeia a biblioteca dos processos que ja estao rodando, que continuam com ela em memoria ate reiniciarem.":
-        'N\xe3o remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload '
-        'tamb\xe9m N\xc3O desmapeia a biblioteca dos processos que j\xe1 est\xe3o rodando, que continuam com '
-        'ela em mem\xf3ria at\xe9 reiniciarem.',
+        'N\xe3o remover o arquivo antes de preservar a biblioteca: ela \xe9 a amostra. Remover /etc/ld.so.preload tamb\xe9m N\xc3O desmapeia a biblioteca dos processos que j\xe1 est\xe3o rodando, que continuam com ela em mem\xf3ria at\xe9 reiniciarem.',
     "O coletor nao declarou a confianca deste achado":
         "O coletor n\u00e3o declarou a confianca deste achado",
     "confianca nao informada":
         "confianca n\u00e3o informada",
     "o intervalo desde a captura anterior foi bem maior que o tipico recente do host (agente parado, host desligado ou entrega interrompida); quando a cadencia muda, como ao passar ao modo ocioso, so as primeiras capturas da cadencia nova sao marcadas. Achados Baixos variam com a atividade normal e nao disparam nenhuma destas marcas.":
-        "o intervalo desde a captura anterior foi bem maior que o tipico recente do host (agente parado, host desligado ou entrega interrompida); quando a cadencia muda, como ao passar ao modo ocioso, s\u00f3 as primeiras capturas da cadencia nova sao marcadas. Achados Baixos variam com a atividade normal e n\u00e3o disparam nenhuma destas marcas.",
+        'o intervalo desde a captura anterior foi bem maior que o t\xedpico recente do host (agente parado, host desligado ou entrega interrompida); quando a cad\xeancia muda, como ao passar ao modo ocioso, s\xf3 as primeiras capturas da cad\xeancia nova s\xe3o marcadas. Achados Baixos variam com a atividade normal e n\xe3o disparam nenhuma destas marcas.',
     "Achados da ultima captura, por severidade":
         "Achados da \u00faltima captura, por severidade",
     "Momento da ultima captura recebida, hora local e UTC":
@@ -7692,11 +7700,7 @@ PORTUGUES = {
     "Esta captura foi feita com o cenario de teste (chaos_maker) em execucao, PID %d, %d, %d. Os achados podem misturar artefatos plantados pelo teste com o que mais acontecia no host; o relatorio nao separa uns dos outros.":
         "Esta captura foi feita com o cen\u00e1rio de teste (chaos_maker) em execucao, PID %d, %d, %d. Os achados podem misturar artefatos plantados pelo teste com o que mais acontecia no host; o relat\u00f3rio n\u00e3o separa uns dos outros.",
     "Pode ser so problema de infraestrutura (link instavel, MTU errado). Tambem e a assinatura de C%d mal configurado ou de exfiltracao para um destino que bloqueia/reseta a conexao repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos visiveis: ele conta a subarvore inteira, inclusive os ramos ainda nao expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.":
-        'Pode ser s\xf3 problema de infraestrutura (link inst\xe1vel, MTU errado). Tamb\xe9m \xe9 a assinatura '
-        'de C%d mal configurado ou de exfiltra\xe7\xe3o para um destino que bloqueia/reseta a conex\xe3o '
-        'repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos vis\xedveis: ele conta a subarvore '
-        'inteira, inclusive os ramos ainda n\xe3o expandidos. O painel de detalhe mostra as duas leituras, '
-        'deste processo e com os descendentes.',
+        'Pode ser s\xf3 problema de infraestrutura (link inst\xe1vel, MTU errado). Tamb\xe9m \xe9 a assinatura de C%d mal configurado ou de exfiltra\xe7\xe3o para um destino que bloqueia/reseta a conex\xe3o repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos vis\xedveis: ele conta a sub\xe1rvore inteira, inclusive os ramos ainda n\xe3o expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.',
     "Sessao SSH ativa: de entrada (o processo sshd da sessao) ou de saida (o cliente ssh). O servico sshd que apenas escuta, o ssh-agent e o ssh-keygen nao acendem. Rotina de administracao remota; o valor forense esta em cruzar QUEM entrou (loginuid) e QUANDO com o log de autenticacao do host, nao no badge isolado.":
         'Sess\xe3o SSH ativa: de entrada (o processo sshd da sess\xe3o) ou de sa\xedda (o cliente ssh). O '
         'servi\xe7o sshd que apenas escuta, o ssh-agent e o ssh-keygen n\xe3o acendem. Rotina de '
@@ -7773,7 +7777,7 @@ PORTUGUES = {
     "Nome e tatica nos termos oficiais do MITRE ATT&CK for Enterprise; descricao curta em portugues, escrita para este relatorio a partir de":
         "Nome e tatica nos termos oficiais do MITRE ATT&CK for Enterprise; descricao curta em portugues, escrita para este relat\u00f3rio a partir de",
     "A versao do ATT&CK de cada verbete nao e registrada no catalogo local (src/core/attack.py).":
-        "A vers\u00e3o do ATT&CK de cada verbete n\u00e3o e registrada no catalogo local (src/core/attack.py).",
+        'A vers\xe3o do ATT&CK de cada verbete n\xe3o \xe9 registrada no cat\xe1logo local (src/core/attack.py).',
     "%d tecnica(s)":
         "%d t\u00e9cnica(s)",
     "Cada coluna e uma tatica, na ordem do kill chain; cada quadrado e uma tecnica citada pelos achados. A cor da borda e a pior severidade entre esses achados":
@@ -7784,12 +7788,9 @@ PORTUGUES = {
     "Leva aos processos (PID %d,%d) apontados pelos achados desta tecnica":
         "Leva aos processos (PID %d,%d) apontados pelos achados desta t\u00e9cnica",
     "Mudar atributos do arquivo, como o flag imutavel, faz o artefato resistir a remocao e a inspecao; e tecnica comum de anti-forense e anti-remocao sobre o proprio arquivo.":
-        'Mudar atributos do arquivo, como o flag imut\xe1vel, faz o artefato resistir a remo\xe7\xe3o e a '
-        'inspe\xe7\xe3o; \xe9 t\xe9cnica comum de anti-forense e anti-remocao sobre o pr\xf3prio arquivo.',
+        'Mudar atributos do arquivo, como o flag imut\xe1vel, faz o artefato resistir \xe0 remo\xe7\xe3o e \xe0 inspe\xe7\xe3o; \xe9 t\xe9cnica comum de anti-forense e anti-remo\xe7\xe3o sobre o pr\xf3prio arquivo.',
     "Evidencia tecnica desta captura frente as normas de coleta e custodia: o que cada uma pede e o que a captura registrou. Nao e declaracao de conformidade juridica; os requisitos administrativos, fisicos e de procedimento humano ficam fora do que o agente mede.":
-        'Evid\xeancia t\xe9cnica desta captura frente \xe0s normas de coleta e cust\xf3dia: o que cada uma '
-        'pede e o que a captura registrou. N\xe3o e declara\xe7\xe3o de conformidade jur\xeddica; os '
-        'requisitos administrativos, f\xedsicos e de procedimento humano ficam fora do que o agente mede.',
+        'Evid\xeancia t\xe9cnica desta captura frente \xe0s normas de coleta e cust\xf3dia: o que cada uma pede e o que a captura registrou. N\xe3o \xe9 declara\xe7\xe3o de conformidade jur\xeddica; os requisitos administrativos, f\xedsicos e de procedimento humano ficam fora do que o agente mede.',
     "CPP, arts. %d-A a %d-F: Cadeia de custodia (Decreto-Lei %d.%d/%d, redacao da Lei %d.%d/%d) (texto oficial lido em %d-%d-%d)":
         "CPP, arts. %d-A a %d-F: Cadeia de cust\u00f3dia (Decreto-Lei %d.%d/%d, redacao da Lei %d.%d/%d) (texto oficial lido em %d-%d-%d)",
     "Instante da captura e desvio do relogio do host":
@@ -7821,9 +7822,7 @@ PORTUGUES = {
     "yara: python%d-yara ausente nos repositorios padrao do Rocky; habilitar um repositorio que o publique antes de instalar.":
         "yara: python%d-yara ausente nos repositorios padr\u00e3o do Rocky; habilitar um repositorio que o publique antes de instalar.",
     "Cada linha e uma rodada do gerador de cenarios de teste, usada para provar que as deteccoes funcionam: o cenario sobe no agente, a captura e feita com ele de pe, e o relatorio dessa captura traz a afericao (o que foi gerado contra o que foi detectado).":
-        'Cada linha \xe9 uma rodada do gerador de cen\xe1rios de teste, usada para provar que as '
-        'detec\xe7\xf5es funcionam: o cen\xe1rio sobe no agente, a captura e feita com ele de pe, e o '
-        'relat\xf3rio dessa captura traz a aferi\xe7\xe3o (o que foi gerado contra o que foi detectado).',
+        'Cada linha \xe9 uma rodada do gerador de cen\xe1rios de teste, usada para provar que as detec\xe7\xf5es funcionam: o cen\xe1rio sobe no agente, a captura \xe9 feita com ele de p\xe9, e o relat\xf3rio dessa captura traz a aferi\xe7\xe3o (o que foi gerado contra o que foi detectado).',
     "Cobertura ATT&CK: cenario x deteccao":
         "Cobertura ATT&CK: cen\u00e1rio x detec\u00e7\u00e3o",
     "pedido na fila: o agente ainda nao buscou":
@@ -7831,7 +7830,7 @@ PORTUGUES = {
     "entregue ao agente: cenario subindo e captura em curso":
         "entregue ao agente: cen\u00e1rio subindo e captura em curso",
     "captura feita: o cenario segue de pe ate o fim previsto":
-        "captura feita: o cen\u00e1rio segue de pe at\u00e9 o fim previsto",
+        'captura feita: o cen\xe1rio segue de p\xe9 at\xe9 o fim previsto',
     "o cenario terminou":
         "o cen\u00e1rio terminou",
     "Avaliacao pelo OpenSCAP com o conteudo SCAP instalado no host (scap-security-guide). O agente roda a avaliacao so quando pedida aqui; o resultado chega na captura seguinte, cruzado com o que ela observou em execucao. O script de correcao e o que o proprio OpenSCAP gera: a ferramenta nao o executa. Um perfil que o conteudo do host nao traz volta recusado, com a lista dos perfis disponiveis.":
@@ -7845,7 +7844,7 @@ PORTUGUES = {
     "historico":
         "hist\u00f3rico",
     "integra, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de custodia.":
-        "integra, %d registro(s) de cust\u00f3dia, %d captura(s) s\u00f3 com l\u00e1pide (conte\u00fado removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de cust\u00f3dia.",
+        '\xedntegra, %d registro(s) de cust\xf3dia, %d captura(s) s\xf3 com l\xe1pide (conte\xfado removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de cust\xf3dia.',
     "%d captura(s) conferida(s), %d com problema. Capturas gravadas antes desta conferencia existir aparecem como nao conferidas.":
         "%d captura(s) conferida(s), %d com problema. Capturas gravadas antes desta confer\u00eancia existir aparecem como n\u00e3o conferidas.",
     "deteccao yara_arquivos v%d.%d: nao executado":
@@ -7874,7 +7873,7 @@ PORTUGUES = {
     "Todos os pedidos enviados do servidor aos agentes (captura, cenario de teste, OpenSCAP, cadencia, reinicio), com quem pediu e o desfecho.":
         "Todos os pedidos enviados do servidor aos agentes (captura, cen\u00e1rio de teste, OpenSCAP, cadencia, rein\u00edcio), com quem pediu e o desfecho.",
     "foi entregue ao agente. Entregue nao e aceito: o desfecho so se conhece quando ele reporta.":
-        "foi entregue ao agente. Entregue n\u00e3o e aceito: o desfecho s\u00f3 se conhece quando ele reporta.",
+        'foi entregue ao agente. Entregue n\xe3o \xe9 aceito: o desfecho s\xf3 se conhece quando ele reporta.',
     "tempo ate o agente recolher o pedido, limitado pelo ciclo dele.":
         "tempo at\u00e9 o agente recolher o pedido, limitado pelo ciclo dele.",
     "Os atalhos de cada linha levam ao efeito do comando: o relatorio, a lista de capturas e a janela da linha do tempo que cobre aquele momento.":
@@ -7882,8 +7881,7 @@ PORTUGUES = {
     "Clique num item para destacar o que se liga a ele nas outras camadas, pela tecnica ATT&CK, pelo processo ou pela CVE; clique de novo, ou Esc, para limpar. A ligacao vem de mapeamentos publicados (CTID, MITRE D%dFEND, NIST OLIR), salvo onde diz \"referencia da ferramenta\"; controle ligado nao quer dizer controle atendido.":
         "Clique num item para destacar o que se liga a ele nas outras camadas, pela t\u00e9cnica ATT&CK, pelo processo ou pela CVE; clique de novo, ou Esc, para limpar. A liga\u00e7\u00e3o vem de mapeamentos publicados (CTID, MITRE D%dFEND, NIST OLIR), salvo onde diz \"refer\u00eancia da ferramenta\"; controle ligado n\u00e3o quer dizer controle atendido.",
     "CWE vem do catalogo KEV, quando a CVE esta nele; o OVAL da SUSE nao traz CWE. SSVC aproximado no relatorio de priorizacao de vulnerabilidades, na tela Relatorios.":
-        'CWE vem do catalogo KEV, quando a CVE est\xe1 nele; o OVAL da SUSE n\xe3o traz CWE. SSVC aproximado '
-        'no relat\xf3rio de prioriza\xe7\xe3o de vulnerabilidades, na tela Relat\xf3rios.',
+        'CWE vem do cat\xe1logo KEV, quando a CVE est\xe1 nele; o OVAL da SUSE n\xe3o traz CWE. SSVC aproximado no relat\xf3rio de prioriza\xe7\xe3o de vulnerabilidades, na tela Relat\xf3rios.',
     "Nenhuma correcao com prioridade de acao.":
         "Nenhuma correcao com prioridade de a\u00e7\u00e3o.",
     "Sem ligacao: nao ha mapeamento publicado das tecnicas ATT&CK para as fases do NIST SP %d-%d, e a ferramenta nao cria um.":
@@ -7901,7 +7899,7 @@ PORTUGUES = {
     "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor nao ser derrubado por todos os hosts reportando ao mesmo tempo.":
         "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor n\u00e3o ser derrubado por todos os hosts reportando ao mesmo tempo.",
     "Uma captura so e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e nao quando a recebe.":
-        "Uma captura s\u00f3 e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e n\u00e3o quando a recebe.",
+        'Uma captura s\xf3 e descartada da fila depois que o servidor CONFIRMA que ela est\xe1 guardada, e n\xe3o quando a recebe.',
     "Capturas recebidas e ainda nao gravadas":
         "Capturas recebidas e ainda n\u00e3o gravadas",
     "Capturas que nao puderam ser gravadas. Diferente de zero aqui merece investigacao: e evidencia que chegou e nao ficou.":
@@ -8043,7 +8041,7 @@ PORTUGUES = {
     "ultimas 24 horas":
         "\u00faltimas 24 horas",
     "Parametros nao lidos em ao menos um host (nao lido nao e desligado): %s.":
-        "Par\u00e2metros n\u00e3o lidos em ao menos um host (n\u00e3o lido n\u00e3o e desligado): %s.",
+        'Par\xe2metros n\xe3o lidos em ao menos um host (n\xe3o lido n\xe3o \xe9 desligado): %s.',
     "Linhas %d a %d ainda nao conferidas: use \"Conferir a cadeia inteira\" na tela Registro de acessos.":
         "Linhas %d a %d ainda n\u00e3o conferidas: use \"Conferir a cadeia inteira\" na tela Registro de acessos.",
     "Base %s nao guardada no servidor: coluna nao avaliada.":
@@ -8099,15 +8097,15 @@ PORTUGUES = {
     "CENARIO DE TESTE: so em host de laboratorio descartavel.\n\nO cenario planta artefatos de ataque no host (processos, arquivos, trafego) e carrega um modulo de kernel de demonstracao, que marca o kernel como tainted ate o proximo boot. Em host com EDR/antivirus ativo ele dispara os alertas desse produto.\n\nConfirmar o cenario neste host?":
         "CEN\u00c1RIO DE TESTE: s\u00f3 em host de laborat\u00f3rio descartavel.\n\nO cen\u00e1rio planta artefatos de ataque no host (processos, arquivos, tr\u00e1fego) e carrega um m\u00f3dulo de kernel de demonstra\u00e7\u00e3o, que marca o kernel como tainted at\u00e9 o pr\u00f3ximo boot. Em host com EDR/antivirus ativo ele dispara os alertas desse produto.\n\nConfirmar o cen\u00e1rio neste host?",
     "Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido ja entregue ao agente nao e afetado.":
-        "Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido j\u00e1 entregue ao agente n\u00e3o e afetado.",
+        'Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido j\xe1 entregue ao agente n\xe3o \xe9 afetado.',
     "(arvore: ramos recolhidos nao contam)":
         "(arvore: ramos recolhidos n\u00e3o contam)",
     "Isto e uma resposta, e nao uma falha: o sinal":
         'Isto \xe9 uma resposta, e n\xe3o uma falha: o sinal',
     "procurado nao esta presente nesta captura. Use CLEAR para voltar a":
-        "procurado n\u00e3o esta presente nesta captura. Use CLEAR para voltar a",
+        'procurado n\xe3o est\xe1 presente nesta captura. Use CLEAR para voltar a',
     "nao esta nesta captura. Ele":
-        "n\u00e3o esta nesta captura. Ele",
+        'n\xe3o est\xe1 nesta captura. Ele',
     "pode ter terminado antes dela: procure-o no historico":
         "pode ter terminado antes dela: procure-o no hist\u00f3rico",
     "a tecnica":
@@ -8117,7 +8115,7 @@ PORTUGUES = {
     "A tecnica":
         "A t\u00e9cnica",
     "nao esta listada nesta captura.":
-        "n\u00e3o esta listada nesta captura.",
+        'n\xe3o est\xe1 listada nesta captura.',
     "Mostrando so os achados da tecnica":
         "Mostrando s\u00f3 os achados da t\u00e9cnica",
     "nao tem linha na aba Vulnerabilidades desta captura.":
@@ -8598,8 +8596,6 @@ PORTUGUES = {
         "PID ou captura inv\u00e1lidos.",
     "Este painel exige usuario e senha.":
         "Este painel exige usu\u00e1rio e senha.",
-    "Next / cadencia":
-        "Next / cad\u00eancia",
     "Cadencia de captura":
         "Cad\u00eancia de captura",
     "cadencia nao informada pelo agente":
@@ -8855,9 +8851,7 @@ PORTUGUES = {
         "Vers\u00e3o (hosts)",
     "A comparacao de versoes e feita so entre hosts da mesma distribuicao: distribuicoes diferentes "
     "tem versoes diferentes por natureza.":
-        "A compara\u00e7\u00e3o de vers\u00f5es \u00e9 feita s\u00f3 entre hosts da mesma "
-        "distribui\u00e7\u00e3o: distribui\u00e7\u00f5es diferentes tem vers\u00f5es diferentes por "
-        "natureza.",
+        'A compara\xe7\xe3o de vers\xf5es \xe9 feita s\xf3 entre hosts da mesma distribui\xe7\xe3o: distribui\xe7\xf5es diferentes t\xeam vers\xf5es diferentes por natureza.',
     "O SBOM completo de cada host (CycloneDX 1.5 e SPDX 2.3) sai na pagina Pacotes do host.":
         "O SBOM completo de cada host (CycloneDX 1.5 e SPDX 2.3) sai na p\u00e1gina Pacotes do host.",
     "Parametros do kernel fora do recomendado":
@@ -10400,9 +10394,7 @@ PORTUGUES = {
         'explora\xe7\xe3o confi\xe1vel e \xe9 passo comum antes de um exploit.',
     'Desmontagem e analise do conteudo da regiao de memoria (engenharia reversa, ou comparacao contra '
     'amostra conhecida). Se o processo ainda estiver vivo, dump completo do processo antes de encerra-lo.':
-        'Desmontagem e an\xe1lise do conte\xfado da regi\xe3o de mem\xf3ria (engenharia reversa, ou '
-        'compara\xe7\xe3o contra amostra conhecida). Se o processo ainda estiver vivo, dump completo do '
-        'processo antes de encerra-lo.',
+        'Desmontagem e an\xe1lise do conte\xfado da regi\xe3o de mem\xf3ria (engenharia reversa, ou compara\xe7\xe3o contra amostra conhecida). Se o processo ainda estiver vivo, dump completo do processo antes de encerr\xe1-lo.',
     'E (modulo NAO ASSINADO): Modulo sem assinatura valida entrou no kernel. Num host com Secure Boot isso '
     'nao deveria ser possivel; nos demais, e o rastro mais direto de codigo de kernel de procedencia '
     'desconhecida.':
@@ -10452,8 +10444,7 @@ PORTUGUES = {
         'TODO rootkit de m\xf3dulo deixa para tras.',
     'O AGENTE passou de dois ciclos sem falar com o servidor. O host pode estar de pe: isto e o estado do '
     'AGENTE':
-        'O AGENTE passou de dois ciclos sem falar com o servidor. O host pode estar de pe: isto \xe9 o estado '
-        'do AGENTE',
+        'O AGENTE passou de dois ciclos sem falar com o servidor. O host pode estar de p\xe9: isto \xe9 o estado do AGENTE',
     'O mecanismo de persistencia foi criado %d segundo(s) depois de um processo suspeito iniciar. A '
     'proximidade nao prova causa, mas a ordem inverte o onus: nesse intervalo, coincidencia e explicacao '
     'menos economica que a sequencia. Nenhuma captura isolada mostraria isso, porque ordem nao e '
@@ -10465,9 +10456,7 @@ PORTUGUES = {
     'O mesmo artefato aparece em maquinas diferentes. Um host comprometido e um incidente; varios com o '
     'mesmo artefato sao uma campanha, e a resposta e outra: limpar as maquinas nao encerra nada enquanto o '
     'vetor comum continuar de pe.':
-        'O mesmo artefato aparece em m\xe1quinas diferentes. Um host comprometido \xe9 um incidente; v\xe1rios '
-        'com o mesmo artefato s\xe3o uma campanha, e a resposta \xe9 outra: limpar as m\xe1quinas n\xe3o '
-        'encerra nada enquanto o vetor comum continuar de pe.',
+        'O mesmo artefato aparece em m\xe1quinas diferentes. Um host comprometido \xe9 um incidente; v\xe1rios com o mesmo artefato s\xe3o uma campanha, e a resposta \xe9 outra: limpar as m\xe1quinas n\xe3o encerra nada enquanto o vetor comum continuar de p\xe9.',
     'O que e a matriz ATT&CK':
         'O que \xe9 a matriz ATT&CK',
     'Outros nomes pelos quais este host e conhecido (aliases e DNS reverso)':
@@ -10497,8 +10486,7 @@ PORTUGUES = {
         'um gerenciador de servi\xe7o conhecido, pesa mais que o badge isolado.',
     'Tecnica ainda sem verbete no catalogo local desta versao. O identificador e valido; o que falta e a '
     'legenda.':
-        'T\xe9cnica ainda sem verbete no catalogo local desta vers\xe3o. O identificador \xe9 v\xe1lido; o que '
-        'falta \xe9 a legenda.',
+        'T\xe9cnica ainda sem verbete no cat\xe1logo local desta vers\xe3o. O identificador \xe9 v\xe1lido; o que falta \xe9 a legenda.',
     'Terminou e aguarda o pai recolher o status. E rotina de sistema; so informa quando acumula ou quando '
     'o pai desapareceu.':
         'Terminou e aguarda o pai recolher o status. \xc9 rotina de sistema; s\xf3 informa quando acumula ou '
@@ -10584,6 +10572,30 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    'integra nos registros existentes, com captura(s) sem registro de custodia':
+        '\xedntegra nos registros existentes, com captura(s) sem registro de cust\xf3dia',
+    'integra': '\xedntegra',
+    'Proxima / cadencia': 'Pr\xf3xima / cad\xeancia',
+    'Captura de trafego e da memoria do processo antes de encerra-lo':
+        'Captura de tr\xe1fego e da mem\xf3ria do processo antes de encerr\xe1-lo',
+    'integra, com perda declarada pelo agente':
+        '\xedntegra, com perda declarada pelo agente',
+    'captura de %ss concluida e entregue':
+        'captura de %ss conclu\xedda e entregue',
+    'sha256 indisponivel':
+        'sha256 indispon\xedvel',
+    'Interface em modo promiscuo recebe trafego destinado a outras maquinas: captura de rede (ATT&CK T1040), ou ponte e conteiner que precisam disso.':
+        'Interface em modo prom\xedscuo recebe tr\xe1fego destinado a outras m\xe1quinas: captura de rede (ATT&CK T1040), ou ponte e cont\xeainer que precisam disso.',
+    'Promiscuas virtuais (bridge/conteiner): %s':
+        'Prom\xedscuas virtuais (bridge/cont\xeainer): %s',
+    'Se o processo gera codigo por natureza (JIT), o que explica o W+X sem inocenta-lo.':
+        'Se o processo gera c\xf3digo por natureza (JIT), o que explica o W+X sem inocent\xe1-lo.',
+    'Fonte do catalogo':
+        'Fonte do cat\xe1logo',
+    'Uma interface em modo promiscuo recebe trafego destinado a outras maquinas, o que permite capturar credenciais e mapear a rede.':
+        'Uma interface em modo prom\xedscuo recebe tr\xe1fego destinado a outras m\xe1quinas, o que permite capturar credenciais e mapear a rede.',
+    'O trafego de comando e controle se esconde dentro de um protocolo comum, entao a conexao parece uso normal de aplicacao.':
+        'O tr\xe1fego de comando e controle se esconde dentro de um protocolo comum, ent\xe3o a conex\xe3o parece uso normal de aplica\xe7\xe3o.',
     'Cada coluna e uma hora: quantas capturas houve, a faixa da pior delas e as marcas (':
         'Cada coluna \xe9 uma hora: quantas capturas houve, a faixa da pior delas e as marcas (',
     'fora do padrao, cen cenario de teste). Clique numa hora para listar so ela.':

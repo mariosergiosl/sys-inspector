@@ -182,7 +182,7 @@ body {
 }
 /* The tabs that are NOT the tree (Findings, ATT&CK) also scroll inside, for the same reason: two
    scrollbars on the same screen are always one too many. */
-.findings-container { overflow: auto; flex: 1 1 auto; min-height: 0; }
+.findings-container { overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-color: #555 #1a1a1a; }
 .table-container { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
 .table-container.panel-hidden, .findings-container.panel-hidden { display: none; }
 

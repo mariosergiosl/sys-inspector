@@ -214,6 +214,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on one day the page had 14 MB, almost all in rows inside closed groups.
   The whole day opens 20 captures of each group; the chosen hour lists
   all of them.
+- **Menu on the packages and standards pages.** The two pages of a capture
+  had no menu, and on the executive page the menu was cut at the reading
+  width. The three now have the menu of the other screens, which stays out
+  of the print.
 - **Retention, Scenarios and Captures screens slow with many captures.**
   With 65 thousand captures they took from 5 to 10 seconds, because the
   database walked over the content of each one. Indexes with what these
