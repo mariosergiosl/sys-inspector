@@ -468,6 +468,11 @@ class EventStore(object):
         """How many events, of which type, for the panel."""
         try:
             with closing(self._conn()) as conn:
+                # [F-531] From the summary: counting 9 million events took 21 s, on every
+                # opening of the list of one day.
+                por_tipo = events_summary.por_tipo(conn)
+                if por_tipo is not None:
+                    return {"total": sum(por_tipo.values()), "by_type": por_tipo}
                 total = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
                 por_tipo = dict(
                     (r[0], r[1]) for r in conn.execute(

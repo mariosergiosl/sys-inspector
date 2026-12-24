@@ -1295,7 +1295,7 @@ def abas_capturas_e_eventos(aba, agente=None):
     abas = (("capturas", "/calendario", "Capturas"), ("eventos", "/timeline", "Eventos (linha do tempo)"))
     return ("<div class='abas-calendario' style='display:flex;gap:6px;margin:6px 0 10px'>%s</div>"
             % "".join("<a class='btn%s' href='%s%s'%s>%s</a>" % (
-                " ativo" if chave == aba else "", destino, sufixo,
+                " btn-ativo" if chave == aba else "", destino, sufixo,
                 " aria-current='page'" if chave == aba else "", _esc(t(rotulo)))
                 for chave, destino, rotulo in abas))
 
@@ -1439,10 +1439,10 @@ def contar_por_trecho(instantes, inicio):
 def render_trechos(contagem, hora, escolhido, link):
     """[F-494] Band selector inside the chosen hour: the whole hour or 10 minutes."""
     botoes = ["<a class='btn%s' href='%s'>%s (%d)</a>" % (
-        " ativo" if escolhido is None else "", _esc(link(None)), _esc(t("hora inteira")), sum(contagem))]
+        " btn-ativo" if escolhido is None else "", _esc(link(None)), _esc(t("hora inteira")), sum(contagem))]
     for i, n in enumerate(contagem):
         botoes.append("<a class='btn%s' href='%s' title='%s'>%02d:%02d (%d)</a>" % (
-            " ativo" if escolhido == i else "", _esc(link(i)),
+            " btn-ativo" if escolhido == i else "", _esc(link(i)),
             _esc(t("Eventos deste trecho de 10 minutos")), hora, i * 10, n))
     return ("<div class='faixa-trechos' style='margin:6px 0;font-size:11px'><span style='color:#949494'>%s</span> %s"
             "</div>" % (_esc(t("Trecho:")), " ".join(botoes)))
@@ -6815,7 +6815,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                      "color:#ff9b9b'>%s</div>"
                      % (t("Exibindo so os %d eventos mais recentes "
                           "%s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos "
-                          "na faixa acima, ou restrinja por tipo de evento.") % (limite, recorte, primeiro))) + corpo
+                          "na faixa de horas, ou restrinja por tipo de evento.") % (limite, recorte, primeiro))) + corpo
 
         # The title says WHERE one is: host and slice. "Linha do tempo" alone
         # made the list of a host look like the general list.

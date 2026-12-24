@@ -229,10 +229,10 @@ def _medir_coletores(data):
     falhas = [d.get("coletor") for d in desfecho
               if d.get("situacao") not in ("concluido", "nao executado")]
     if falhas:
-        return PROBLEMA, "coletor(es) sem conclusao: %s" % ", ".join(str(f) for f in falhas)
+        return PROBLEMA, "coletor(es) sem conclusao: %s" % "; ".join(str(f) for f in falhas)
     fora = [d.get("coletor") for d in desfecho if d.get("situacao") == "nao executado"]
     if fora:
-        return ATENCAO, "coletor(es) nao executado(s): %s" % ", ".join(str(f) for f in fora)
+        return ATENCAO, "coletor(es) nao executado(s): %s" % "; ".join(str(f) for f in fora)
     return ATENDIDO, "%d coletor(es) concluido(s), cada um com o desfecho registrado" % len(desfecho)
 
 

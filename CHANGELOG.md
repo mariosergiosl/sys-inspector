@@ -195,6 +195,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   events. On the first start after the upgrade it counts the events
   already stored, in the background; until it ends, the screen reads the
   events as before.
+- **List of events of one day slow with many events.** The total in the
+  title counted every stored event on each opening: 21 s with 8.7 million
+  events. It now comes from the summary the calendar already keeps.
+- **Texts of screens with data.** The compliance of a host, the hours of a
+  day in the timeline, the custody and coverage screens showed Portuguese
+  on the English screen and words without accents on the Portuguese one.
+- **Timeline of one day wider than the window.** The hours are now in two
+  rows of 12, the calendar tabs mark the one in use, and the notice of the
+  most recent events names the strip of hours instead of its position.
 - **Retention, Scenarios and Captures screens slow with many captures.**
   With 65 thousand captures they took from 5 to 10 seconds, because the
   database walked over the content of each one. Indexes with what these

@@ -301,8 +301,12 @@ CSS = (
     ".cal-delta{color:#4ec9b0}.cal-desvio{color:#ffd166}"
     ".cal-lacuna{color:#ff6b6b}"
     ".cal-legenda{font-size:11px;color:#888;margin:4px 0 8px;line-height:1.7}"
-    ".cal-horas{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;"
+    # [F-532] A busy hour needs some 90 px for the four severities: 24 in a single row went past
+    # the window, and the whole page scrolled sideways. Two rows of 12 fit in 1280.
+    ".cal-horas{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;"
     "margin:10px 0}"
+    "@media (min-width:2200px){.cal-horas{grid-template-columns:repeat(24,minmax(0,1fr))}}"
+    "@media (max-width:760px){.cal-horas{grid-template-columns:repeat(4,minmax(0,1fr))}}"
     ".cal-hora{background:var(--drk);border:1px solid #333;border-top-width:4px;"
     "border-radius:3px;padding:3px;font-size:10px;color:#bbb;"
     "text-decoration:none;text-align:center;display:block}"

@@ -42,8 +42,8 @@ def test_faixa_de_trechos_marca_o_escolhido_e_tem_a_hora_inteira():
     assert "faixa-trechos" in html
     assert "hora inteira (9)" in html
     assert "14:20 (5)" in html
-    assert html.count("btn ativo") == 1
-    assert "/timeline?trecho=2" in html.split("btn ativo")[1][:80] or "trecho=2" in html
+    assert html.count("btn btn-ativo") == 1
+    assert "/timeline?trecho=2" in html.split("btn btn-ativo")[1][:80] or "trecho=2" in html
 
 
 def test_hora_escolhida_usa_o_teto_do_trecho_e_nao_corta_em_1500():

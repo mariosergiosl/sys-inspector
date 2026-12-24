@@ -98,7 +98,7 @@ def test_abas_do_calendario_mantem_o_host():
     html = sc.abas_capturas_e_eventos("eventos", "u1")
     assert "/calendario?agent=u1" in html and "/timeline?agent=u1" in html
     assert html.count("aria-current='page'") == 1
-    assert "btn ativo' href='/timeline" in html
+    assert "btn btn-ativo' href='/timeline" in html
 
 
 def test_trilha_host_dia_hora_captura_e_ir_para_data():

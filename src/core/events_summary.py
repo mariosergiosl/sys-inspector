@@ -175,3 +175,11 @@ def linhas(conn, inicio, fim, agent_uuid=None):
         sql += " AND agent_uuid = ?"
         parametros.append(agent_uuid)
     return conn.execute(sql + " ORDER BY intervalo", parametros)
+
+
+def por_tipo(conn):
+    """[F-531] {type: number of events}; None with events still outside the summary."""
+    if not pronto(conn):
+        return None
+    return dict((r[0], int(r[1])) for r in conn.execute(
+        "SELECT type, SUM(quantos) FROM events_summary GROUP BY type"))

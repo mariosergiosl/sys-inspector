@@ -1,0 +1,136 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_textos_das_telas_com_dados.py
+# DESCRIPTION: [F-531] [F-532] Screens that only show certain texts when there is data:
+#              the hours of a day of the timeline, the compliance of a host with runs,
+#              the notice of a capture signed with another key. They had Portuguese on the
+#              English screen and words without accents on the Portuguese one.
+#
+#              Also the count of events of the list of one day, which read 9 million
+#              events.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import html
+import re
+from contextlib import closing
+
+import pytest
+
+from src.controllers import server_controller as sc
+from src.core import calendario, events_summary, i18n, standards
+from src.core.events import EventStore
+
+DADOS = {"cis", "sshd", "root", "aide", "Titulo da regra sshd_x", "sshd_x", "aide_y", "root_z", "ssg.xml", "oscap"}
+SO_EM_PORTUGUES = re.compile(
+    r"\b(nao|achados?|eventos?|hora|dia|rodadas?|regras?|ultima|perfil|conteudo|violadas?|aprovadas?|"
+    r"captura|chave|sem|desde|para|todos|todas|nenhuma?|cenario|deteccao|coletor|presente)\b", re.I)
+
+
+def _nos(pagina):
+    """Text nodes and hints of the page, without scripts."""
+    pagina = re.sub(r"<script\b.*?</script>|<code\b.*?</code>", "", pagina, flags=re.S)
+    textos = re.split(r"<[^>]*>", pagina) + re.findall(r"(?:title|placeholder)='([^']*)'", pagina)
+    return [html.unescape(x).strip() for x in textos if x.strip()]
+
+
+def _conformidade():
+    from src.core import scap
+    antes = {"regras": {"sshd_x": "fail", "root_z": "pass"}, "detalhes": {}, "vistas": [],
+             "contagem": {"pass": 1, "fail": 1}, "datastream": "ssg.xml", "cruzamentos": 0}
+    agora = {"regras": {"sshd_x": "fail", "aide_y": "fail", "root_z": "fail"},
+             "detalhes": {"sshd_x": {"s": "high", "t": "Titulo da regra sshd_x"}, "aide_y": {"s": "unknown"}},
+             "vistas": ["sshd_x"], "contagem": {"pass": 2, "fail": 3, "notapplicable": 1, "notselected": 4},
+             "datastream": "ssg.xml", "cruzamentos": 1}
+    limpa = dict(antes, regras={"root_z": "pass"}, contagem={"pass": 1})
+    paginas = []
+    for resumos in ((agora, antes), (agora, agora), (limpa,)):
+        rodadas = [{"id": n, "ts": 1000.0 - n, "perfil": "cis", "resumo": r} for n, r in enumerate(resumos)]
+        paginas.append(sc.corpo_da_conformidade("a" * 8, rodadas, "cis", scap,
+                                                coletas={"oscap": True, "conteudo-scap": True}))
+    return "".join(paginas)
+
+
+def _horas():
+    eventos = [{"agent_uuid": "a", "type": "finding.raised", "severity": s, "subject": "x%d" % n,
+                "corrected_ts": 1000.0 + n, "capture_id": 1}
+               for n, s in enumerate(("Critical", "High", "Medium", "Low"))]
+    return calendario.render_horas_achados(eventos, lambda h: "/timeline", 3)
+
+
+@pytest.mark.parametrize("tela", [_conformidade, _horas])
+def test_screen_with_data_is_whole_in_each_language(tela):
+    pagina = tela()
+    ingles = [x for x in _nos(i18n.traduzir_html(pagina, i18n.EN))
+              if x not in DADOS and SO_EM_PORTUGUES.search(x)]
+    assert ingles == []
+    portugues = _nos(i18n.traduzir_html(pagina, i18n.PT))
+    sem = re.compile(r"\b(nao|ultima|conteudo|dominios?|execucao|correcao|titulo|critico|medio|so|ha)\b(?!-scap)", re.I)
+    assert [x for x in portugues if x not in DADOS and sem.search(x)] == []
+
+
+@pytest.mark.parametrize("texto", [
+    "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de "
+    "aprovacao do administrador",
+    "chave nova declarada", "calendario de achados", "sessao/autenticacao",
+    "detectada, sem cenario que a prove: 27", "exercitada, sem deteccao (lacuna medida): 0",
+    "deteccao espera_por_inspetor v1.0: nao executado (falta: inspecao)",
+    "coletor(es) nao executado(s): deteccao espera_por_inspetor v1.0; deteccao yara_arquivos v1.0",
+    "Leva aos processos (PID 1,2,3,4) apontados pelos achados desta tecnica",
+    "cancelled by plano de coleta, janela perdida antes da entrega"])
+def test_loose_texts_seen_on_the_screens(texto):
+    ingles = i18n.traduzir_texto(texto, i18n.EN)
+    assert not SO_EM_PORTUGUES.search(ingles) and "plano" not in ingles, ingles
+    portugues = i18n.traduzir_texto(texto, i18n.PT)
+    assert not re.search(r"\b(nao|aprovacao|calendario|sessao|cenario|deteccao|inspecao|tecnica)\b", portugues), portugues
+
+
+def test_list_of_collectors_can_be_translated_item_by_item():
+    estado, texto = standards._medir_coletores({"collector_outcome": [
+        {"coletor": "deteccao a v1.0", "situacao": "nao executado"},
+        {"coletor": "deteccao b v1.1", "situacao": "nao executado"}]})
+    assert estado == standards.ATENCAO
+    assert i18n.traduzir_texto(texto, i18n.EN) == "collector(s) not run: detection a v1.0; detection b v1.1"
+
+
+def test_tab_in_use_is_marked_with_the_class_that_has_a_style():
+    from src.exporters import estilo_comum
+    with open(estilo_comum.__file__.replace(".pyc", ".py"), encoding="utf-8") as f:
+        estilo = f.read()
+    for pagina in (sc.abas_capturas_e_eventos("eventos"),
+                   sc.render_trechos([3, 0, 5, 0, 0, 1], 14, 2, lambda tr: "/timeline?trecho=%s" % tr),
+                   sc.render_trechos([3, 0, 5, 0, 0, 1], 14, None, lambda tr: "/timeline?trecho=%s" % tr)):
+        classes = re.findall(r"class='btn ([\w-]+)'", pagina)
+        assert len(classes) == 1 and "a.%s{" % classes[0] in estilo.replace(",", "{"), classes
+
+
+def test_hours_of_the_day_fit_in_the_window():
+    fonte = open(calendario.__file__.replace(".pyc", ".py"), encoding="utf-8").read()
+    assert ".cal-horas{display:grid;grid-template-columns:repeat(12,minmax(0,1fr))" in fonte
+
+
+# ------------------------------------------------------------------------------
+# [F-531] Count of the events
+# ------------------------------------------------------------------------------
+def test_count_of_events_comes_from_the_summary_and_is_the_same(tmp_path):
+    loja = EventStore(str(tmp_path / "s.db"))
+    loja.add([{"ts": 1000.0 + n, "agent_uuid": "a", "capture_id": n, "type": ("process.start", "file.write")[n % 2],
+               "subject": "s%d" % n, "severity": None, "detail": {}} for n in range(9)])
+    contado = loja.stats()
+    assert contado == {"total": 9, "by_type": {"process.start": 5, "file.write": 4}}
+    lidas = []
+    original = loja._conn
+
+    def espiao():
+        conn = original()
+        conn.set_trace_callback(lambda sql: lidas.append(sql))
+        return conn
+    loja._conn = espiao
+    assert loja.stats() == contado
+    assert not [s for s in lidas if re.search(r"FROM events\b(?!_)", s)], lidas
+    # With events still outside the summary, the count goes back to the events.
+    with closing(original()) as conn:
+        events_summary.pedir_de_novo(conn)
+        conn.commit()
+    assert loja.stats() == contado

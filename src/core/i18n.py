@@ -6114,8 +6114,8 @@ INGLES = {
         'on %s, from %02d:%02d to %02d:%02d',
     'Trecho analisado: %s, %d evento(s).':
         'Slice analyzed: %s, %d event(s).',
-    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.':
-        'Showing only the %d most recent events %s, from %s on; there are more before. Choose an hour and a 10-minute band in the strip above, or narrow by event type.',
+    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa de horas, ou restrinja por tipo de evento.':
+        'Showing only the %d most recent events %s, from %s on; there are more before. Choose an hour and a 10-minute band in the strip of hours, or narrow by event type.',
     'Manager':
         'Manager',
     'Calendario':
@@ -7167,6 +7167,153 @@ INGLES = {
         'API and integrations',
     'Motivo e como mudar':
         'Reason and how to change it',
+    # [F-532] Screens with data, seen while taking the captures of the version.
+    "Passaram a falhar: nenhuma":
+        "Now failing: none",
+    "Voltaram a passar: nenhuma":
+        "Passing again: none",
+    "Novas no conteudo: nenhuma":
+        "New in the content: none",
+    "Removidas do conteudo: nenhuma":
+        "Removed from the content: none",
+    'suggest: so sugere, o operador decide':
+        'suggest: only suggests, the operator decides',
+    'Limiar de carga (media de 5 min por CPU)':
+        'Load threshold (5-minute average per CPU)',
+    'calendario de achados':
+        'findings calendar',
+    'dia inteiro':
+        'whole day',
+    'Cada coluna e uma hora: quantos eventos houve, a faixa dos achados distintos daquela hora (o mesmo achado do mesmo host conta uma vez) e quantos achados apareceram pela primeira vez no dia. Clique numa hora para ver so ela.':
+        'Each column is one hour: how many events there were, the bar of the distinct findings of that hour (the same finding on the same host counts once) and how many findings appeared for the first time that day. Click an hour to see only it.',
+    '%d evento(s) nesta hora':
+        '%d event(s) in this hour',
+    'Critico: %d achado(s) distintos nesta hora':
+        'Critical: %d distinct finding(s) in this hour',
+    'Alto: %d achado(s) distintos nesta hora':
+        'High: %d distinct finding(s) in this hour',
+    'Medio: %d achado(s) distintos nesta hora':
+        'Medium: %d distinct finding(s) in this hour',
+    'Baixo: %d achado(s) distintos nesta hora':
+        'Low: %d distinct finding(s) in this hour',
+    '%d achado(s) vistos pela primeira vez no dia':
+        '%d finding(s) seen for the first time that day',
+    'Conformidade da ultima rodada':
+        'Compliance of the last run',
+    '(%d de %d regras avaliadas aprovadas)':
+        '(%d of %d evaluated rules passed)',
+    'aprovadas':
+        'passed',
+    'violadas':
+        'violated',
+    'nao aplicaveis':
+        'not applicable',
+    '%d fora do perfil':
+        '%d outside the profile',
+    'Regras do conteudo SCAP que nao fazem parte do perfil avaliado':
+        'Rules of the SCAP content that are not part of the evaluated profile',
+    'Sem deriva desde a rodada de':
+        'No drift since the run of',
+    'Sem deriva desde a rodada de %s':
+        'No drift since the run of %s',
+    '(perfil %s): mesmos resultados, %d regras violadas.':
+        '(profile %s): same results, %d rules violated.',
+    '(perfil %s): mesmos resultados, %d regra violada.':
+        '(profile %s): same results, %d rule violated.',
+    'Deriva desde a rodada de %s':
+        'Drift since the run of %s',
+    '(perfil %s)':
+        '(profile %s)',
+    'Passaram a falhar: %s':
+        'Now failing: %s',
+    'Voltaram a passar: %s':
+        'Passing again: %s',
+    'Novas no conteudo: %s':
+        'New in the content: %s',
+    'Novas no conteudo':
+        'New in the content',
+    'Removidas do conteudo: %s':
+        'Removed from the content: %s',
+    'Removidas do conteudo':
+        'Removed from the content',
+    'Deriva: so ha uma rodada do perfil %s; a comparacao comeca na segunda.':
+        'Drift: there is only one run of the profile %s; the comparison starts at the second.',
+    'Regras violadas na ultima rodada (%d)':
+        'Rules violated in the last run (%d)',
+    'Nenhuma.':
+        'None.',
+    'Nao informada':
+        'Not stated',
+    'titulo nao guardado nesta rodada':
+        'title not stored in this run',
+    'Buscar regra ou titulo':
+        'Search rule or title',
+    'Todas as severidades':
+        'All severities',
+    'Todos os dominios':
+        'All domains',
+    'Dominio':
+        'Domain',
+    'Vista em execucao':
+        'Seen running',
+    'Rodadas':
+        'Runs',
+    'Ver rodadas do perfil':
+        'Show the runs of the profile',
+    'Conteudo':
+        'Content',
+    'Violadas e vistas em execucao':
+        'Violated and seen running',
+    'Script de correcao do OpenSCAP':
+        'OpenSCAP remediation script',
+    'aprovadas sobre avaliadas':
+        'passed out of evaluated',
+    'sem avaliadas':
+        'none evaluated',
+    'Nenhuma regra violada (sem correcao necessaria)':
+        'No rule violated (no remediation needed)',
+    'oscap: presente no host (reportado pelo agente)':
+        'oscap: present on the host (reported by the agent)',
+    'conteudo-scap: presente no host (reportado pelo agente)':
+        'SCAP content: present on the host (reported by the agent)',
+    'a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador':
+        'the capture was signed with a key other than the one enrolled for the agent; the change needs the approval of the administrator',
+    'chave nova declarada':
+        'new key declared',
+    'detectada, sem cenario que a prove: %d':
+        'detected, with no scenario that proves it: %d',
+    'detectada, sem cenario que a prove':
+        'detected, with no scenario that proves it',
+    'exercitada, sem deteccao (lacuna medida): %d':
+        'exercised, with no detection (measured gap): %d',
+    'exercitada, sem deteccao (lacuna medida)':
+        'exercised, with no detection (measured gap)',
+    'exercitada e detectada: %d':
+        'exercised and detected: %d',
+    'exercitada e detectada':
+        'exercised and detected',
+    'deteccao espera_por_inspetor v%d.%d: nao executado (falta: inspecao)':
+        'detection espera_por_inspetor v%d.%d: not run (missing: inspection of the host)',
+    'deteccao disco_lento v%d.%d: nao executado (falta: discos)':
+        'detection disco_lento v%d.%d: not run (missing: disks)',
+    'deteccao %s v%d.%d':
+        'detection %s v%d.%d',
+    'coletor(es) nao executado(s): %s':
+        'collector(s) not run: %s',
+    'coletor(es) sem conclusao: %s':
+        'collector(s) that did not finish: %s',
+    'Leva aos processos (PID %s) apontados pelos achados desta tecnica':
+        'Goes to the processes (PID %s) pointed at by the findings of this technique',
+    'sem controle do SP 800-53, logo sem caminho ao CSF 2.0':
+        'no SP 800-53 control, so no path to CSF 2.0',
+    'CSF 2.0: sem controle do SP 800-53, logo sem caminho ao CSF 2.0':
+        'CSF 2.0: no SP 800-53 control, so no path to CSF 2.0',
+    'cancelled by plano de coleta, janela perdida antes da entrega':
+        'cancelled by the collection plan, window missed before delivery',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=ligado':
+        'cadence written to %s: capture_every=%ss, idle_mode=on',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=desligado':
+        'cadence written to %s: capture_every=%ss, idle_mode=off',
 }
 
 
@@ -9503,8 +9650,8 @@ PORTUGUES = {
         'Comparar a \xfaltima captura com a de uma m\xe1quina de refer\xeancia',
     'no dia %s, das %02d:%02d as %02d:%02d':
         'no dia %s, das %02d:%02d \xe0s %02d:%02d',
-    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.':
-        'Exibindo s\xf3 os %d eventos mais recentes %s, a partir de %s; h\xe1 mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.',
+    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa de horas, ou restrinja por tipo de evento.':
+        'Exibindo s\xf3 os %d eventos mais recentes %s, a partir de %s; h\xe1 mais antes. Escolha uma hora e um trecho de 10 minutos na faixa de horas, ou restrinja por tipo de evento.',
     'Calendario':
         'Calend\xe1rio',
     'Comparar com a ultima captura antes do cenario de teste':
@@ -10390,4 +10537,85 @@ PORTUGUES = {
         'utimensat: a data de acesso ou de modifica\xe7\xe3o de um arquivo foi trocada. \xc9 o que o touch -d '
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
+    # [F-532]
+    "Novas no conteudo: nenhuma":
+        "Novas no conte\u00fado: nenhuma",
+    "Removidas do conteudo: nenhuma":
+        "Removidas do conte\u00fado: nenhuma",
+    'Cada coluna e uma hora: quantos eventos houve, a faixa dos achados distintos daquela hora (o mesmo achado do mesmo host conta uma vez) e quantos achados apareceram pela primeira vez no dia. Clique numa hora para ver so ela.':
+        'Cada coluna \xe9 uma hora: quantos eventos houve, a faixa dos achados distintos daquela hora (o mesmo achado do mesmo host conta uma vez) e quantos achados apareceram pela primeira vez no dia. Clique numa hora para ver s\xf3 ela.',
+    'Critico: %d achado(s) distintos nesta hora':
+        'Cr\xedtico: %d achado(s) distintos nesta hora',
+    'Medio: %d achado(s) distintos nesta hora':
+        'M\xe9dio: %d achado(s) distintos nesta hora',
+    'Conformidade da ultima rodada':
+        'Conformidade da \xfaltima rodada',
+    'nao aplicaveis':
+        'n\xe3o aplic\xe1veis',
+    'Regras do conteudo SCAP que nao fazem parte do perfil avaliado':
+        'Regras do conte\xfado SCAP que n\xe3o fazem parte do perfil avaliado',
+    'Novas no conteudo: %s':
+        'Novas no conte\xfado: %s',
+    'Novas no conteudo':
+        'Novas no conte\xfado',
+    'Removidas do conteudo: %s':
+        'Removidas do conte\xfado: %s',
+    'Removidas do conteudo':
+        'Removidas do conte\xfado',
+    'Deriva: so ha uma rodada do perfil %s; a comparacao comeca na segunda.':
+        'Deriva: s\xf3 h\xe1 uma rodada do perfil %s; a compara\xe7\xe3o come\xe7a na segunda.',
+    'Regras violadas na ultima rodada (%d)':
+        'Regras violadas na \xfaltima rodada (%d)',
+    'Nao informada':
+        'N\xe3o informada',
+    'titulo nao guardado nesta rodada':
+        't\xedtulo n\xe3o guardado nesta rodada',
+    'Buscar regra ou titulo':
+        'Buscar regra ou t\xedtulo',
+    'Todos os dominios':
+        'Todos os dom\xednios',
+    'Dominio':
+        'Dom\xednio',
+    'Vista em execucao':
+        'Vista em execu\xe7\xe3o',
+    'Conteudo':
+        'Conte\xfado',
+    'Violadas e vistas em execucao':
+        'Violadas e vistas em execu\xe7\xe3o',
+    'Script de correcao do OpenSCAP':
+        'Script de corre\xe7\xe3o do OpenSCAP',
+    'Nenhuma regra violada (sem correcao necessaria)':
+        'Nenhuma regra violada (sem corre\xe7\xe3o necess\xe1ria)',
+    'a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador':
+        'a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprova\xe7\xe3o do administrador',
+    'detectada, sem cenario que a prove: %d':
+        'detectada, sem cen\xe1rio que a prove: %d',
+    'detectada, sem cenario que a prove':
+        'detectada, sem cen\xe1rio que a prove',
+    'exercitada, sem deteccao (lacuna medida): %d':
+        'exercitada, sem detec\xe7\xe3o (lacuna medida): %d',
+    'exercitada, sem deteccao (lacuna medida)':
+        'exercitada, sem detec\xe7\xe3o (lacuna medida)',
+    'suggest: so sugere, o operador decide':
+        'suggest: s\xf3 sugere, o operador decide',
+    'Limiar de carga (media de 5 min por CPU)':
+        'Limiar de carga (m\xe9dia de 5 min por CPU)',
+    'sessao/autenticacao':
+        'sess\xe3o/autentica\xe7\xe3o',
+    'deteccao espera_por_inspetor v%d.%d: nao executado (falta: inspecao)':
+        'detec\xe7\xe3o espera_por_inspetor v%d.%d: n\xe3o executado (falta: inspe\xe7\xe3o)',
+    'deteccao disco_lento v%d.%d: nao executado (falta: discos)':
+        'detec\xe7\xe3o disco_lento v%d.%d: n\xe3o executado (falta: discos)',
+    'deteccao %s v%d.%d':
+        'detec\xe7\xe3o %s v%d.%d',
+    'coletor(es) nao executado(s): %s':
+        'coletor(es) n\xe3o executado(s): %s',
+    'coletor(es) sem conclusao: %s':
+        'coletor(es) sem conclus\xe3o: %s',
+    'Leva aos processos (PID %s) apontados pelos achados desta tecnica':
+        'Leva aos processos (PID %s) apontados pelos achados desta t\xe9cnica',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=ligado':
+        'cad\xeancia gravada em %s: capture_every=%ss, idle_mode=ligado',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=desligado':
+        'cad\xeancia gravada em %s: capture_every=%ss, idle_mode=desligado',
 }
