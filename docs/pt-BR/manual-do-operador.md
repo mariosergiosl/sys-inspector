@@ -150,7 +150,7 @@ O **Relatório Executivo** resume a situação do host em linguagem direta para 
 
 **Máquina de referência (`/referencia/<uuid>`).** O botão **maquina de referencia**, no relatório do host, escolhe a captura de outra máquina como padrão e mostra o que este host tem a mais, a menos ou diferente: pacotes, portas em escuta, serviços habilitados, contas e tarefas agendadas.
 
-**Outras telas de um host.** Os botões da tela Hosts e do relatório abrem também: **etiquetas** (`/etiquetas/<uuid>`), que registra grupo, ambiente, dono e criticidade do host; **cadência** (`/cadencia/<uuid>`), que muda o intervalo das capturas sem entrar no host; **modo ocioso** (`/ocioso/<uuid>`), com os sinais vitais, os alarmes e as sugestões de captura; **visão em 3 camadas** (`/normas/<uuid>`); e **pacotes** (`/pacotes/<uuid>`), com o SBOM.
+**Outras telas de um host.** Os botões da tela Hosts e do relatório abrem também: **etiquetas** (`/etiquetas/<uuid>`), que registra ambiente, dono e criticidade do host; **cadência** (`/cadencia/<uuid>`), que muda o intervalo das capturas sem entrar no host; **modo ocioso** (`/ocioso/<uuid>`), com os sinais vitais, os alarmes e as sugestões de captura; **visão em 3 camadas** (`/normas/<uuid>`); e **pacotes** (`/pacotes/<uuid>`), com o SBOM.
 
 ### 2.10 Catálogo de 28 Relatórios (`/relatorios`) e Visão em 3 Camadas
 

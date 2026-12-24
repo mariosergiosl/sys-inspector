@@ -150,7 +150,7 @@ The **Executive Report** summarizes host posture in direct language for leadersh
 
 **Reference machine (`/referencia/<uuid>`).** The **reference machine** button, on the host report, picks the capture of another machine as the standard and shows what this host has more, less or different: packages, listening ports, enabled services, accounts and scheduled tasks.
 
-**Other screens of a host.** The buttons of the Hosts screen and of the report also open: **labels** (`/etiquetas/<uuid>`), which records group, environment, owner and criticality of the host; **cadence** (`/cadencia/<uuid>`), which changes the time between captures without logging in to the host; **idle mode** (`/ocioso/<uuid>`), with the vital signs, the alarms and the capture suggestions; **3-layer view** (`/normas/<uuid>`); and **packages** (`/pacotes/<uuid>`), with the SBOM.
+**Other screens of a host.** The buttons of the Hosts screen and of the report also open: **labels** (`/etiquetas/<uuid>`), which records environment, owner and criticality of the host; **cadence** (`/cadencia/<uuid>`), which changes the time between captures without logging in to the host; **idle mode** (`/ocioso/<uuid>`), with the vital signs, the alarms and the capture suggestions; **3-layer view** (`/normas/<uuid>`); and **packages** (`/pacotes/<uuid>`), with the SBOM.
 
 ### 2.10 Catalog of 28 Reports (`/relatorios`) and Three-Layer View
 
