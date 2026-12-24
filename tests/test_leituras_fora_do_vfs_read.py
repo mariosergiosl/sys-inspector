@@ -94,7 +94,15 @@ def test_core_escolhe_um_retorno_por_funcao():
     assert b.sem_limite == {} and all(lib.carga[k] for k in SEM_LIMITE)
 
 
-def test_core_volta_ao_kretprobe_quando_o_fexit_e_recusado():
+@pytest.fixture
+def sem_trava_do_motor(monkeypatch):
+    """The engine doubles load nothing: a lock never released would stop the other groups of the suite."""
+    import conftest
+    monkeypatch.setattr(conftest, "_prender_motor", lambda: None)
+    monkeypatch.setattr(conftest, "_soltar_motor", lambda: None)
+
+
+def test_core_volta_ao_kretprobe_quando_o_fexit_e_recusado(sem_trava_do_motor):
     from src.probes.backend_core import BackendCore
     b, tentativas = BackendCore(log=lambda *_a: None, objeto="/x", lib=object()), []
     b._prototipos = lambda: None
@@ -160,7 +168,7 @@ class _LibQueRecusa(_Lib):
         return 0
 
 
-def test_core_fexit_que_nao_anexa_volta_ao_kprobe_so_naquela_funcao():
+def test_core_fexit_que_nao_anexa_volta_ao_kprobe_so_naquela_funcao(sem_trava_do_motor):
     """FAILS before AUD-310: the accept probe stayed off and a refused vfs_read fexit dropped every fexit."""
     from src.probes.backend_core import BackendCore
     for recusado, kret in (("si_fx_inet_csk_accept", "si_kr_inet_csk_accept"),

@@ -24,10 +24,12 @@
 # ==============================================================================
 
 import bz2
+import contextlib
 import gzip
 import hashlib
 import io
 import json
+import logging
 import lzma
 import os
 import re
@@ -38,6 +40,13 @@ import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+
+try:
+    import fcntl
+except ImportError:         # the tests of the readers also run outside Linux
+    fcntl = None
+
+LOG = logging.getLogger("Fontes")
 
 # Address of each source. {produto} is the OVAL file name without extension.
 FONTES_PADRAO = {
@@ -896,7 +905,11 @@ class Fontes(object):
                               size, date obtained and content date.
 
     The key is the type, or "oval-<produto>" for OVAL, which is one per product.
-    Replacing a source replaces the three parts together.
+    Replacing a source replaces the three parts together (F-533): the new files
+    are written under temporary names, <pasta>/.troca-<chave>.json records the
+    replacement, and only then the names change. A stop in the middle is
+    finished by the next reading. A lock on the folder keeps two processes (daily
+    update and import by command) from writing the manifest at the same time.
 
     Types, readers, addresses and attribution come from the class attributes, so
     another base kept the same way (src/core/controls.py) reuses
@@ -918,7 +931,58 @@ class Fontes(object):
     def _manifesto_caminho(self):
         return os.path.join(self.pasta, "fontes.json")
 
+    @contextlib.contextmanager
+    def _so_um_grava(self):
+        """[F-533] Lock on the folder, between processes and threads; each call opens its own descriptor."""
+        if fcntl is None:
+            yield
+            return
+        fd = os.open(self.pasta, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def _trocas_paradas(self):
+        try:
+            return sorted(n for n in os.listdir(self.pasta) if n.startswith(".troca-") and n.endswith(".json"))
+        except OSError:
+            return []
+
+    def _terminar_trocas(self):
+        """Finishes the replacements recorded and not finished. Called with the lock held."""
+        for nome in self._trocas_paradas():
+            registro = os.path.join(self.pasta, nome)
+            try:
+                with open(registro, "r", encoding="utf-8") as arq:
+                    troca = json.load(arq)
+            except ValueError as exc:
+                # An unreadable record cannot be finished, and would refuse every later import.
+                LOG.error("Registro de troca de base ilegivel, descartado: %s: %s", registro, exc)
+                os.unlink(registro)
+                continue
+            for temporario, destino in troca["arquivos"]:
+                temporario = os.path.join(self.pasta, os.path.basename(temporario))
+                # Absent: this name had already changed before the stop.
+                if os.path.exists(temporario):
+                    os.replace(temporario, os.path.join(self.pasta, os.path.basename(destino)))
+            manifesto = self._ler_manifesto()
+            manifesto[troca["chave"]] = troca["entrada"]
+            self._gravar_manifesto(manifesto)
+            os.unlink(registro)
+
     def manifesto(self):
+        """Manifest of the sources; finishes first a replacement that stopped in the middle."""
+        if self._trocas_paradas():
+            try:
+                with self._so_um_grava():
+                    self._terminar_trocas()
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                LOG.error("Troca de base parada no meio nao pode ser terminada em %s: %s", self.pasta, exc)
+        return self._ler_manifesto()
+
+    def _ler_manifesto(self):
         try:
             with open(self._manifesto_caminho(), "r", encoding="utf-8") as arq:
                 dados = json.load(arq)
@@ -937,11 +1001,16 @@ class Fontes(object):
 
     def _gravar_manifesto(self, dados):
         os.makedirs(self.pasta, exist_ok=True)
+        self._gravar_json(self._manifesto_caminho(), dados)
+
+    def _gravar_json(self, caminho, dados):
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as arq:
                 json.dump(dados, arq, indent=1, sort_keys=True)
-            os.replace(tmp, self._manifesto_caminho())
+                arq.flush()
+                os.fsync(arq.fileno())
+            os.replace(tmp, caminho)
         finally:
             # [AUD-098] A failure before replace leaves no .tmp-* behind.
             if os.path.exists(tmp):
@@ -969,19 +1038,39 @@ class Fontes(object):
             raise FonteInvalida("arquivo de %d bytes, acima do teto de %d"
                                 % (tamanho, TAMANHO_MAXIMO))
         indice = self.LEITORES[tipo](arquivo)
-        destino_raw = os.path.join(self.pasta, chave + ".raw")
-        fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
+        fd, novo_raw = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
         os.close(fd)
+        novo_indice = novo_raw + ".idx"
+        registro = os.path.join(self.pasta, ".troca-%s.json" % chave)
         try:
-            shutil.copyfile(arquivo, tmp)
-            os.replace(tmp, destino_raw)
+            shutil.copyfile(arquivo, novo_raw)
+            _gravar_json_gz(novo_indice, indice)
+            for caminho in (novo_raw, novo_indice):
+                with open(caminho, "rb+") as arq:
+                    os.fsync(arq.fileno())
+            entrada = self._entrada(tipo, produto, origem, indice, novo_raw, tamanho)
+            with self._so_um_grava():
+                self._terminar_trocas()
+                self._gravar_json(registro, {"chave": chave, "entrada": entrada, "arquivos": [
+                    [os.path.basename(novo_raw), chave + ".raw"],
+                    [os.path.basename(novo_indice), chave + ".idx.json.gz"]]})
+                self._terminar_trocas()
         finally:
-            if os.path.exists(tmp):        # [AUD-098]
-                os.unlink(tmp)
-        _gravar_json_gz(os.path.join(self.pasta, chave + ".idx.json.gz"), indice)
+            # [AUD-098] Before the record, a failure leaves nothing behind; after it, the files belong
+            # to the replacement, which the next reading finishes.
+            if not os.path.exists(registro):
+                for caminho in (novo_raw, novo_indice):
+                    if os.path.exists(caminho):
+                        os.unlink(caminho)
+        with self._trava:
+            self._cache.pop(chave, None)
+        return entrada
+
+    def _entrada(self, tipo, produto, origem, indice, arquivo, tamanho):
+        """Manifest entry of a source."""
         meta = indice.get("meta", {})
         entrada = {"tipo": tipo, "produto": produto, "origem": origem,
-                   "sha256": _sha256(destino_raw), "tamanho": tamanho,
+                   "sha256": _sha256(arquivo), "tamanho": tamanho,
                    "obtido_em": time.time(),
                    "atribuicao": (atribuicao(tipo, produto) if tipo == "oval"
                                   else self.ATRIBUICAO[tipo]),
@@ -995,11 +1084,6 @@ class Fontes(object):
                              or meta.get("itens"))}
         if meta.get("sha256_do_acervo"):
             entrada["sha256_do_acervo"] = meta["sha256_do_acervo"]
-        manifesto = self.manifesto()
-        manifesto[chave] = entrada
-        self._gravar_manifesto(manifesto)
-        with self._trava:
-            self._cache.pop(chave, None)
         return entrada
 
     def importar(self, tipo, arquivo, produto=None):
@@ -1050,10 +1134,12 @@ class Fontes(object):
                     ler_resposta(abrir_url(url, timeout=PRAZO_DOWNLOAD_S), destino)
             if url is None:
                 # [F-476] Same archive as the one stored: only the date of the check changes.
-                manifesto = self.manifesto()
-                atual = manifesto[self.chave(tipo, produto)]
-                atual["obtido_em"] = time.time()
-                self._gravar_manifesto(manifesto)
+                with self._so_um_grava():
+                    self._terminar_trocas()
+                    manifesto = self._ler_manifesto()
+                    atual = manifesto[self.chave(tipo, produto)]
+                    atual["obtido_em"] = time.time()
+                    self._gravar_manifesto(manifesto)
                 return atual
             return self.guardar(tipo, tmp, "baixado de %s" % url, produto)
         finally:

@@ -31,6 +31,8 @@ def test_os_dois_motores_carregam_com_a_trava():
 def trava_propria(monkeypatch, tmp_path):
     """A lock file of this test only: another group of the suite may hold the shared one."""
     monkeypatch.setattr(conftest, "TRAVA_DO_MOTOR", str(tmp_path / "motor.lock"))
+    # Nor the count of this process, which a module fixture with an engine loaded may be holding.
+    monkeypatch.setattr(conftest, "_trava", {"fd": None, "motores": 0})
 
 
 def _outro_processo_consegue_a_trava():
