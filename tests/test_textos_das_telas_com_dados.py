@@ -333,3 +333,16 @@ def test_heading_of_the_result_does_not_widen_the_command_log():
     with open(srv.__file__.replace(".pyc", ".py"), encoding="utf-8") as arquivo:
         fonte = arquivo.read()
     assert "Resultado e para onde" not in fonte and "<th>Resultado</th></tr></thead><tbody>" in fonte
+    assert "<div style='margin-top:4px;display:flex;flex-wrap:wrap'>\"\n" in fonte
+
+
+def test_every_command_has_its_description_in_the_log():
+    """The command of the plan showed "Acao sem descricao nesta versao" as its hint."""
+    import re
+    from src.controllers import server_controller as srv
+    from src.core import commands
+    with open(srv.__file__.replace(".pyc", ".py"), encoding="utf-8") as arquivo:
+        fonte = arquivo.read()
+    bloco = re.search(r"\n        ACOES = \{(.*?)\n        \}", fonte, re.S).group(1)
+    comandos = set(v for n, v in vars(commands).items() if n.startswith("CMD_") and isinstance(v, str))
+    assert comandos and comandos <= set(re.findall(r'^            "(\w+)": \(', bloco, re.M))

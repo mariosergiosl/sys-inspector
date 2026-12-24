@@ -7235,6 +7235,12 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":
+        "Burst of the collection plan: several captures in a row at the interval of the plan.",
+    "Muda de quanto em quanto tempo o agente captura.":
+        "Changes how often the agent captures.",
+    "Avaliacao do OpenSCAP no host, com o perfil pedido.":
+        "OpenSCAP evaluation on the host, with the requested profile.",
     'zerado': 'emptied',
     'cortado para %d bytes': 'truncated to %d bytes',
     'arquivo vigiado apareceu': 'watched file appeared',
@@ -10625,6 +10631,10 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":
+        "Rajada do plano de coleta: v\xe1rias capturas seguidas no intervalo do plano.",
+    "Avaliacao do OpenSCAP no host, com o perfil pedido.":
+        "Avalia\xe7\xe3o do OpenSCAP no host, com o perfil pedido.",
     'Processo de dentro de um conteiner que alcanca o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de modulo de kernel.':
         'Processo de dentro de um cont\xeainer que alcan\xe7a o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de m\xf3dulo de kernel.',
     'Comentario/identidade de cada chave, para reconhecer o dono.':

@@ -7065,6 +7065,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                       "T1574.006"),
             "restart": ("&#128260;", "Reinicia o processo do agente no host "
                         "inspecionado.", ""),
+            "plan": ("&#9201;", "Rajada do plano de coleta: varias capturas seguidas no "
+                     "intervalo do plano.", ""),
+            "cadence": ("&#8987;", "Muda de quanto em quanto tempo o agente captura.", ""),
+            "scap": ("&#9989;", "Avaliacao do OpenSCAP no host, com o perfil pedido.", ""),
         }
 
         linhas = ""
@@ -7107,7 +7111,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # Window centered on the command, with slack on both sides: the
                 # effect of a capture arrives after the command ends.
                 minutos = max(15, int((time.time() - quando) / 60) + 5)
-                atalhos = ("<div style='margin-top:4px'>"
+                atalhos = ("<div style='margin-top:4px;display:flex;flex-wrap:wrap'>"
                            "<a href='/agent/%s' title='Relatorio mais recente deste "
                            "agente' style='color:#4ec9b0;text-decoration:none;"
                            "font-size:11px;margin-right:8px'>&#128269; relatorio</a>"
