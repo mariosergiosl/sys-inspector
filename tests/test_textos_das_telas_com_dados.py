@@ -25,7 +25,7 @@ from src.core.events import EventStore
 DADOS = {"cis", "sshd", "root", "aide", "Titulo da regra sshd_x", "sshd_x", "aide_y", "root_z", "ssg.xml", "oscap"}
 SO_EM_PORTUGUES = re.compile(
     r"\b(nao|achados?|eventos?|hora|dia|rodadas?|regras?|ultima|perfil|conteudo|violadas?|aprovadas?|"
-    r"captura|chave|sem|desde|para|todos|todas|nenhuma?|cenario|deteccao|coletor|presente)\b", re.I)
+    r"captura|chave|sem|desde|para|todos|todas|nenhuma?|cenario|deteccao|coletor|presente|arquivo)\b", re.I)
 
 
 def _nos(pagina):
@@ -78,7 +78,10 @@ def test_screen_with_data_is_whole_in_each_language(tela):
     "deteccao espera_por_inspetor v1.0: nao executado (falta: inspecao)",
     "coletor(es) nao executado(s): deteccao espera_por_inspetor v1.0; deteccao yara_arquivos v1.0",
     "Leva aos processos (PID 1,2,3,4) apontados pelos achados desta tecnica",
-    "cancelled by plano de coleta, janela perdida antes da entrega"])
+    "cancelled by plano de coleta, janela perdida antes da entrega",
+    "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de "
+    "aprovacao do administrador.",
+    "/run/x/reg (arquivo comum)"])
 def test_loose_texts_seen_on_the_screens(texto):
     ingles = i18n.traduzir_texto(texto, i18n.EN)
     assert not SO_EM_PORTUGUES.search(ingles) and "plano" not in ingles, ingles
@@ -134,3 +137,62 @@ def test_count_of_events_comes_from_the_summary_and_is_the_same(tmp_path):
         events_summary.pedir_de_novo(conn)
         conn.commit()
     assert loja.stats() == contado
+
+
+# ------------------------------------------------------------------------------
+# [F-532] Weight of the whole day, sentences with a state or an instant inside
+# ------------------------------------------------------------------------------
+def _dia_com(quantas):
+    import datetime
+    base = datetime.datetime(2026, 10, 9, 17, 0, 0).timestamp()
+    linhas = [{"id": n, "agent_uuid": "g", "captured_at": base + 36 * n, "collected_at": base + 36 * n + 1,
+               "capture_type": "full", "findings_summary": {"Low": 1}} for n in range(quantas)]
+    return datetime.date(2026, 10, 9), linhas
+
+
+def _lista(quantas, hora):
+    dia, linhas = _dia_com(quantas)
+    return calendario.render_lista_do_dia(dia, calendario.preparar(linhas), lambda x: "", lambda u, i: "/r/%d" % i,
+                                          hora=hora, link_hora=lambda h: "/h/%s" % h)
+
+
+def test_whole_day_lists_part_of_each_group_and_says_where_the_rest_is():
+    inteiro = _lista(60, None)
+    limite = calendario.CAPTURAS_POR_GRUPO
+    assert "60 capturas iguais" in inteiro
+    # The links to the first and to the last capture of the group stay, besides the rows.
+    assert "href='/r/%d'" % (limite - 1) in inteiro and "href='/r/%d'" % limite not in inteiro
+    assert "href='/r/59'" in inteiro
+    assert "Mais %d captura(s) neste grupo" % (60 - limite) in i18n.sem_acento(inteiro)
+    da_hora = _lista(60, 17)
+    assert all("href='/r/%d'" % n in da_hora for n in range(60))
+    assert "neste grupo" not in da_hora
+    assert "neste grupo" not in _lista(limite, None)
+
+
+def test_instant_inside_a_sentence_separates_local_and_utc():
+    assert re.match(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\)$",
+                    sc._instante_em_texto(1000.0))
+    assert sc._instante_em_texto(None) == "sem data"
+
+
+def test_vulnerability_without_cwe_follows_the_language():
+    from src.exporters import visao_tres_camadas
+    with open(visao_tres_camadas.__file__.replace(".pyc", ".py"), encoding="utf-8") as f:
+        fonte = f.read()
+    assert 't("CWE nao informado")' in fonte and 't("em uso, PID %s")' in fonte
+    assert i18n.t("em uso, PID %s", i18n.EN) % "7" == "in use, PID 7"
+    assert i18n.t("CWE nao informado", i18n.EN) == "CWE not stated"
+
+
+def test_state_with_a_comma_does_not_leave_the_series_line_in_portuguese():
+    molde = ("%s, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, "
+             "elo preservado; %d delas em arquivo frio: %s), %d sem registro de custodia.")
+    with open(sc.__file__.replace(".pyc", ".py"), encoding="utf-8") as f:
+        fonte = f.read()
+    assert "<b>Serie conferida agora:</b> %s<br>" in fonte
+    # A break in the series is in bold on the screen, and the state itself has no markup.
+    assert '("%s" if ok else "<b>%s</b>") % _esc(t(estado))' in fonte
+    assert "<" not in "".join(sc.estado_da_serie(*c)[1] for c in ((False, 5, 0, 0), (True, 0, 0, 0), (True, 5, 0, 1)))
+    linha = i18n.t(molde, i18n.EN) % (i18n.t("elos integros, com problema na gravacao", i18n.EN), 5, 0, 0, "none", 0)
+    assert linha.startswith("links intact, with a problem at write time, 5 custody record(s)")

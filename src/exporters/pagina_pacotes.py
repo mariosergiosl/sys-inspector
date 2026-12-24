@@ -133,7 +133,7 @@ def _linha_html(l, link_tecnico):
     if resto:
         notas = [c[2] for c in l["cves"] if c[2] is not None]
         cves += ("<details><summary>Ver todas as %d CVEs (maior CVSS: %s)</summary>%s"
-                 "</details>" % (len(l["cves"]), ("%.1f" % max(notas)) if notas else "sem CVSS",
+                 "</details>" % (len(l["cves"]), ("%.1f" % max(notas)) if notas else t("sem CVSS"),
                                  "".join(_uma(*c) for c in resto)))
     return ("<tr data-uso='%d' data-cve='%d' data-sem='%d' data-chave='%s' data-busca='%s'>"
             "<td><b>%s</b></td><td>%s</td><td class='pk-nq'>%s</td><td class='pk-forn'>%s</td>"

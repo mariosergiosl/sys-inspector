@@ -557,7 +557,7 @@ def test_estado_da_serie_nao_fica_verde_sem_medida(srv):
     assert srv.estado_da_serie(True, 0, 0, 0)[0] != "#6bcB77"
     assert srv.estado_da_serie(True, 5, 2, 0)[0] != "#6bcB77"
     assert srv.estado_da_serie(True, 5, 0, 1)[0] == "#ff4d4d"
-    assert srv.estado_da_serie(False, 5, 0, 0)[1] == "<b>com ruptura</b>"
+    assert srv.estado_da_serie(False, 5, 0, 0)[1] == "com ruptura"
     assert srv.estado_da_serie(True, 5, 0, 0) == ("#6bcB77", "integra")
 
 

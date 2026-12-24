@@ -7168,6 +7168,20 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador.":
+        "the capture was signed with a key other than the one enrolled for the agent; the change needs the approval of the administrator.",
+    "CWE nao informado":
+        "CWE not stated",
+    "em uso, PID %s":
+        "in use, PID %s",
+    "Mais %d captura(s) neste grupo: escolha uma hora na faixa de horas para listar todas.":
+        "%d more capture(s) in this group: choose an hour in the strip of hours to list all of them.",
+    "%s (arquivo comum)":
+        "%s (regular file)",
+    "%s (dispositivo de bloco)":
+        "%s (block device)",
+    "%s (dispositivo de caractere)":
+        "%s (character device)",
     "Passaram a falhar: nenhuma":
         "Now failing: none",
     "Voltaram a passar: nenhuma":
@@ -10538,6 +10552,12 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    "%s, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de custodia.":
+        "%s, %d registro(s) de cust\u00f3dia, %d captura(s) s\u00f3 com l\u00e1pide (conte\u00fado removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de cust\u00f3dia.",
+    "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador.":
+        "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprova\u00e7\u00e3o do administrador.",
+    "CWE nao informado":
+        "CWE n\u00e3o informado",
     "Novas no conteudo: nenhuma":
         "Novas no conte\u00fado: nenhuma",
     "Removidas do conteudo: nenhuma":

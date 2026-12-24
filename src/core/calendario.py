@@ -746,6 +746,11 @@ def destaques_do_dia(do_dia, selo, link_captura, link_diff=None):
             "padding:8px 14px;margin:8px 0;font-size:12px'>%s</div>" % "".join(partes))
 
 
+# [F-532] Captures each group of the whole day opens in full. With 16,875 captures on one
+# day the hidden rows were 14 of the 14.5 MB of the page; the chosen hour lists all.
+CAPTURAS_POR_GRUPO = 20
+
+
 def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
                         link_hora=None, link_eventos=None, link_diff=None):
     """
@@ -818,9 +823,14 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
                          _marcas_captura(primeira), len(grupo), variacao,
                          link_captura(primeira["agent_uuid"], primeira["id"]),
                          link_captura(ultima["agent_uuid"], ultima["id"])))
+            listadas = grupo if hora is not None or not link_hora else grupo[:CAPTURAS_POR_GRUPO]
             internas = "".join(_linha_captura(c, selo, link_captura,
                                               link_eventos, link_diff, anterior_de.get(c["id"]))
-                               for c in grupo)
+                               for c in listadas)
+            if len(listadas) < len(grupo):
+                internas += ("<tr><td colspan='7' style='color:#949494'>%s</td></tr>"
+                             % html.escape(t("Mais %d captura(s) neste grupo: escolha uma hora na faixa de horas "
+                                             "para listar todas.") % (len(grupo) - len(listadas))))
             saida += ("<tr><td colspan='7' style='padding:0 10px 6px'>"
                       "<details><summary style='cursor:pointer;color:#888;"
                       "font-size:11px'>ver as %d capturas</summary>"

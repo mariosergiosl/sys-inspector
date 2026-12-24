@@ -204,6 +204,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Timeline of one day wider than the window.** The hours are now in two
   rows of 12, the calendar tabs mark the one in use, and the notice of the
   most recent events names the strip of hours instead of its position.
+- **Replacing a vulnerability or control base.** The file, its index and
+  the manifest were written one after the other: a stop in the middle
+  left the new base described by the old manifest, and the daily update
+  and an import at the same time could lose an entry. A replacement that
+  stops is now finished by the next reading, and only one process writes
+  at a time.
+- **Day of the captures calendar too heavy.** With 16 thousand captures
+  on one day the page had 14 MB, almost all in rows inside closed groups.
+  The whole day opens 20 captures of each group; the chosen hour lists
+  all of them.
 - **Retention, Scenarios and Captures screens slow with many captures.**
   With 65 thousand captures they took from 5 to 10 seconds, because the
   database walked over the content of each one. Indexes with what these

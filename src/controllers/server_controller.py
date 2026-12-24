@@ -110,7 +110,7 @@ def estado_da_serie(ok, n_registros, sem_custodia, com_problema, perdas=0):
     "intact" about what had not been measured (D-020).
     """
     if not ok:
-        return "#ff4d4d", "<b>com ruptura</b>"
+        return "#ff4d4d", "com ruptura"
     if n_registros == 0:
         return "#ffd166", "nada a conferir (nenhum registro de custodia)"
     if com_problema:
@@ -2661,6 +2661,13 @@ def url_publica(rede, logger=None, nome_da_maquina=None):
     if ':' in endereco and not endereco.startswith('['):
         endereco = '[%s]' % endereco
     return "https://%s:%s" % (endereco, porta)
+
+
+def _instante_em_texto(epoch):
+    """[F-532] Local time and, in parentheses, UTC: inside a sentence the two together read as one."""
+    texto = _so_texto(_fmt_datahora(epoch, compacto=False))
+    partes = texto.split(" ")
+    return "%s (%s)" % (" ".join(partes[:2]), " ".join(partes[2:])) if texto.endswith(" UTC") else texto
 
 
 def _fmt_datahora(epoch, compacto=True):
@@ -5319,17 +5326,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         resumo = (
             "<div style='border-left:4px solid %s;padding:8px 12px;"
             "background:#1b1b1b;margin:10px 0'>"
-            "<b>Serie conferida agora:</b> %s, %d registro(s) de custodia, "
-            "%d captura(s) so com lapide (conteudo removido, elo preservado; %d delas "
-            "em arquivo frio: %s), "
-            "%d sem registro de custodia.<br>"
+            "<b>Serie conferida agora:</b> %s<br>"
             "<b>Conferencia na gravacao:</b> %d captura(s) conferida(s), %d com "
             "problema. Capturas gravadas antes desta conferencia existir "
             "aparecem como nao conferidas.<br>"
             "%s</div>"
-            % (cor, t(estado), len(registros),
-               lapides, arquivadas, _esc(", ".join(arquivos_frios) or t("nenhum")),
-               sem_custodia, len(conferidas), len(com_problema),
+            % (cor,
+               # [F-532] The state may have a comma, and the template of the page stopped at it.
+               t("%s, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, "
+                 "elo preservado; %d delas em arquivo frio: %s), %d sem registro de custodia.")
+               % (("%s" if ok else "<b>%s</b>") % _esc(t(estado)), len(registros), lapides, arquivadas,
+                  _esc(", ".join(arquivos_frios) or t("nenhum")), sem_custodia),
+               len(conferidas), len(com_problema),
                _resumo_valor_probatorio(chave, vivas, controller.tsa)))
         if perdas:
             resumo += ("<p style='color:#ffd166'>%s</p>" % _esc(
@@ -6809,7 +6817,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # say so. Until 2026-10-10 the screen said "1500 no dia" on a day with more,
         # and the cut was silent.
         if total_janela >= limite:
-            primeiro = _so_texto(_fmt_datahora(eventos_todos[0]["corrected_ts"])) if eventos_todos else ""
+            primeiro = _instante_em_texto(eventos_todos[0]["corrected_ts"]) if eventos_todos else ""
             corpo = ("<div class='aviso-corte' style='background:#2a1a1a;border-left:3px solid "
                      "#ff6b6b;padding:8px 14px;margin:10px 0;font-size:11px;"
                      "color:#ff9b9b'>%s</div>"

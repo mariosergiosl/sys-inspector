@@ -124,8 +124,8 @@ def _camada_fato(findings, vulns):
                                            _COR_PRIORIDADE.get(l.get("prioridade"), "#a0a0a0")),
                                    _esc(l.get("cve") or ""), _esc(pacotes),
                                    (" | CWE " + _esc(", ".join(cwes))) if cwes else
-                                   " | CWE nao informado",
-                                   (" | em uso, PID " + _esc(", ".join(str(p) for p in pids)))
+                                   " | " + _esc(t("CWE nao informado")),
+                                   (" | " + _esc(t("em uso, PID %s") % ", ".join(str(p) for p in pids)))
                                    if pids else "")))
         if resto:
             partes.append(_estado("e mais %d na aba Vulnerabilidades do relatorio." % resto))
