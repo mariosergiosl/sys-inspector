@@ -183,7 +183,7 @@ The same consolidated view appears in human-readable form on the `/saude` page.
 
 ## 5. Sanitized external alerts (Telegram and Webhook)
 
-The `src/core/notify.py` module sends immediate notifications to Telegram or HTTPS webhooks whenever a capture records a finding of relevant severity (`Medium` or higher) or an automatic escalation. For privacy and security:
+The `src/core/notify.py` module sends immediate notifications to Telegram or HTTPS webhooks whenever a capture records a finding at or above `notify.min_severity` (`High` by default). For privacy and security:
 
 - **Strict sanitization:** external messages always omit process command lines, environment variables, file excerpts, and raw payloads, sending only host, severity, finding title, and a link to `network.public_url`.
 - **Secrets in dedicated files (`0600`):** the Telegram token and chat ID are preferably read from dedicated files (`notify.telegram_token_file` and `notify.telegram_chat_file`) outside `config.yaml`.

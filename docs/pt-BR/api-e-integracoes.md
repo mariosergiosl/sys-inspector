@@ -183,7 +183,7 @@ A mesma visão consolidada aparece em formato legível para humanos na tela `/sa
 
 ## 5. Alertas externos higienizados (Telegram e Webhook)
 
-O módulo `src/core/notify.py` envia notificações imediatas para Telegram ou webhooks HTTPS quando uma captura registra achado de severidade relevante (`Medium` ou superior) ou escalada automática. Por privacidade e segurança:
+O módulo `src/core/notify.py` envia notificações imediatas para Telegram ou webhooks HTTPS quando uma captura registra achado a partir da severidade de `notify.min_severity` (`High` por padrão). Por privacidade e segurança:
 
 - **Higienização estrita:** mensagens externas omitem sempre linha de comando de processos, variáveis de ambiente, recortes de arquivos e payloads brutos, enviando apenas host, severidade, título do achado e link para `network.public_url`.
 - **Segredos em arquivo próprio (`0600`):** o token e o identificador de chat do Telegram são lidos preferencialmente de arquivos dedicados (`notify.telegram_token_file` e `notify.telegram_chat_file`) fora do `config.yaml`.

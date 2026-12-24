@@ -5,10 +5,10 @@
 | Field | Value |
 | --- | --- |
 | Document | Doc 12: Operator Manual and Attack Scenario Playbooks |
-| Document version | `2.4` |
+| Document version | `2.5` |
 | Product version | `2.1.0` (`src/version.py`) |
 | Author | Mario Luz |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Audience | SOC operators, incident response (DFIR) analysts, Linux administrators and security teams |
 
 ## Version history
@@ -20,6 +20,7 @@
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.3 | 2026-12-22 | Mario Luz | Section 5.1: why each scenario module triggers an EDR or antivirus and the advice to agree on the run with the security team. |
 | 2.4 | 2026-12-23 | Mario Luz | Custody screen for all hosts, Settings and Reference machine; refusal of a key; count of the detection modules. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.5 | 2026-12-24 | Mario Luz | Address of the screens of a host that were missing; the access record is at `/admin/acessos`, not at `/log`. |
 
 ## Related documents
 
@@ -147,7 +148,9 @@ The **Executive Report** summarizes host posture in direct language for leadersh
 
 ![Capture Comparison v2.1.0](../Capturas/v2.1.0/en/25_host_diff.png)
 
-**Reference machine.** The **reference machine** button, on the host report, picks the capture of another machine as the standard and shows what this host has more, less or different: packages, listening ports, enabled services, accounts and scheduled tasks.
+**Reference machine (`/referencia/<uuid>`).** The **reference machine** button, on the host report, picks the capture of another machine as the standard and shows what this host has more, less or different: packages, listening ports, enabled services, accounts and scheduled tasks.
+
+**Other screens of a host.** The buttons of the Hosts screen and of the report also open: **labels** (`/etiquetas/<uuid>`), which records group, environment, owner and criticality of the host; **cadence** (`/cadencia/<uuid>`), which changes the time between captures without logging in to the host; **idle mode** (`/ocioso/<uuid>`), with the vital signs, the alarms and the capture suggestions; **3-layer view** (`/normas/<uuid>`); and **packages** (`/pacotes/<uuid>`), with the SBOM.
 
 ### 2.10 Catalog of 28 Reports (`/relatorios`) and Three-Layer View
 
@@ -167,13 +170,15 @@ The `/relatorios` portal centralizes all 28 multi-host and per-host generators (
 
 ![External Sources v2.1.0](../Capturas/v2.1.0/en/20_fontes.png)
 
-### 2.12 Administration: Users (`/admin/usuarios`), Certificates (`/admin/certificados`), Retention (`/retencao`), Log (`/log`) and Health (`/saude`)
+### 2.12 Administration: Users (`/admin/usuarios`), Certificates (`/admin/certificados`), Access record (`/admin/acessos`), Retention (`/retencao`), Health (`/saude`) and Settings (`/configuracoes`)
 
-These screens handle server governance. **Users** manages accounts, RBAC roles and TOTP; **Certificates** issues one-time mTLS enrollment tokens and revokes agent certificates; **Retention** tracks storage usage per capture type and switches between `forensic` and `security` modes; **Log** exposes the chained evidence access audit trail (`acessos.py`); and **Health** displays server metrics and internal queues (`/metrics`).
+These screens handle server governance. **Users** manages accounts, RBAC roles and TOTP; **Certificates** issues one-time mTLS enrollment tokens and revokes agent certificates; **Retention** tracks storage usage per capture type and switches between `forensic` and `security` modes; **Access record** exposes the chained evidence access audit trail (`acessos.py`); and **Health** displays server metrics and internal queues (`/metrics`).
 
 ![Capture Retention v2.1.0](../Capturas/v2.1.0/en/21_retencao.png)
 
 ![Server Health v2.1.0](../Capturas/v2.1.0/en/22_saude.png)
+
+**Account (`/conta`).** Each person changes the own password, turns on the second factor and logs out.
 
 ![Account and Authentication v2.1.0](../Capturas/v2.1.0/en/23_conta.png)
 
@@ -274,6 +279,8 @@ The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and th
 ## 5. Quick calibration matrix with `chaos_maker.sh`
 
 Run the test scenario at least once on every agent after installation: it measures what the collection sees on that host (kernel, distribution and probes). `chaos_maker.sh` is installed with the agent package at `/usr/bin/chaos_maker.sh` and is started from the dashboard (scenario button of the host) or directly on the host. It creates files, processes and network activity on the local host and removes them at the end; the `--rootkit` module loads a demonstration kernel module, which marks the kernel until the next reboot. On a business server, run it in a maintenance window. `daemon.allow_scenarios: false` blocks the scenario on a host. The table below summarizes the main flags and expected dashboard results.
+
+The **Scenarios** screen (`/cenarios`) shows what each step of the scenario produces and what the tool must point out.
 
 ![Test Scenarios chaos_maker v2.1.0](../Capturas/v2.1.0/en/24_cenarios.png)
 

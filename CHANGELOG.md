@@ -427,6 +427,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server with changes made on the Settings screen no longer stops halfway.
 - **Containers of Kubernetes.** The id shown was a part of the pod uid, equal
   for all the containers of the pod; it is now the id of the container.
+- **Configuration reference.** It has the keys that were missing, among them
+  the `notify` section of the alerts. `security.crypto_backend` and the
+  `features` section, which had no effect, left the documents and the example
+  file. The example of the YARA rules shows `enabled`, without which they do
+  not run.
+- **Operator manual.** Address of the screens of a host that were missing; the
+  access record is at `/admin/acessos`, not at `/log`.
 
 ## [2.0.3] - 2026-12-18
 

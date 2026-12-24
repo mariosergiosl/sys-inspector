@@ -173,8 +173,16 @@ forensics:
   # YARA rules (optional; needs the yara-python module): .yar/.yara files
   # delivered by configuration management. Without the folder, the YARA
   # detection reports "not run", never "nothing found".
+  # Both keys are needed: the folder alone does not turn the detection on.
   # yara:
+  #   enabled: true
   #   rules_dir: "/etc/sys-inspector/yara"
+  #   max_files: 50      # executables checked in one capture
+  #   max_mb: 20         # read of each executable
+  #   timeout_s: 10      # of each check
+  # Written in the custody record of each capture.
+  # case_id: ""
+  # operator: ""
   # Host logs on the timeline: journald and auditd entries of the capture
   # window, read by the agent, with passwords and tokens masked.
   host_logs:
@@ -228,8 +236,10 @@ security:
   # private_key_path: "conf/private_key.pem"
   private_key_path: "/etc/sys-inspector/private_key.pem"
 
-  # [v0.70 NEW] Backend for symmetric encryption (fernet/aes-gcm)
-  crypto_backend: "fernet"
+  # Agent: pair that signs the captures. Default: agent_private_key.pem and
+  # agent_public_key.pem next to the agent database.
+  # agent_private_key_path: "/var/lib/sys-inspector/agent_private_key.pem"
+  # agent_public_key_path: "/var/lib/sys-inspector/agent_public_key.pem"
 
   # [C-190] Agent: where the key that signs the captures is kept.
   #   file  a file readable only by root, next to the agent database (default)
@@ -344,6 +354,10 @@ daemon:
     timeout: 1800
     keep_arf: 3
     fix_types: [bash, ansible]
+    # SCAP content file instead of the one of the distribution.
+    # datastream: "/usr/share/xml/scap/ssg/content/ssg-sle15-ds.xml"
+    # Local OVAL definitions, evaluated together with the profile.
+    # oval_file: ""
 
   # Escalation (hibrido and continuo): a trigger rule hit starts a full capture
   # at once, and each NEW finding (Medium or above) of an escalation capture
@@ -420,9 +434,15 @@ daemon:
   # Empty: the system CA store.
   ca_cert: ""
 
-  # [LEGACY v0.60] Direct Sender Options (Not used in v0.80 Local logic yet)
+  # Delivery: captures sent in each attempt, and seconds of each request.
   # batch_size: 10
-  # retry_limit: 3
+  # timeout: 15
+
+# Detections. Scan for setuid/setgid files outside packages: seconds between
+# two scans and maximum seconds of each one.
+detections:
+  setid_scan_interval_s: 86400
+  setid_scan_timeout_s: 45
 
 # Chain of custody, server side. Each agent signs the custody record of every
 # capture (rsa-pss-sha256); the server checks that signature with the agent's
@@ -466,6 +486,8 @@ retention:
     full: {auto: false, max_age_days: 90, max_total_mb: 10240, max_per_agent: 500}
     chaos: {auto: false, max_age_days: 30, max_total_mb: 2048, max_per_agent: 100}
     idle: {auto: true, max_age_days: 7}
+  # Removals after which the free space of the database goes back to the system.
+  vacuum_every: 500
 
 server:
   # TLS Configuration (Required for Server Mode)
@@ -614,6 +636,25 @@ exports:
 settings_screen:
   enabled: true
   allowed_hosts: []
+
+# Alerts by Telegram or webhook, one message per capture with new findings. No
+# command line, file excerpt or content of the capture leaves the server.
+notify:
+  enabled: false
+  # Lowest severity alerted: Low, Medium, High or Critical.
+  min_severity: "High"
+  # The same finding of the same host is alerted once in this window, in seconds.
+  repeat_window: 3600
+  # Findings named in one message; the others are counted.
+  max_per_round: 3
+  # Telegram message without sound.
+  quiet: false
+  # Files of their own (0600) with the bot token and the chat identifier. They win
+  # over telegram_token and telegram_chat written here.
+  # telegram_token_file: "/etc/sys-inspector/notify-telegram-token"
+  # telegram_chat_file: "/etc/sys-inspector/notify-telegram-chat"
+  # webhook_url: "https://chat.example/hooks/sys-inspector"
+  verify_tls: true
 
 # Findings sent to a SIEM as CEF over syslog (RFC 5424). Off by default.
 # Sending runs on a background queue (1000 events); when the SIEM does not

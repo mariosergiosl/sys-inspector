@@ -342,8 +342,8 @@ _ANCORAS = {
                             "41-section-network-https-dashboard-rbac-totp-and-oidc"),
     ("referencia", "4.2"): ("42-bloco-server-tls-controle-de-agentes-rotacao-de-token-e-mtls",
                             "42-section-server-tls-agent-allowlist-token-rotation-and-mtls"),
-    ("referencia", "4.3"): ("43-blocos-custodytsa-retention-vulnerabilitypriority-e-siem",
-                            "43-sections-custodytsa-retention-vulnerabilitypriority-and-siem"),
+    ("referencia", "4.3"): ("43-blocos-custodytsa-retention-vulnerabilitypriority-exports-notify-e-siem",
+                            "43-sections-custodytsa-retention-vulnerabilitypriority-exports-notify-and-siem"),
     ("instalacao", "5.4"): ("54-tela-configuracoes", "54-settings-screen"),
     ("api", "2.1"): ("21-saidas-com-fila-no-banco-exports", "21-outputs-with-a-queue-in-the-database-exports")}
 # Example shown in the empty field, and help of the fields whose text depends on the destination type.

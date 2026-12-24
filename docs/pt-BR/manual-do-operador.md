@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 12: Manual do Operador e Playbooks de Cenários de Ataque |
-| Versão do documento | `2.4` |
+| Versão do documento | `2.5` |
 | Versão do produto | `2.1.0` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-23 |
+| Data | 2026-12-24 |
 | Público | Operadores de SOC, analistas de resposta a incidentes (DFIR), administradores Linux e equipes de segurança |
 
 ## Controle de versões
@@ -20,6 +20,7 @@
 | 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-22 | Mario Luz | Seção 5.1: por que cada módulo do cenário aciona um EDR ou um antivírus e o aviso de combinar a execução com a equipe de segurança. |
 | 2.4 | 2026-12-23 | Mario Luz | Telas Custódia de todos os hosts, Configurações e Máquina de referência; recusa de chave; contagem dos módulos de detecção. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.5 | 2026-12-24 | Mario Luz | Endereço das telas de um host que faltavam; o registro de acessos fica em `/admin/acessos`, não em `/log`. |
 
 ## Documentos relacionados
 
@@ -147,7 +148,9 @@ O **Relatório Executivo** resume a situação do host em linguagem direta para 
 
 ![Comparação de capturas v2.1.0](../Capturas/v2.1.0/pt-BR/25_host_diff.png)
 
-**Máquina de referência.** O botão **maquina de referencia**, no relatório do host, escolhe a captura de outra máquina como padrão e mostra o que este host tem a mais, a menos ou diferente: pacotes, portas em escuta, serviços habilitados, contas e tarefas agendadas.
+**Máquina de referência (`/referencia/<uuid>`).** O botão **maquina de referencia**, no relatório do host, escolhe a captura de outra máquina como padrão e mostra o que este host tem a mais, a menos ou diferente: pacotes, portas em escuta, serviços habilitados, contas e tarefas agendadas.
+
+**Outras telas de um host.** Os botões da tela Hosts e do relatório abrem também: **etiquetas** (`/etiquetas/<uuid>`), que registra grupo, ambiente, dono e criticidade do host; **cadência** (`/cadencia/<uuid>`), que muda o intervalo das capturas sem entrar no host; **modo ocioso** (`/ocioso/<uuid>`), com os sinais vitais, os alarmes e as sugestões de captura; **visão em 3 camadas** (`/normas/<uuid>`); e **pacotes** (`/pacotes/<uuid>`), com o SBOM.
 
 ### 2.10 Catálogo de 28 Relatórios (`/relatorios`) e Visão em 3 Camadas
 
@@ -167,13 +170,15 @@ A tela **Conformidade** dispara avaliações `oscap` (ARF) sob demanda, registra
 
 ![Bases externas e Fontes v2.1.0](../Capturas/v2.1.0/pt-BR/20_fontes.png)
 
-### 2.12 Administração: Usuários (`/admin/usuarios`), Certificados (`/admin/certificados`), Retenção (`/retencao`), Log (`/log`) e Saúde (`/saude`)
+### 2.12 Administração: Usuários (`/admin/usuarios`), Certificados (`/admin/certificados`), Acessos (`/admin/acessos`), Retenção (`/retencao`), Saúde (`/saude`) e Configurações (`/configuracoes`)
 
-Estas telas concentram a governança operacional do servidor. Em **Usuários** gerenciam-se contas, papéis RBAC e TOTP; em **Certificados** controla-se a emissão de tokens de registro mTLS e a revogação de agentes; em **Retenção** acompanha-se o consumo por tipo de captura e a alternância entre modo `forensic` e `security`; em **Log** consulta-se a trilha encadeada de acessos às evidências (`acessos.py`); e em **Saúde** acompanham-se métricas do servidor e filas internas (`/metrics`).
+Estas telas concentram a governança operacional do servidor. Em **Usuários** gerenciam-se contas, papéis RBAC e TOTP; em **Certificados** controla-se a emissão de tokens de registro mTLS e a revogação de agentes; em **Retenção** acompanha-se o consumo por tipo de captura e a alternância entre modo `forensic` e `security`; em **Acessos** consulta-se a trilha encadeada de acessos às evidências (`acessos.py`); e em **Saúde** acompanham-se métricas do servidor e filas internas (`/metrics`).
 
 ![Retenção de capturas v2.1.0](../Capturas/v2.1.0/pt-BR/21_retencao.png)
 
 ![Saúde do servidor v2.1.0](../Capturas/v2.1.0/pt-BR/22_saude.png)
+
+**Conta (`/conta`).** Cada pessoa troca a própria senha, liga o segundo fator e encerra a sessão.
 
 ![Conta e autenticação v2.1.0](../Capturas/v2.1.0/pt-BR/23_conta.png)
 
@@ -274,6 +279,8 @@ Os playbooks abaixo traduzem cada cenário exercitado por `tools/chaos_maker.sh`
 ## 5. Matriz rápida de calibração com `chaos_maker.sh`
 
 Rode o cenário de teste pelo menos uma vez em cada agente depois da instalação: ele mede o que a coleta enxerga naquele host (kernel, distribuição e sondas). O `chaos_maker.sh` é instalado com o pacote do agente em `/usr/bin/chaos_maker.sh` e é acionado pelo painel (botão de cenário do host) ou diretamente no host. Ele cria arquivos, processos e tráfego de rede no próprio host e os remove ao terminar; o módulo `--rootkit` carrega um módulo de kernel de demonstração, que deixa o kernel marcado até o próximo reinício. Em servidor de negócio, rode numa janela de manutenção. `daemon.allow_scenarios: false` bloqueia o cenário num host. A tabela abaixo resume os módulos principais e o que esperar na conferência do painel.
+
+A tela **Cenários** (`/cenarios`) mostra o que cada passo do cenário produz e o que a ferramenta deve apontar.
 
 ![Cenários de teste chaos_maker v2.1.0](../Capturas/v2.1.0/pt-BR/24_cenarios.png)
 

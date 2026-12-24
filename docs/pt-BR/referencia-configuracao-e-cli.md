@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 13: Referência Completa de Configuração (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) e CLI |
-| Versão do documento | `2.4` |
+| Versão do documento | `2.5` |
 | Versão do produto | `2.1.0` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-23 |
+| Data | 2026-12-24 |
 | Público | Administradores Linux, engenheiros de plataforma, analistas DFIR e operadores de automação |
 
 ## Controle de versões
@@ -20,6 +20,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.4 | 2026-12-23 | Mario Luz | Chaves `settings_screen` e comando `--refuse-agent-key`. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. Chave `daemon.escalation.systemd_exemption`. |
+| 2.5 | 2026-12-24 | Mario Luz | Incluídas as chaves que o programa lê e faltavam (`notify`, `detections`, `exports`, YARA, OpenSCAP, entrega e chave do agente). Retiradas `security.crypto_backend` e o bloco `features`, que não tinham efeito. |
 
 ## Documentos relacionados
 
@@ -77,7 +78,7 @@ Define o par de chaves assimétricas RSA-4096 do analista usado na cifra híbrid
 | --- | --- | --- | --- | --- |
 | `security.public_key_path` | string | `"/etc/sys-inspector/public_key.pem"` | Comum | Chave pública do analista obrigatória no agente para cifrar cada captura antes de tocar o disco. |
 | `security.private_key_path` | string | `"/etc/sys-inspector/private_key.pem"` | Servidor | Chave privada do analista usada apenas no servidor para decifrar capturas e gerar relatórios. **Nunca copiar para agentes.** |
-| `security.crypto_backend` | string | `"fernet"` | Comum | Backend de cifra simétrica do envelope (compatibilidade interna; o envelope híbrido usa AES-256-GCM + RSA-4096-OAEP). |
+| `security.agent_private_key_path` / `agent_public_key_path` | string | *(ao lado do banco do agente)* | Agente | Par que assina as capturas (`agent_private_key.pem` e `agent_public_key.pem`). Declarar só um dos dois define a pasta dos dois. |
 | `security.agent_key_store` | string | `"file"` | Agente | Onde fica a chave que assina as capturas: `file` (arquivo do `root`) ou `tpm` (TPM 2.0 do host, exige `/dev/tpmrm0` e `tpm2-tools`; sem eles o agente não inicia). Ver a seção 5.3 do manual de instalação. |
 
 ### 2.3 Bloco `storage`
@@ -129,6 +130,8 @@ Esta tabela reúne as chaves principais de coleta, batimento (*heartbeat*), sele
 | `daemon.cert_renew_days` | int | `30` | Antecedência em dias para renovação automática do certificado mTLS do agente. |
 | `daemon.verify_tls` | bool | `true` | Valida a cadeia TLS do servidor. Manter `true`; desligar apenas em laboratório com certificado autoassinado sem `ca_cert`. |
 | `daemon.ca_cert` | string | `""` | Certificado do servidor ou da CA confiável pelo agente sem alterar a store do sistema. |
+| `daemon.batch_size` | int | `10` | Número máximo de capturas guardadas no host que o agente envia em cada tentativa de entrega. |
+| `daemon.timeout` | int | `15` | Tempo máximo, em segundos, de cada pedido do agente ao servidor. |
 
 ### 3.2 Blocos `daemon.escalation` e `daemon.scap`
 
@@ -151,16 +154,15 @@ Controlam a auto-escalada de capturas a partir de gatilhos de segurança e a exe
 | `daemon.scap.timeout` | int | `1800` | Tempo limite em segundos da execução de `oscap`. |
 | `daemon.scap.keep_arf` | int | `3` | Quantidade de arquivos ARF comprimidos mantidos localmente (`0` não mantém). |
 | `daemon.scap.fix_types` | lista | `[bash, ansible]` | Formatos de scripts de remediação gerados pelo `oscap` para download (nunca executados automaticamente). |
+| `daemon.scap.datastream` | string | *(o da distribuição)* | Arquivo de conteúdo SCAP a usar no lugar do encontrado em `/usr/share/xml/scap/ssg/content`. |
+| `daemon.scap.oval_file` | string | *(vazio)* | Arquivo local de definições OVAL, avaliado junto com o perfil. |
 
-### 3.3 Blocos `features`, `packages` e `forensics`
+### 3.3 Blocos `packages`, `forensics` e `detections`
 
 Definem recursos opcionais de coleta no agente, inventário de pacotes, logs locais e aquisição dirigida.
 
 | Chave | Tipo | Padrão | Descrição |
 | --- | --- | --- | --- |
-| `features.container_awareness` | bool | `true` | Identifica contêineres Docker/Podman/Kubernetes via `cgroups`. |
-| `features.gpu_monitoring` | bool | `true` | Coleta telemetria de GPU quando bibliotecas NVML estão presentes. |
-| `features.security_inspection` | bool | `true` | Detecta presença de sensores `fanotify`/EDR no host. |
 | `packages.enabled` | bool | `true` | Inclui inventário de pacotes (`rpm`/`dpkg`), uso em memória e sockets em escuta para OVAL e SBOM. |
 | `forensics.host_logs.enabled` | bool | `true` | Lê entradas de `journald` e `auditd` da janela com mascaramento de senhas e tokens. |
 | `forensics.host_logs.max_entries` | int | `500` | Limite de entradas por fonte em cada captura. |
@@ -173,6 +175,10 @@ Definem recursos opcionais de coleta no agente, inventário de pacotes, logs loc
 | `forensics.acquisition.capture_max_bytes` | int | `4194304` | Orçamento total (4 MiB) de aquisição por captura. |
 | `forensics.acquisition.dir` | string | `"/var/lib/sys-inspector/acquired"` | Diretório local das cópias preservadas (pasta `0700`, arquivos `0400`). |
 | `forensics.yara.rules_dir` | string | *(opcional)* | Diretório local de regras `.yar`/`.yara` entregues pelo gerenciador de configuração para `yara_arquivos.py`. |
+| `forensics.yara.enabled` | bool | `false` | Liga a detecção por regras YARA. A pasta sozinha não basta. |
+| `forensics.yara.max_files` / `max_mb` / `timeout_s` | int | `50` / `20` / `10` | Tetos por captura: número de executáveis, tamanho lido de cada um (MB) e tempo de cada conferência (segundos). |
+| `forensics.case_id` / `operator` | string | `""` | Identificação do caso e do responsável, gravada no registro de custódia de cada captura. |
+| `detections.setid_scan_interval_s` / `setid_scan_timeout_s` | float | `86400` / `45` | Intervalo entre duas varreduras de arquivos `setuid`/`setgid` fora de pacote e tempo máximo de cada uma, em segundos. |
 
 ---
 
@@ -209,6 +215,7 @@ Define o certificado do servidor, a lista de agentes aceitos e o modelo de auten
 | `server.tls_san` | lista | `[]` | Nomes DNS ou IPs NAT adicionais incluídos no SAN por `--regen-tls-cert`. |
 | `server.allowed_agents` | lista | `[]` | Lista fechada de UUIDs permitidos na API dos agentes (vazia aceita todos; UUID fora da lista recebe HTTP `403`). |
 | `server.auth_token_file` | string | `""` | Arquivo `0600` com o token compartilhado aceito dos agentes. |
+| `server.auth_token` | string | `""` | Token compartilhado escrito no próprio arquivo (evite; prefira `auth_token_file`, que prevalece). Sem nenhum dos dois, a entrega dos agentes fica aberta. |
 | `server.auth_token_previous` / `auth_token_previous_file` / `auth_token_previous_until` | string | `""` | Rotação sem parada: mantém o token anterior válido até a data/hora UTC definida em `auth_token_previous_until`. |
 | `server.agent_auth_mode` | string | `"token"` | Modo de autenticação dos agentes: `token`, `hibrido` (migração) ou `mtls` (somente certificado). |
 | `server.agent_port` | int | `0` | Porta dedicada para API de agentes em `hibrido`/`mtls`, separando-a da porta do painel. |
@@ -216,9 +223,9 @@ Define o certificado do servidor, a lista de agentes aceitos e o modelo de auten
 | `server.agent_ca_cert` / `server.agent_ca_key` | string | `""` | CA própria dos agentes (`agent_ca_cert.pem` / `agent_ca_key.pem` `0600` criados por padrão). |
 | `server.chaos_duration` / `chaos_duration_per_agent` | int / mapa | `90` / `{}` | Duração (30 a 3600 s) do cenário de teste disparado pelo painel, global ou por UUID. |
 
-### 4.3 Blocos `custody.tsa`, `retention`, `vulnerability.priority` e `siem`
+### 4.3 Blocos `custody.tsa`, `retention`, `vulnerability.priority`, `exports`, `notify` e `siem`
 
-Controlam carimbo de tempo externo, política de retenção, limiares de priorização de vulnerabilidades e envio Syslog CEF.
+Controlam carimbo de tempo externo, política de retenção, limiares de priorização de vulnerabilidades, saídas, alertas e envio Syslog CEF.
 
 | Chave | Tipo | Padrão | Descrição |
 | --- | --- | --- | --- |
@@ -228,9 +235,18 @@ Controlam carimbo de tempo externo, política de retenção, limiares de prioriz
 | `custody.tsa.timeout` / `verify_tls` | int / bool | `5` / `true` | Timeout em segundos e verificação TLS da TSA. |
 | `retention.mode` | string | `"security"` | `security` (remove payload mantendo lápide `TOMBSTONE` e cadeia intacta) ou `forensic` (nada é removido). |
 | `retention.by_type.full` / `escalation` / `chaos` / `idle` | mapa | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A limpeza automática escolhida em `/retencao` e os limites alterados em `/configuracoes` prevalecem sobre o arquivo. |
+| `retention.max_age_days` / `max_total_mb` / `max_per_agent` | int | *(formato anterior)* | Valem para todos os tipos, menos `idle`, só quando não há `by_type`. Prefira `by_type`. |
+| `retention.vacuum_every` | int | `500` | Número de remoções depois do qual o servidor devolve ao sistema o espaço livre do banco. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | Probabilidade EPSS (0 a 1) a partir da qual a exploração conta como provável. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Nota CVSS (v4 ou v3) mínima para classificar pacote em uso como prioridade `alta`. |
 | `exports.destinations` | lista | `[]` | Saídas com fila no banco (webhook assinado, Splunk, Elasticsearch, OpenTelemetry, e-mail, syslog, Graylog, TAXII). Ver a seção 2.1 de `api-e-integracoes.md`. |
+| `exports.repeat_window` / `max_age_hours` | int | `86400` / `72` | Intervalo em que o mesmo achado do mesmo host não é enviado de novo (segundos) e prazo para desistir do que não foi entregue (horas). |
+| `notify.enabled` | bool | `false` | Liga os alertas por Telegram ou webhook. |
+| `notify.min_severity` / `repeat_window` | string / int | `"High"` / `3600` | Severidade mínima do alerta e intervalo, em segundos, em que o mesmo achado não é avisado de novo. |
+| `notify.max_per_round` / `quiet` | int / bool | `3` / `false` | Número máximo de achados citados por captura e envio sem som no Telegram. |
+| `notify.telegram_token_file` / `telegram_chat_file` | string | `""` | Arquivos `0600` com o token do robô e o identificador da conversa. Prevalecem sobre `telegram_token` e `telegram_chat`. |
+| `notify.telegram_token` / `telegram_chat` | string | `""` | Os mesmos valores escritos neste arquivo (evite). |
+| `notify.webhook_url` / `verify_tls` | string / bool | `""` / `true` | Endereço que recebe o alerta em JSON e conferência do certificado dele. |
 | `collection_plan.max_hosts` / `max_captures_per_minute` | int / float | `20` / `200` | Tetos do plano de coleta: hosts por plano e capturas por minuto somando os planos em curso. |
 | `collection_plan.max_mb` / `min_free_mb` | float | `2048` / `2048` | Espaço máximo de um plano e espaço livre que precisa sobrar no disco do servidor (SQLite). O plano para sozinho ao passar deles. |
 | `settings_screen.enabled` | bool | `true` | Tela Configurações do painel. Com `false`, ela não altera nada e o que tinha sido mudado por ela é ignorado. |
