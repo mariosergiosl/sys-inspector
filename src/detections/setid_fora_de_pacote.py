@@ -20,6 +20,12 @@
 #      module state and reported again in every capture until the next scan, with
 #      the date of the scan, so a finding does not vanish between scans.
 #
+# NO ANSWER FROM THE PACKAGE MANAGER [F-541]: measured on 2026-12-24 on an Ubuntu
+#      host, one query without an answer during the installation of a package turned
+#      ssh-keysign into a finding for a whole day. A file whose owner could not be
+#      asked waits for the next capture; still without an answer, it is reported
+#      saying so. A file with no owner is asked a second time in the next capture.
+#
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
@@ -27,12 +33,12 @@ import os
 import stat
 import time
 
-from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_INTEGRITY, CONF_CONFIRMED, make_referral
+from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_INTEGRITY, CONF_CONFIRMED, CONF_HEURISTIC, make_referral
 from src.detections._comum import caminho, ler_estado, gravar_estado
 
 META = {
     "nome": "setid_fora_de_pacote",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Arquivo com setuid ou setgid ja presente no host e fora de qualquer pacote",
     "custo": "captura",
     "precisa": ["estado"],
@@ -53,9 +59,32 @@ NOVA_TENTATIVA_S = 600    # a partial scan (cold disk cache) is retried sooner
 MAX_ACHADOS = 50
 
 
+SEM_DONO, SEM_RESPOSTA = "sem_dono", "sem_resposta"
+
+
 def _dono_de_pacote(caminho_no_host):
-    from src.collectors.integrity import package_owner
-    return package_owner(caminho_no_host)
+    """Package that owns the file, None when none does, SEM_RESPOSTA when nobody answered."""
+    from src.collectors.integrity import package_owner, sem_resposta
+    antes = sem_resposta()
+    return package_owner(caminho_no_host) or (None if sem_resposta() == antes else SEM_RESPOSTA)
+
+
+def _perguntar_de_novo(fora):
+    """
+    Second question about each file of the scan. Returns (files that stay, changed).
+
+    Runs until each one has two answers, or two questions without any.
+    """
+    ficam, mudou = [], False
+    for item in fora:
+        if item.get("consultas", 1) < 2:
+            mudou = True
+            dono = _dono_de_pacote(item["arquivo"])
+            if dono and dono != SEM_RESPOSTA:
+                continue
+            item = dict(item, consultas=2, consulta=SEM_RESPOSTA if dono else SEM_DONO)
+        ficam.append(item)
+    return ficam, mudou
 
 
 def varrer(contexto, teto=TETO_S, relogio=time.time):
@@ -109,29 +138,46 @@ def detectar(contexto):
     intervalo = float(cfg.get("setid_scan_interval_s") or INTERVALO_S)
     if "quando" not in estado or agora - float(estado.get("quando") or 0) >= intervalo:
         arquivos, completa = varrer(contexto, float(cfg.get("setid_scan_timeout_s") or TETO_S))
-        fora = [a for a in arquivos if not _dono_de_pacote(a["arquivo"])]
+        fora = []
+        for arq in arquivos:
+            dono = _dono_de_pacote(arq["arquivo"])
+            if not dono or dono == SEM_RESPOSTA:
+                fora.append(dict(arq, consultas=1, consulta=SEM_RESPOSTA if dono else SEM_DONO))
         quando = agora if completa else agora - intervalo + NOVA_TENTATIVA_S
         estado = {"quando": quando, "visto_em": agora, "completa": completa, "total_com_bit": len(arquivos), "fora": fora[:500]}
         gravar_estado(contexto, "setid_fora_de_pacote", estado)
+    else:
+        fora, mudou = _perguntar_de_novo(estado.get("fora") or [])
+        if mudou:
+            estado["fora"] = fora
+            gravar_estado(contexto, "setid_fora_de_pacote", estado)
     achados = []
     for item in (estado.get("fora") or [])[:MAX_ACHADOS]:
+        calado = item.get("consulta") == SEM_RESPOSTA
+        if calado and item.get("consultas", 1) < 2:
+            continue      # asked again in the next capture
         if not os.path.exists(caminho(contexto, item["arquivo"])):
             continue      # removed since the scan
         grave = item["arquivo"].startswith(INSEGURAS)
         tipo = "Setuid" if item.get("setuid") else "Setgid"
         achados.append(Finding(
-            title="%s file outside any package: %s" % (tipo, item["arquivo"]),
+            title=("%s file whose package could not be checked: %s" if calado
+                   else "%s file outside any package: %s") % (tipo, item["arquivo"]),
             severity=SEV_HIGH if grave else SEV_MEDIUM, source=SRC_INTEGRITY, category="file",
-            target=item["arquivo"], description=DESCRICAO,
+            target=item["arquivo"], description=DESCRICAO_CALADO if calado else DESCRICAO,
             evidence=dict(item, varredura=estado.get("visto_em"), varredura_completa=estado.get("completa"),
                           total_com_bit=estado.get("total_com_bit")),
-            technique="T1548.001", confidence=CONF_CONFIRMED, recommendation=RECOMENDACAO,
+            technique="T1548.001", confidence=CONF_HEURISTIC if calado else CONF_CONFIRMED, recommendation=RECOMENDACAO,
             referral=make_referral("Copia e hash de cada arquivo com o bit, antes de qualquer correcao",
                                    "o arquivo e a prova; remover o bit ou apagar perde o estado encontrado",
                                    item["arquivo"]) if grave else None))
     return achados
 
 
+DESCRICAO_CALADO = (
+    "This file carries the setuid or setgid bit, and the package manager of the host did not answer in two "
+    "captures, so it is not known whether a package owns it. Whoever runs it gets the identity of its owner or "
+    "group: ask the package manager by hand, and find out why it does not answer.")
 DESCRICAO = (
     "This file carries the setuid or setgid bit and belongs to no installed package. Whoever runs it gets the "
     "identity of its owner or group, so a setuid copy of a shell or of an interpreter outside the packages is "

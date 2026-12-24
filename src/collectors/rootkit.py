@@ -287,8 +287,11 @@ def _dono_dpkg(caminho):
     """
     if not shutil.which("dpkg"):
         return None
-    from src.collectors.integrity import _dpkg_owner
-    return _dpkg_owner(caminho) or False
+    from src.collectors.integrity import _dpkg_owner, sem_resposta
+    antes = sem_resposta()
+    dono = _dpkg_owner(caminho)
+    # [F-541] dpkg that did not answer is "could not be asked", not "no package".
+    return dono or (False if sem_resposta() == antes else None)
 
 
 def _modinfo(campo, alvo):

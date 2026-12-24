@@ -935,6 +935,9 @@ class SysInspectorEngine:
                 self.poll_thread = threading.Thread(target=self._poll_loop)
                 self.poll_thread.daemon = True
                 self.poll_thread.start()
+            # [F-541] What was born between the /proc read and the open window.
+            for pid in self.tree.completar_proc_fs():
+                self.tree.nodes[pid].cpu_start_ticks = self._get_cpu_ticks(pid)
 
     def stop(self):
         """

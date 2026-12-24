@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 
@@ -184,19 +185,31 @@ def test_prefere_o_chaos_maker_ao_lado_do_script():
 
 def test_limpeza_mata_o_fallback_de_conteiner():
     """
-    2026-12-09: without podman/docker, the container module runs
-    'unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999" &'. The inner bash did not die in the cleanup and
-    held up
-    the agent stop (sle16tpm). Each process of the line (unshare and bash) must match a pkill -f.
+    2026-12-09 and 2026-12-24: without podman/docker the container module runs unshare with a process of its own as
+    PID 1 of the namespace. The two ignore SIGTERM, stayed after the cleanup and held up the agent stop for 90 s. The
+    lines of the script run here on processes that ignore SIGTERM, as those do, without needing root.
     """
-    import re
-    fonte = io.open(os.path.join(os.path.dirname(__file__), "..", "tools", "chaos_maker.sh"),
-                    encoding="ascii").read()
-    m = re.search(r'\n\s*(unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999") &', fonte)
-    assert m, 'container fallback changed: update this test'
-    linha_unshare = m.group(1).replace('"', "")
-    linha_bash = linha_unshare.split("--mount-proc ", 1)[1]
+    with io.open(os.path.join(RAIZ, "tools", "chaos_maker.sh"), encoding="ascii") as fh:
+        fonte = fh.read()
+    assert re.search(r'unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999" &\n\s*CONT_PID=\$!', fonte)
     limpeza = fonte.split("\ncleanup() {", 1)[1].split("\n}", 1)[0]
-    padroes = re.findall(r'pkill -f "([^"]+)"', limpeza)
-    for linha in (linha_unshare, linha_bash):
-        assert any(re.search(p, linha) for p in padroes if "${" not in p), linha
+    bloco = limpeza[limpeza.index('    if [ -n "${CONT_PID:-}" ]'):]
+    bloco = bloco[:bloco.index("\n    fi") + 7]
+    roteiro = """
+trap '' TERM
+bash -c 'sleep 60 & echo $!; wait' > "$1" &
+CONT_PID=$!
+for _ in $(seq 50); do [ -s "$1" ] && break; sleep 0.1; done
+DENTRO=$(cat "$1")
+%s
+wait 2>/dev/null
+for _ in $(seq 20); do [ -e "/proc/$DENTRO" ] || break; sleep 0.1; done
+for p in $CONT_PID $DENTRO; do
+    grep -q '^State:[[:space:]]*[^Z]' "/proc/$p/status" 2>/dev/null && echo "vivo $p"
+done
+echo fim
+""" % bloco
+    with tempfile.TemporaryDirectory() as pasta:
+        saida = subprocess.run(["bash", "-c", roteiro, "x", os.path.join(pasta, "pid")], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, universal_newlines=True, timeout=30).stdout
+    assert saida.split() == ["fim"]

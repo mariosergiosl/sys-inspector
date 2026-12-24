@@ -455,24 +455,13 @@ def _encerra(proc):
         pass
 
 
-_CACHE_IMUTAVEIS = {"chave": None, "quando": 0.0, "lista": []}
-VALIDADE_IMUTAVEIS = 30.0
-
-
 def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
     """
-    Result of the scan below, reused for 30 s for the same
-    folders: the process tree and persistence asked for the same scan
-    in the same capture, and lsattr ran twice per file (AUD-018B).
+    Immutable files now. The result used to be reused for 30 s (AUD-018B), so the end
+    of a capture repeated the list of its start, or of the capture before it, and a file
+    marked in between was missed (F-541). One statx per file made the reuse needless.
     """
-    chave = (tuple(dirs), cap, max_scan)
-    agora = time.monotonic()
-    if (_CACHE_IMUTAVEIS["chave"] == chave
-            and agora - _CACHE_IMUTAVEIS["quando"] < VALIDADE_IMUTAVEIS):
-        return list(_CACHE_IMUTAVEIS["lista"])
-    lista = _varrer_imutaveis(dirs, cap, max_scan, budget_s)
-    _CACHE_IMUTAVEIS.update(chave=chave, quando=time.monotonic(), lista=list(lista))
-    return lista
+    return _varrer_imutaveis(dirs, cap, max_scan, budget_s)
 
 
 _FS_REMOTOS = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "glusterfs",
@@ -1165,89 +1154,128 @@ class ProcessTree:
         self._check_global_anomalies()
 
         # Pre-read system uptime for calculations
-        try:
-            with open('/proc/uptime', 'r') as uf:
-                sys_uptime = float(uf.readline().split()[0])
-        except Exception: sys_uptime = 0
+        sys_uptime = self._uptime()
 
         for path in glob.glob('/proc/[0-9]*'):
-            try:
-                pid_str = os.path.basename(path)
-                if not pid_str.isdigit(): continue
-                pid = int(pid_str)
-                if pid == my_pid: continue
+            count += self._ler_processo(path, sys_uptime, my_pid)
+        print(f"[+] Static Scan Complete. Found {count} processes.")
 
-                info = {}
-                try:
-                    with open(os.path.join(path, 'status'), 'r') as f:
-                        s = f.read()
-                    info = {l.split(':')[0]: l.split(':', 1)[1].strip() for l in s.splitlines() if ':' in l}
-                except Exception: continue
+    @staticmethod
+    def _uptime():
+        """Seconds since boot; 0 when it cannot be read."""
+        try:
+            with open('/proc/uptime', 'r') as uf:
+                return float(uf.readline().split()[0])
+        except Exception:
+            return 0
 
-                prio_val = 120  # Default
-                duration_str = ""
-                start_ts_abs = ""
-                start_epoch = None
+    def completar_proc_fs(self):
+        """
+        [F-541] Second and short pass over /proc, with the capture window already open.
 
-                try:
-                    with open(os.path.join(path, 'stat'), 'r') as f:
-                        stat_content = f.read().strip()
-                        last_paren_idx = stat_content.rfind(')')
-                        if last_paren_idx != -1:
-                            rest = stat_content[last_paren_idx + 1:].strip().split()
-                            if len(rest) >= 20:  # Ensure we have starttime field
-                                nice_val = int(rest[16])
-                                prio_val = 120 + nice_val
-
-                                # [v0.70] Duration Calc
-                                starttime_jiffies = int(rest[19])
-                                starttime_sec = starttime_jiffies / CLK_TCK
-                                duration_sec = sys_uptime - starttime_sec
-                                duration_str = _format_duration(duration_sec)
-
-                                abs_start = self.boot_time + timedelta(seconds=starttime_sec)
-                                start_ts_abs = abs_start.strftime("%a, %d %b %Y at %H:%M")
-                                start_epoch = round(time.mktime(abs_start.timetuple())
-                                                    + abs_start.microsecond / 1e6, 3)
-
-                except Exception: pass
-
-                name = info.get('Name', '?')
-                ppid = int(info.get('PPid', 0))
-                uid_str = info.get('Uid', '0').split()[0]
-                uid = int(uid_str) if uid_str.isdigit() else 0
-                state_raw = info.get('State', 'R')
-                state = state_raw.split()[0]
-
-                luid = None
-                try:
-                    luid_path = os.path.join(path, 'loginuid')
-                    if os.path.exists(luid_path):
-                        with open(luid_path, 'r') as f:
-                            val = f.read().strip()
-                            if val: luid = int(val)
-                except Exception: luid = None
-
+        A process that is born, or runs another program, after its turn in the first
+        pass and before the window opens has its event outside the window: if it
+        then only waits (a shell on a socket, a sleep), no other event brings it to
+        the tree. Reads only the new PIDs and the ones whose command changed.
+        Returns the PIDs added.
+        """
+        meu, uptime, novos = os.getpid(), self._uptime(), []
+        for path in glob.glob('/proc/[0-9]*'):
+            pid = int(os.path.basename(path))
+            no = self.nodes.get(pid)
+            if no is not None:
                 try:
                     with open(os.path.join(path, 'cmdline'), 'rb') as f:
-                        raw = f.read()
-                        if raw:
-                            full_cmd = raw.replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
-                            if full_cmd: name = full_cmd
-                except Exception: pass
+                        agora = f.read().replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
+                except OSError:
+                    continue
+                if not agora or agora == no.cmd:
+                    continue
+            if self._ler_processo(path, uptime, meu):
+                if no is None:
+                    novos.append(pid)
+                else:
+                    self.nodes[pid].update_static_info()
+        return novos
 
-                self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
-                if start_epoch is not None and pid in self.nodes:
-                    self.nodes[pid].start_epoch = start_epoch
-                count += 1
+    def _ler_processo(self, path, sys_uptime, my_pid):
+        """Reads one /proc/<pid> into the tree; 1 when it was added or updated, else 0."""
+        try:
+            pid_str = os.path.basename(path)
+            if not pid_str.isdigit(): return 0
+            pid = int(pid_str)
+            if pid == my_pid: return 0
 
-                if 'VmRSS' in info:
-                    node = self.nodes.get(pid)
-                    if node:
-                        try: node.rss = int(info['VmRSS'].replace('kB', '')) * 1024
-                        except Exception: pass
-            except Exception: continue
-        print(f"[+] Static Scan Complete. Found {count} processes.")
+            info = {}
+            try:
+                with open(os.path.join(path, 'status'), 'r') as f:
+                    s = f.read()
+                info = {l.split(':')[0]: l.split(':', 1)[1].strip() for l in s.splitlines() if ':' in l}
+            except Exception: return 0
+
+            prio_val = 120  # Default
+            duration_str = ""
+            start_ts_abs = ""
+            start_epoch = None
+
+            try:
+                with open(os.path.join(path, 'stat'), 'r') as f:
+                    stat_content = f.read().strip()
+                    last_paren_idx = stat_content.rfind(')')
+                    if last_paren_idx != -1:
+                        rest = stat_content[last_paren_idx + 1:].strip().split()
+                        if len(rest) >= 20:  # Ensure we have starttime field
+                            nice_val = int(rest[16])
+                            prio_val = 120 + nice_val
+
+                            # [v0.70] Duration Calc
+                            starttime_jiffies = int(rest[19])
+                            starttime_sec = starttime_jiffies / CLK_TCK
+                            duration_sec = sys_uptime - starttime_sec
+                            duration_str = _format_duration(duration_sec)
+
+                            abs_start = self.boot_time + timedelta(seconds=starttime_sec)
+                            start_ts_abs = abs_start.strftime("%a, %d %b %Y at %H:%M")
+                            start_epoch = round(time.mktime(abs_start.timetuple())
+                                                + abs_start.microsecond / 1e6, 3)
+
+            except Exception: pass
+
+            name = info.get('Name', '?')
+            ppid = int(info.get('PPid', 0))
+            uid_str = info.get('Uid', '0').split()[0]
+            uid = int(uid_str) if uid_str.isdigit() else 0
+            state_raw = info.get('State', 'R')
+            state = state_raw.split()[0]
+
+            luid = None
+            try:
+                luid_path = os.path.join(path, 'loginuid')
+                if os.path.exists(luid_path):
+                    with open(luid_path, 'r') as f:
+                        val = f.read().strip()
+                        if val: luid = int(val)
+            except Exception: luid = None
+
+            try:
+                with open(os.path.join(path, 'cmdline'), 'rb') as f:
+                    raw = f.read()
+                    if raw:
+                        full_cmd = raw.replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
+                        if full_cmd: name = full_cmd
+            except Exception: pass
+
+            self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
+            if start_epoch is not None and pid in self.nodes:
+                self.nodes[pid].start_epoch = start_epoch
+
+            if 'VmRSS' in info:
+                node = self.nodes.get(pid)
+                if node:
+                    try: node.rss = int(info['VmRSS'].replace('kB', '')) * 1024
+                    except Exception: pass
+            return 1
+        except Exception: return 0
 
     def _check_global_anomalies(self):
         """Runs global environment checks (Network & File System)."""

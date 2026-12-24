@@ -37,6 +37,13 @@ _verify_cache = {}
 # Time ceiling per query: a damaged RPM database must not hang the capture.
 _CMD_TIMEOUT = 10
 
+# [F-541] Queries the package manager left without an answer since the cache was
+# cleared. "Did not answer" is not "belongs to no package": the caller compares the
+# count before and after, and past the ceiling nobody is asked again in the capture.
+_silencios = [0]
+MAX_SILENCIOS = 3
+_DPKG_STATUS = "/var/lib/dpkg/status"
+
 # rpm -V attribute codes that indicate relevant tampering with the content.
 # See rpm(8): 5=digest(md5), S=size, M=mode, U=user, G=group, T=mtime.
 _VERIFY_MEANING = {
@@ -77,6 +84,39 @@ def _run(cmd):
         return RC_SEM_RESPOSTA, ""
 
 
+def sem_resposta():
+    """Queries left without an answer since the cache was cleared (F-541)."""
+    return _silencios[0]
+
+
+def _perguntar(cmd, respondeu):
+    """
+    Asks the package manager, a second time when the first gives no answer.
+
+    PARAMETER respondeu: function of (rc, stdout) that says whether it is an answer.
+    """
+    rc, out = RC_SEM_RESPOSTA, ""
+    for _tentativa in range(2):
+        if _silencios[0] >= MAX_SILENCIOS:
+            _silencios[0] += 1
+            return RC_SEM_RESPOSTA, ""
+        rc, out = _run(cmd)
+        if respondeu(rc, out):
+            return rc, out
+        _silencios[0] += 1
+    return rc, out
+
+
+def _dpkg_respondeu(rc, _out):
+    """dpkg -S: 0 found, 1 not found; anything else is an error, unless dpkg manages nothing here."""
+    if rc in (0, 1):
+        return True
+    try:
+        return rc != RC_SEM_RESPOSTA and os.path.getsize(_DPKG_STATUS) == 0
+    except OSError:
+        return True      # the tool is installed on a host of another package manager
+
+
 def has_package_manager():
     """True if there is a queryable package manager on this host."""
     return bool(shutil.which("rpm") or shutil.which("dpkg"))
@@ -86,12 +126,15 @@ def package_owner(path):
     """
     Returns the package that owns the file, or None if it belongs to none.
 
+    None also when nobody answered: sem_resposta() grows in that case, and the
+    result is not memoized (F-541).
+
     The path is resolved before the query: units enabled in
     /etc/systemd/system are symlinks to the package file in
     /usr/lib/systemd/system, and asking about the link would wrongly answer
     that nobody owns it.
     """
-    if not path:
+    if not path or chr(0) in path:
         return None
 
     try:
@@ -103,20 +146,23 @@ def package_owner(path):
         return _owner_cache[real]
 
     owner = None
+    antes = sem_resposta()
     # Asks rpm first, then dpkg. The binary existing is not enough for
     # the system to use that manager: the Ubuntu runner ships rpm with an empty
     # database, and asking only it would answer "no owner" for a file that
     # actually belongs to a dpkg package. Trying both and keeping the first
     # positive answer keeps the provenance right on both bases.
     if shutil.which("rpm"):
-        rc, out = _run(["rpm", "-qf", "--queryformat",
-                        "%{NAME}-%{VERSION}-%{RELEASE}", real])
+        # "not owned" comes out on stdout with code 1; a database error only on stderr.
+        rc, out = _perguntar(["rpm", "-qf", "--queryformat", "%{NAME}-%{VERSION}-%{RELEASE}", real],
+                             lambda c, s: c == 0 or bool(s) or not os.path.exists(real))
         if rc == 0 and out and "not owned" not in out:
             owner = out.strip()
     if owner is None and shutil.which("dpkg"):
         owner = _dpkg_owner(path)
 
-    _owner_cache[real] = owner
+    if owner or sem_resposta() == antes:
+        _owner_cache[real] = owner
     return owner
 
 
@@ -187,7 +233,7 @@ def _dpkg_owner(path, com_arquitetura=False):
                 candidates.append(cand)
 
     for cand in candidates:
-        rc, out = _run(["dpkg", "-S", cand])
+        rc, out = _perguntar(["dpkg", "-S", cand], _dpkg_respondeu)
         if rc == 0:
             pkg = _parse_dpkg_search(out, com_arquitetura)
             if pkg:
@@ -352,3 +398,4 @@ def clear_cache():
     _owner_cache.clear()
     _verify_cache.clear()
     _dpkg_verify_cache.clear()
+    _silencios[0] = 0

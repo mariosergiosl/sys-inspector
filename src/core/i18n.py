@@ -868,6 +868,14 @@ FRASES_EM_INGLES = {
         'Processo root numa sess\xe3o de usu\xe1rio sem sudo, su ou outro mediador',
     'Root process of a user session whose original parent is gone':
         'Processo root de uma sess\xe3o de usu\xe1rio cujo pai original n\xe3o existe mais',
+    '%s file whose package could not be checked: %s':
+        'Arquivo %s sem confirma\u00e7\u00e3o do pacote: %s',
+    'This file carries the setuid or setgid bit, and the package manager of the host did not answer in two '
+    'captures, so it is not known whether a package owns it. Whoever runs it gets the identity of its owner or '
+    'group: ask the package manager by hand, and find out why it does not answer.':
+        'Este arquivo tem o bit setuid ou setgid, e o gerenciador de pacotes do host n\u00e3o respondeu em '
+        'duas capturas: n\u00e3o se sabe se ele pertence a um pacote. Quem o executa recebe a identidade do dono '
+        'ou do grupo dele: pergunte ao gerenciador de pacotes \u00e0 m\u00e3o e descubra por que n\u00e3o responde.',
     '%s file outside any package: %s':
         'Arquivo %s fora de qualquer pacote: %s',
     'Reverse shell: %s with standard input and output on a socket':

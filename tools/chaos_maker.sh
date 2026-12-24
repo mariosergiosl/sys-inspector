@@ -216,6 +216,15 @@ cleanup() {
     log_msg "INFO" "Stopping Chaos & Cleaning up artifacts..."
 
     # 1. Kill direct child processes first
+    # [F-541] Container fallback (module 7, host without podman/docker). The
+    # inner process is PID 1 of its namespace, and it and unshare ignore SIGTERM:
+    # they stayed in the agent cgroup and delayed the service stop by 90 s. Before
+    # item 1, while the parent still says which one is the inner process.
+    if [ -n "${CONT_PID:-}" ]; then
+        pkill -KILL -P "$CONT_PID" 2>/dev/null
+        kill -KILL "$CONT_PID" 2>/dev/null
+    fi
+
     # The command substitution is itself a child of $$ while pgrep runs, so
     # only the pids still alive after the listing are counted.
     local filhos=0 pid_filho
@@ -259,12 +268,6 @@ cleanup() {
     # loop; pkill -P $$ (item 1) already kills the subshell that runs it, and
     # each "sleep 2" goes away on its own through --fork --pid when it loses
     # its unshare parent.
-    # [2026-12-09] Container fallback (module 7, host without podman/docker):
-    # the inner bash is PID 1 of the namespace and did not die with pkill -P $$;
-    # it stayed 2h45 in the agent cgroup and delayed the service stop by 90 s.
-    # Killing the bash ends the namespace (and the sleep with it).
-    pkill -f "^/bin/bash -c sleep 9999$"
-    pkill -f "^unshare --fork --pid --mount-proc /bin/bash -c sleep 9999$"
 
     # [Lote 2] Artifacts of 2026-08-19.
     pkill -f "probe_tls_sni.py"
@@ -347,6 +350,9 @@ cleanup() {
     # 4. Remove Firewall Rules
     if command -v iptables >/dev/null 2>&1; then
         iptables -D OUTPUT -p tcp --dport 8888 -j DROP 2>/dev/null && cleaned "firewall rule removed"
+    fi
+    if command -v nft >/dev/null 2>&1; then
+        nft delete table inet si_chaos 2>/dev/null && cleaned "firewall table removed"
     fi
     
     # 5. Stop Containers
@@ -592,10 +598,24 @@ fi
 # --------------------------------------------------------------------------------------
 if [ "$ENABLE_FW" = "true" ]; then
     log_msg "TYPE" "[FW] Firewall Drop Simulation"
+    # nft on the hosts that no longer ship iptables, in a table of its own.
+    FW_PRONTO=false
     if command -v iptables >/dev/null 2>&1; then
         log_msg "INFO" "   -> Adding IPTables DROP rule for port 8888..."
         iptables -A OUTPUT -p tcp --dport 8888 -j DROP
-        
+        FW_PRONTO=true
+    elif command -v nft >/dev/null 2>&1; then
+        log_msg "INFO" "   -> Adding nftables drop rule for port 8888..."
+        nft -f - << 'EOF' && FW_PRONTO=true
+table inet si_chaos {
+    chain saida {
+        type filter hook output priority 0; policy accept;
+        tcp dport 8888 drop
+    }
+}
+EOF
+    fi
+    if [ "$FW_PRONTO" = "true" ]; then
         cat << 'EOF' > "${TEMP_DIR}/artifact_fw.py"
 import socket, time
 while True:
@@ -610,7 +630,7 @@ EOF
         PID_FW=$!
         detail "      * Connector PID: $PID_FW (Tries 8.8.8.8:8888)"
     else
-        log_msg "WARN" "   -> 'iptables' not found. Drop simulation skipped."
+        log_msg "WARN" "   -> no usable 'iptables' or 'nft'. Drop simulation skipped."
     fi
 else
     log_msg "TYPE" "[FW] SKIPPED"
@@ -1909,6 +1929,7 @@ if [ "$ENABLE_CONT" = "true" ]; then
     else
         log_msg "WARN" "[CONT] No container engine. Using unshare fallback."
         unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999" &
+        CONT_PID=$!
     fi
 else
     log_msg "TYPE" "[CONT] SKIPPED"

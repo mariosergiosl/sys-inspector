@@ -224,6 +224,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file, and with 10 thousand files the 2.5 seconds of the scan ended
   before the newest folder: the finding T1222.002 did not show. It now
   asks the kernel (statx) and runs lsattr only on the marked file.
+- **Immutable file marked during the capture.** The list was reused for
+  30 seconds, even from the previous capture. The folders are now read
+  at the start and at the end of each one.
+- **Process born at the start of a capture.** A process created between
+  the read of /proc and the opening of the probes, and idle after that,
+  was missing from the capture. A second, short read now runs with the
+  probes already open.
+- **Package manager that does not answer.** A query without an answer was
+  read as "belongs to no package": on Ubuntu, `ssh-keysign` was reported
+  as a setuid file outside any package for a whole day. The query is now
+  repeated, also in the next capture, and a finding without an answer
+  says so.
+- **Test scenario without a container engine.** The simulated container
+  stayed after the cleanup and delayed the stop of the agent by 90
+  seconds. The firewall step now uses nftables on hosts without iptables.
 - **Scenario check in Portuguese on the English screen.** The description
   of each artifact was not translated.
 - **Timeline of one day wider than the window.** The hours are now in two
