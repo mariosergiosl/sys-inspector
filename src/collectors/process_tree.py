@@ -17,8 +17,10 @@
 import os
 import pwd
 import grp
+import ctypes
 import hashlib
 import stat
+import struct
 import glob
 import re
 import time
@@ -510,6 +512,34 @@ def _em_montagem_remota(caminho, pontos=None):
     return False
 
 
+# statx(2): number of the call by architecture, and the two attributes looked for.
+_STATX = {"x86_64": 332, "aarch64": 291, "ppc64le": 383, "s390x": 379}
+_STATX_IMUTAVEL_OU_ANEXAR = 0x10 | 0x20
+_LIBC = []
+
+
+def _sem_atributo(caminho):
+    """
+    [F-540] True when the kernel says the file is neither immutable nor append-only.
+
+    One call, without opening the file: thousands of files fit in the time a few
+    hundred lsattr took. False when it is marked or when there is no answer (old
+    kernel, filesystem that does not report the attributes): then lsattr decides.
+    """
+    numero = _STATX.get(os.uname().machine)
+    if numero is None:
+        return False
+    if not _LIBC:
+        _LIBC.append(ctypes.CDLL(None, use_errno=True))
+    resposta = ctypes.create_string_buffer(256)
+    # AT_FDCWD; AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_STATX_DONT_SYNC
+    if _LIBC[0].syscall(numero, -100, os.fsencode(caminho), 0x100 | 0x800 | 0x4000, 0, resposta) != 0:
+        return False
+    atributos, conhecidos = (struct.unpack_from("=Q", resposta, 8)[0], struct.unpack_from("=Q", resposta, 56)[0])
+    return (conhecidos & _STATX_IMUTAVEL_OU_ANEXAR == _STATX_IMUTAVEL_OU_ANEXAR
+            and not atributos & _STATX_IMUTAVEL_OU_ANEXAR)
+
+
 def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
     """
     Immutable (i) or append-only (a) files INSIDE the writable folders.
@@ -600,7 +630,8 @@ def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
                     continue
             except OSError:
                 continue
-            _checar(e.path)
+            if not _sem_atributo(e.path):
+                _checar(e.path)
             escaneados[0] += 1
             if len(achados) >= cap or time.time() > deadline \
                     or escaneados[0] >= max_scan:

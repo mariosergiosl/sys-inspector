@@ -220,6 +220,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Texts of screens with data.** The compliance of a host, the hours of a
   day in the timeline, the custody and coverage screens showed Portuguese
   on the English screen and words without accents on the Portuguese one.
+- **Immutable file missed in a large /tmp.** The agent ran lsattr once per
+  file, and with 10 thousand files the 2.5 seconds of the scan ended
+  before the newest folder: the finding T1222.002 did not show. It now
+  asks the kernel (statx) and runs lsattr only on the marked file.
 - **Scenario check in Portuguese on the English screen.** The description
   of each artifact was not translated.
 - **Timeline of one day wider than the window.** The hours are now in two

@@ -18,7 +18,11 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import os
+import shutil
 import stat as stat_mod
+import struct
+import subprocess
 
 import pytest
 
@@ -209,3 +213,48 @@ def test_diretorio_inacessivel_nao_quebra(lab, monkeypatch):
         raise OSError("permission denied")
     monkeypatch.setattr(pt.os, "scandir", _scandir_erro)
     assert pt._immutable_files_in(["/tmp"]) == []
+
+
+# ------------------------------------------------------------------------------
+# [F-540] LARGE FOLDER: ONE lsattr PER FILE DID NOT FIT IN THE TIME OF THE SCAN
+# ------------------------------------------------------------------------------
+def test_unmarked_files_do_not_reach_lsattr(lab, monkeypatch):
+    """With 10 thousand files in /tmp the scan took 17 s and stopped at 2.5 s, before the marked file."""
+    lab["arvore"]["/tmp"] = [_FakeEntry("/tmp/f%d" % i, "file") for i in range(3000)] + [_FakeEntry("/tmp/novo", "dir")]
+    lab["arvore"]["/tmp/novo"] = [_FakeEntry("/tmp/novo/preso.dat", "file")]
+    lab["attrs"]["/tmp/novo/preso.dat"] = "----i---------e----"
+    chamadas, original = [], pt.subprocess.Popen
+    monkeypatch.setattr(pt.subprocess, "Popen", lambda cmd, **k: chamadas.append(cmd[-1]) or original(cmd, **k))
+    monkeypatch.setattr(pt, "_sem_atributo", lambda c: not c.endswith("preso.dat"), raising=False)
+    assert pt._immutable_files_in(["/tmp"]) == ["/tmp/novo/preso.dat (----i---------e----)"]
+    assert chamadas == ["/tmp/novo/preso.dat"]
+
+
+@pytest.mark.parametrize("atributos, conhecidos, retorno, esperado", [
+    (0x0, 0x74, 0, True), (0x10, 0x74, 0, False), (0x20, 0x74, 0, False),
+    (0x0, 0x0, 0, False),       # the filesystem does not report them: lsattr decides
+    (0x0, 0x74, -1, False)])    # the call failed
+def test_answer_of_the_kernel(monkeypatch, atributos, conhecidos, retorno, esperado):
+    class _Libc(object):
+        @staticmethod
+        def syscall(numero, pasta, caminho, flags, mascara, resposta):
+            struct.pack_into("=Q", resposta, 8, atributos)
+            struct.pack_into("=Q", resposta, 56, conhecidos)
+            return retorno
+    monkeypatch.setattr(pt, "_LIBC", [_Libc])
+    monkeypatch.setattr(pt.os, "uname", lambda: type("U", (), {"machine": "x86_64"}), raising=False)
+    assert pt._sem_atributo("/tmp/x") is esperado
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0 or not shutil.which("chattr"), reason="needs root")
+def test_marked_file_of_the_filesystem_is_seen(tmp_path):
+    alvo = tmp_path / "preso.dat"
+    alvo.write_text("x")
+    assert pt._varrer_imutaveis([str(tmp_path)]) == []
+    if subprocess.call(["chattr", "+i", str(alvo)], stderr=subprocess.DEVNULL):
+        pytest.skip("the filesystem has no immutable attribute")
+    try:
+        assert not pt._sem_atributo(str(alvo))
+        assert str(alvo) in pt._varrer_imutaveis([str(tmp_path)])[0]
+    finally:
+        subprocess.call(["chattr", "-i", str(alvo)])
