@@ -40,12 +40,14 @@ from collections import Counter, defaultdict, deque
 
 from src.core.findings import (SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL)
 from src.core.risk import CORES
+from src.core import i18n
 from src.core.i18n import t
 
 # Display order of the bar, from most to least severe. Info is out on
 # purpose: it is inventory, shows in every capture and separates nothing.
 SEVERIDADES = (SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM, SEV_LOW)
 SIGLA = {SEV_CRITICAL: "C", SEV_HIGH: "A", SEV_MEDIUM: "M", SEV_LOW: "B"}
+SIGLA_EN = {SEV_CRITICAL: "C", SEV_HIGH: "H", SEV_MEDIUM: "M", SEV_LOW: "L"}
 NOME = {SEV_CRITICAL: "Critico", SEV_HIGH: "Alto", SEV_MEDIUM: "Medio",
         SEV_LOW: "Baixo"}
 
@@ -260,7 +262,7 @@ def _faixa(composicao, largura=100, contexto=""):
                           "achado(s)%s'>%s%d</span>"
                           % (n, CORES[s], NOME[s], n,
                              (" " + contexto) if contexto else "",
-                             SIGLA[s], n))
+                             siglas()[s], n))
     return ("<div class='cal-faixa' style='width:%d%%'>%s</div>"
             % (largura, "".join(partes)))
 
@@ -350,13 +352,27 @@ def bolha(titulo, conteudo):
             % (html.escape(titulo), conteudo))
 
 
-AJUDA_FAIXA = (
-    "Cada cor e uma severidade, com a letra e a quantidade: "
-    "<b style='color:%s'>C</b> critico, <b style='color:%s'>A</b> alto, "
-    "<b style='color:%s'>M</b> medio, <b style='color:%s'>B</b> baixo. Info "
-    "fica de fora: e inventario e aparece em toda captura. A borda do dia (ou "
-    "da hora) tem a cor da severidade mais alta presente."
-    % (CORES[SEV_CRITICAL], CORES[SEV_HIGH], CORES[SEV_MEDIUM], CORES[SEV_LOW]))
+def siglas():
+    """[F-532] Letter of each severity in the language of the screen."""
+    return SIGLA_EN if i18n.atual() == i18n.EN else SIGLA
+
+
+def _cores_e_letras():
+    """Color and letter of each severity, in the order of the legends."""
+    letras = siglas()
+    return tuple(v for s in (SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM, SEV_LOW) for v in (CORES[s], letras[s]))
+
+
+def ajuda_faixa():
+    """Text of the "?" that explains the strip."""
+    return (
+        "Cada cor e uma severidade, com a letra e a quantidade: "
+        "<b style='color:%s'>%s</b> critico, <b style='color:%s'>%s</b> alto, "
+        "<b style='color:%s'>%s</b> medio, <b style='color:%s'>%s</b> baixo. Info "
+        "fica de fora: e inventario e aparece em toda captura. A borda do dia (ou "
+        "da hora) tem a cor da severidade mais alta presente."
+        % _cores_e_letras())
+
 
 AJUDA_MARCAS = (
     "<b class='cal-delta'>mudou</b>: a captura tem achados Medio ou acima "
@@ -383,8 +399,8 @@ def resumo_das_siglas():
         "#4ec9b0;padding:8px 14px;color:#bbb;font-size:12px;line-height:1.6;"
         "margin:8px 0 12px'><b style='color:#ddd'>Como ler:</b> cada dia mostra as "
         "capturas e os achados delas por severidade, com a letra e a quantidade "
-        "(<b style='color:%s'>C</b> critico, <b style='color:%s'>A</b> alto, "
-        "<b style='color:%s'>M</b> medio, <b style='color:%s'>B</b> baixo; A15 sao 15 "
+        "(<b style='color:%s'>%s</b> critico, <b style='color:%s'>%s</b> alto, "
+        "<b style='color:%s'>%s</b> medio, <b style='color:%s'>%s</b> baixo; A15 sao 15 "
         "achados altos). <b>cen</b> marca captura do cenario de teste. "
         "<span class='cal-delta'>mudou</span>: achados Medio ou acima diferentes da "
         "captura anterior do mesmo host. <span class='cal-desvio'>&ne; fora do "
@@ -392,7 +408,7 @@ def resumo_das_siglas():
         "<span class='cal-lacuna'>lacuna</span>: intervalo bem maior que o tipico. "
         "<b>Capturado</b> e o instante no agente; <b>Coletado</b>, quando o servidor "
         "recebeu.</div>"
-        % (CORES[SEV_CRITICAL], CORES[SEV_HIGH], CORES[SEV_MEDIUM], CORES[SEV_LOW]))
+        % _cores_e_letras())
 
 
 def _marcas(r):
@@ -432,7 +448,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
     # [UX-037] Legend and help above the grid: in the footer the help balloon
     # was cut by the bottom edge of the window.
     ajuda = bolha("Como ler o calendario",
-                  AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
+                  ajuda_faixa() + "<br><br>" + AJUDA_MARCAS)
     saida += ("<div class='cal-legenda cal-titulo'>%s<span>%s</span></div>" % (ajuda, legenda))
     saida += "<div class='cal-grade'>"
     saida += "".join("<div class='cal-sem'>%s</div>" % t(d) for d in DIAS_SEMANA)
@@ -568,7 +584,7 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
                      "mesmo achado do mesmo host conta uma vez) e quantos "
                      "achados apareceram pela primeira vez no dia. Clique numa "
                      "hora para ver so ela.<br><br>"
-                     + AJUDA_FAIXA))
+                     + ajuda_faixa()))
     for h in range(24):
         r = horas.get(h)
         sel = " sel" if h == hora_sel else ""
@@ -671,7 +687,7 @@ def render_horas(do_dia, link_hora, hora_sel=None):
              % bolha("Horas do dia", "Cada coluna e uma hora: quantas capturas "
                      "houve, a faixa da pior delas e as marcas (<b>&Delta;</b> mudaram, "
                      "<b>&ne;</b> fora do padrao, cen cenario de teste). Clique numa "
-                     "hora para listar so ela.<br><br>" + AJUDA_FAIXA))
+                     "hora para listar so ela.<br><br>" + ajuda_faixa()))
     for h in range(24):
         caps = por_hora.get(h)
         sel = " sel" if h == hora_sel else ""

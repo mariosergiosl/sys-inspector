@@ -404,3 +404,29 @@ def test_reasons_of_a_process_in_the_language():
     textos = list(i18n.FRASES_EM_INGLES) + list(i18n.ROTULOS_EM_INGLES)
     faltam = [trecho for trecho, _tag in _ICONE_POR_TRECHO_DO_MOTIVO if not any(trecho in x for x in textos)]
     assert faltam == []
+
+
+def test_letters_of_the_severities_follow_the_language():
+    """The strip of the calendar showed A and B (alta, baixa) on the English screen."""
+    from src.core import calendario
+    composicao = {"High": 15, "Low": 3}
+    try:
+        i18n.definir(i18n.EN)
+        ingles = calendario._faixa(composicao) + i18n.traduzir_html(calendario.resumo_das_siglas(), i18n.EN)
+        i18n.definir(i18n.PT)
+        portugues = calendario._faixa(composicao) + calendario.resumo_das_siglas()
+    finally:
+        i18n.definir(i18n.PT)
+    assert ">H15<" in ingles and ">L3<" in ingles and "H15 is 15 high findings" in ingles
+    assert ">H</b> high" in ingles and ">L</b> low" in ingles
+    assert ">A15<" in portugues and ">B3<" in portugues and ">A</b> alto" in portugues
+
+
+def test_count_of_processes_in_the_language():
+    """The count beside the search came half in Portuguese on the English report."""
+    from src.exporters import web_assets
+    chave = "Exibindo __V__ de __T__ processos"
+    assert "'%s'" % chave in open(web_assets.__file__.replace(".pyc", ".py"), encoding="utf-8").read()
+    script = "<script>x = '%s';y = 'atualizado as ' + z;</script>" % chave
+    assert i18n.traduzir_html(script, i18n.EN) == (
+        "<script>x = 'Showing __V__ of __T__ processes';y = 'updated at ' + z;</script>")

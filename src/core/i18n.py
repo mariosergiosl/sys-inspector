@@ -3071,7 +3071,7 @@ INGLES = {
     "Como ler:": "How to read:",
     "cada dia mostra as capturas e os achados delas por severidade, com a letra e a quantidade (":
         "each day shows the captures and their findings by severity, with the letter and the count (",
-    "baixo; A15 sao 15 achados altos).": "low; A15 is 15 high findings).",
+    "baixo; A15 sao 15 achados altos).": "low; H15 is 15 high findings).",
     "marca captura do cenario de teste.": "marks a test scenario capture.",
     ": achados Medio ou acima diferentes da captura anterior do mesmo host.":
         ": Medium or higher findings different from the previous capture of the same host.",
@@ -4362,7 +4362,7 @@ INGLES = {
         "last hour",
     "Borda: severidade mais alta do dia. Faixa: composicao por severidade (C critico, A alto, M medio, B baixo; "
     "Info fica fora). Aqui a faixa conta os achados distintos do dia (o mesmo achado do mesmo host conta uma vez).":
-        "Border: highest severity of the day. Strip: composition by severity (C critical, A high, M medium, B low; "
+        "Border: highest severity of the day. Strip: composition by severity (C critical, H high, M medium, L low; "
         "Info is left out). Here the strip counts the distinct findings of the day (the same finding of the same "
         "host counts once).",
     "achados vistos pela primeira vez. Clique no dia para a lista completa de eventos.":
@@ -7315,6 +7315,10 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    "avaliado": "evaluated",
+    "atualizado as": "updated at",
+    "Carregando o detalhe do PID": "Loading the detail of PID",
+    "Exibindo __V__ de __T__ processos": "Showing __V__ of __T__ processes",
     'io_uring_setup (%d entradas)': 'io_uring_setup (%d entries)',
     '%s (linha de comando)': '%s (command line)',
     'login da conta de emergencia': 'login of the emergency account',
@@ -10733,6 +10737,7 @@ PORTUGUES = {
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
+    'atualizado as': 'atualizado \xe0s',
     'login da conta de emergencia': 'login da conta de emerg\xeancia',
     "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":
         "Rajada do plano de coleta: v\xe1rias capturas seguidas no intervalo do plano.",

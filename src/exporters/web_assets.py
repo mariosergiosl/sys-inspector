@@ -1082,7 +1082,8 @@ function alternarInventario(){
         if (!state.currentFilter && !state.badgeFilter) {
             modo = state.sortMetric ? ' (ordenados)' : ' (arvore: ramos recolhidos nao contam)';
         }
-        caixa.textContent = 'Exibindo ' + visiveis + ' de ' + linhas.length + ' processos' + modo;
+        caixa.textContent = 'Exibindo __V__ de __T__ processos'.replace('__V__', visiveis)
+            .replace('__T__', linhas.length) + modo;
     }
 
     // Fixed pill of the active badge filter, with the X to clear it.
