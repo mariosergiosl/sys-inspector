@@ -359,6 +359,8 @@ _MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U 
 ROTULOS_EM_INGLES = {
     # [F-532] Header and button of the process table.
     'CLEAR': 'LIMPAR',
+    # Answer of an agent older than the request.
+    'unknown command': 'comando desconhecido por este agente',
     # [F-532] Labels of the report written in English in the source.
     'System': 'Sistema',
     'Storage Topology': 'Topologia de armazenamento',
@@ -7235,6 +7237,8 @@ INGLES = {
     'Motivo e como mudar':
         'Reason and how to change it',
     # [F-532] Screens with data, seen while taking the captures of the version.
+    "arquivo": "file",
+    "captura #%s": "capture #%s",
     "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":
         "Burst of the collection plan: several captures in a row at the interval of the plan.",
     "Muda de quanto em quanto tempo o agente captura.":

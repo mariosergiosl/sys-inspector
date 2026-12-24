@@ -346,3 +346,22 @@ def test_every_command_has_its_description_in_the_log():
     bloco = re.search(r"\n        ACOES = \{(.*?)\n        \}", fonte, re.S).group(1)
     comandos = set(v for n, v in vars(commands).items() if n.startswith("CMD_") and isinstance(v, str))
     assert comandos and comandos <= set(re.findall(r'^            "(\w+)": \(', bloco, re.M))
+
+
+def test_description_of_a_marked_module_in_the_language():
+    """The line of each kernel module came in Portuguese on the English report."""
+    from src.core.textos_do_agente import descricao_do_modulo
+    linha = ("vboxsf [O, E]; carregado no boot (2026-12-23 21:53:47, +1s); arquivo /lib/x.ko; confere com o modulo na "
+             "memoria (srcversion); sha256 ab; pacote: nenhum pacote o possui; assinatura: sem assinatura")
+    assert descricao_do_modulo(linha, i18n.EN) == (
+        "vboxsf [O, E]; loaded at boot (2026-12-23 21:53:47, +1s); file /lib/x.ko; matches the module in memory "
+        "(srcversion); sha256 ab; package: no package owns it; signature: unsigned")
+    assert "m\u00f3dulo na mem\u00f3ria" in descricao_do_modulo(linha, i18n.PT)
+
+
+def test_module_loaded_at_boot_has_no_negative_distance(monkeypatch):
+    """The rounding of the boot instant gave "+-1s"."""
+    from src.collectors import rootkit
+    monkeypatch.setattr(rootkit, "modulos_em_sysfs", lambda raiz="": {"x": {"loaded_at": 1000}})
+    monkeypatch.setattr(rootkit, "_boot_time", lambda raiz="": 1001)
+    assert rootkit._quando_carregou("x").endswith(", +0s)")

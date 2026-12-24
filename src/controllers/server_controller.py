@@ -7075,7 +7075,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         for r in registros:
             cor = cores.get(r["status"], "#888")
             # D-020: the loose dash became the actual state (AUD-036B).
-            cinza = "<span style='color:#949494'>%s</span>"
+            cinza = "<span style='color:#949494;font-size:11px'>%s</span>"
             if r.get("delivered_at") and r.get("finished_at"):
                 duracao = int(r["finished_at"] - r["delivered_at"])
             elif r.get("delivered_at"):

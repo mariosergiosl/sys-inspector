@@ -29,7 +29,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
 from src.core import marca
 from src.core import risk
 from src.core.i18n import t, lang_html, traduzir_frase
-from src.core.textos_do_agente import achados_no_idioma, no_idioma
+from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, no_idioma
 from src.core import badges as badges_reg
 from src.core.attack import describe, technique_url, used_techniques
 
@@ -2234,6 +2234,8 @@ def render_findings_panel(findings):
                 ev_rows.append(f"<div class='fnd-ev-row'>{_evidence_key_html(key)}"
                                f"{tabela}</div>")
                 continue
+            if key == "modulos_com_a_marca" and isinstance(value, (list, tuple)):
+                value = [descricao_do_modulo(v) for v in value]
             text = _texto_evidencia(value)
             if len(text) > 2000:
                 text = text[:2000] + " ... [truncated]"

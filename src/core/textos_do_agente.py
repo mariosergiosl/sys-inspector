@@ -131,3 +131,12 @@ def assunto_do_evento(evento, idioma=None):
     if fim:
         resto = "%s (%s)" % (fim.group(1), traduzir_frase(fim.group(2), idioma))
     return t(inicio, idioma) + separador + resto
+
+
+def descricao_do_modulo(linha, idioma=None):
+    """[F-532] Line of a marked kernel module (rootkit.py), part by part: name and load, file, hash, owner."""
+    partes = str(linha).split("; ")
+    if len(partes) < 2:
+        return traduzir_frase(linha, idioma)
+    partes = ["; ".join(partes[:2])] + partes[2:]
+    return "; ".join(traduzir_frase(p, idioma) for p in partes)

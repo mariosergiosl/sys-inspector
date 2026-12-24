@@ -354,7 +354,7 @@ def _quando_carregou(nome, raiz=""):
     boot = _boot_time(raiz)
     quando = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(carga))
     if boot and carga - boot <= FOLGA_DE_BOOT_S:
-        return "carregado no boot (%s, +%ds)" % (quando, carga - boot)
+        return "carregado no boot (%s, +%ds)" % (quando, max(0, carga - boot))
     if boot:
         return ("carregado DEPOIS do boot (%s, %.1fh apos o boot)"
                 % (quando, (carga - boot) / 3600.0))
