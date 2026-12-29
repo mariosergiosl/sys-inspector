@@ -1553,10 +1553,11 @@ class DaemonController:
         # with a reference machine. A failure stays in the block.
         try:
             from src.collectors.estado_do_host import coletar_estado
-            full_data['estado_do_host'] = coletar_estado()
+            limites, cortados = [], []
+            full_data['estado_do_host'] = coletar_estado(limites=limites, cortados=cortados)
             nao_lidas = sorted(set(sum((full_data['estado_do_host'].get("nao_lidas") or {}).values(), [])))
-            if nao_lidas:
-                desfecho.append(dict({"coletor": "host state"}, **desfecho_da_leitura(nao_lidas)))
+            if nao_lidas or limites or cortados:
+                desfecho.append(dict({"coletor": "host state"}, **desfecho_da_leitura(nao_lidas, limites, cortados)))
         except Exception as exc:
             full_data['estado_do_host'] = {"erro": str(exc)[:200]}
         # [C-155] The capture confronts the kernel records kept outside the window.

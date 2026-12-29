@@ -29,7 +29,13 @@ META = {
     "emite": ["T1136.001", "T1098.004"],
 }
 
-MAX_CONTAS = 2000
+# [F-571] Until 2026-12-29: the first 2,000 accounts and the first 1 MB of each key file,
+# with nothing saying so. TETO_ANTIGO recognizes the state such a capture left.
+MAX_PASSWD = 64 * 1024 * 1024
+MAX_CHAVES = 4 * 1024 * 1024
+TETO_ANTIGO = 2000
+MOTIVO_PASSWD = "contas de /etc/passwd lidas so ate %s bytes"
+MOTIVO_ANTERIOR = "a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas"
 ARQUIVOS_DE_CHAVE = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 
 
@@ -37,11 +43,13 @@ def ler_contas(contexto):
     """{nome: {"uid": int, "home": str}} do /etc/passwd."""
     try:
         with open(caminho(contexto, "/etc/passwd"), "r", errors="replace") as arq:
-            linhas = arq.read(4 * 1024 * 1024).splitlines()
+            texto = arq.read(MAX_PASSWD + 1)
     except OSError as exc:
         raise NaoExecutado("/etc/passwd ilegivel: %s" % exc)
+    if len(texto) > MAX_PASSWD:
+        contexto.limites.append((MOTIVO_PASSWD, [MAX_PASSWD]))
     contas = {}
-    for linha in linhas[:MAX_CONTAS]:
+    for linha in texto[:MAX_PASSWD].splitlines():
         partes = linha.split(":")
         if len(partes) >= 7 and partes[0] and not partes[0].startswith("#"):
             try:
@@ -80,9 +88,15 @@ def ler_chaves(contexto, home):
     saida = {}
     for rel in ARQUIVOS_DE_CHAVE:
         arquivo = os.path.join(home or "/nonexistent", rel)
-        texto = ler_arquivo_comum(caminho(contexto, arquivo), 1024 * 1024)
+        pleno = caminho(contexto, arquivo)
+        texto = ler_arquivo_comum(pleno, MAX_CHAVES)
         if texto is None:
             continue
+        try:
+            if os.lstat(pleno).st_size > MAX_CHAVES and arquivo not in contexto.cortados:
+                contexto.cortados.append(arquivo)
+        except OSError:
+            pass
         linhas = [l.strip() for l in texto.splitlines()]
         saida[arquivo] = sorted(hashlib.sha256(l.encode()).hexdigest()[:16]
                                 for l in linhas if l and not l.startswith("#"))
@@ -114,7 +128,8 @@ def detectar(contexto):
             if achado:
                 chaves[nome] = achado
     anterior = ler_estado(contexto, "contas_e_chaves", {})
-    gravar_estado(contexto, "contas_e_chaves", {"contas": contas, "chaves": chaves})
+    gravar_estado(contexto, "contas_e_chaves", {"contas": contas, "chaves": chaves,
+                                                "inteiro": not contexto.limites, "cortados": contexto.cortados})
     if not anterior:
         return [Finding(
             title="Account and SSH key baseline recorded", severity=SEV_INFO,
@@ -125,8 +140,14 @@ def detectar(contexto):
             confidence=CONF_CONFIRMED)]
     achados = []
     antes_contas = anterior.get("contas") or {}
+    # What the previous capture did not read is not new.
+    leu_todas = anterior.get("inteiro", len(antes_contas) < TETO_ANTIGO)
+    if not leu_todas:
+        contexto.limites.append((MOTIVO_ANTERIOR, []))
     for nome, c in sorted(contas.items()):
         velho = antes_contas.get(nome)
+        if velho is None and not leu_todas:
+            continue
         if velho is None:
             achados.append(Finding(
                 title="Account created since the previous capture: %s" % nome,
@@ -147,7 +168,10 @@ def detectar(contexto):
     # [F-517] Compared by FILE, not by account: two accounts with the same home share the
     # file, and an account created over an existing home adds no key to it.
     velhas = _por_arquivo(contexto, anterior.get("chaves") or {})
+    cortados = set(_por_arquivo(contexto, {"": dict.fromkeys(anterior.get("cortados") or [], ())}))
     for arquivo, (nomes, linhas) in sorted(_por_arquivo(contexto, chaves).items()):
+        if arquivo in cortados or (not leu_todas and not any(n in antes_contas for n in nomes)):
+            continue
         novas = sorted(linhas - velhas.get(arquivo, ((), set()))[1])
         if novas:
             achados.append(Finding(

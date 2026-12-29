@@ -134,7 +134,7 @@ def test_agente_coleta_o_estado_do_host():
     import io
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     daemon = io.open(os.path.join(raiz, "src", "controllers", "daemon_controller.py"), encoding="utf-8").read()
-    assert "full_data['estado_do_host'] = coletar_estado()" in daemon
+    assert "full_data['estado_do_host'] = coletar_estado(" in daemon
 
 
 def test_programa_vazio_ou_apagado_nao_derruba_a_comparacao():

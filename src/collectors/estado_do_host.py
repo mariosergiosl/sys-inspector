@@ -21,11 +21,16 @@ import glob
 import hashlib
 import os
 
-MAX_ITENS = 2000
-MAX_ARQUIVO = 1024 * 1024
+# [F-571] Until 2026-12-29 the ceilings were 2,000 items and 1 MB per file, with nothing
+# saying when one cut: the account after them did not differ from the reference. Measured
+# that day on nine hosts: up to 36 accounts and tasks of up to 18 KB.
+MAX_ITENS = 10000
+MAX_ARQUIVO = 64 * 1024 * 1024
+MOTIVO_ITENS = "estado do host cortado em %s itens: %s"
 ARQUIVOS_DE_TAREFA = ("etc/crontab", "etc/anacrontab", "etc/cron.d/*", "etc/cron.hourly/*", "etc/cron.daily/*",
                       "etc/cron.weekly/*", "etc/cron.monthly/*", "var/spool/cron/*", "var/spool/cron/tabs/*",
-                      "var/spool/cron/crontabs/*", "var/spool/at/*")
+                      "var/spool/cron/crontabs/*", "var/spool/at/*", "var/spool/atjobs/*",
+                      "var/spool/cron/atjobs/*")
 
 
 def _caminho(raiz, rel):
@@ -56,7 +61,7 @@ def servicos_habilitados(raiz="/", nao_lidas=None):
         except OSError:
             _anota_ilegivel(raiz, "etc/systemd/system/" + os.path.basename(pasta), nao_lidas)
             continue
-    return sorted(nomes)[:MAX_ITENS]
+    return sorted(nomes)
 
 
 def contas(raiz="/"):
@@ -75,7 +80,8 @@ def contas(raiz="/"):
                 saida.append({"nome": partes[0], "uid": uid, "gid": gid, "home": partes[5], "shell": partes[6]})
     except (IOError, OSError):
         return None
-    return saida[:MAX_ITENS]
+    # The accounts with the powers of root first: a cut leaves out the others.
+    return sorted(saida, key=lambda c: c["uid"] != 0)
 
 
 def _sha256(caminho):
@@ -93,8 +99,11 @@ def _sha256(caminho):
     return h.hexdigest()
 
 
-def tarefas(raiz="/", nao_lidas=None):
-    """Cron and at files with their SHA-256 (content is not copied: it may hold secrets)."""
+def tarefas(raiz="/", nao_lidas=None, cortados=None):
+    """
+    Cron and at files with their SHA-256 (content is not copied: it may hold secrets),
+    those of root first. A file above MAX_ARQUIVO goes without the SHA-256 and in cortados.
+    """
     saida = []
     raiz_abs = os.path.abspath(raiz)
     for padrao in ARQUIVOS_DE_TAREFA:
@@ -103,24 +112,38 @@ def tarefas(raiz="/", nao_lidas=None):
         for caminho in sorted(glob.glob(_caminho(raiz, padrao))):
             if not os.path.isfile(caminho) or os.path.islink(caminho):
                 continue
-            try:
-                digest = _sha256(caminho)
-            except (IOError, OSError):
-                continue
             rel = "/" + os.path.relpath(os.path.abspath(caminho), raiz_abs).replace(os.sep, "/")
-            saida.append({"arquivo": rel, "sha256": digest})
-    return saida[:MAX_ITENS]
+            try:
+                dono, digest = os.stat(caminho).st_uid, _sha256(caminho)
+            except FileNotFoundError:
+                continue            # the task ran, or was removed, after the folder was listed
+            except (IOError, OSError):
+                dono, digest = 0, None
+            if digest is None and cortados is not None:
+                cortados.append(rel)
+            saida.append((dono != 0, {"arquivo": rel, "sha256": digest}))
+    return [t for _comum, t in sorted(saida, key=lambda x: x[0])]
 
 
-def coletar_estado(raiz="/"):
+def coletar_estado(raiz="/", limites=None, cortados=None):
     """
     Block "estado_do_host" of the capture; each part None when unreadable. "nao_lidas"
     names, per part, the folders that could not be listed: the comparison does not take
-    what was in them as removed.
+    what was in them as removed. "cortes" names the parts above MAX_ITENS, and
+    "fontes_de_tarefa" the places read, which an older reference may not have read.
+
+    PARAMETER limites, cortados: lists for the outcome (desfecho_da_leitura).
     """
     servicos, agendadas = [], []
     bloco = {"servicos_habilitados": servicos_habilitados(raiz, servicos), "contas": contas(raiz),
-             "tarefas": tarefas(raiz, agendadas)}
+             "tarefas": tarefas(raiz, agendadas, cortados), "fontes_de_tarefa": list(ARQUIVOS_DE_TAREFA)}
+    cortes = [p for p in ("servicos_habilitados", "contas", "tarefas") if len(bloco[p] or []) > MAX_ITENS]
+    for parte in cortes:
+        bloco[parte] = bloco[parte][:MAX_ITENS]
+    if cortes:
+        bloco["cortes"] = cortes
+        if limites is not None:
+            limites.append((MOTIVO_ITENS, [MAX_ITENS, ", ".join(cortes)]))
     nao_lidas = dict((k, v) for k, v in (("servicos_habilitados", servicos), ("tarefas", agendadas)) if v)
     if nao_lidas:
         bloco["nao_lidas"] = nao_lidas

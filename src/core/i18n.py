@@ -7717,6 +7717,10 @@ INGLES = {
         'The line of the finding, with its number, when it comes after the excerpt shown.',
     'Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.':
         'How many rules of the file have this effect; the list shows the first ones.',
+    'estado do host cortado em %s itens: %s':
+        'host state cut at %s items: %s',
+    'a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas':
+        'the previous capture did not read every account: those created after it were not checked',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11176,6 +11180,8 @@ PORTUGUES = {
         'A linha do achado, com o n\xfamero dela, quando ela vem depois do trecho mostrado.',
     'Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.':
         'Quantas regras do arquivo t\xeam esse efeito; a lista mostra as primeiras.',
+    'a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas':
+        'a captura anterior n\xe3o leu todas as contas: as criadas depois dela n\xe3o foram conferidas',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

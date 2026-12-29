@@ -67,6 +67,8 @@ class Contexto(object):
         self.pastas_nao_lidas = []
         # [F-570] Limits that cut its reading or its findings: [(template, parts)], also in the outcome.
         self.limites = []
+        # [F-571] Files read only up to a ceiling, or not read at all, also in the outcome.
+        self.cortados = []
 
     def tem(self, requisito):
         """True when the capture has the requirement declared by the module."""
@@ -148,12 +150,13 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
                 item.update(situacao="nao executado", motivo="falta: %s" % ", ".join(falta))
             else:
                 from src.detections._comum import NaoExecutado
-                contexto.pastas_nao_lidas, contexto.limites = [], []
+                contexto.pastas_nao_lidas, contexto.limites, contexto.cortados = [], [], []
                 try:
                     novos = do_coletor(modulo.detectar(contexto),
                                        "deteccao %s v%s" % (item["nome"], item.get("versao")))
                     achados.extend(novos)
-                    item.update(desfecho_da_leitura(contexto.pastas_nao_lidas, contexto.limites),
+                    item.update(desfecho_da_leitura(contexto.pastas_nao_lidas, contexto.limites,
+                                                    contexto.cortados),
                                 achados=len(novos))
                 except NaoExecutado as exc:
                     item.update(situacao="nao executado", motivo=str(exc)[:200])

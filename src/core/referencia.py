@@ -71,6 +71,24 @@ def _estado(payload, parte):
     return None if (bloco.get("nao_lidas") or {}).get(parte) else bloco.get(parte)
 
 
+# [F-571] Captures of older agents: 2,000 items at most, with nothing saying it was a cut,
+# and these folders of at not read.
+_TETO_ANTIGO = 2000
+_FONTES_NOVAS = ("/var/spool/atjobs/", "/var/spool/cron/atjobs/")
+
+
+def _cortada(payload, parte):
+    """True when the part of the host state has only the first items of the host."""
+    bloco = (payload or {}).get("estado_do_host") or {}
+    if "fontes_de_tarefa" in bloco:
+        return parte in (bloco.get("cortes") or [])
+    return len(bloco.get(parte) or []) >= _TETO_ANTIGO
+
+
+def _leu_as_pastas_do_at(payload):
+    return "fontes_de_tarefa" in ((payload or {}).get("estado_do_host") or {})
+
+
 def _servicos(payload):
     lista = _estado(payload, "servicos_habilitados")
     return None if lista is None else dict((n, "") for n in lista)
@@ -100,6 +118,9 @@ def comparar(referencia, atual):
     {kind: notice} for each kind of data. A notice is {"situacao": "igual" |
     "diferente" | "nao_coletado", "acrescentados", "retirados", "alterados",
     "contagem"}; nao_coletado when either capture lacks that kind of data.
+
+    [F-571] What one side did not read is not a difference: the tasks of the folders of at
+    that an older agent did not read, the items after a cut and a file with no SHA-256.
     """
     saida = {}
     for tipo in TIPOS:
@@ -108,10 +129,18 @@ def comparar(referencia, atual):
             saida[tipo] = {"situacao": "nao_coletado", "contagem": 0,
                            "falta_na": "referencia" if a is None else "captura"}
             continue
-        acrescentados = sorted(k for k in b if k not in a)
-        retirados = sorted(k for k in a if k not in b)
-        alterados = sorted(k for k in b if k in a and a[k] != b[k])
+        if tipo == "tarefas" and not (_leu_as_pastas_do_at(referencia) and _leu_as_pastas_do_at(atual)):
+            a, b = (dict((k, v) for k, v in x.items() if not k.startswith(_FONTES_NOVAS)) for x in (a, b))
+        corte_a, corte_b = _cortada(referencia, tipo), _cortada(atual, tipo)
+        acrescentados = [] if corte_a else sorted(k for k in b if k not in a)
+        retirados = [] if corte_b else sorted(k for k in a if k not in b)
+        alterados = sorted(k for k in b if k in a and a[k] != b[k]
+                           and not (tipo == "tarefas" and "" in (a[k], b[k])))
         contagem = len(acrescentados) + len(retirados) + len(alterados)
+        if not contagem and (corte_a or corte_b):
+            saida[tipo] = {"situacao": "nao_coletado", "contagem": 0,
+                           "falta_na": "referencia" if corte_a else "captura"}
+            continue
         saida[tipo] = {"situacao": "diferente" if contagem else "igual", "contagem": contagem,
                        "acrescentados": acrescentados[:MAX_LISTADOS], "retirados": retirados[:MAX_LISTADOS],
                        "alterados": [{"item": k, "referencia": a[k], "captura": b[k]}
