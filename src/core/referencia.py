@@ -24,18 +24,25 @@ TIPOS = ("pacotes", "portas", "servicos_habilitados", "contas", "tarefas")
 ENDERECOS_GERAIS = ("0.0.0.0", "::", "[::]", "127.0.0.1", "::1", "[::1]", "*")
 
 
+def _bloco(payload, nome):
+    """[F-577] A block of the capture, or {} when it is missing or is not a dictionary."""
+    bloco = payload.get(nome) if isinstance(payload, dict) else None
+    return bloco if isinstance(bloco, dict) else {}
+
+
 def _pacotes(payload):
-    bloco = (payload or {}).get("packages") or {}
+    bloco = _bloco(payload, "packages")
     itens = bloco.get("items")
     if not bloco.get("enabled", True) or not isinstance(itens, list) or not itens:
         return None
     saida = {}
     for item in itens:
-        if isinstance(item, (list, tuple)) and len(item) >= 5:
-            versao = "%s-%s" % (item[2] or "", item[3] or "")
-            if item[1] not in (None, "", "0", 0):
-                versao = "%s:%s" % (item[1], versao)
-            saida["%s.%s" % (item[0], item[4] or "")] = versao.strip("-")
+        if not isinstance(item, (list, tuple)) or len(item) < 5:
+            return None
+        versao = "%s-%s" % (item[2] or "", item[3] or "")
+        if item[1] not in (None, "", "0", 0):
+            versao = "%s:%s" % (item[1], versao)
+        saida["%s.%s" % (item[0], item[4] or "")] = versao.strip("-")
     return saida
 
 
@@ -54,33 +61,45 @@ def _programa(proc):
     return (partes[0].rsplit("/", 1)[-1] if partes else "") or "?"
 
 
+def _escuta(payload):
+    """{PID: ports} of the capture, or None without it or when it is malformed."""
+    escuta = _bloco(payload, "packages").get("listening")
+    if not isinstance(escuta, dict) or not escuta or not all(isinstance(x or [], list) for x in escuta.values()):
+        return None
+    return escuta
+
+
+def _programa_do_pid(payload, pid):
+    proc = _bloco(payload, "processes").get(str(pid))
+    return _programa(proc if isinstance(proc, dict) else {})
+
+
 def _programas_cortados(payload):
     """[F-571] Programs whose list of ports was cut: 10 per process on the older agents."""
-    bloco = (payload or {}).get("packages") or {}
-    teto = bloco.get("listening_max") if isinstance(bloco.get("listening_max"), int) else 10
-    processos = (payload or {}).get("processes") or {}
-    return set(_programa(processos.get(str(pid)) or {}) for pid, lista in (bloco.get("listening") or {}).items()
+    teto = _bloco(payload, "packages").get("listening_max")
+    teto = teto if isinstance(teto, int) else 10
+    return set(_programa_do_pid(payload, pid) for pid, lista in (_escuta(payload) or {}).items()
                if len(lista or []) >= teto)
 
 
 def _portas(payload):
-    bloco = (payload or {}).get("packages") or {}
-    escuta = bloco.get("listening")
-    if not isinstance(escuta, dict) or not escuta:
+    escuta = _escuta(payload)
+    if escuta is None:
         return None
-    processos = (payload or {}).get("processes") or {}
-    saida = {}
-    for pid, lista in escuta.items():
-        programa = _programa(processos.get(str(pid)) or {})
-        for item in lista or []:
-            saida["%s %s" % (programa, _endereco(item))] = ""
-    return saida
+    return dict(("%s %s" % (_programa_do_pid(payload, pid), _endereco(item)), "")
+                for pid, lista in escuta.items() for item in lista or [])
 
 
-def _estado(payload, parte):
-    """The part of the host state, or None when it was not read or was read only in part (F-565)."""
-    bloco = (payload or {}).get("estado_do_host") or {}
-    return None if (bloco.get("nao_lidas") or {}).get(parte) else bloco.get(parte)
+def _estado(payload, parte, valido):
+    """
+    The part of the host state, or None when it was not read, was read only in part (F-565) or
+    is malformed (F-577): not a list, or with an item that valido refuses.
+    """
+    bloco = _bloco(payload, "estado_do_host")
+    nao_lidas, cortes, lista = bloco.get("nao_lidas") or {}, bloco.get("cortes") or [], bloco.get(parte)
+    if not isinstance(nao_lidas, dict) or nao_lidas.get(parte) or not isinstance(cortes, list):
+        return None
+    return lista if isinstance(lista, list) and all(valido(i) for i in lista) else None
 
 
 # [F-571] Captures of older agents: 2,000 items at most, with nothing saying it was a cut,
@@ -91,34 +110,32 @@ _FONTES_NOVAS = ("/var/spool/atjobs/", "/var/spool/cron/atjobs/")
 
 def _cortada(payload, parte):
     """True when the part of the host state has only the first items of the host."""
-    bloco = (payload or {}).get("estado_do_host") or {}
+    bloco = _bloco(payload, "estado_do_host")
     if "fontes_de_tarefa" in bloco:
-        return parte in (bloco.get("cortes") or [])
+        return isinstance(bloco.get("cortes"), list) and parte in bloco["cortes"]
     return len(bloco.get(parte) or []) >= _TETO_ANTIGO
 
 
 def _leu_as_pastas_do_at(payload):
-    return "fontes_de_tarefa" in ((payload or {}).get("estado_do_host") or {})
+    return "fontes_de_tarefa" in _bloco(payload, "estado_do_host")
 
 
 def _servicos(payload):
-    lista = _estado(payload, "servicos_habilitados")
+    lista = _estado(payload, "servicos_habilitados", lambda n: isinstance(n, str))
     return None if lista is None else dict((n, "") for n in lista)
 
 
 def _contas(payload):
-    lista = _estado(payload, "contas")
+    lista = _estado(payload, "contas", lambda c: isinstance(c, dict) and isinstance(c.get("nome") or "", str))
     if lista is None:
         return None
-    return dict((c.get("nome"), "uid %s, shell %s" % (c.get("uid"), c.get("shell"))) for c in lista
-                if isinstance(c, dict) and c.get("nome"))
+    return dict((c["nome"], "uid %s, shell %s" % (c.get("uid"), c.get("shell"))) for c in lista if c.get("nome"))
 
 
 def _tarefas(payload):
-    lista = _estado(payload, "tarefas")
-    if lista is None:
-        return None
-    return dict((t.get("arquivo"), t.get("sha256") or "") for t in lista if isinstance(t, dict) and t.get("arquivo"))
+    lista = _estado(payload, "tarefas", lambda t: isinstance(t, dict) and isinstance(t.get("arquivo") or "", str)
+                    and isinstance(t.get("sha256") or "", str))
+    return None if lista is None else dict((t["arquivo"], t.get("sha256") or "") for t in lista if t.get("arquivo"))
 
 
 LEITORES = {"pacotes": _pacotes, "portas": _portas, "servicos_habilitados": _servicos, "contas": _contas,

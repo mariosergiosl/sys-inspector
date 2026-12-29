@@ -12,6 +12,8 @@
 import os
 import urllib.parse
 
+import pytest
+
 from src.core import autenticacao
 from src.core.database import DatabaseManager
 from src.core.referencia import comparar
@@ -143,3 +145,41 @@ def test_programa_vazio_ou_apagado_nao_derruba_a_comparacao():
     for exe in (" (deleted)", "   "):
         assert list(_portas({"packages": {"listening": {"5": ["tcp 0.0.0.0:22"]}},
                              "processes": {"5": {"exe_path": exe}}}))[0].startswith("? ")
+
+
+def _completa():
+    cap = _cap([("bash", "5.2")], escuta={"10": ["tcp 0.0.0.0:22"]}, servicos=["sshd.service"],
+               contas=[{"nome": "ana", "uid": 1000, "shell": "/bin/bash"}],
+               tarefas=[{"arquivo": "/etc/crontab", "sha256": "ab"}], procs={"10": {"exe_path": "/usr/sbin/sshd"}})
+    cap["estado_do_host"]["cortes"] = []
+    cap["estado_do_host"]["fontes_de_tarefa"] = ["/etc/crontab"]
+    return cap
+
+
+@pytest.mark.parametrize("bloco,parte,valor,tipo", [
+    ("estado_do_host", "cortes", 7, "contas"), ("estado_do_host", "contas", 7, "contas"),
+    ("estado_do_host", "contas", "texto", "contas"), ("estado_do_host", "contas", [{"nome": ["x"]}], "contas"),
+    ("estado_do_host", "servicos_habilitados", [["x"], 3], "servicos_habilitados"),
+    ("estado_do_host", "tarefas", [{"arquivo": 9}], "tarefas"), ("estado_do_host", "nao_lidas", 3, "tarefas"),
+    ("packages", "listening", {"10": 22}, "portas"), ("packages", "listening", {"10": "tcp 0.0.0.0:22"}, "portas"),
+    ("packages", "items", [4], "pacotes")])
+def test_parte_malformada_e_nao_coletada(bloco, parte, valor, tipo):
+    """[F-577] Never an exception, and never a difference that nobody read."""
+    ruim = _completa()
+    ruim[bloco][parte] = valor
+    for referencia, atual, lado in ((_completa(), ruim, "captura"), (ruim, _completa(), "referencia")):
+        aviso = comparar(referencia, atual)[tipo]
+        assert (aviso["situacao"], aviso["falta_na"]) == ("nao_coletado", lado)
+
+
+@pytest.mark.parametrize("valor", [7, 0, "texto", ["x"], [1], {"x": 1}, {"10": 3}, True, None, 1.5, [None], [{}]])
+def test_nenhum_formato_derruba_a_comparacao(valor):
+    casos = [valor]
+    for bloco in ("packages", "estado_do_host", "processes"):
+        casos.append(dict(_completa(), **{bloco: valor}))
+        for parte in _completa()[bloco]:
+            casos.append(dict(_completa(), **{bloco: dict(_completa()[bloco], **{parte: valor})}))
+    casos.append(dict(_completa(), packages=dict(_completa()["packages"], listening_max=valor)))
+    for ruim in casos:
+        for par in ((_completa(), ruim), (ruim, _completa()), (ruim, ruim)):
+            assert set(comparar(*par)) == {"pacotes", "portas", "servicos_habilitados", "contas", "tarefas"}
