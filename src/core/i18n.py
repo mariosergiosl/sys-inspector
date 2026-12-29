@@ -7680,6 +7680,20 @@ INGLES = {
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
         '%s: incomplete (folder(s) not read: %s)',
+    'achado nao conferido':
+        'finding not checked',
+    'achados nao conferidos':
+        'findings not checked',
+    'Achados que nao puderam ser conferidos':
+        'Findings that could not be checked',
+    'O coletor nao terminou a leitura: %s':
+        'The collector did not finish the reading: %s',
+    'Nao conferido na captura #%s: %s':
+        'Not checked in capture #%s: %s',
+    'O coletor destes achados nao terminou a leitura em uma das duas capturas: nao da para dizer se '
+    'deixaram de aparecer nem se sao novos.':
+        'The collector of these findings did not finish the reading in one of the two captures: it is not '
+        'possible to say whether they are no longer shown or whether they are new.',
     'coletor(es) sem conclusao: %s':
         'collector(s) that did not finish: %s',
     'Leva aos processos (PID %s) apontados pelos achados desta tecnica':
@@ -11101,6 +11115,20 @@ PORTUGUES = {
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
         '%s: incompleto (pasta(s) n\xe3o lida(s): %s)',
+    'achado nao conferido':
+        'achado n\xe3o conferido',
+    'achados nao conferidos':
+        'achados n\xe3o conferidos',
+    'Achados que nao puderam ser conferidos':
+        'Achados que n\xe3o puderam ser conferidos',
+    'O coletor nao terminou a leitura: %s':
+        'O coletor n\xe3o terminou a leitura: %s',
+    'Nao conferido na captura #%s: %s':
+        'N\xe3o conferido na captura #%s: %s',
+    'O coletor destes achados nao terminou a leitura em uma das duas capturas: nao da para dizer se '
+    'deixaram de aparecer nem se sao novos.':
+        'O coletor destes achados n\xe3o terminou a leitura em uma das duas capturas: n\xe3o d\xe1 para dizer se '
+        'deixaram de aparecer nem se s\xe3o novos.',
     'coletor(es) sem conclusao: %s':
         'coletor(es) sem conclus\xe3o: %s',
     'Leva aos processos (PID %s) apontados pelos achados desta tecnica':

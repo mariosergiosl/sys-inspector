@@ -168,7 +168,7 @@ from src.core.provisionamento import PATH_PUBKEY, PATH_AGENT_KEY
 from src.core.snapshot_diff import diff_snapshots, build_timeline
 from src.exporters.html_report import _esc
 # [F-062] Interface language per request (see src/core/i18n.py).
-from src.core.textos_do_agente import assunto_do_evento
+from src.core.textos_do_agente import assunto_do_evento, motivo_do_coletor
 from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
                            seletor_de_idioma, traduzir_html,
                            traduzir_texto, traduzir_frase, lang_html)
@@ -292,6 +292,8 @@ def _linha_de_inferencia(detalhe):
         _so_texto(antes), _so_texto(depois)))
     if detalhe.get("mudancas"):
         texto += " (%s)" % ", ".join(_esc(m) for m in detalhe["mudancas"])
+    if isinstance(detalhe.get("nao_conferido"), dict):
+        texto += ". " + t("O coletor nao terminou a leitura: %s") % motivo_do_coletor(detalhe["nao_conferido"])
     return ("<div style='color:#ce9178;font-size:10px'>&#8644; %s. %s</div>"
             % (_esc(texto), _esc(t("Inferido pela comparacao das duas capturas, nao medido."))))
 

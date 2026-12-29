@@ -30,7 +30,7 @@ from src.collectors import conexoes_abertas
 from src.collectors.medidas_da_janela import MedidasDaJanela
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
-from src.core.findings import summarize_by_severity, desfecho_da_leitura
+from src.core.findings import summarize_by_severity, desfecho_da_leitura, do_coletor
 from src.core.database import CAPTURE_FULL, CAPTURE_CHAOS, CAPTURE_ESCALATION
 from src.version import __version__
 from src.core.crypto import load_public_key, encrypt_data
@@ -1541,7 +1541,7 @@ class DaemonController:
             bloco_scap["cruzamentos"] = scap.cruzar_com_execucao(
                 bloco_scap, full_data['processes'])
             full_data['scap'] = bloco_scap
-            findings.extend(scap.achados(bloco_scap))
+            findings.extend(do_coletor(scap.achados(bloco_scap), "OpenSCAP"))
             desfecho.append({"coletor": "OpenSCAP",
                              "situacao": ("concluido" if bloco_scap.get("situacao") ==
                                           "concluido" else "falhou"),
@@ -1563,7 +1563,7 @@ class DaemonController:
         try:
             from src.core.reconciliacao import reconciliar
             full_data['reconciliacao'], achados_rec = reconciliar(full_data)
-            findings.extend(achados_rec)
+            findings.extend(do_coletor(achados_rec, "eBPF probes"))
         except Exception as exc:
             full_data['reconciliacao'] = {"situacao": "falhou", "motivo": str(exc)[:200]}
         serialized = [f.to_dict() for f in findings]

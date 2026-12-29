@@ -23,7 +23,7 @@ import urllib.parse as urlparse
 
 from src.core import risk
 from src.core.i18n import t, traduzir_frase
-from src.core.textos_do_agente import no_idioma
+from src.core.textos_do_agente import motivo_do_coletor, no_idioma
 from src.core.snapshot_diff import (ROTULO_CAMINHO, ROTULO_CRITICO, ROTULO_ORFAO, ROTULO_REDE, ROTULO_ROOT, thread_do_kernel,
                                     classify, summarize_risk)
 
@@ -161,16 +161,21 @@ def _linha_de_processo(proc, agent_uuid, captura, pais, selo, outra=None):
                _sinais(proc), selo(proc.get("alert_score"))))
 
 
-def _linha_de_achado(achado, agent_uuid, captura):
+def _linha_de_achado(achado, agent_uuid, captura, nao_lida=None):
+    """PARAMETER nao_lida: capture in which the collector of the finding did not finish (F-569)."""
     destino = _esc(link_do_achado(agent_uuid, captura, achado))
     severidade = achado.get("severity") or ""
+    detalhe = ""
+    if nao_lida is not None:
+        detalhe = "<div class='cmp-det'>%s</div>" % _esc(t("Nao conferido na captura #%s: %s") % (
+            nao_lida, motivo_do_coletor(achado["nao_conferido"])))
     return ("<tr class='item' data-href='%s' data-kernel='0' data-risco='1'>"
             "<td style='width:90px'><span style='background:%s;color:#000;border-radius:3px;padding:1px 7px;"
             "font-size:10px;font-weight:bold'>%s</span></td>"
-            "<td><a class='cmp-cmd' href='%s' title='%s'><code>%s</code></a></td><td style='width:110px'>%s</td></tr>"
+            "<td><a class='cmp-cmd' href='%s' title='%s'><code>%s</code></a>%s</td><td style='width:110px'>%s</td></tr>"
             % (destino, _COR_SEVERIDADE.get(severidade, "#a0a0a0"), _esc(severidade), destino,
                _esc(t("Abrir este achado na captura #%s") % captura),
-               _esc(no_idioma(achado, "title") or no_idioma(achado, "description")), _esc(achado.get("source"))))
+               _esc(no_idioma(achado, "title") or no_idioma(achado, "description")), detalhe, _esc(achado.get("source"))))
 
 
 def _secao(ancora, titulo, explicacao, itens, cor, linha, de_processo):
@@ -258,6 +263,14 @@ def renderizar(agent_uuid, antes, depois, resultado, seletor, fmt, selo):
          "Sumir nao significa resolvido: o artefato pode ter sido removido para encobrir rastro. O fato e relatado; a "
          "conclusao cabe ao analista.",
          achados["gone"], "#c0c0c0", _achado(antes), False))
+    if achados["unchecked"]:
+        # Shown only when there is one: with every collector complete there is nothing to say.
+        def _nao_conferido(f):
+            tem, falta = (a, b) if f["nao_conferido"]["em"] == "depois" else (b, a)
+            return _linha_de_achado(f, agent_uuid, tem, falta)
+        secoes += (("achados-nao-conferidos", "achados nao conferidos", "Achados que nao puderam ser conferidos",
+                    "O coletor destes achados nao terminou a leitura em uma das duas capturas: nao da para dizer se "
+                    "deixaram de aparecer nem se sao novos.", achados["unchecked"], "#ffd166", _nao_conferido, False),)
     cartoes = "".join(
         "<a class='cmp-cartao' href='#%s' style='border-left-color:%s'><b style='color:%s'>%d</b><span>%s</span></a>"
         % (ancora, cor if itens else "#555", cor if itens else _CINZA, len(itens), _esc(t(rotulo)))

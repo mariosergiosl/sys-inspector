@@ -61,6 +61,13 @@ def no_idioma(origem, campo, idioma=None):
     return traduzir_frase(str(origem.get(campo) or ""), idioma)
 
 
+def motivo_do_coletor(desfecho, idioma=None):
+    """Outcome of a collector in one line, in the language of the request: name, state and reason."""
+    linha = "%s: %s" % (traduzir_frase(str(desfecho.get("coletor") or "?"), idioma),
+                        traduzir_frase(str(desfecho.get("situacao") or "?"), idioma))
+    return linha + (" (%s)" % no_idioma(desfecho, "motivo", idioma) if desfecho.get("motivo") else "")
+
+
 def _partes_pelo_ingles(molde, texto):
     """
     Parts of the text stored in English by the template, or None. [F-564] Piece by piece

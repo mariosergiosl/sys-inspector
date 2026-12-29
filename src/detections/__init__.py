@@ -37,7 +37,7 @@ import logging
 import os
 import re
 
-from src.core.findings import desfecho_da_leitura
+from src.core.findings import desfecho_da_leitura, do_coletor
 
 # Version of the mechanism SET, next to the engine version in the report.
 VERSAO_DOS_MECANISMOS = "2026.12.8"
@@ -148,7 +148,8 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
                 from src.detections._comum import NaoExecutado
                 contexto.pastas_nao_lidas = []
                 try:
-                    novos = list(modulo.detectar(contexto) or [])
+                    novos = do_coletor(modulo.detectar(contexto),
+                                       "deteccao %s v%s" % (item["nome"], item.get("versao")))
                     achados.extend(novos)
                     item.update(desfecho_da_leitura(contexto.pastas_nao_lidas), achados=len(novos))
                 except NaoExecutado as exc:

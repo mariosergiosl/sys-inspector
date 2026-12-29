@@ -26,7 +26,9 @@
 # ==============================================================================
 
 import logging
+import re
 
+from src.core.findings import INCOMPLETO
 from src.core.risk import needs_attention, rank as risk_rank
 
 LOG = logging.getLogger("Diff")
@@ -114,6 +116,73 @@ def _mapear_findings(payload):
     return mapa
 
 
+# Collector of a persistence finding in a capture whose findings do not name theirs (an
+# agent before 2.1.0): each one of these collectors has a technique of its own.
+_COLETOR_DA_TECNICA = {
+    "T1574.006": "ld.so.preload", "T1222.002": "immutable files", "T1543.002": "systemd", "T1053.003": "cron",
+    "T1037": "startup scripts", "T1547.006": "kernel modules", "T1547": "udev", "T1556.003": "pam",
+    "T1098.004": "authorized_keys", "T1548.003": "sudoers", "T1546.004": "user shell init"}
+_SONDAS = "eBPF probes"
+# These say nothing about a finding that does not name its collector.
+_SEM_ACHADO_PROPRIO = ("host state", "OpenSCAP", _SONDAS)
+
+
+def _sem_versao(coletor):
+    """Name of the collector without the version of the detection module, which changes."""
+    return re.sub(r" v[0-9.]+\Z", "", str(coletor or ""))
+
+
+def nao_conferido(achado, payload):
+    """
+    [F-569] Why a capture without this finding does not say that it is gone, or None.
+
+    A finding can be missing because its collector did not finish: it failed, a folder
+    could not be listed, or it did not run. The answer is the outcome of that collector,
+    {"coletor", "situacao", "motivo"}. A capture without outcomes says nothing about it.
+    """
+    desfecho = [d for d in (payload or {}).get("collector_outcome") or [] if isinstance(d, dict)]
+    if not desfecho:
+        return None
+
+    def _resposta(item):
+        return dict((c, item[c]) for c in ("coletor", "situacao", "motivo", "motivo_molde", "motivo_partes")
+                    if item.get(c))
+
+    por_nome = dict((_sem_versao(d.get("coletor")), d) for d in desfecho)
+    abertos = dict((n, d) for n, d in por_nome.items() if d.get("situacao") != "concluido")
+    if achado.get("source") == "ebpf" and _SONDAS in abertos:
+        return _resposta(abertos[_SONDAS])
+    persistencia = achado.get("source") == "persistence"
+    declarado = achado.get("coletor")
+    nome = _sem_versao(declarado)
+    if not nome and persistencia and achado.get("technique") in _COLETOR_DA_TECNICA:
+        nome = "persistence: %s" % _COLETOR_DA_TECNICA[achado["technique"]]
+    if nome:
+        if nome in por_nome:
+            return _resposta(abertos[nome]) if nome in abertos else None
+        # The whole group failed before the outcome of each one.
+        grupo = "persistence" if persistencia else "detection modules" if nome.startswith("deteccao ") else None
+        if grupo in abertos:
+            return _resposta(abertos[grupo])
+        return {"coletor": declarado, "situacao": "nao executado"} if declarado else None
+    for n in sorted(abertos):
+        if (abertos[n].get("situacao") in ("falhou", INCOMPLETO) and n not in _SEM_ACHADO_PROPRIO
+                and n.startswith("persistence") == persistencia):
+            return _resposta(abertos[n])
+    return None
+
+
+def achados_pendentes(anterior, atual):
+    """
+    Findings already seen that the newer capture could not check, to go on with the
+    series: the next complete capture says whether they are still there or gone.
+    """
+    vistos = dict(_mapear_findings({"findings": (anterior or {}).get("achados_pendentes")}))
+    vistos.update(_mapear_findings(anterior))
+    agora = _mapear_findings(atual)
+    return [vistos[k] for k in vistos if k not in agora and nao_conferido(vistos[k], atual)]
+
+
 def diff_snapshots(anterior, atual):
     """
     Compares two already decrypted captures and returns what changed.
@@ -122,7 +191,9 @@ def diff_snapshots(anterior, atual):
     PARAMETER atual: payload of the more recent capture.
 
     Returns a dictionary with processes that appeared, vanished or were
-    changed, new and resolved findings, and a countable summary.
+    changed, new and resolved findings, and a countable summary. A finding whose
+    collector did not finish in the capture that lacks it is neither new nor gone: it
+    goes in findings["unchecked"], with "nao_conferido" (why, and in which capture).
     """
     antes = _mapear_processos(anterior)
     depois = _mapear_processos(atual)
@@ -153,11 +224,29 @@ def diff_snapshots(anterior, atual):
     f_antes = _mapear_findings(anterior)
     f_depois = _mapear_findings(atual)
 
-    novos = [f_depois[k] for k in f_depois if k not in f_antes]
+    # [F-569] In the series, a finding the older capture could not check but an earlier
+    # one had is not new; it is gone only when the newer capture did check.
+    pendentes = _mapear_findings({"findings": (anterior or {}).get("achados_pendentes")})
+    novos, sumidos, sem_conferir = [], [], []
+    for k in f_depois:
+        if k not in f_antes and k not in pendentes:
+            falta = nao_conferido(f_depois[k], anterior)
+            if falta:
+                sem_conferir.append(dict(f_depois[k], nao_conferido=dict(falta, em="antes")))
+            else:
+                novos.append(f_depois[k])
     # A finding that stopped showing is not necessarily a resolved
     # problem: it may have been deleted to cover tracks. That is why it is
     # reported as "vanished", not as "fixed".
-    sumidos = [f_antes[k] for k in f_antes if k not in f_depois]
+    for k in list(f_antes) + [p for p in pendentes if p not in f_antes]:
+        if k in f_depois:
+            continue
+        achado = f_antes.get(k) or pendentes[k]
+        falta = nao_conferido(achado, atual)
+        if not falta:
+            sumidos.append(achado)
+        elif k in f_antes:
+            sem_conferir.append(dict(achado, nao_conferido=dict(falta, em="depois")))
 
     # Sorted by risk LEVEL, not by score value: sorting by the integer
     # put a defunct process above a deleted binary.
@@ -171,12 +260,13 @@ def diff_snapshots(anterior, atual):
         "processes": {"appeared": surgiram,
                       "disappeared": sumiram,
                       "changed": alterados},
-        "findings": {"new": novos, "gone": sumidos},
+        "findings": {"new": novos, "gone": sumidos, "unchecked": sem_conferir},
         "summary": {"appeared": len(surgiram),
                     "disappeared": len(sumiram),
                     "changed": len(alterados),
                     "findings_new": len(novos),
                     "findings_gone": len(sumidos),
+                    "findings_unchecked": len(sem_conferir),
                     "total_before": len(antes),
                     "total_after": len(depois)},
     }
@@ -292,4 +382,4 @@ def has_changes(resultado):
     """Says whether there was any difference, so the panel does not open an empty screen."""
     resumo = (resultado or {}).get("summary") or {}
     return any(resumo.get(k) for k in ("appeared", "disappeared", "changed",
-                                       "findings_new", "findings_gone"))
+                                       "findings_new", "findings_gone", "findings_unchecked"))

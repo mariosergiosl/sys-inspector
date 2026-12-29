@@ -35,7 +35,7 @@ import logging
 from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
                                SEV_HIGH, SEV_CRITICAL, SRC_PERSISTENCE,
                                CONF_CONFIRMED, CONF_PROBABLE, CONF_HEURISTIC,
-                               CUSTODY_NONE, CUSTODY_METADATA, make_referral, desfecho_da_leitura)
+                               CUSTODY_NONE, CUSTODY_METADATA, make_referral, desfecho_da_leitura, do_coletor)
 from src.collectors.integrity import describe_provenance, clear_cache
 
 LOG = logging.getLogger("Persistence")
@@ -1173,7 +1173,7 @@ def collect_persistence(desfecho=None):
     for name, func in collectors:
         del _PASTAS_NAO_LIDAS[:]
         try:
-            findings.extend(func())
+            findings.extend(do_coletor(func(), "persistence: %s" % name))
             if desfecho is not None:
                 desfecho.append(dict({"coletor": "persistence: %s" % name},
                                      **desfecho_da_leitura(_PASTAS_NAO_LIDAS)))

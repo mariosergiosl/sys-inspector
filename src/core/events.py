@@ -717,6 +717,8 @@ _CAMPOS_DA_SERIE = ("pid", "ppid", "cmd", "start_time", "exe_path", "uid", "user
                     "detection_reasons", "start_ts_abs", "duration_str")
 # Ceiling of each kind per capture: a reboot ends every process at once.
 MAX_INFERIDOS = 200
+# Findings waiting for a capture in which their collector finishes, per agent, in memory.
+MAX_PENDENTES = 1000
 
 
 def compactar_para_serie(payload):
@@ -727,9 +729,11 @@ def compactar_para_serie(payload):
     for chave, proc in (payload.get("processes") or {}).items():
         if isinstance(proc, dict):
             processos[chave] = dict((c, proc.get(c)) for c in _CAMPOS_DA_SERIE if proc.get(c) is not None)
-    achados = [dict((c, f.get(c)) for c in ("fingerprint", "source", "title", "severity", "target", "technique"))
-               for f in (payload.get("findings") or []) if isinstance(f, dict)]
-    return {"timestamp": payload.get("timestamp"), "processes": processos, "findings": achados}
+    campos = ("fingerprint", "source", "title", "severity", "target", "technique", "coletor")
+    achados = [dict((c, f.get(c)) for c in campos) for f in (payload.get("findings") or []) if isinstance(f, dict)]
+    desfecho = [d for d in (payload.get("collector_outcome") or []) if isinstance(d, dict)]
+    return {"timestamp": payload.get("timestamp"), "processes": processos, "findings": achados,
+            "collector_outcome": desfecho}
 
 
 def events_inferred_from_series(anterior, atual, agent_uuid, capture_id=None, clock_offset=0.0,
@@ -781,6 +785,11 @@ def events_inferred_from_series(anterior, atual, agent_uuid, capture_id=None, cl
         _ev("achado deixou de aparecer", (f.get("title") or "")[:300],
             {"source": f.get("source"), "target": f.get("target"), "technique": f.get("technique"),
              "severidade_anterior": f.get("severity")})
+    # [F-569] Only what the older capture had: what it could not check was already said.
+    for f in [f for f in diff["findings"]["unchecked"] if f["nao_conferido"]["em"] == "depois"][:MAX_INFERIDOS]:
+        _ev("achado nao conferido", (f.get("title") or "")[:300],
+            {"source": f.get("source"), "target": f.get("target"), "technique": f.get("technique"),
+             "severidade_anterior": f.get("severity"), "nao_conferido": f["nao_conferido"]})
     return eventos
 
 
@@ -815,6 +824,9 @@ class SerieDeCapturas(object):
                     lida = None
                 if lida and lida[1]:
                     guardada = (lida[0], compactar_para_serie(lida[1]))
+        if guardada:
+            from src.core.snapshot_diff import achados_pendentes
+            atual["achados_pendentes"] = achados_pendentes(guardada[1], atual)[:MAX_PENDENTES]
         with self._trava:
             if len(self._ultima) >= self._max and agent_uuid not in self._ultima:
                 self._ultima.pop(next(iter(self._ultima)))

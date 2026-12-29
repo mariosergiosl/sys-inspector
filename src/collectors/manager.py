@@ -25,7 +25,7 @@ import os
 import re
 import logging
 from src.collectors.persistence import collect_persistence
-from src.core.findings import sort_findings, dedupe_findings
+from src.core.findings import do_coletor, sort_findings, dedupe_findings
 
 
 def summarize_metrics(processes):
@@ -234,7 +234,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
         _registra(desfecho, "persistence", "falhou", exc)
     try:
         from src.collectors.hidden import collect_hidden
-        findings.extend(collect_hidden())
+        findings.extend(do_coletor(collect_hidden(), "hidden processes"))
         _registra(desfecho, "hidden processes", "concluido")
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Hidden scan failed: {exc}")
@@ -245,7 +245,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
     # collectors and not one.
     try:
         from src.collectors.rootkit import collect_rootkit
-        findings.extend(collect_rootkit(acquirer=acquirer))
+        findings.extend(do_coletor(collect_rootkit(acquirer=acquirer), "rootkit"))
         _registra(desfecho, "rootkit", "concluido")
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Rootkit scan failed: {exc}")
@@ -255,7 +255,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
     if processos:
         try:
             from src.collectors.memory_forensics import collect_memory_forensics
-            findings.extend(collect_memory_forensics(processos, acquirer))
+            findings.extend(do_coletor(collect_memory_forensics(processos, acquirer), "memory forensics"))
             _registra(desfecho, "memory forensics", "concluido")
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
@@ -270,7 +270,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
                              ("kernel posture",
                               host_posture.collect_kernel_posture)):
         try:
-            findings.extend(carregar())
+            findings.extend(do_coletor(carregar(), rotulo))
             _registra(desfecho, rotulo, "concluido")
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
@@ -279,7 +279,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
     if processos:
         try:
             from src.collectors.process_security import collect_process_security
-            findings.extend(collect_process_security(processos))
+            findings.extend(do_coletor(collect_process_security(processos), "process privileges"))
             _registra(desfecho, "process privileges", "concluido")
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(

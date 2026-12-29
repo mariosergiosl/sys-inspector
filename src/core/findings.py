@@ -54,6 +54,17 @@ INCOMPLETO = "incompleto"      # finished, but some folder could not be listed
 MOTIVO_NAO_LIDAS = "pasta(s) nao lida(s): %s"
 
 
+def do_coletor(achados, coletor):
+    """
+    [F-569] The findings, each one with the name its collector has in the outcome of the
+    capture: the comparison of two captures asks whether that collector finished.
+    """
+    achados = list(achados or [])
+    for achado in achados:
+        achado.coletor = coletor
+    return achados
+
+
 def desfecho_da_leitura(nao_lidas):
     """[F-565] Outcome of a collector that finished: complete, or naming the folders it could not list."""
     if not nao_lidas:
@@ -267,6 +278,8 @@ class Finding(object):
             # [F-480] Template and parts of title and description, when the collector
             # stores them: the screen builds the text in the request language.
             **({"textos": self.textos} if getattr(self, "textos", None) else {}),
+            # [F-569] Name of the collector in the outcome of the capture.
+            **({"coletor": self.coletor} if getattr(self, "coletor", None) else {}),
         }
 
     def __repr__(self):
