@@ -223,6 +223,29 @@ def test_modulo_fora_de_pacote_nao_some_no_grupo(qual):
     assert _achados(dict(_de(qual, 57), de_tmp=outro, vboxsf="fora"))[1] == ["de_tmp", "vboxsf"]
 
 
+@pytest.mark.parametrize("qual,quantos,chave", [("sem_arquivo", 90, "without_file"), ("difere", 90, "differ_from_file"),
+                                                ("fora", 41, "outside_packages")])
+def test_evidencia_do_grupo_traz_todos_os_nomes(qual, quantos, chave):
+    """FAILS on b781e62: the list stopped at 40 names, and "zmau" was in no finding."""
+    nomes = dict(_de(qual, quantos), zmau=qual)
+    grupo, proprios = _achados(nomes)
+    assert grupo.evidence[chave].split(", ") == sorted(nomes) and proprios == []
+    from src.exporters.html_report import _texto_evidencia
+    assert _texto_evidencia(grupo.evidence[chave]).endswith(", zmau")
+
+
+def test_muitas_cargas_no_intervalo_ficam_todas_na_evidencia():
+    """FAILS on b781e62: 40 candidates and 5 programs were kept, without saying so."""
+    base, _p = K.cargas_tardias({}, ["xfs"], 1000, "b", True)
+    base, _p = K.cargas_tardias(base, ["xfs"], 2000, "b", True)
+    novos = ["m%02d" % i for i in range(60)] + ["zmau"]
+    eventos = [{"ts": 2500, "pid": 100 + i, "comm": "modprobe"} for i in range(61)]
+    _e, provas = K.cargas_tardias(base, ["xfs"] + novos, 3000, "b", True, eventos)
+    achado = K.achado_de_carga("zmau", provas["zmau"])
+    assert len(provas) == 61 and achado.evidence["new_modules_in_interval"] == sorted(novos)
+    assert len(achado.evidence["module_loads_seen"]) == 61 and achado.description.count("(+21)") == 2
+
+
 def test_teto_de_achados_proprios():
     todos = dict(_de("fora", 18, "f"), **dict(_de("sem_arquivo", 4, "s"), **_de("pacote", 9, "p")))
     grupo, proprios = _achados(todos)

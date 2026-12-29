@@ -32,16 +32,18 @@ ESTADO = "modulos"
 MAX_ACHADOS_FORA = 20
 # More than this without a file, or different from it, is a package removed or updated after the boot.
 MAX_DO_MESMO_CASO = 5
-MAX_NOMES = 40
+# Names written in a sentence; the evidence always has them all.
+MAX_NO_TEXTO = 40
 
 
 def _data(instante):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(instante))
 
 
-def _lista(nomes, maximo=MAX_NOMES):
-    nomes = sorted(nomes)
-    return ", ".join(nomes[:maximo]) + (", ..." if len(nomes) > maximo else "")
+def _no_texto(nomes):
+    """Names of a sentence: the first ones and how many are missing, "(+N)"."""
+    return ", ".join(nomes[:MAX_NO_TEXTO]) + (" (+%d)" % (len(nomes) - MAX_NO_TEXTO)
+                                              if len(nomes) > MAX_NO_TEXTO else "")
 
 
 # ------------------------------------------------------------------------------
@@ -81,7 +83,7 @@ def cargas_tardias(estado, nomes, agora, boot_id, longe_do_boot, eventos=()):
         programas = sorted(set("%s (PID %s)" % (e["comm"] or "?", e["pid"]) for e in eventos))
         for nome in novos:
             provas[nome] = {"ausente_em": estado.get("visto") or 0, "presente_em": agora,
-                            "programas": programas[:5], "candidatos": sorted(novos)[:MAX_NOMES]}
+                            "programas": programas, "candidatos": sorted(novos)}
     return {"boot_id": boot_id, "visto": agora, "longe_do_boot": bool(longe_do_boot), "nomes": sorted(nomes),
             "tardios": provas}, provas
 
@@ -102,11 +104,11 @@ def achado_de_carga(nome, prova, initstate=None):
         descricao = (inicio + " A sonda nao registrou quem carregou modulo nesse intervalo.") % (antes, depois)
     elif len(candidatos) == 1:
         descricao = (inicio + " A sonda registrou carga de modulo por %s, sem informar o nome do modulo: a ligacao "
-                              "com este e provavel, nao confirmada.") % (antes, depois, ", ".join(programas))
+                              "com este e provavel, nao confirmada.") % (antes, depois, _no_texto(programas))
     else:
         descricao = (inicio + " A sonda registrou carga de modulo por %s, sem informar o nome do modulo. "
                               "Candidatos, os modulos novos do intervalo: %s."
-                     ) % (antes, depois, ", ".join(programas), ", ".join(candidatos))
+                     ) % (antes, depois, _no_texto(programas), _no_texto(candidatos))
     evidencia = {"module": nome, "absent_at": antes, "present_at": depois, "initstate": initstate}
     if programas:
         evidencia["module_loads_seen"] = programas
@@ -220,7 +222,7 @@ def achados_fora_de_pacote(situacao, em_disco, sha256=lambda _arquivo: None):
     achados = []
     if grupo:
         por_caso = dict((q, [n for n in grupo if situacao[n] == q]) for q in ("sem_arquivo", "difere", "fora"))
-        evidencia = dict((chave, _lista(por_caso[q])) for q, chave in (
+        evidencia = dict((chave, ", ".join(por_caso[q])) for q, chave in (
             ("sem_arquivo", "without_file"), ("difere", "differ_from_file"), ("fora", "outside_packages"))
             if por_caso[q])
         achados.append(Finding(
