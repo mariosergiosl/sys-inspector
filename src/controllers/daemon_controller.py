@@ -372,6 +372,7 @@ class DaemonController:
         # 2. Main Loop
         while not self.shutdown_event.is_set():
             cycle_count += 1
+            self._avisar_da_escalada()
 
             # Before capturing: if the operator adjusted the file, this cycle already
             # runs with the new value.
@@ -448,6 +449,7 @@ class DaemonController:
                 self.logger.info(f"[WAIT] Sleeping for {self.interval}s...")
                 self._dormir(self.interval, engine)
 
+        self._avisar_da_escalada(parando=True)
         # The delivery thread leaves at its next wait; a request in progress is not
         # waited to the end, because the server recognizes a repeated capture.
         entrega = getattr(self, "_thread_da_entrega", None)
@@ -728,8 +730,8 @@ class DaemonController:
         """
         ate = getattr(self, "_cenario_ate", 0) or 0
         if ate and time.time() < ate:
-            self.logger.info("[ESCALATION] Gatilho ignorado (cenario de teste de pe): %s",
-                             gatilho.get("descricao"))
+            self.escalada.ignorar_no_cenario(gatilho)
+            self._avisar_da_escalada()
             return
         ja_pendente = self.escalada.tem_pendente()
         if self.escalada.pedir(gatilho):
@@ -742,10 +744,29 @@ class DaemonController:
             else:
                 self.logger.warning("[ESCALATION] Gatilho: %s", gatilho.get("descricao"))
             self._acorda.set()
-        elif self.escalada.teto_atingido:
-            self.logger.warning("[ESCALATION] Teto da cadeia atingido (%d); gatilho "
-                                "registrado sem nova captura: %s",
-                                self.escalada.max_cadeia, gatilho.get("descricao"))
+        # [F-582] One line when the ceiling is hit; the others are counted.
+        self._avisar_da_escalada()
+
+    def _avisar_da_escalada(self, parando=False):
+        """[F-582] Writes what the escalation has to say: start and totals, never one line per trigger."""
+        escalada = getattr(self, "escalada", None)
+        if escalada is None:
+            return
+        ate = getattr(self, "_cenario_ate", 0) or 0
+        for aviso in escalada.recolher_avisos(cenario_de_pe=time.time() < ate, parando=parando):
+            if aviso["aviso"] == "teto":
+                self.logger.warning("[ESCALATION] Teto da cadeia atingido (%d); gatilhos registrados sem nova captura "
+                                    "ate o fim da cadeia, com o total no fim. Primeiro: %s",
+                                    aviso["max_cadeia"], aviso["descricao"])
+            elif aviso["aviso"] == "cenario":
+                self.logger.info("[ESCALATION] Gatilhos ignorados durante o cenario de teste, com o total no fim. "
+                                 "Primeiro: %s", aviso["descricao"])
+            else:
+                por_regra = aviso["por_regra"]
+                self.logger.warning("[ESCALATION] %s: %d gatilho(s) sem captura propria (%s)",
+                                    "Fim do cenario de teste" if aviso["aviso"] == "fim_do_cenario"
+                                    else "Fim do teto da cadeia", sum(por_regra.values()),
+                                    ", ".join("%s: %d" % item for item in sorted(por_regra.items())))
 
     # --------------------------------------------------------------------------
     # [C-105] WHEN THE HEAVY CAPTURE HAPPENS
@@ -875,7 +896,7 @@ class DaemonController:
                     self.logger.warning("[ESCALATION] %d achado(s) novo(s): nova "
                                         "escalada pedida", len(novos))
                     self._acorda.set()
-                else:
+                elif self.escalada.teto_atingido:
                     full_data['escalation']['teto_atingido'] = True
                     self.logger.warning("[ESCALATION] %d achado(s) novo(s), mas o teto "
                                         "da cadeia (%d) foi atingido", len(novos),
@@ -883,6 +904,7 @@ class DaemonController:
             else:
                 self.escalada.encerrar_cadeia()
             full_data['escalation']['achados_novos'] = len(novos)
+            self._avisar_da_escalada()
         if len(conhecidos) > MAX_ACHADOS_CONHECIDOS:
             conhecidos.clear()
         conhecidos.update(chave_do_achado(a) for a in achados or [])

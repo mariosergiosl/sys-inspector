@@ -386,6 +386,11 @@ class Escalada(object):
     finding of it asks for the next. Locks: minimum interval between escalation
     captures, maximum number of escalations in the same chain and maximum duration of a
     chain. Hitting the ceiling ends the chain and is recorded.
+
+    [F-582] A trigger refused by the ceiling, or ignored during the test scenario, is
+    counted by rule. The log gets one line when that starts and one with the totals
+    when it ends (recolher_avisos): the record of each event stays in the capture, and
+    a program run in a loop does not fill the log.
     """
 
     def __init__(self, config=None, agora=time.time):
@@ -412,7 +417,53 @@ class Escalada(object):
         self._ultima = 0.0
         self._cadeia = 0
         self._inicio_cadeia = 0.0
-        self.teto_atingido = None
+        self.teto_atingido = None        # {quando, cadeia, max_cadeia, recusados: {rule: n}}
+        self._no_cenario = None          # {rule: n} while the scenario runs
+        self._avisos = []
+
+    def _contar(self, contagem, gatilho):
+        regra = str(gatilho.get("regra") or "?")
+        contagem[regra] = contagem.get(regra, 0) + 1
+
+    def _fechar_teto(self):
+        """The ceiling no longer holds: the totals go to the log. Under the lock."""
+        if self.teto_atingido is not None:
+            self._avisos.append({"aviso": "fim_do_teto", "por_regra": self.teto_atingido["recusados"]})
+            self.teto_atingido = None
+
+    def _terminar_cadeia(self):
+        self._fechar_teto()
+        self._cadeia = 0
+        self._inicio_cadeia = 0.0
+
+    def _vencer_cadeia(self, agora):
+        if self._inicio_cadeia and agora - self._inicio_cadeia > self.janela_da_cadeia:
+            self._terminar_cadeia()
+
+    def ignorar_no_cenario(self, gatilho):
+        """A trigger during the test scenario: counted, and it asks for nothing."""
+        with self._trava:
+            if self._no_cenario is None:
+                self._no_cenario = {}
+                self._avisos.append({"aviso": "cenario", "descricao": gatilho.get("descricao")})
+            self._contar(self._no_cenario, gatilho)
+
+    def recolher_avisos(self, cenario_de_pe=False, parando=False):
+        """
+        What the log still has to say, in order; empties the list.
+
+        Called by the main loop too: a chain expires, and a scenario ends, without
+        any trigger arriving afterwards. parando: the agent is stopping.
+        """
+        with self._trava:
+            self._vencer_cadeia(self._agora())
+            if parando:
+                self._fechar_teto()
+            if self._no_cenario is not None and (parando or not cenario_de_pe):
+                self._avisos.append({"aviso": "fim_do_cenario", "por_regra": self._no_cenario})
+                self._no_cenario = None
+            avisos, self._avisos = self._avisos, []
+        return avisos
 
     def pedir(self, gatilho):
         """
@@ -429,12 +480,14 @@ class Escalada(object):
                 self.sugestoes.append({"quando": agora, "gatilho": gatilho})
                 del self.sugestoes[:-20]
                 return False
-            if self._inicio_cadeia and agora - self._inicio_cadeia > self.janela_da_cadeia:
-                self._cadeia = 0
-                self._inicio_cadeia = 0.0
+            self._vencer_cadeia(agora)
             if self._cadeia >= self.max_cadeia:
-                self.teto_atingido = {"quando": agora, "cadeia": self._cadeia,
-                                      "gatilho_recusado": gatilho}
+                if self.teto_atingido is None:
+                    self.teto_atingido = {"quando": agora, "cadeia": self._cadeia,
+                                          "max_cadeia": self.max_cadeia, "recusados": {}}
+                    self._avisos.append({"aviso": "teto", "max_cadeia": self.max_cadeia,
+                                         "descricao": gatilho.get("descricao")})
+                self._contar(self.teto_atingido["recusados"], gatilho)
                 return False
             if self.pendente is None:
                 self.pendente = gatilho
@@ -460,6 +513,9 @@ class Escalada(object):
                 self.max_cadeia = _inteiro(ajustes["max_chain"], 3, 1, 20)
             if "capture_duration" in ajustes:
                 self.duracao = _inteiro(ajustes["capture_duration"], 30, 5, 600)
+            # The ceiling refuses nothing any more: turned off, only suggesting, or raised.
+            if not self.ligada or self.modo == "suggest" or self._cadeia < self.max_cadeia:
+                self._fechar_teto()
 
     def recolher_sugestoes(self):
         """Suggestions accumulated since the last heartbeat (and empties them)."""
@@ -508,8 +564,7 @@ class Escalada(object):
     def encerrar_cadeia(self):
         """No new finding: the chain ends and the next escalation starts again from 1."""
         with self._trava:
-            self._cadeia = 0
-            self._inicio_cadeia = 0.0
+            self._terminar_cadeia()
 
 
 def chave_do_achado(achado):

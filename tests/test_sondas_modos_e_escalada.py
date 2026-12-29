@@ -292,6 +292,87 @@ def test_gatilho_acorda_o_agente_e_vira_motivo_de_captura():
     assert d._motivo_para_capturar() == "escalation"
 
 
+def _linhas(caplog):
+    linhas = [r.getMessage() for r in caplog.records if "[ESCALATION]" in r.getMessage()]
+    caplog.clear()
+    return linhas
+
+
+def _no_teto(caplog, relogio=None):
+    """Agent with the chain at the ceiling and 500 refused triggers of two rules."""
+    d = _agente(relogio or [1000.0])
+    d.escalada.max_cadeia = 1
+    d.escalada.pedir({"regra": "a"})
+    d.escalada.iniciar()
+    caplog.set_level(logging.DEBUG, logger="teste")
+    for i in range(500):
+        d._gatilho({"regra": "kexec" if i == 7 else "executavel_inseguro", "descricao": "de /tmp"})
+    return d
+
+
+def test_laco_de_gatilhos_depois_do_teto_da_um_aviso_e_o_total(caplog):
+    """FAILS on b781e62: one line in the log per trigger."""
+    d = _no_teto(caplog)
+    assert len(_linhas(caplog)) == 1 and not d._acorda.is_set()
+    assert d.escalada.teto_atingido["recusados"] == {"executavel_inseguro": 499, "kexec": 1}
+    d.escalada.encerrar_cadeia()
+    d._avisar_da_escalada()
+    fim = _linhas(caplog)
+    assert len(fim) == 1 and "500 gatilho(s)" in fim[0] and "executavel_inseguro: 499, kexec: 1" in fim[0]
+    assert d.escalada.teto_atingido is None and d.escalada.recolher_avisos() == []
+
+
+def test_cadeia_nova_depois_do_prazo(caplog):
+    relogio = [1000.0]
+    d = _no_teto(caplog, relogio)
+    _linhas(caplog)
+    relogio[0] += d.escalada.janela_da_cadeia + 1
+    d._avisar_da_escalada()                      # the main loop, without any new trigger
+    assert "500 gatilho(s)" in _linhas(caplog)[0] and d.escalada.teto_atingido is None
+    d._gatilho({"regra": "a", "descricao": "novo"})
+    assert _linhas(caplog) == ["[ESCALATION] Gatilho: novo"] and d._acorda.is_set()
+
+
+@pytest.mark.parametrize("ajuste", [{"mode": "suggest"}, {"enabled": False}])
+def test_teto_nao_vale_mais_em_suggest_nem_com_a_escalada_desligada(caplog, ajuste):
+    """FAILS on b781e62: the log kept saying the ceiling had been hit."""
+    d = _no_teto(caplog)
+    _linhas(caplog)
+    d.escalada.aplicar(ajuste)
+    assert d.escalada.teto_atingido is None
+    for _i in range(50):
+        d._gatilho({"regra": "a", "descricao": "x"})
+    linhas = _linhas(caplog)
+    assert len(linhas) == 1 and "500 gatilho(s)" in linhas[0]
+    dados = {"escalation": {}}
+    d._reescalar(dados, [{"title": "N", "target": "t", "severity": "High"}], {"cadeia": 1})
+    assert "teto_atingido" not in dados["escalation"] and not any("teto" in x for x in _linhas(caplog))
+
+
+def test_teto_aumentado_volta_a_capturar_e_parada_escreve_o_total(caplog):
+    d = _no_teto(caplog)
+    d.escalada.aplicar({"max_chain": 3, "enabled": True})
+    assert d.escalada.teto_atingido is None and d.escalada.pedir({"regra": "a"})
+    d = _no_teto(caplog)
+    _linhas(caplog)
+    d._avisar_da_escalada(parando=True)
+    assert "500 gatilho(s)" in _linhas(caplog)[0]
+
+
+def test_cenario_de_teste_da_um_aviso_e_o_total(caplog):
+    """FAILS on b781e62: one line per event of the scenario."""
+    d = _agente()
+    caplog.set_level(logging.DEBUG, logger="teste")
+    agora = __import__("time").time()
+    d._cenario_ate = agora + 60
+    for _i in range(300):
+        d._gatilho({"regra": "executavel_inseguro", "descricao": "de /tmp"})
+    assert len(_linhas(caplog)) == 1
+    d._cenario_ate = agora - 1
+    d._avisar_da_escalada()
+    assert "Fim do cenario de teste: 300 gatilho(s)" in _linhas(caplog)[0]
+
+
 def test_gatilho_durante_o_cenario_de_teste_e_ignorado():
     d = _agente()
     d._cenario_ate = __import__("time").time() + 60

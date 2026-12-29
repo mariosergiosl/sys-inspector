@@ -314,6 +314,12 @@ Before upgrading:
 
 ### Fixed
 
+- **One log line per trigger after the escalation ceiling.** Any user could
+  fill the agent log by running a program from `/tmp` in a loop. The log
+  now has one line when the ceiling is reached and one with the count per
+  rule when the chain ends; the same applies to the test scenario. With the
+  escalation off, or only suggesting, the log no longer says that the
+  ceiling was reached.
 - **Kernel modules said to be loaded after the boot.** The date of the folder
   in `/sys/module` was taken as the load time. The kernel dates the folder
   again when it drops its cache, and `root` can set any date: a host got one
