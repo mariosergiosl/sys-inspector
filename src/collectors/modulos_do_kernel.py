@@ -1,0 +1,225 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: src/collectors/modulos_do_kernel.py
+# DESCRIPTION: [F-579] Two questions about the loaded kernel modules, each with its own proof.
+#
+#              1. Did this module enter the kernel after the boot? Only the comparison of
+#                 two captures of the same boot answers: absent in one, present in the other.
+#              2. Does the loaded module come from a file of an installed package? Asked
+#                 for every module, whatever the date.
+#
+# THE DATE:    Until 2.0.3 the date of the folder /sys/module/<name> was taken as the load
+#              time. It is the instant the kernel created the inode of the folder in its
+#              cache (fs/kernfs/inode.c, set_default_inode_attr): when the cache is dropped
+#              the folder is created again with the date of now, and root can set it with
+#              touch. It never proves a load, neither at boot nor after it.
+#
+# NOTES:       Compatible with Python 3.6. Read-only on the host; the state is one file in the
+#              folder of the agent.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import os
+import time
+
+from src.core.findings import (Finding, SEV_MEDIUM, SEV_LOW, SRC_HEURISTIC, CONF_CONFIRMED,
+                               CONF_PROBABLE, CUSTODY_METADATA)
+
+ESTADO = "modulos"
+# With more than this the finding is one, with the list: a kernel built on the host has no package at all.
+MAX_ACHADOS_FORA = 20
+MAX_NOMES = 40
+
+
+def _data(instante):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(instante))
+
+
+def _lista(nomes, maximo=MAX_NOMES):
+    nomes = sorted(nomes)
+    return ", ".join(nomes[:maximo]) + (", ..." if len(nomes) > maximo else "")
+
+
+# ------------------------------------------------------------------------------
+# 1. ENTERED THE KERNEL AFTER THE BOOT
+# ------------------------------------------------------------------------------
+def eventos_de_carga(processos, entre_capturas, agora):
+    """
+    Module loads the probe saw since the previous capture: [{ts, pid, comm}].
+
+    The probe says who loaded and when. It does not say which module.
+    """
+    eventos = [{"ts": r.get("ts") or 0, "pid": r.get("pid"), "comm": r.get("comm") or ""}
+               for r in (entre_capturas or {}).get("registros") or [] if r.get("tipo") == "M"]
+    for pid, no in (processos or {}).items():
+        if isinstance(no, dict) and no.get("kernel_module_loads"):
+            nome = os.path.basename(((no.get("exe_path") or no.get("cmd") or "").split() or [""])[0])
+            eventos.append({"ts": agora, "pid": no.get("pid", pid), "comm": nome})
+    return eventos
+
+
+def cargas_tardias(estado, nomes, agora, boot_id, longe_do_boot, eventos=()):
+    """
+    (new state, {module: proof}) of the modules proven to have entered after the boot.
+
+    The first capture, another boot and a previous capture still within the slack of the
+    boot are only a starting point: nothing is known about what came before them. A proven
+    module stays proven while it is loaded, in the same boot.
+    """
+    nomes = set(nomes)
+    mesmo = bool(boot_id) and estado.get("boot_id") == boot_id
+    if not nomes:
+        # The list could not be read: neither a new starting point, nor modules gone.
+        return estado, {}
+    provas = dict((n, p) for n, p in (estado.get("tardios") or {}).items() if n in nomes) if mesmo else {}
+    if mesmo and estado.get("longe_do_boot"):
+        novos = nomes - set(estado.get("nomes") or [])
+        programas = sorted(set("%s (PID %s)" % (e["comm"] or "?", e["pid"]) for e in eventos))
+        for nome in novos:
+            provas[nome] = {"ausente_em": estado.get("visto") or 0, "presente_em": agora,
+                            "programas": programas[:5], "candidatos": sorted(novos)[:MAX_NOMES]}
+    return {"boot_id": boot_id, "visto": agora, "longe_do_boot": bool(longe_do_boot), "nomes": sorted(nomes),
+            "tardios": provas}, provas
+
+
+def texto_da_prova(prova):
+    """Between which captures the module appeared, for the line of the module."""
+    return "apareceu entre as capturas de %s e %s" % (_data(prova["ausente_em"]), _data(prova["presente_em"]))
+
+
+def achado_de_carga(nome, prova, initstate=None):
+    """Finding of a module absent in a capture and present in a later one of the same boot."""
+    antes, depois = _data(prova["ausente_em"]), _data(prova["presente_em"])
+    programas, candidatos = prova.get("programas") or [], prova.get("candidatos") or [nome]
+    inicio = ("O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot "
+              "e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) "
+              "e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo.")
+    if not programas:
+        descricao = (inicio + " A sonda nao registrou quem carregou modulo nesse intervalo.") % (antes, depois)
+    elif len(candidatos) == 1:
+        descricao = (inicio + " A sonda registrou carga de modulo por %s, sem informar o nome do modulo: a ligacao "
+                              "com este e provavel, nao confirmada.") % (antes, depois, ", ".join(programas))
+    else:
+        descricao = (inicio + " A sonda registrou carga de modulo por %s, sem informar o nome do modulo. "
+                              "Candidatos, os modulos novos do intervalo: %s."
+                     ) % (antes, depois, ", ".join(programas), ", ".join(candidatos))
+    evidencia = {"module": nome, "absent_at": antes, "present_at": depois, "initstate": initstate}
+    if programas:
+        evidencia["module_loads_seen"] = programas
+        evidencia["new_modules_in_interval"] = candidatos
+    return Finding(
+        title="Modulo de kernel carregado fora do boot: %s" % nome,
+        severity=SEV_LOW, source=SRC_HEURISTIC, category="rootkit", target="kmod:%s" % nome,
+        description=descricao, evidence=evidencia, technique="T1547.006", confidence=CONF_CONFIRMED,
+        custody={"level": CUSTODY_METADATA},
+        recommendation=("Cruzar o intervalo entre as duas capturas com o log de autenticacao e com o historico de "
+                        "comandos: quem estava no host nesse periodo."))
+
+
+# ------------------------------------------------------------------------------
+# 2. OUTSIDE ANY PACKAGE
+# ------------------------------------------------------------------------------
+def fichas(texto):
+    """{module: {arquivo, srcversion, signer}} from the output of modinfo with many modules."""
+    saida, atual = {}, None
+    for linha in (texto or "").splitlines():
+        campo, _sep, valor = linha.partition(":")
+        valor = valor.strip()
+        if campo == "filename":
+            if not valor.startswith("/"):
+                atual = None                       # built into the kernel
+                continue
+            atual = {"arquivo": valor, "srcversion": "", "signer": ""}
+            saida[os.path.basename(valor).split(".")[0].replace("-", "_")] = atual
+        elif atual is not None and campo in ("srcversion", "signer") and not atual[campo]:
+            atual[campo] = valor
+    return saida
+
+
+def _marca(arquivo):
+    """What identifies the content of the file without reading it."""
+    try:
+        st = os.stat(arquivo)
+        return [arquivo, st.st_ino, st.st_size, st.st_mtime_ns]
+    except OSError:
+        return [arquivo]
+
+
+def procedencia(nomes, na_memoria, em_disco, conhecidos, donos_de):
+    """
+    ({module: situation}, known) of each loaded module.
+
+    PARAMETER na_memoria: {module: srcversion of the loaded one, or ""}.
+    PARAMETER em_disco: result of fichas().
+    PARAMETER conhecidos: {module: mark} of the ones a package owned in the previous capture:
+              the same file, untouched, is not asked again.
+    PARAMETER donos_de: function (files) -> {file: owner, None (no package) or False (no answer)}.
+
+    Situations: "pacote", "fora" (no package owns the file), "sem_arquivo", "difere" (the one
+    in memory is not the one of the file) and "sem_resposta".
+    """
+    situacao, marcas, perguntar = {}, {}, {}
+    for nome in nomes:
+        ficha = em_disco.get(nome)
+        if not ficha:
+            situacao[nome] = "sem_arquivo"
+            continue
+        memoria = na_memoria.get(nome) or ""
+        if memoria and ficha["srcversion"] and memoria != ficha["srcversion"]:
+            situacao[nome] = "difere"
+            continue
+        marca = _marca(ficha["arquivo"]) + [memoria]
+        if conhecidos.get(nome) == marca:
+            situacao[nome], marcas[nome] = "pacote", marca
+        else:
+            perguntar[nome] = marca
+    donos = donos_de([em_disco[n]["arquivo"] for n in perguntar]) if perguntar else {}
+    for nome, marca in perguntar.items():
+        dono = donos.get(em_disco[nome]["arquivo"], False)
+        situacao[nome] = "pacote" if dono else "sem_resposta" if dono is False else "fora"
+        if dono:
+            marcas[nome] = marca
+    return situacao, marcas
+
+
+_LEGITIMO = ("Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver "
+             "de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.")
+_CONFIRMAR = ("Confirmar a procedencia do modulo com quem administra o host. Se nao houver explicacao, preservar o "
+              "arquivo e a memoria do kernel antes de descarregar o modulo ou reiniciar.")
+
+
+def achados_fora_de_pacote(situacao, em_disco, sha256=lambda _arquivo: None):
+    """Findings of the modules no package accounts for: one each, or one for all when they are many."""
+    fora = sorted(n for n, s in situacao.items() if s in ("fora", "sem_arquivo", "difere"))
+    if not fora:
+        return []
+    comum = {"severity": SEV_MEDIUM, "source": SRC_HEURISTIC, "category": "rootkit", "technique": "T1547.006",
+             "custody": {"level": CUSTODY_METADATA}, "recommendation": _CONFIRMAR}
+    if len(fora) > MAX_ACHADOS_FORA or (len(fora) > 1 and len(fora) == len(situacao)):
+        return [Finding(
+            title="Modulos de kernel fora de pacote: %d" % len(fora), target="kernel",
+            description=("%d dos %d modulos carregados nao vem de arquivo de um pacote instalado. Com tantos, o mais "
+                         "comum e um kernel compilado neste host." % (len(fora), len(situacao))),
+            evidence={"modules": _lista(fora)}, confidence=CONF_PROBABLE, **comum)]
+    achados = []
+    for nome in fora:
+        ficha = em_disco.get(nome) or {}
+        arquivo = ficha.get("arquivo")
+        evidencia = {"module": nome, "owned_by_package": False}
+        if situacao[nome] == "sem_arquivo":
+            descricao = ("O modulo esta carregado e nao ha arquivo com o nome dele em /lib/modules: foi carregado de "
+                         "outro lugar, ou o arquivo foi apagado depois. " + _LEGITIMO)
+        else:
+            evidencia.update(file=arquivo, sha256=sha256(arquivo), signer=ficha.get("signer") or "sem assinatura")
+            if situacao[nome] == "fora":
+                descricao = "O arquivo do modulo, %s, nao pertence a pacote nenhum instalado. " % arquivo + _LEGITIMO
+            else:
+                descricao = ("O modulo na memoria nao e o do arquivo %s: o srcversion dos dois difere. Acontece quando "
+                             "o pacote do modulo foi atualizado e o host ainda nao reiniciou. Sem essa explicacao, e "
+                             "codigo de origem desconhecida dentro do kernel." % arquivo)
+        achados.append(Finding(title="Modulo de kernel fora de pacote: %s" % nome, target="kmod:%s" % nome,
+                               description=descricao, evidence=evidencia,
+                               confidence=CONF_PROBABLE if situacao[nome] == "difere" else CONF_CONFIRMED, **comum))
+    return achados

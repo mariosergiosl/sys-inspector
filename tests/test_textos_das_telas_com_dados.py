@@ -362,7 +362,7 @@ def test_description_of_a_marked_module_in_the_language():
 def test_module_loaded_at_boot_has_no_negative_distance(monkeypatch):
     """The rounding of the boot instant gave "+-1s"."""
     from src.collectors import rootkit
-    monkeypatch.setattr(rootkit, "modulos_em_sysfs", lambda raiz="": {"x": {"loaded_at": 1000}})
+    monkeypatch.setattr(rootkit, "modulos_em_sysfs", lambda raiz="": {"x": {"data_da_pasta": 1000}})
     monkeypatch.setattr(rootkit, "_boot_time", lambda raiz="": 1001)
     assert rootkit._quando_carregou("x").endswith(", +0s)")
 

@@ -244,7 +244,9 @@ def _achados_do_coletor_de_rootkit(tmpdir):
     for nome in ("vboxguest", "vboxsf"):
         escreve(os.path.join(raiz, "sys", "module", nome, "taint"), "OE\n")
         escreve(os.path.join(raiz, "sys", "module", nome, "initstate"), "live\n")
-    return [a.to_dict() for a in collect_rootkit(raiz, agora=boot + 4000)]
+    from src.collectors.modulos_do_kernel import achado_de_carga
+    tardio = achado_de_carga("vboxsf", {"ausente_em": boot + 3000, "presente_em": boot + 4000}, "live")
+    return [a.to_dict() for a in collect_rootkit(raiz, agora=boot + 4000) + [tardio]]
 
 
 def test_relatorio_com_achados_do_rootkit_em_ingles(tmpdir):

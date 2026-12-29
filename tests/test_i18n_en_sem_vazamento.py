@@ -551,7 +551,7 @@ def test_aviso_de_molde_traduz_o_texto_e_preserva_o_dado(em_ingles):
 def test_descricao_do_modulo_de_kernel_em_ingles(monkeypatch, carga, arquivo, confere, digest, dono, signer):
     """FAILS on 636929d: the module description of the agent stayed in Portuguese on the English screen."""
     from src.collectors import rootkit
-    monkeypatch.setattr(rootkit, "modulos_em_sysfs", lambda _r="": {"m": {"loaded_at": carga}})
+    monkeypatch.setattr(rootkit, "modulos_em_sysfs", lambda _r="": {"m": {"data_da_pasta": carga}})
     monkeypatch.setattr(rootkit, "_boot_time", lambda _r="": 99.0)
     monkeypatch.setattr(rootkit, "arquivo_do_modulo", lambda _n: (arquivo, confere))
     monkeypatch.setattr(rootkit, "_sha256", lambda _c: digest)
@@ -562,7 +562,8 @@ def test_descricao_do_modulo_de_kernel_em_ingles(monkeypatch, carga, arquivo, co
     assert ingles.startswith("m [O, E]; ")
     palavras = set(re.findall(r"[a-z]+", ingles.lower()))
     assert not palavras & {"carregado", "arquivo", "confere", "modulo", "memoria", "pacote", "assinatura",
-                           "nenhum", "nao", "sem", "indisponivel", "instante", "apos", "difere"}, ingles
+                           "nenhum", "nao", "sem", "indisponivel", "instante", "apos", "difere", "carga",
+                           "data", "compativel", "hora", "conhecida"}, ingles
     for valor in (arquivo, digest, dono, signer):
         assert not valor or valor in ingles
 

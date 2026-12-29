@@ -172,16 +172,13 @@ def test_o_achado_avisa_que_o_proprio_agente_deixa_de_ser_confiavel(tmpdir):
 # ------------------------------------------------------------------------------
 # S1: LOAD OUTSIDE BOOT
 # ------------------------------------------------------------------------------
-def test_modulo_carregado_fora_do_boot_aparece(tmpdir):
+def test_data_da_pasta_nao_acusa_carga_tardia(tmpdir):
+    """[F-579] The kernel dates the folder again when it drops its cache. See tests/test_modulos_do_kernel.py."""
     raiz = _host(tmpdir,
                  proc_modules=_linha_modulo("xfs") + _linha_modulo("tarde"),
                  sysfs={"xfs": ("live", BOOT + 10),
                         "tarde": ("live", BOOT + 90000)})
-    achados = collect_rootkit(raiz, agora=BOOT + 100000)
-    fora = [a for a in achados if "fora do boot" in a.title]
-    assert len(fora) == 1
-    assert "tarde" in fora[0].title
-    assert fora[0].evidence["seconds_after_boot"] == 90000
+    assert [a for a in collect_rootkit(raiz, agora=BOOT + 100000) if "fora do boot" in a.title] == []
 
 
 def test_carga_dentro_da_folga_de_boot_nao_e_achado(tmpdir):

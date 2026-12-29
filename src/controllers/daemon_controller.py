@@ -1525,7 +1525,8 @@ class DaemonController:
         deteccao = {}
         findings = collect_findings(full_data['processes'], self.config,
                                     desfecho=desfecho, deteccao=deteccao,
-                                    janela=medidas_da_janela)
+                                    janela=medidas_da_janela,
+                                    entre_capturas=full_data.get('eventos_entre_capturas'))
         full_data['collector_outcome'] = desfecho
         # [C-122] Version of the set of detection mechanisms and of each module:
         # whoever reproduces the analysis knows which engine AND which mechanisms made it.

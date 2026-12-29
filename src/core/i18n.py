@@ -7755,6 +7755,36 @@ INGLES = {
         'The host restarted between the two captures: no process from before can be the same as one from after.',
     'inicio nao conhecido: a data e a de quando o processo foi visto':
         'start not known: the date is the one when the process was seen',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda nao registrou quem carregou modulo nesse intervalo.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (media automount, a file system used for the first time, DKMS) and on its own accuses nothing. It matters because it is the first step of every module rootkit. The probe did not record who loaded a module in that interval.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo: a ligacao com este e provavel, nao confirmada.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (media automount, a file system used for the first time, DKMS) and on its own accuses nothing. It matters because it is the first step of every module rootkit. The probe recorded a module load by %s, without the name of the module: the link with this one is probable, not confirmed.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo. Candidatos, os modulos novos do intervalo: %s.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (media automount, a file system used for the first time, DKMS) and on its own accuses nothing. It matters because it is the first step of every module rootkit. The probe recorded a module load by %s, without the name of the module. Candidates, the new modules of the interval: %s.',
+    'Cruzar o intervalo entre as duas capturas com o log de autenticacao e com o historico de comandos: quem estava no host nesse periodo.':
+        'Cross the interval between the two captures with the authentication log and the command history: who was on the host in that period.',
+    'Modulo de kernel fora de pacote: %s':
+        'Kernel module outside any package: %s',
+    'Modulos de kernel fora de pacote: %d':
+        'Kernel modules outside any package: %d',
+    '%d dos %d modulos carregados nao vem de arquivo de um pacote instalado. Com tantos, o mais comum e um kernel compilado neste host.':
+        '%d of the %d loaded modules do not come from a file of an installed package. With so many, the most common case is a kernel built on this host.',
+    'O modulo esta carregado e nao ha arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'The module is loaded and there is no file with its name in /lib/modules: it was loaded from another place, or the file was deleted afterwards. A module outside packages is legitimate when the host uses that driver (DKMS, VirtualBox additions, a third-party driver). Without that explanation, it is code of unknown origin inside the kernel.',
+    'O arquivo do modulo, %s, nao pertence a pacote nenhum instalado. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'The file of the module, %s, belongs to no installed package. A module outside packages is legitimate when the host uses that driver (DKMS, VirtualBox additions, a third-party driver). Without that explanation, it is code of unknown origin inside the kernel.',
+    'O modulo na memoria nao e o do arquivo %s: o srcversion dos dois difere. Acontece quando o pacote do modulo foi atualizado e o host ainda nao reiniciou. Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'The module in memory is not the one of the file %s: their srcversion differs. It happens when the package of the module was updated and the host has not restarted yet. Without that explanation, it is code of unknown origin inside the kernel.',
+    'Confirmar a procedencia do modulo com quem administra o host. Se nao houver explicacao, preservar o arquivo e a memoria do kernel antes de descarregar o modulo ou reiniciar.':
+        'Confirm the origin of the module with whoever runs the host. If there is no explanation, preserve the file and the kernel memory before unloading the module or restarting.',
+    '%s [%s]; data compativel com o boot (%s, +%ds)':
+        '%s [%s]; date compatible with the boot (%s, +%ds)',
+    '%s [%s]; hora de carga nao conhecida':
+        '%s [%s]; load time not known',
+    '%s [%s]; apareceu entre as capturas de %s e %s':
+        '%s [%s]; appeared between the captures of %s and %s',
+    'sem resposta de: %s':
+        'no answer from: %s',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11244,6 +11274,32 @@ PORTUGUES = {
         '%d processo(s) comparado(s) s\xf3 pelo PID e pelo programa, porque uma das capturas n\xe3o tem o in\xedcio registrado pelo kernel (captura anterior \xe0 2.1.0, ou processo que terminou antes da leitura): um PID reutilizado pelo mesmo programa n\xe3o aparece como processo novo.',
     'inicio nao conhecido: a data e a de quando o processo foi visto':
         'in\xedcio n\xe3o conhecido: a data \xe9 a de quando o processo foi visto',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda nao registrou quem carregou modulo nesse intervalo.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda n\xe3o registrou quem carregou m\xf3dulo nesse intervalo.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo: a ligacao com este e provavel, nao confirmada.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda registrou carga de m\xf3dulo por %s, sem informar o nome do m\xf3dulo: a liga\xe7\xe3o com este \xe9 prov\xe1vel, n\xe3o confirmada.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo. Candidatos, os modulos novos do intervalo: %s.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda registrou carga de m\xf3dulo por %s, sem informar o nome do m\xf3dulo. Candidatos, os m\xf3dulos novos do intervalo: %s.',
+    'Cruzar o intervalo entre as duas capturas com o log de autenticacao e com o historico de comandos: quem estava no host nesse periodo.':
+        'Cruzar o intervalo entre as duas capturas com o log de autentica\xe7\xe3o e com o hist\xf3rico de comandos: quem estava no host nesse per\xedodo.',
+    'Modulo de kernel fora de pacote: %s':
+        'M\xf3dulo de kernel fora de pacote: %s',
+    'Modulos de kernel fora de pacote: %d':
+        'M\xf3dulos de kernel fora de pacote: %d',
+    '%d dos %d modulos carregados nao vem de arquivo de um pacote instalado. Com tantos, o mais comum e um kernel compilado neste host.':
+        '%d dos %d m\xf3dulos carregados n\xe3o v\xeam de arquivo de um pacote instalado. Com tantos, o mais comum \xe9 um kernel compilado neste host.',
+    'O modulo esta carregado e nao ha arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'O m\xf3dulo est\xe1 carregado e n\xe3o h\xe1 arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. M\xf3dulo fora de pacote \xe9 leg\xedtimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explica\xe7\xe3o, \xe9 c\xf3digo de origem desconhecida dentro do kernel.',
+    'O arquivo do modulo, %s, nao pertence a pacote nenhum instalado. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'O arquivo do m\xf3dulo, %s, n\xe3o pertence a pacote nenhum instalado. M\xf3dulo fora de pacote \xe9 leg\xedtimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explica\xe7\xe3o, \xe9 c\xf3digo de origem desconhecida dentro do kernel.',
+    'O modulo na memoria nao e o do arquivo %s: o srcversion dos dois difere. Acontece quando o pacote do modulo foi atualizado e o host ainda nao reiniciou. Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'O m\xf3dulo na mem\xf3ria n\xe3o \xe9 o do arquivo %s: o srcversion dos dois difere. Acontece quando o pacote do m\xf3dulo foi atualizado e o host ainda n\xe3o reiniciou. Sem essa explica\xe7\xe3o, \xe9 c\xf3digo de origem desconhecida dentro do kernel.',
+    'Confirmar a procedencia do modulo com quem administra o host. Se nao houver explicacao, preservar o arquivo e a memoria do kernel antes de descarregar o modulo ou reiniciar.':
+        'Confirmar a proced\xeancia do m\xf3dulo com quem administra o host. Se n\xe3o houver explica\xe7\xe3o, preservar o arquivo e a mem\xf3ria do kernel antes de descarregar o m\xf3dulo ou reiniciar.',
+    '%s [%s]; data compativel com o boot (%s, +%ds)':
+        '%s [%s]; data compat\xedvel com o boot (%s, +%ds)',
+    '%s [%s]; hora de carga nao conhecida':
+        '%s [%s]; hora de carga n\xe3o conhecida',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

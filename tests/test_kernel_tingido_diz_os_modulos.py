@@ -103,15 +103,15 @@ def test_evidencia_legivel_e_nao_repr():
 
 
 def test_instante_de_carga_relativo_ao_boot(tmpdir):
-    """For the later analysis: loaded at boot or after, and when."""
+    """[F-579] The date of the folder only says it is compatible with the boot; far from it, nothing is known."""
     raiz = _host(tmpdir, (1 << 12), {"no_boot": "O", "depois": "O"})
     for nome, carga in (("no_boot", BOOT + 20), ("depois", BOOT + 7200)):
         _escreve(os.path.join(raiz, "sys", "module", nome, "initstate"),
                  "live\n")
         os.utime(os.path.join(raiz, "sys", "module", nome), (carga, carga))
     linhas = _achado(raiz).evidence["modulos_com_a_marca"]
-    assert "carregado DEPOIS do boot" in linhas[0] and "2.0h" in linhas[0]
-    assert "carregado no boot" in linhas[1] and "+20s" in linhas[1]
+    assert linhas[0].endswith("hora de carga nao conhecida") and "DEPOIS" not in linhas[0]
+    assert "data compativel com o boot" in linhas[1] and "+20s" in linhas[1]
 
 
 def _modinfo_falso(tabela):

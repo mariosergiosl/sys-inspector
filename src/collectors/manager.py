@@ -198,7 +198,23 @@ def _registra(desfecho, coletor, situacao, motivo=None):
     desfecho.append(item)
 
 
-def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, janela=None):
+def _pasta_de_estado(config):
+    """Folder of the agent where the detections keep their state, or None."""
+    banco = ((config or {}).get("storage") or {}).get("sqlite_path") or ""
+    return os.path.dirname(os.path.abspath(banco)) if banco else None
+
+
+def _contexto_dos_modulos(processos, config):
+    """State between captures for the kernel module layers of the rootkit collector."""
+    from src.collectors.process_tree import conteiner_deste_processo
+    from src.detections import Contexto
+    pasta = _pasta_de_estado(config)
+    return Contexto(processos=processos, config=config, estado_dir=pasta if pasta and os.path.isdir(pasta) else None,
+                    conteiner_do_agente=conteiner_deste_processo())
+
+
+def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, janela=None,
+                     entre_capturas=None):
     """
     Runs the static finding collectors and returns the normalized list,
     deduplicated and sorted by severity (most severe first).
@@ -213,6 +229,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
               spending across captures and turn acquisition off on its own after
               a few hours, without warning (the agent failure that goes silent, D-015).
     PARAMETER janela: measures of the whole window (disks, waits for an inspector).
+    PARAMETER entre_capturas: what the probes saw since the previous capture.
     """
     # [F-282] desfecho: list that receives, per collector, completed, failed (with
     # the reason) or not executed. Without it, a collector that failed and one that
@@ -246,8 +263,10 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
     # collectors and not one.
     try:
         from src.collectors.rootkit import collect_rootkit
-        findings.extend(do_coletor(collect_rootkit(acquirer=acquirer), "rootkit"))
-        _registra(desfecho, "rootkit", "concluido")
+        falhas = []
+        findings.extend(do_coletor(collect_rootkit(acquirer=acquirer, entre_capturas=entre_capturas, falhas=falhas,
+                                                   contexto=_contexto_dos_modulos(processos, config)), "rootkit"))
+        _registra(desfecho, "rootkit", "incompleto" if falhas else "concluido", "; ".join(falhas))
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Rootkit scan failed: {exc}")
         _registra(desfecho, "rootkit", "falhou", exc)
@@ -298,8 +317,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
     try:
         from src import detections
         from src.collectors.process_tree import conteiner_deste_processo
-        banco = ((config or {}).get("storage") or {}).get("sqlite_path") or ""
-        estado = os.path.dirname(os.path.abspath(banco)) if banco else None
+        estado = _pasta_de_estado(config)
         novos, inventario = detections.executar(
             detections.Contexto(processos=processos, config=config, estado_dir=estado,
                                 acquirer=acquirer, conteiner_do_agente=conteiner_deste_processo(),

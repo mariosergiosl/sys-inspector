@@ -314,6 +314,17 @@ Before upgrading:
 
 ### Fixed
 
+- **Kernel modules said to be loaded after the boot.** The date of the folder
+  in `/sys/module` was taken as the load time. The kernel dates the folder
+  again when it drops its cache, and `root` can set any date: a host got one
+  finding per module with nothing loaded. The finding now needs two captures
+  of the same boot, one without the module and the next with it. When the
+  probe saw a load in the interval, the finding gives the program: probable
+  with one new module, a list of candidates with several.
+- **Kernel module outside any package.** It was checked only for a module with
+  a late date. Every loaded module is checked now, with a finding of its own,
+  against the file it was loaded from, also when that file is no longer there
+  or is not the one in memory.
 - **Package manager asked once per setuid file.** 500 setuid files left in
   `/tmp` by a common user added 11 to 32 seconds to every capture. The files
   are now asked 50 at a time, with the same answer each one gets alone, also
