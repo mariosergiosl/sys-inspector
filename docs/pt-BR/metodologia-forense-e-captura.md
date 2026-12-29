@@ -257,7 +257,7 @@ Opera em modo estritamente somente leitura sobre `/proc/<pid>/maps` e `/proc/<pi
 
 ### 3.8 Desfecho por coletor e correlação de achados
 
-Cada coletor registra seu resultado na lista `desfecho` com um de quatro estados ([decisão D-038, conferência ativa e desfecho por coletor](decisoes-de-arquitetura.md#13-d-038-conferência-ativa-de-custódia-e-desfecho-por-coletor)): `concluido`, `incompleto` (terminou, mas alguma pasta não pôde ser listada; o motivo diz cada uma), `falhou` (com motivo truncado em 200 caracteres) ou `nao executado` (por exemplo, quando a captura não contém árvore de processos). Pasta sem permissão não interrompe o coletor, que segue com as outras.
+Cada coletor registra seu resultado na lista `desfecho` com um de quatro estados ([decisão D-038, conferência ativa e desfecho por coletor](decisoes-de-arquitetura.md#13-d-038-conferência-ativa-de-custódia-e-desfecho-por-coletor)): `concluido`, `incompleto` (terminou, mas alguma pasta não pôde ser listada; `nao_lidas` lista cada uma; acima de 100 não há lista, e o motivo diz isso), `falhou` (com motivo truncado em 200 caracteres) ou `nao executado` (por exemplo, quando a captura não contém árvore de processos). Pasta sem permissão não interrompe o coletor, que segue com as outras.
 
 Na composição final, `correlate_findings_with_processes()` associa achados aos processos capturados por três vias: PID declarado em `target` (`pid:NNNN`) ou `evidence["pid"]`, caminho citado em `evidence["reference"]` correspondendo a `exe_path` ou `cmd`, e igualdade exata entre `target` e `exe_path`.
 

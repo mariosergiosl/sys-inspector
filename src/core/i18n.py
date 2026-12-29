@@ -7676,6 +7676,8 @@ INGLES = {
         'collector(s) with an incomplete reading: %s',
     'incompleto':
         'incomplete',
+    'mais de %d pastas nao lidas, entre elas: %s':
+        'more than %d folders not read, among them: %s',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11111,6 +11113,8 @@ PORTUGUES = {
         'detec\xe7\xe3o %s v%d.%d',
     'coletor(es) nao executado(s): %s':
         'coletor(es) n\xe3o executado(s): %s',
+    'mais de %d pastas nao lidas, entre elas: %s':
+        'mais de %d pastas n\xe3o lidas, entre elas: %s',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

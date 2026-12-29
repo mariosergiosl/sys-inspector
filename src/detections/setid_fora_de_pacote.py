@@ -33,7 +33,8 @@ import os
 import stat
 import time
 
-from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_INTEGRITY, CONF_CONFIRMED, CONF_HEURISTIC, make_referral
+from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SRC_INTEGRITY, CONF_CONFIRMED, CONF_HEURISTIC, TETO_NAO_LIDAS,
+                               make_referral)
 from src.detections._comum import caminho, ler_estado, gravar_estado
 
 META = {
@@ -155,7 +156,7 @@ def detectar(contexto):
                 fora.append(dict(arq, consultas=1, consulta=SEM_RESPOSTA if dono else SEM_DONO))
         quando = agora if completa else agora - intervalo + NOVA_TENTATIVA_S
         estado = {"quando": quando, "visto_em": agora, "completa": completa, "total_com_bit": len(arquivos), "fora": fora[:500],
-                  "nao_lidas": contexto.pastas_nao_lidas[:20]}
+                  "nao_lidas": contexto.pastas_nao_lidas[:TETO_NAO_LIDAS + 1]}
         gravar_estado(contexto, "setid_fora_de_pacote", estado)
     else:
         fora, mudou = _perguntar_de_novo(estado.get("fora") or [])

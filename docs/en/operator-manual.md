@@ -145,6 +145,8 @@ Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST S
 
 The **Executive Report** summarizes host posture in direct language for leadership, highlighting only actionable findings, what volatile evidence each action may destroy, whether external memory acquisition is advised and capture integrity status, formatted for clean white-background printing. **Comparison** diffs two captures of the same host, with the processes that appeared, vanished or changed executable, owner, parent process or command line, the new findings and the ones that stopped appearing; each row opens the process or the finding in the capture where it exists.
 
+When the collector of a finding failed, did not run or could not read everything, Comparison and Timeline say that it could not be checked, with the reason, instead of giving it as gone or new. When only some folders could not be read, this holds only for a finding inside one of them; the others are still new or gone. The finding that waits for a complete reading is kept only in the memory of the server: if the server restarts in that interval, the disappearance of that finding does not become an event of the timeline. The comparison of two complete captures, one from before and one from after, still shows that it is gone.
+
 ![Executive Report v2.1.0](../Capturas/v2.1.0/en/13_executivo.png)
 
 ![Capture Comparison v2.1.0](../Capturas/v2.1.0/en/25_host_diff.png)

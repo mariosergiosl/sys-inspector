@@ -52,6 +52,8 @@ SRC_HEURISTIC = "heuristic"       # generic local rules
 # ------------------------------------------------------------------------------
 INCOMPLETO = "incompleto"      # finished, but some folder could not be listed
 MOTIVO_NAO_LIDAS = "pasta(s) nao lida(s): %s"
+MOTIVO_ACIMA_DO_TETO = "mais de %d pastas nao lidas, entre elas: %s"
+TETO_NAO_LIDAS = 100           # folders named in the outcome of one collector
 
 
 def do_coletor(achados, coletor):
@@ -66,10 +68,20 @@ def do_coletor(achados, coletor):
 
 
 def desfecho_da_leitura(nao_lidas):
-    """[F-565] Outcome of a collector that finished: complete, or naming the folders it could not list."""
+    """
+    [F-565] Outcome of a collector that finished: complete, or naming the folders it could not list.
+
+    The folders go in a list of their own ("nao_lidas"), because the reason is a text cut
+    at 200 characters. Above TETO_NAO_LIDAS there is no list, and the reason says so: the
+    comparison of captures then takes the whole collector as not checked.
+    """
     if not nao_lidas:
         return {"situacao": "concluido"}
-    return {"situacao": INCOMPLETO, "motivo": (MOTIVO_NAO_LIDAS % ", ".join(nao_lidas))[:200]}
+    if len(nao_lidas) > TETO_NAO_LIDAS:
+        motivo = MOTIVO_ACIMA_DO_TETO % (TETO_NAO_LIDAS, ", ".join(nao_lidas[:3]))
+        return {"situacao": INCOMPLETO, "motivo": motivo[:200]}
+    return {"situacao": INCOMPLETO, "motivo": (MOTIVO_NAO_LIDAS % ", ".join(nao_lidas))[:200],
+            "nao_lidas": list(nao_lidas)}
 
 
 # ------------------------------------------------------------------------------

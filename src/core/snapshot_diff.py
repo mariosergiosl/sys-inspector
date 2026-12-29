@@ -26,6 +26,7 @@
 # ==============================================================================
 
 import logging
+import posixpath
 import re
 
 from src.core.findings import INCOMPLETO
@@ -132,12 +133,39 @@ def _sem_versao(coletor):
     return re.sub(r" v[0-9.]+\Z", "", str(coletor or ""))
 
 
+def _dentro(caminho, pasta):
+    """Whether the path is the folder or is inside it, folder by folder: /home/ana does not cover /home/ana2."""
+    caminho, pasta = posixpath.normpath(caminho), posixpath.normpath(pasta)
+    return caminho == pasta or caminho.startswith(pasta.rstrip("/") + "/")
+
+
+def _pode_estar_na_parte_nao_lida(achado, item):
+    """
+    Whether the finding can be in what the incomplete collector did not read.
+
+    True when it is not possible to say no: an outcome without the list of folders (above
+    the ceiling), or a finding whose target has no path. A target can also be a list of
+    folders ("/etc/sudoers, /etc/sudoers.d"), which includes what was not read in them.
+    """
+    pastas = item.get("nao_lidas")
+    if not isinstance(pastas, list) or not pastas or not all(isinstance(p, str) for p in pastas):
+        return True
+    alvo = str(achado.get("target") or "")
+    if any(_dentro(alvo, p) for p in pastas if alvo.startswith("/")):
+        return True
+    partes = [p for p in alvo.split(", ") if p.startswith("/")]
+    if not partes:
+        return True
+    return len(partes) > 1 and any(_dentro(a, p) or _dentro(p, a) for a in partes for p in pastas)
+
+
 def nao_conferido(achado, payload):
     """
     [F-569] Why a capture without this finding does not say that it is gone, or None.
 
-    A finding can be missing because its collector did not finish: it failed, a folder
-    could not be listed, or it did not run. The answer is the outcome of that collector,
+    A finding can be missing because its collector did not finish: it failed, or did not
+    run, which holds for every finding of it; or a folder could not be listed, which holds
+    only for what can be in that folder. The answer is the outcome of that collector,
     {"coletor", "situacao", "motivo"}. A capture without outcomes says nothing about it.
     """
     desfecho = [d for d in (payload or {}).get("collector_outcome") or [] if isinstance(d, dict)]
@@ -149,7 +177,8 @@ def nao_conferido(achado, payload):
                     if item.get(c))
 
     por_nome = dict((_sem_versao(d.get("coletor")), d) for d in desfecho)
-    abertos = dict((n, d) for n, d in por_nome.items() if d.get("situacao") != "concluido")
+    abertos = dict((n, d) for n, d in por_nome.items() if d.get("situacao") != "concluido" and (
+        d.get("situacao") != INCOMPLETO or _pode_estar_na_parte_nao_lida(achado, d)))
     if achado.get("source") == "ebpf" and _SONDAS in abertos:
         return _resposta(abertos[_SONDAS])
     persistencia = achado.get("source") == "persistence"

@@ -257,7 +257,7 @@ Operates strictly read-only on `/proc/<pid>/maps` and `/proc/<pid>/exe`, without
 
 ### 3.8 Per-Collector Outcomes and Finding Correlation
 
-Each collector records its result in the `desfecho` list using one of four states ([decision D-038, active verification and per-collector outcomes](architecture-decisions.md#13-d-038-active-custody-verification-and-per-collector-outcome)): `concluido`, `incompleto` (it finished, but some folder could not be listed; the reason names each one), `falhou` (with reason truncated to 200 characters), or `nao executado` (for example, when the capture has no process tree). A folder without permission does not stop the collector, which goes on with the others.
+Each collector records its result in the `desfecho` list using one of four states ([decision D-038, active verification and per-collector outcomes](architecture-decisions.md#13-d-038-active-custody-verification-and-per-collector-outcome)): `concluido`, `incompleto` (it finished, but some folder could not be listed; `nao_lidas` lists each one; above 100 there is no list and the reason says so), `falhou` (with reason truncated to 200 characters), or `nao executado` (for example, when the capture has no process tree). A folder without permission does not stop the collector, which goes on with the others.
 
 During final assembly, `correlate_findings_with_processes()` links findings to captured processes through three paths: PID declared in `target` (`pid:NNNN`) or `evidence["pid"]`, path referenced in `evidence["reference"]` matching `exe_path` or `cmd`, and exact match between `target` and `exe_path`.
 
