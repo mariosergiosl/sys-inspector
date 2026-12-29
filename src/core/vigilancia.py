@@ -79,6 +79,11 @@ MAX_PROCESSOS_SOMADOS = 2000
 # files SQLite creates and removes next to the database at each transaction.
 CONFIG_DO_SERVIDOR = "/etc/sys-inspector/config-server.yaml"
 SUFIXOS_DO_BANCO = ("-journal", "-wal", "-shm")
+# [F-581] The database name is kept, and the file of the configuration looked at no more than
+# once per interval. Read on every removal, the YAML took 46 ms of the event thread each time.
+INTERVALO_DE_CONSULTA_S = 1.0
+_relogio = time.monotonic
+_banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None}
 
 # Programs that switch to root by trade (rule "root without sudo").
 TROCADORES_CONHECIDOS = frozenset((
@@ -298,7 +303,36 @@ class Vigilancia(object):
         return bloco
 
 
+def _marca_do_arquivo(caminho):
+    """Inode, size and date of the file; None when there is no file to read."""
+    try:
+        st = os.stat(caminho)
+    except (OSError, ValueError):
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
 def _banco_do_servidor(caminho_config):
+    """
+    Folder and name of the server database, from memory while the file does not change.
+
+    An absent file and an invalid one are answers too: they are kept the same way, and the
+    message of the loader comes out once per version of the file, not once per event.
+    """
+    guardado, agora = _banco_guardado, _relogio()
+    mesmo = guardado["caminho"] == caminho_config
+    if mesmo and 0 <= agora - guardado["quando"] < INTERVALO_DE_CONSULTA_S:
+        return guardado["banco"]
+    # Taken before the read: a change in between gives another mark in the next look.
+    marca = _marca_do_arquivo(caminho_config)
+    if not mesmo or marca != guardado["marca"]:
+        guardado.update(caminho=caminho_config, marca=marca,
+                        banco=_ler_banco_do_servidor(caminho_config) if marca else None)
+    guardado["quando"] = agora
+    return guardado["banco"]
+
+
+def _ler_banco_do_servidor(caminho_config):
     """Folder and name of the server database, as event U shows it; None if not SQLite."""
     try:
         from src.utils.config_loader import load_config
@@ -317,21 +351,19 @@ def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc"
     and the process is the sys-inspector server.
 
     With server and agent on the same machine, 228 of the 276 records of an
-    interval were these removals. The name is compared first, so nothing is
-    read for any other file; in doubt, the event stays as a record.
+    interval were these removals. The name is compared first, with the one kept in
+    memory, so nothing is read for any other file, whoever removes it; in doubt, the
+    event stays as a record.
     """
     nome = str(arquivo or "")
-    if not nome.endswith(SUFIXOS_DO_BANCO):
+    if not nome.endswith(SUFIXOS_DO_BANCO) or nome.rsplit("-", 1)[0] != _banco_do_servidor(config):
         return False
     try:
         with open("%s/%d/cmdline" % (proc, int(pid)), "rb") as fh:
             args = fh.read(4096).split(b"\0")
     except (IOError, OSError, ValueError):
         return False
-    if b"--mode" not in args[:-1] or args[args.index(b"--mode") + 1] != b"server":
-        return False
-    banco = _banco_do_servidor(config)
-    return banco is not None and nome.rsplit("-", 1)[0] == banco
+    return b"--mode" in args[:-1] and args[args.index(b"--mode") + 1] == b"server"
 
 
 def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **extra):

@@ -24,7 +24,19 @@ def _ler(caminho):
 # --- server database temporaries (F-400) --------------------------------------
 
 @pytest.fixture
-def maquina(tmp_path):
+def relogio(monkeypatch):
+    """Clock of the look at the configuration: passar(s) moves it, and nothing is kept from another test."""
+    agora = [1000.0]
+    monkeypatch.setattr(vg, "_relogio", lambda: agora[0])
+    monkeypatch.setitem(vg._banco_guardado, "caminho", None)
+
+    def passar(segundos):
+        agora[0] += segundos
+    return passar
+
+
+@pytest.fixture
+def maquina(tmp_path, relogio):
     """A /proc with the server (10), another process (20), and the server config."""
     config = tmp_path / "config-server.yaml"
     config.write_text(u"storage:\n  type: sqlite\n  sqlite_path: /var/lib/sys-inspector/server.db\n")
@@ -58,12 +70,97 @@ def test_na_duvida_continua_registro(maquina, pid, arquivo):
     assert not maquina(pid, arquivo)
 
 
-def test_sem_configuracao_do_servidor_ou_com_postgresql(maquina):
+def test_sem_configuracao_do_servidor_ou_com_postgresql(maquina, relogio):
     maquina.config.write_text(u"storage:\n  type: postgresql\n"
                               u"  sqlite_path: /var/lib/sys-inspector/server.db\n")
     assert not maquina(10, "sys-inspector/server.db-journal")
     os.remove(str(maquina.config))
+    relogio(2)
     assert not maquina(10, "sys-inspector/server.db-journal")
+
+
+# --- the configuration is not read on every event (F-581) ---------------------
+JOURNAL = "sys-inspector/server.db-journal"
+
+
+@pytest.fixture
+def leituras(monkeypatch):
+    """Counts the reads of the file and the looks at it."""
+    from src.utils import config_loader
+    feitas = {"yaml": 0, "stat": 0}
+    carregar, marca = config_loader.load_config, vg._marca_do_arquivo
+
+    def carregou(caminho):
+        feitas["yaml"] += 1
+        return carregar(caminho)
+
+    def olhou(caminho):
+        feitas["stat"] += 1
+        return marca(caminho)
+    monkeypatch.setattr(config_loader, "load_config", carregou)
+    monkeypatch.setattr(vg, "_marca_do_arquivo", olhou)
+    return feitas
+
+
+def test_mil_eventos_leem_a_configuracao_uma_vez(maquina, relogio, leituras):
+    """FAILS on d97a8c9: one read of the YAML per event."""
+    for _i in range(1000):
+        assert maquina(10, JOURNAL)
+        relogio(0.01)
+    assert leituras["yaml"] == 1 and 9 <= leituras["stat"] <= 11
+
+
+def test_configuracao_trocada_com_o_agente_ligado(maquina, relogio, leituras):
+    assert maquina(10, JOURNAL)
+    # Same size: the date is what changes.
+    maquina.config.write_text(maquina.config.read_text().replace("server.db", "outros.db"))
+    os.utime(str(maquina.config), ns=(5, 5))
+    assert maquina(10, JOURNAL)                  # up to one second behind
+    relogio(1)
+    assert not maquina(10, JOURNAL) and maquina(10, "sys-inspector/outros.db-wal")
+    assert leituras["yaml"] == 2
+
+
+def test_arquivo_substituido_com_a_mesma_data_e_tamanho(maquina, relogio):
+    assert maquina(10, JOURNAL)
+    antes = os.stat(str(maquina.config))
+    novo = str(maquina.config) + ".novo"
+    with open(novo, "w") as arq:
+        arq.write(maquina.config.read_text().replace("server.db", "outros.db"))
+    os.utime(novo, ns=(antes.st_atime_ns, antes.st_mtime_ns))
+    os.replace(novo, str(maquina.config))
+    relogio(1)
+    assert not maquina(10, JOURNAL) and maquina(10, "sys-inspector/outros.db-shm")
+
+
+@pytest.mark.parametrize("estragado", [None, u"storage: [\n", u"- lista\n", u""])
+def test_ausente_ou_invalido_e_guardado_sem_repetir_a_mensagem(maquina, relogio, leituras, capsys, estragado):
+    """FAILS on d97a8c9: one [WARN] or [ERROR] line per event."""
+    texto = maquina.config.read_text()
+    if estragado is None:
+        os.remove(str(maquina.config))
+    else:
+        maquina.config.write_text(estragado)
+    for _i in range(300):
+        assert not maquina(10, JOURNAL)
+        relogio(0.1)
+    saida = capsys.readouterr()
+    texto_do_log = saida.out + saida.err
+    assert texto_do_log.count("[WARN]") + texto_do_log.count("[ERROR]") <= 1 and leituras["yaml"] <= 1
+    # Created again, it counts from the next look.
+    maquina.config.write_text(texto)
+    relogio(1)
+    assert maquina(10, JOURNAL)
+
+
+@pytest.mark.parametrize("com_arquivo", [True, False])
+def test_quem_imita_o_servidor_nao_gasta_leitura(maquina, relogio, leituras, capsys, com_arquivo):
+    """Any user can run "x --mode server" and remove "x-journal" in a loop."""
+    if not com_arquivo:
+        os.remove(str(maquina.config))
+    for i in range(2000):
+        assert not maquina(10, "tmp/x%d-journal" % i)
+    assert leituras["yaml"] <= 1 and leituras["stat"] == 1 and capsys.readouterr().out == ""
 
 
 def test_contado_uma_vez_por_intervalo_e_dito_no_relatorio():
