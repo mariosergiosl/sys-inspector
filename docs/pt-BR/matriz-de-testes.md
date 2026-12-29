@@ -58,8 +58,8 @@ O agente no contêiner (`containers/agent/`) usa só o motor CO-RE. Em 2026-12-0
 | --- | --- | --- | --- | --- |
 | openSUSE Leap 15.6 | SQLite | 2026-12-01 | aprovado | suíte completa e laboratório com dois agentes |
 | openSUSE Leap 15.6 | SQLite | 2026-12-18 | aprovado | suíte completa no Python 3.6: 3.293 aprovados, 28 pulados, 0 falhas; pacotes 2.0.3 do servidor e do agente instalados como atualização da versão anterior, com o banco de 5 GB preservado, login do painel 200 e capturas entregues depois da atualização |
-| openSUSE Leap 15.6 | SQLite | 2026-12-29 | aprovado | código da 2.1.0, suíte completa no Python 3.6: 4.612 aprovados, 79 pulados, 0 falhas |
-| openSUSE Leap 15.6 | PostgreSQL | 2026-12-29 | aprovado | código da 2.1.0, testes que usam o PostgreSQL: 413 aprovados |
+| openSUSE Leap 15.6 | SQLite | 2026-12-29 | aprovado | código da 2.1.0, suíte completa no Python 3.6: 4.634 aprovados, 81 pulados, 0 falhas |
+| openSUSE Leap 15.6 | PostgreSQL | 2026-12-29 | aprovado | código da 2.1.0, testes que usam o PostgreSQL: 419 aprovados |
 | openSUSE Leap 15.6 (contêiner) | PostgreSQL 16.16 (imagem do openSUSE) | 2026-11-30 | aprovado | seis tabelas criadas no PostgreSQL, painel 401 sem login, API 401 sem token e 200 com token |
 | openSUSE Leap 15.6 (contêiner) | PostgreSQL 16 (imagem do openSUSE) | 2026-12-18 | aprovado | imagem 2.0.3: certificado com os nomes do `SI_TLS_SAN`, pacote de entrada gerado com `--bundle-out` numa pasta que não existia (criada com 0700), opção sem valor e porta 70000 recusadas com código 2, nome fora do certificado recusado, contêiner do agente cadastrado com o pacote, capturas entregues antes e depois de reiniciar o servidor |
 

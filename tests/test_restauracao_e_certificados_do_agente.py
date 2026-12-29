@@ -20,11 +20,13 @@ import tarfile
 import time
 import tracemalloc
 import urllib.error
+from contextlib import closing
 
 import pytest
 import yaml
 
-from src.core import arquivo_frio, backup, mtls, sqldb
+from src.core import arquivo_frio, autenticacao as aut, backup, mtls, sqldb
+from src.core.acessos import RegistroDeAcessos
 from src.core.database import DatabaseManager
 from src.core.outbox import Outbox
 
@@ -335,3 +337,38 @@ def test_arquivo_frio_que_falha_nao_deixa_parcial(tmp_path, monkeypatch):
     c = sqlite3.connect(banco)
     assert c.execute("SELECT COUNT(*) FROM snapshots WHERE archive_file IS NOT NULL").fetchone()[0] == 0
     c.close()
+
+
+# ------------------------------------------------------------------------------
+# Login lock and certificate in force, in both databases (2026-12-29)
+# ------------------------------------------------------------------------------
+def test_trava_por_endereco_nos_dois_bancos(destino, tmp_path):
+    a = aut.Autenticacao(destino, aut.Cofre(str(tmp_path / "k")), RegistroDeAcessos(destino), {"max_attempts": 3})
+    uid = a.criar_local("ana", "senha-de-teste-123", aut.ANALISTA)
+    agora = time.time()
+    for _ in range(3):
+        assert a.entrar("ana", "errada", endereco="192.0.2.1", agora=agora)[0] is None
+    assert a.entrar("ana", "senha-de-teste-123", endereco="192.0.2.1", agora=agora) == (None, "travado")
+    assert a.enderecos_travados(agora) == {uid: 1}
+    assert a.entrar("ana", "senha-de-teste-123", endereco="192.0.2.2", agora=agora)[0]
+    a.entrar("ana", "errada", endereco="192.0.2.3", agora=agora - 7200)
+    a.abrir_sessao(a.usuario(uid), "192.0.2.2", "")
+    with closing(sqldb.conectar(destino)) as conn:
+        assert [l[0] for l in conn.execute("SELECT endereco FROM painel_tentativas").fetchall()] == ["192.0.2.1"]
+
+
+def test_certificado_em_vigor_nos_dois_bancos(destino):
+    c, agora = _certs(destino), time.time()
+    assert not c.tem_valido(AGENTE)
+    with closing(sqldb.conectar(destino)) as conn:
+        for n, (situacao, ate, trocado) in enumerate((
+                (mtls.REVOGADO, agora + 900, None), (mtls.ATIVO, agora - 1, None),
+                (mtls.TROCADO, agora + 900, agora - 25 * 3600))):
+            conn.execute("INSERT INTO agent_certificates (agent_uuid, serial, impressao, de, ate, situacao, emitido, "
+                         "trocado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (AGENTE, "s%d" % n, "i%d" % n, agora - 9, ate, situacao, agora - 9, trocado))
+        conn.commit()
+        assert not c.tem_valido(AGENTE), "revoked, expired and replaced outside the window"
+        conn.execute("UPDATE agent_certificates SET trocado_em = ? WHERE serial = 's2'", (agora - 60,))
+        conn.commit()
+    assert c.tem_valido(AGENTE)
