@@ -222,7 +222,7 @@ Define o certificado do servidor, a lista de agentes aceitos e o modelo de auten
 | `server.auth_token` | string | `""` | Token compartilhado escrito no próprio arquivo (evite; prefira `auth_token_file`, que prevalece). Sem nenhum dos dois, a entrega dos agentes fica aberta. |
 | `server.auth_token_previous` / `auth_token_previous_file` / `auth_token_previous_until` | string | `""` | Rotação sem parada: mantém o token anterior válido até a data/hora UTC definida em `auth_token_previous_until`. |
 | `server.agent_auth_mode` | string | `"token"` | Modo de autenticação dos agentes: `token`, `hibrido` (migração) ou `mtls` (somente certificado). |
-| `server.agent_port` | int | `0` | Porta dedicada para API de agentes em `hibrido`/`mtls`, separando-a da porta do painel. |
+| `server.agent_port` | int | `0` | Porta dedicada para a API dos agentes, em qualquer modo. Em `hibrido`/`mtls`, evita que o navegador peça certificado de cliente; também em `token`, dá aos agentes uma contagem de conexões própria, separada da porta do painel. |
 | `server.agent_cert_days` / `agent_cert_transition_hours` | int | `90` / `24` | Validade do certificado do agente (dias) e janela de convivência do certificado substituído (horas). |
 | `server.agent_ca_cert` / `server.agent_ca_key` | string | `""` | CA própria dos agentes (`agent_ca_cert.pem` / `agent_ca_key.pem` `0600` criados por padrão). |
 | `server.chaos_duration` / `chaos_duration_per_agent` | int / mapa | `90` / `{}` | Duração (30 a 3600 s) do cenário de teste disparado pelo painel, global ou por UUID. |

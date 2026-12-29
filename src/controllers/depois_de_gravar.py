@@ -154,14 +154,20 @@ class DepoisDeGravar(object):
         if dados and isinstance(dados.get("scap"), dict):
             self.c.scap.add(agent_uuid, snap_id, dados["scap"])
 
-    def esgotou(self, agent_uuid, payload, erro):
+    def esgotou(self, agent_uuid, payload, erro, etapas=None):
         """
         Alert of an entry that used all its attempts. One per host in the window of
         the notifier: a full disk exhausts many entries at the same time.
+        PARAMETER etapas: steps still missing of a capture that IS stored, or None.
         """
+        if etapas is None:
+            severidade, marca = "Critical", "ingest-exhausted"
+            titulo = "Capture received and not stored by the server after %d attempts" % MAXIMO_DE_TENTATIVAS
+        else:
+            severidade, marca = "High", "ingest-incomplete"
+            titulo = "Capture stored, with steps not done after %d attempts: %s" % (
+                MAXIMO_DE_TENTATIVAS, ", ".join(etapas))
         self.c.notifier.enfileirar(
             self._nome(agent_uuid, payload),
-            [{"severity": "Critical", "fingerprint": "ingest-exhausted:%s" % agent_uuid,
-              "title": "Capture received and not stored by the server after %d attempts"
-                       % MAXIMO_DE_TENTATIVAS}],
+            [{"severity": severidade, "fingerprint": "%s:%s" % (marca, agent_uuid), "title": titulo}],
             url="%s/saude" % self.c.public_url)

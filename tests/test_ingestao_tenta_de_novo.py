@@ -283,6 +283,33 @@ def test_so_a_etapa_que_faltou_e_repetida(tmp_path, par, relogio, monkeypatch, a
     assert db.count_snapshots() == 1
 
 
+def test_esgotada_diz_se_a_captura_foi_gravada(tmp_path, par, relogio, monkeypatch, achado):
+    """
+    2026-12-29: with the capture stored and one step failing until the last attempt, the
+    alert said "Capture received and not stored by the server".
+    """
+    fila, db = par
+    depois = _servidor(tmp_path, db)
+
+    def _sem_disco(*_a):
+        raise OSError("disk I/O error")
+    depois.por_nas_saidas = _sem_disco
+    fila.enqueue(AG, _envelopes(1)[0])
+    _sql(db, "UPDATE ingest_queue SET attempts = ?", (MAXIMO_DE_TENTATIVAS - 1,))
+    antes = len(depois.c.notifier)
+    process_batch(fila, db, on_stored=depois, ao_esgotar=depois.esgotou)
+    titulos = str(depois.c.notifier[antes:])
+    assert "Capture stored, with steps not done after 30 attempts: exports" in titulos
+    assert "not stored" not in titulos
+    assert (fila.stats()["exhausted"], fila.stats()["exhausted_stored"]) == (0, 1)
+    _quebrar(monkeypatch, db, lambda k: True)
+    fila.enqueue(AG, _envelopes(2)[1])
+    _sql(db, "UPDATE ingest_queue SET attempts = ? WHERE status = 'PENDING'", (MAXIMO_DE_TENTATIVAS - 1,))
+    process_batch(fila, db, on_stored=depois, ao_esgotar=depois.esgotou)
+    assert "Capture received and not stored by the server after 30 attempts" in str(depois.c.notifier[antes:])
+    assert (fila.stats()["exhausted"], fila.stats()["exhausted_stored"]) == (1, 1)
+
+
 def test_parada_entre_a_conferencia_e_os_alertas_ainda_avisa(tmp_path, par, achado):
     """FAILS: with the custody check stored, the entry was closed and nobody was told."""
     fila, db = par

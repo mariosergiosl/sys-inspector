@@ -1620,6 +1620,10 @@ def cartoes_da_saude(metricas):
     if esgotadas:
         fila += "<br><span class='saude-estado mudo'>%s</span>" % _esc(
             t("%d sem gravar, com as tentativas esgotadas") % esgotadas)
+    incompletas = valor("ingest_queue", state="exhausted_stored")
+    if incompletas:
+        fila += "<br><span class='saude-estado mudo'>%s</span>" % _esc(
+            t("%d gravadas, com etapa pendente e as tentativas esgotadas") % incompletas)
     saida += cartao(t("Capturas guardadas"), "%d" % (cap or 0), fila)
     enviados = valor("siem_events_sent_total")
     if enviados is None:
@@ -6984,6 +6988,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "text-transform:uppercase'>%s</span></div>"
                     % (_esc(titulo), cor, cor, valor, rotulo))
 
+        esgotadas = stats["exhausted"] + stats.get("exhausted_stored", 0)
         painel = ("<div style='display:flex;gap:8px;flex-wrap:wrap;"
                   "margin:0 0 10px'>%s%s%s%s</div>"
                   % (_bloco("aguardando", stats["pending"],
@@ -6993,10 +6998,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             "Capturas ja gravadas como evidencia"),
                      _bloco("com falha", stats["failed"],
                             "#ffd166" if stats["failed"] else "#666",
-                            "Capturas que ainda nao puderam ser gravadas. O servidor "
+                            "Capturas nao gravadas, ou gravadas com etapa pendente. O servidor "
                             "tenta de novo, com espera crescente, por cerca de um dia."),
-                     _bloco("esgotadas", stats["exhausted"],
-                            "#ff4d4d" if stats["exhausted"] else "#666",
+                     _bloco("esgotadas", esgotadas,
+                            "#ff4d4d" if esgotadas else "#666",
                             "Capturas que gastaram todas as tentativas. O conteudo "
                             "continua na fila: corrija a causa, que esta no log do "
                             "servidor, e reinicie o servico para tentar de novo.")))

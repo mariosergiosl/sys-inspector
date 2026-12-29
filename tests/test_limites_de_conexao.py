@@ -102,28 +102,28 @@ def test_corpo_que_para_no_meio_e_encerrado(servidor, rota, limite):
         assert _tempo_ate_fechar(c) < limite
 
 
-def _gotejar(c, parar):
-    try:
-        while not parar.is_set():
+def _gotejar_ate_fechar(c):
+    """One byte each 0.2 s, in one thread, until the server answers or closes. Returns the seconds it took."""
+    antes = time.time()
+    c.settimeout(0.2)
+    while time.time() - antes < 15:
+        try:
             c.sendall(b"a")
-            time.sleep(0.2)
-    except (OSError, ValueError):
-        pass
+            c.recv(4096)
+            break
+        except socket.timeout:
+            continue
+        except (OSError, ValueError):
+            break
+    return time.time() - antes
 
 
 @pytest.mark.parametrize("inicio", [b"GET / HTTP/1.0\r\nX: ", _cabecalho(100000)])
 def test_um_byte_por_vez_nao_prolonga_o_prazo(servidor, inicio):
     """FAILS, in the headers and in the body: the limit was for each read."""
-    parar = threading.Event()
     with _tls(servidor) as c:
         c.sendall(inicio)
-        t = threading.Thread(target=_gotejar, args=(c, parar), daemon=True)
-        t.start()
-        try:
-            assert _tempo_ate_fechar(c) < 4
-        finally:
-            parar.set()
-            t.join(2)
+        assert 1 < _gotejar_ate_fechar(c) < 4
 
 
 def test_captura_grande_em_rede_lenta_entra_inteira(servidor):

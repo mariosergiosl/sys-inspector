@@ -394,6 +394,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   database. The `-wal`, `-shm` and `-journal` files are now kept together
   with the previous database, a database in use is refused, and the number of
   captures is compared with that of the copy.
+- **Alert of a stored capture as not stored.** A capture whose step after the
+  write used all its attempts was announced as "not stored by the server".
+  The alert, the Health screen and the metric now tell the two cases apart
+  and name the missing step.
 - **Agent out after a lost renewal answer.** The server counted the previous
   certificate as replaced before the agent had the new one, and the agent was
   refused 24 hours later. The replacement now counts from the first use of

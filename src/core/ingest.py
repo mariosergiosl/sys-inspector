@@ -386,7 +386,7 @@ class IngestQueue(object):
     # --------------------------------------------------------------------------
     def stats(self):
         """Queue state, for the panel and for diagnosis."""
-        summary = {"pending": 0, "done": 0, "failed": 0, "exhausted": 0, "by_agent": {}}
+        summary = {"pending": 0, "done": 0, "failed": 0, "exhausted": 0, "exhausted_stored": 0, "by_agent": {}}
         try:
             with closing(self._conn()) as conn:
                 for row in conn.execute(
@@ -394,6 +394,12 @@ class IngestQueue(object):
                     key = str(row["status"]).lower()
                     if key in summary:
                         summary[key] = row["n"]
+                if summary["exhausted"]:
+                    # In the database already, with a step after the write missing.
+                    n = conn.execute("SELECT COUNT(*) FROM ingest_queue WHERE status = ? AND "
+                                     "stages IS NOT NULL AND stages <> ''", (ST_EXHAUSTED,)).fetchone()[0]
+                    summary["exhausted_stored"] = n
+                    summary["exhausted"] -= n
                 for row in conn.execute(
                         "SELECT agent_uuid, COUNT(*) AS n, MIN(priority) AS p "
                         "FROM ingest_queue WHERE status = ? GROUP BY agent_uuid",
@@ -460,6 +466,14 @@ def _retomar(db, guardada, payload, perda, item):
                 gravada_depois=guardada["gravada_depois"])
 
 
+class EtapaPendente(RuntimeError):
+    """The capture is stored, and the steps named in etapas are still to be done."""
+
+    def __init__(self, etapas, texto):
+        RuntimeError.__init__(self, texto)
+        self.etapas = etapas
+
+
 def _depois_de_gravar(queue, item, on_stored, snap_id, agent_uuid, payload):
     """
     Runs the steps after the write that this entry has not done yet.
@@ -482,14 +496,15 @@ def _depois_de_gravar(queue, item, on_stored, snap_id, agent_uuid, payload):
             funcao(snap_id, agent_uuid, payload)
         except Exception as exc:
             LOG.error("Step %s after the write of entry %s failed: %s", nome, item["id"], exc)
-            falhas.append("%s: %s" % (nome, exc))
+            falhas.append((nome, "%s: %s" % (nome, exc)))
             continue
         feitas.append(nome)
         # After the last step the entry is marked as done right away.
         if falhas or nome != etapas[-1][0]:
             queue.mark_stage(item["id"], feitas)
     if falhas:
-        raise RuntimeError("capture stored; step to repeat: " + "; ".join(falhas))
+        raise EtapaPendente([nome for nome, _texto in falhas],
+                            "capture stored; step to repeat: " + "; ".join(texto for _nome, texto in falhas))
 
 
 def process_batch(queue, db, limit=None, on_stored=None, ao_esgotar=None):
@@ -501,8 +516,9 @@ def process_batch(queue, db, limit=None, on_stored=None, ao_esgotar=None):
     Returns how many were processed.
 
     PARAMETER on_stored: work after the write; see _depois_de_gravar.
-    PARAMETER ao_esgotar: called with (agent_uuid, payload, error) when an entry
-        uses its last attempt.
+    PARAMETER ao_esgotar: called with (agent_uuid, payload, error, steps) when an entry
+        uses its last attempt; steps is None when the capture was not stored, and the
+        names of the steps still missing when it was.
     """
     processed = 0
     for item in queue.next_batch(limit):
@@ -585,7 +601,7 @@ def process_batch(queue, db, limit=None, on_stored=None, ao_esgotar=None):
                           MAXIMO_DE_TENTATIVAS)
                 if ao_esgotar:
                     try:
-                        ao_esgotar(agent_uuid, payload, str(exc))
+                        ao_esgotar(agent_uuid, payload, str(exc), getattr(exc, "etapas", None))
                     except Exception as erro:
                         LOG.error("Alert of the exhausted entry %s failed: %s", item["id"], erro)
     return processed

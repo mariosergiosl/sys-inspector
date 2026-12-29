@@ -109,7 +109,7 @@ def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
 
     def fila():
         stats = controller.queue.stats()
-        for estado in ("pending", "done", "failed", "exhausted"):
+        for estado in ("pending", "done", "failed", "exhausted", "exhausted_stored"):
             saida.append(Metrica("ingest_queue", "gauge", "Fila de ingestao por estado.",
                                  int(stats.get(estado, 0)), {"state": estado}))
     if getattr(controller, "queue", None) is not None:

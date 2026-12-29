@@ -2417,6 +2417,8 @@ INGLES = {
         "Too many attempts from this address. Wait one minute and try again.",
     "limite de tentativas do endereco": "limit of attempts of the address",
     "%d sem gravar, com as tentativas esgotadas": "%d not stored, all attempts used",
+    "%d gravadas, com etapa pendente e as tentativas esgotadas":
+        "%d stored, with a step pending and all attempts used",
     "a entrega trouxe campos com tipo invalido, que foram ignorados":
         "the delivery had fields of the wrong type, which were ignored",
     "SIEM": "SIEM",
@@ -4355,9 +4357,10 @@ INGLES = {
         "Captures received and not stored yet",
     "Capturas ja gravadas como evidencia":
         "Captures already stored as evidence",
-    "Capturas que ainda nao puderam ser gravadas. O servidor tenta de novo, com espera crescente, por cerca de um "
-    "dia.":
-        "Captures that could not be stored yet. The server tries again, with a growing wait, for about one day.",
+    "Capturas nao gravadas, ou gravadas com etapa pendente. O servidor tenta de novo, com espera crescente, por "
+    "cerca de um dia.":
+        "Captures not stored, or stored with a step pending. The server tries again, with a growing wait, for about "
+        "one day.",
     "Capturas que gastaram todas as tentativas. O conteudo continua na fila: corrija a causa, que esta no log do "
     "servidor, e reinicie o servico para tentar de novo.":
         "Captures that used all the attempts. The content is still in the queue: correct the cause, which is in the "
@@ -8184,9 +8187,9 @@ PORTUGUES = {
         'Uma captura s\xf3 e descartada da fila depois que o servidor CONFIRMA que ela est\xe1 guardada, e n\xe3o quando a recebe.',
     "Capturas recebidas e ainda nao gravadas":
         "Capturas recebidas e ainda n\u00e3o gravadas",
-    "Capturas que ainda nao puderam ser gravadas. O servidor tenta de novo, com espera crescente, por cerca de um dia.":
-        'Capturas que ainda n\xe3o puderam ser gravadas. O servidor tenta de novo, com espera crescente, por cerca de um '
-        'dia.',
+    "Capturas nao gravadas, ou gravadas com etapa pendente. O servidor tenta de novo, com espera crescente, por cerca de um dia.":
+        'Capturas n\xe3o gravadas, ou gravadas com etapa pendente. O servidor tenta de novo, com espera crescente, por '
+        'cerca de um dia.',
     "Capturas que gastaram todas as tentativas. O conteudo continua na fila: corrija a causa, que esta no log do servidor, e reinicie o servico para tentar de novo.":
         'Capturas que gastaram todas as tentativas. O conte\xfado continua na fila: corrija a causa, que est\xe1 no log do '
         'servidor, e reinicie o servi\xe7o para tentar de novo.',

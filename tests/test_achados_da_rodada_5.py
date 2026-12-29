@@ -169,7 +169,7 @@ def test_dns_e_sni_vao_direto_ao_vetor_antes_do_6_0():
     the probe goes straight to the array.
     """
     c = _c()
-    assert "#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)\n    #define SI_SO_VETOR 1" in c
+    assert "#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)\n        #define SI_SO_VETOR 1" in c
     for assinatura in ("int si_kp_udp_sendmsg(", "int si_kp_tcp_sendmsg("):
         assert "SI_SO_VETOR ||" in _funcao(c, assinatura), assinatura
 

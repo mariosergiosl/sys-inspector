@@ -173,7 +173,7 @@ In addition to the REST API and Syslog CEF, Sys-Inspector `v2.1.0` exports stand
 The `src/core/metricas.py` module exposes operational metrics in **Prometheus** text format (also compatible with OpenTelemetry Collector) on the `GET /metrics` route of the HTTPS server. Published indicators include:
 
 - Agent status (active, inactive, alerts by severity).
-- Ingestion queue health, processed captures, and rejected captures; in the queue metric, `state` is `pending`, `done`, `failed` or `exhausted`.
+- Ingestion queue health, processed captures, and rejected captures; in the queue metric, `state` is `pending`, `done`, `failed`, `exhausted` (not stored) or `exhausted_stored` (stored, with a step pending).
 - SIEM queue health (`siem_events_dropped_total`).
 - Counters for the asynchronous RFC 3161 timestamping queue (when `custody.tsa.enabled: true`).
 
