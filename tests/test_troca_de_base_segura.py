@@ -9,6 +9,7 @@
 # ==============================================================================
 
 import gzip
+import json
 import os
 import subprocess
 import sys
@@ -109,6 +110,41 @@ def test_unreadable_record_does_not_block_the_next_import(tmp_path):
         arq.write("{")
     fontes.importar("epss", _epss(tmp_path / "b.gz", 2))
     assert "0.2" in _estado(pasta)[2]
+
+
+_ENTRADA = {"sha256": "0" * 64}
+_ARQUIVOS = [["x", "%s.raw"], ["y", "%s.idx.json.gz"]]
+
+
+@pytest.mark.parametrize("registro", [
+    {}, [], None, 7,
+    {"chave": "%s"},
+    {"chave": "%s", "entrada": _ENTRADA},
+    {"chave": "%s", "arquivos": _ARQUIVOS},
+    {"chave": "%s", "entrada": [1], "arquivos": _ARQUIVOS},
+    {"chave": "%s", "entrada": _ENTRADA, "arquivos": 3},
+    {"chave": "%s", "entrada": _ENTRADA, "arquivos": [["so-um"]]},
+    {"chave": "%s", "entrada": _ENTRADA, "arquivos": [[1, 2]]},
+    {"chave": "%s", "entrada": _ENTRADA, "arquivos": [["x", "%s.raw"]]},
+    {"chave": "%s", "entrada": _ENTRADA, "arquivos": [["x", "../fora"], ["y", "%s.raw"]]},
+    {"chave": ["%s"], "entrada": _ENTRADA, "arquivos": _ARQUIVOS},
+    {"chave": "outra", "entrada": _ENTRADA, "arquivos": _ARQUIVOS},
+])
+@pytest.mark.parametrize("modulo,chave", [("vulndb", "epss"), ("controls", "olir")])
+def test_incomplete_record_does_not_block_the_next_import(tmp_path, monkeypatch, modulo, chave, registro):
+    """FAILS on 5fb652c: KeyError or TypeError in every import, of every base, until the file was removed by hand."""
+    from src.core import controls
+    classe = {"vulndb": vulndb.Fontes, "controls": controls.FontesDeControles}[modulo]
+    monkeypatch.setattr(classe, "LEITORES", {chave: lambda _a: {"meta": {}}})
+    monkeypatch.setattr(classe, "TIPOS", (chave,))
+    pasta = str(tmp_path / "f")
+    fontes = classe(pasta)
+    fontes.guardar(chave, _epss(tmp_path / "a.gz", 1), "x")
+    with open(os.path.join(pasta, ".troca-%s.json" % chave), "w") as arq:
+        arq.write(json.dumps(registro).replace("%s", chave))
+    fontes.guardar(chave, _epss(tmp_path / "b.gz", 2), "x")
+    assert classe(pasta).manifesto()[chave]["sha256"] == vulndb._sha256(str(tmp_path / "b.gz"))
+    assert [n for n in os.listdir(pasta) if n.startswith(".troca-")] == []
 
 
 def test_failure_before_the_record_leaves_no_file_behind(tmp_path, monkeypatch):

@@ -950,6 +950,20 @@ class Fontes(object):
         except OSError:
             return []
 
+    @staticmethod
+    def _conferir_registro(nome, troca):
+        """Raises ValueError when the record cannot be finished: a field missing or of another type."""
+        chave = troca.get("chave") if isinstance(troca, dict) else None
+        if not isinstance(chave, str) or nome != ".troca-%s.json" % chave:
+            raise ValueError("sem a chave da base")
+        if not isinstance(troca.get("entrada"), dict):
+            raise ValueError("sem a entrada do manifesto")
+        arquivos = troca.get("arquivos")
+        if not isinstance(arquivos, list) or sorted(
+                par[1] if isinstance(par, list) and len(par) == 2 and isinstance(par[0], str) else ""
+                for par in arquivos) != [chave + ".idx.json.gz", chave + ".raw"]:
+            raise ValueError("sem a lista dos dois arquivos da base")
+
     def _terminar_trocas(self):
         """Finishes the replacements recorded and not finished. Called with the lock held."""
         for nome in self._trocas_paradas():
@@ -957,9 +971,11 @@ class Fontes(object):
             try:
                 with open(registro, "r", encoding="utf-8") as arq:
                     troca = json.load(arq)
-            except ValueError as exc:
-                # An unreadable record cannot be finished, and would refuse every later import.
-                LOG.error("Registro de troca de base ilegivel, descartado: %s: %s", registro, exc)
+                self._conferir_registro(nome, troca)
+            except (ValueError, TypeError) as exc:
+                # A record that cannot be finished would refuse every later import.
+                LOG.error("Registro de troca de base ilegivel ou incompleto, descartado: %s: %s. "
+                          "Importe a base de novo.", registro, exc)
                 os.unlink(registro)
                 continue
             for temporario, destino in troca["arquivos"]:
