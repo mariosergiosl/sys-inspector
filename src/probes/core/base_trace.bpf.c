@@ -4,10 +4,10 @@
  * FILE: src/probes/core/base_trace.bpf.c
  * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
  *              Provides 100% parity with src/probes/base_trace.c (37 probes,
- *              15 BPF maps) plus 23 later probes, kept in both engines
- *              (67 probes total; 7 are fexit alternatives, so up to 60 run at once):
+ *              15 BPF maps) plus 24 later probes, kept in both engines
+ *              (68 probes total; 7 are fexit alternatives, so up to 61 run at once):
  *                - 32 syscall probes (ksyscall)
- *                - 22 kernel function probes (kprobe and kretprobe; 7 of
+ *                - 23 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
  *                - 6 kernel tracepoints (tp)
  *              and, for the same syscalls made by 32-bit programs, 34 more
@@ -50,6 +50,9 @@
 #include <bpf/bpf_endian.h>
 
 #include "common.h"
+
+/* include/linux/sched/signal.h; macros are not in the BTF. */
+#define SI_SIGNAL_GROUP_EXIT 0x00000004
 
 #ifndef AF_INET
 #define AF_INET    2
@@ -999,17 +1002,29 @@ int BPF_KPROBE(si_kp_tcp_v6_connect, struct sock *sk, struct sockaddr *uaddr) {
  * PROBES 9..24: LIFECYCLE, CREDENTIALS, MODULES, LISTEN/ACCEPT, MEMORY, VFS
  * ============================================================================ */
 
-/** Probe 9: sched_process_exit tracepoint -> emits 'X' process termination event. */
+/**
+ * Probe 9: sched_process_exit tracepoint -> emits 'X' process termination event.
+ *
+ * It fires at the end of every thread; only the last one of the group ends the
+ * process. The kernel decrements signal->live before this point.
+ */
 SEC("tp/sched/sched_process_exit")
 int si_tp_sched_process_exit(void *ctx) {
     if (!si_should_emit('X'))
+        return 0;
+
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    if (BPF_CORE_READ(task, signal, live.counter) != 0)
         return 0;
 
     struct event_data_t *data = alloc_and_populate_event();
     if (!data)
         return 0;
 
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    /* The main thread may have ended before: the code of the process is then the
+     * one it left, as wait() returns, unless the whole group was asked to end. */
+    if (!(BPF_CORE_READ(task, signal, flags) & SI_SIGNAL_GROUP_EXIT))
+        task = BPF_CORE_READ(task, group_leader);
     data->type_id = 'X';
     data->exit_code = BPF_CORE_READ(task, exit_code);
     si_saida(&events, data, sizeof(*data));
@@ -1328,12 +1343,8 @@ int BPF_KPROBE(si_sys_kexec_load) {
  * PROBES 25..26: DNS & TLS/SNI METADATA CAPTURE (C-022, D-030)
  * ============================================================================ */
 
-/** Probe 25: udp_sendmsg() -> captures raw UDP/53 query prefix into dns_events. */
-SEC("kprobe/udp_sendmsg")
-int BPF_KPROBE(si_kp_udp_sendmsg, struct sock *sk, struct msghdr *msg, size_t size) {
-    if (!si_should_emit('Q'))
-        return 0;
-
+/** Body of the two DNS probes; the port has the same offset in sockaddr_in and sockaddr_in6. */
+static __always_inline int si_dns_query(struct sock *sk, struct msghdr *msg, size_t size) {
     __u16 dport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
     if (dport != 53) {
         struct sockaddr_in *dst = (struct sockaddr_in *)BPF_CORE_READ(msg, msg_name);
@@ -1372,6 +1383,40 @@ int BPF_KPROBE(si_kp_udp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
 
     si_saida(&dns_events, &dns, sizeof(dns));
     return 0;
+}
+
+/** Probe 25: udp_sendmsg() -> captures raw UDP/53 query prefix into dns_events. */
+SEC("kprobe/udp_sendmsg")
+int BPF_KPROBE(si_kp_udp_sendmsg, struct sock *sk, struct msghdr *msg, size_t size) {
+    if (!si_should_emit('Q'))
+        return 0;
+    return si_dns_query(sk, msg, size);
+}
+
+/**
+ * Query sent to an IPv6 server, which does not go through udp_sendmsg. An IPv4
+ * destination on an IPv6 socket (::ffff:a.b.c.d) is handed over by the kernel to
+ * udp_sendmsg, whose probe records it.
+ */
+SEC("kprobe/udpv6_sendmsg")
+int BPF_KPROBE(si_kp_udpv6_sendmsg, struct sock *sk, struct msghdr *msg, size_t size) {
+    if (!si_should_emit('Q'))
+        return 0;
+
+    __u32 head[3] = {};
+    struct sockaddr_in6 *dst = (struct sockaddr_in6 *)BPF_CORE_READ(msg, msg_name);
+    if (dst) {
+        __u16 family = 0;
+        bpf_probe_read_kernel(&family, sizeof(family), &dst->sin6_family);
+        if (family == AF_INET)
+            return 0;
+        bpf_probe_read_kernel(&head, sizeof(head), &dst->sin6_addr);
+    } else if (bpf_core_field_exists(sk->__sk_common.skc_v6_daddr)) {
+        bpf_core_read(&head, sizeof(head), &sk->__sk_common.skc_v6_daddr);
+    }
+    if (!head[0] && !head[1] && head[2] == bpf_htonl(0xffff))
+        return 0;
+    return si_dns_query(sk, msg, size);
 }
 
 /** Probe 26: tcp_sendmsg() -> captures TLS ClientHello prefix on port 443 into tls_events. */

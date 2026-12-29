@@ -186,7 +186,9 @@ def test_todo_envio_das_sondas_passa_pelo_nivel():
             # execve one).
             assert "si_pode_enviar" in linha or "dns_events" in linha or \
                 "tls_events" in linha or "args_events" in linha, linha
-    assert c.count("si_pode_enviar('Q')") == 1 and c.count("si_pode_enviar('Y')") == 1
+    # The DNS body has two entries, IPv4 and IPv6, and each one asks the level first.
+    assert c.count("return si_consulta_dns(") == 2 and c.count("si_pode_enviar('Q')") == 2
+    assert c.count("si_pode_enviar('Y')") == 1
     assert "type_id = 'R'" not in c and "type_id = 'W'" not in c   # C-174
 
 

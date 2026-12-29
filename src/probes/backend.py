@@ -114,6 +114,7 @@ FUNCOES_OPCIONAIS = (
     ("vfs_unlink", "si_kp_vfs_unlink", "arquivo apagado"),
     ("vfs_rename", "si_kp_vfs_rename", "arquivo renomeado"),
     ("udp_sendmsg", "si_kp_udp_sendmsg", "consulta DNS (nome do destino)"),
+    ("udpv6_sendmsg", "si_kp_udpv6_sendmsg", "consulta DNS a servidor IPv6"),
     # [C-022] SNI: the name stated BY the TLS connection, which covers the case
     # with no DNS query at all (cache, fixed IP, DoH).
     ("tcp_sendmsg", "si_kp_tcp_sendmsg", "SNI do ClientHello TLS (nome do destino)"),

@@ -130,6 +130,7 @@ PROGRAMAS = (
     ("si_sys_unshare", "sys:unshare", "criacao de namespace", False),
     ("si_sys_kexec_load", "sys:kexec_load", "troca de kernel", False),
     ("si_kp_udp_sendmsg", "udp_sendmsg", "consulta DNS (nome do destino)", False),
+    ("si_kp_udpv6_sendmsg", "udpv6_sendmsg", "consulta DNS a servidor IPv6", False),
     ("si_kp_tcp_sendmsg", "tcp_sendmsg", "SNI do ClientHello TLS (nome do destino)", False),
     ("si_sys_mount", "sys:mount", "montagem de sistema de arquivos", False),
     ("si_sys_utimensat", "sys:utimensat", "data de arquivo alterada", False),

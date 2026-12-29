@@ -170,7 +170,7 @@ def test_dns_e_sni_vao_direto_ao_vetor_antes_do_6_0():
     """
     c = _c()
     assert "#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)\n        #define SI_SO_VETOR 1" in c
-    for assinatura in ("int si_kp_udp_sendmsg(", "int si_kp_tcp_sendmsg("):
+    for assinatura in ("int si_consulta_dns(", "int si_kp_tcp_sendmsg("):
         assert "SI_SO_VETOR ||" in _funcao(c, assinatura), assinatura
 
 
@@ -202,6 +202,7 @@ def test_contadores_de_rede_so_dentro_da_janela(assinatura):
 
 
 @pytest.mark.parametrize("assinatura, letra", [("int si_kp_udp_sendmsg(", "Q"),
+                                               ("int si_kp_udpv6_sendmsg(", "Q"),
                                                ("int si_kp_tcp_sendmsg(", "Y")])
 def test_dns_e_sni_consultam_o_nivel_antes_de_copiar(assinatura, letra):
     corpo = _funcao(_c(), assinatura)

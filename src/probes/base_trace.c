@@ -41,6 +41,10 @@
 #include <linux/version.h>
 // Credentials: needed to read the new set in commit_creds.
 #include <linux/cred.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,11,0)
+    #include <linux/sched/signal.h>
+#endif
+#include <linux/in6.h>
 
 // [PATCH] Compatibility Macro for Memory Reads (SLES 12/15 vs SLES 16)
 // Kernel 5.8+ enforces strict separation between user/kernel memory reads.
@@ -769,15 +773,34 @@ int si_kp_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
 // Without this the agent only finds out a process vanished by comparing two captures,
 // and never knows WHEN it ended. It is what was missing for the process.end
 // event to exist and, with it, for the timeline to have more than births.
+//
+// The tracepoint fires at the end of EVERY thread, and the event speaks for the
+// process: until 2026-12-29 a live process whose secondary thread ended was
+// reported as ended. The kernel takes the thread out of signal->live before this
+// point, so zero here is the last one of the group.
 TRACEPOINT_PROBE(sched, sched_process_exit) {
+    struct task_struct *tarefa = (struct task_struct *)bpf_get_current_task();
+    struct task_struct *lider = NULL;
+    struct signal_struct *grupo = NULL;
+    int vivas = 0;
+    u32 marcas = 0;
+    SAFE_KREAD_N(&grupo, sizeof(grupo), &tarefa->signal);
+    if (!grupo) return 0;
+    SAFE_KREAD_N(&vivas, sizeof(vivas), &grupo->live.counter);
+    if (vivas != 0) return 0;
+
     struct event_data_t *data = si_evento_zerado();
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
 
     data->type_id = 'X';
 
-    struct task_struct *tarefa = (struct task_struct *)bpf_get_current_task();
-    SAFE_KREAD_N(&data->exit_code, sizeof(data->exit_code), &tarefa->exit_code);
+    // The main thread may have ended before: the code of the process is then the
+    // one it left, as wait() returns, unless the whole group was asked to end.
+    SAFE_KREAD_N(&lider, sizeof(lider), &tarefa->group_leader);
+    SAFE_KREAD_N(&marcas, sizeof(marcas), &grupo->flags);
+    if (!lider || (marcas & SIGNAL_GROUP_EXIT)) lider = tarefa;
+    SAFE_KREAD_N(&data->exit_code, sizeof(data->exit_code), &lider->exit_code);
 
     if (si_pode_enviar(data->type_id)) events.perf_submit(args, data, sizeof(*data));
     return 0;
@@ -1127,14 +1150,14 @@ int syscall__kexec_load(struct pt_regs *ctx) {
 // bounded bytes, user space interprets them. Decoding here would require a loop
 // over labels with compression inside the verifier, which is what made this item
 // look like the hardest one on the list.
-int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
-                        struct msghdr *msg, size_t tamanho) {
-    // [AUD-076] The level first: before, the packet was copied and only at the end
-    // did it turn out nothing would go out. DNS only at level 2.
-    if (!si_pode_enviar('Q')) return 0;
+//
+// The port sits at the same offset in sockaddr_in and sockaddr_in6.
+static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
+                                           struct msghdr *msg, size_t tamanho) {
     // Only name resolution traffic matters. The destination port lives in the socket
     // when it is connected, and in the msghdr address when it is not.
-    u16 dport = sk->__sk_common.skc_dport;
+    u16 dport = 0;
+    SAFE_KREAD_N(&dport, sizeof(dport), &sk->__sk_common.skc_dport);
     dport = ((dport >> 8) | (dport << 8));   // network order -> host order
 
     if (dport != 53) {
@@ -1204,6 +1227,39 @@ int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
 
     dns_events.perf_submit(ctx, &dns, sizeof(dns));
     return 0;
+}
+
+int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
+                        struct msghdr *msg, size_t tamanho) {
+    // [AUD-076] The level first: before, the packet was copied and only at the end
+    // did it turn out nothing would go out. DNS only at level 2.
+    if (!si_pode_enviar('Q')) return 0;
+    return si_consulta_dns(ctx, sk, msg, tamanho);
+}
+
+// Query sent to an IPv6 server, which does not go through udp_sendmsg.
+int si_kp_udpv6_sendmsg(struct pt_regs *ctx, struct sock *sk,
+                          struct msghdr *msg, size_t tamanho) {
+    if (!si_pode_enviar('Q')) return 0;
+#if IS_ENABLED(CONFIG_IPV6)
+    // An IPv4 destination on an IPv6 socket (::ffff:a.b.c.d) is handed over by the
+    // kernel to udp_sendmsg, whose probe records it.
+    struct sockaddr_in6 *destino = NULL;
+    u16 familia = 0;
+    u32 inicio[3] = {};
+    SAFE_KREAD_N(&destino, sizeof(destino), &msg->msg_name);
+    if (destino) {
+        SAFE_KREAD_N(&familia, sizeof(familia), &destino->sin6_family);
+        if (familia == AF_INET) return 0;
+        SAFE_KREAD_N(&inicio, sizeof(inicio), &destino->sin6_addr);
+    } else {
+        SAFE_KREAD_N(&inicio, sizeof(inicio), &sk->__sk_common.skc_v6_daddr);
+    }
+    if (!inicio[0] && !inicio[1] && inicio[2] == bpf_htonl(0xffff)) return 0;
+    return si_consulta_dns(ctx, sk, msg, tamanho);
+#else
+    return 0;
+#endif
 }
 
 // SNI: the NAME of the destination when the connection is TLS (C-022).
