@@ -26,6 +26,7 @@ import re
 import shutil
 import logging
 import subprocess
+import tempfile
 
 LOG = logging.getLogger("Integrity")
 
@@ -44,6 +45,17 @@ _silencios = [0]
 MAX_SILENCIOS = 3
 _DPKG_STATUS = "/var/lib/dpkg/status"
 
+# [F-580] Files asked in one run of the package manager. One run per file took 8 ms (rpm) to
+# 24 ms (dpkg) on 2026-12-29: 500 setuid files left in /tmp by a common user added 11 to 32
+# seconds to each capture. 501 files in one run: 0.03 second. The database read from
+# a slow disk costs rpm up to 130 ms per packaged file (Oracle Linux 9.5 with 1 GB): 50 of them
+# stay below _CMD_TIMEOUT, and 500 files of no package are still 10 runs.
+LOTE_DE_DONOS = 50
+MAX_BYTES_DO_LOTE = 500000
+# With one of these "dpkg -S" takes the path as a pattern (dpkg-query(1)).
+_CORINGAS_DPKG = "*?[\\"
+_TODOS_COM_CORINGA = ["*\\**", "*\\?*", "*\\[*", "*\\\\*"]
+
 # rpm -V attribute codes that indicate relevant tampering with the content.
 # See rpm(8): 5=digest(md5), S=size, M=mode, U=user, G=group, T=mtime.
 _VERIFY_MEANING = {
@@ -61,11 +73,11 @@ _VERIFY_MEANING = {
 RC_SEM_RESPOSTA = -1
 
 
-def _run(cmd):
+def _run(cmd, ambiente=None):
     """Runs a short command and returns (rc, stdout). Never raises."""
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE)
+                                stderr=subprocess.PIPE, env=ambiente)
         try:
             out, _err = proc.communicate(timeout=_CMD_TIMEOUT)
         except Exception:
@@ -166,6 +178,116 @@ def package_owner(path):
     return owner
 
 
+def _na_saida(caminho):
+    """The path as _run gives it back: a name with bytes outside UTF-8 comes with a mark in their place."""
+    return caminho.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def _lote_rpm(reais):
+    """
+    {path: owner or None} from one "rpm -qf"; None when it gave no usable answer.
+
+    Each path is followed by a marker, a file of no package: what comes before each message
+    about the marker belongs to the path in that position. A path whose answer is not exactly
+    an owner, or the message that nobody owns it, stays out of the result.
+    """
+    try:
+        fd, marcador = tempfile.mkstemp(prefix="si-marcador-")
+    except (IOError, OSError):
+        return None
+    os.close(fd)
+    marcador = os.path.realpath(marcador)
+    try:
+        args = [a for real in reais for a in (real, marcador)]
+        _rc, out = _run(["rpm", "-qf", "--queryformat", "%{NAME}-%{VERSION}-%{RELEASE}\\n"] + args,
+                        dict(os.environ, LC_ALL="C", LANG="C"))
+    finally:
+        try:
+            os.unlink(marcador)
+        except OSError:
+            pass
+    grupos = out.split("file %s is not owned by any package\n" % marcador)
+    if len(grupos) != len(reais) + 1 or grupos[-1].strip():
+        return None
+    donos = {}
+    for real, texto in zip(reais, grupos):
+        texto = texto.rstrip("\n")
+        if texto == "file %s is not owned by any package" % _na_saida(real):
+            donos[real] = None
+        elif texto and not re.search(r"[^A-Za-z0-9._+~^\n-]", texto):
+            # A file of two packages: package_owner gives the two names together.
+            donos[real] = texto.replace("\n", "")
+    return donos
+
+
+def _lote_dpkg(caminhos):
+    """{path: owner or None} from one "dpkg -S" with every spelling; None when it did not answer."""
+    grafias = dict((c, _grafias_dpkg(c)) for c in caminhos)
+    exatos = sorted(set(g for lista in grafias.values() for g in lista if not any(x in g for x in _CORINGAS_DPKG)))
+    pedidos = [exatos] if exatos else []
+    if len(exatos) < len(set(g for lista in grafias.values() for g in lista)):
+        # Asked one by one, each pattern goes through the whole database. The packaged paths with
+        # one of these characters are few: all of them come at once and are compared as text.
+        pedidos.append(_TODOS_COM_CORINGA)
+    achados = {}
+    for args in pedidos:
+        rc, out = _run(["dpkg", "-S"] + args)
+        if not _dpkg_respondeu(rc, out):
+            return None
+        for linha in out.splitlines():
+            dono = _parse_dpkg_search(linha)
+            if dono and ": " in linha:
+                achados.setdefault(linha.split(": ", 1)[1], dono)
+    return dict((c, next((achados[_na_saida(g)] for g in lista if _na_saida(g) in achados), None))
+                for c, lista in grafias.items())
+
+
+def preparar_donos(caminhos):
+    """
+    [F-580] Asks the owner of many files in few runs, for package_owner to answer from memory.
+
+    Only a sure answer is kept: a path the run did not answer clearly is asked alone by
+    package_owner, with the same rules as before, and does not change the answer of the
+    others. A package manager that gives no answer is not asked again here.
+    """
+    por_real = {}
+    for caminho in caminhos:
+        if not caminho or chr(0) in caminho:
+            continue
+        try:
+            real = os.path.realpath(caminho)
+        except Exception:
+            real = caminho
+        if real not in _owner_cache:
+            por_real.setdefault(real, caminho)
+    lotes, atual, tamanho = [], [], 0
+    for real in sorted(por_real):
+        if atual and (len(atual) >= LOTE_DE_DONOS or tamanho > MAX_BYTES_DO_LOTE):
+            lotes.append(atual)
+            atual, tamanho = [], 0
+        atual.append(real)
+        tamanho += len(real) + len(por_real[real])
+    if atual:
+        lotes.append(atual)
+    tem_rpm, tem_dpkg = bool(shutil.which("rpm")), bool(shutil.which("dpkg"))
+    if not (tem_rpm or tem_dpkg):
+        return
+    for lote in lotes:
+        if _silencios[0] >= MAX_SILENCIOS:
+            return
+        donos = _lote_rpm(lote) if tem_rpm else dict((real, None) for real in lote)
+        if donos is None:
+            return
+        if tem_dpkg:
+            faltam = [real for real in lote if real in donos and donos[real] is None]
+            do_dpkg = _lote_dpkg([por_real[real] for real in faltam]) if faltam else {}
+            if do_dpkg is None:
+                _owner_cache.update((real, dono) for real, dono in donos.items() if dono)
+                return
+            donos.update((real, do_dpkg[por_real[real]]) for real in faltam)
+        _owner_cache.update(donos)
+
+
 def _rpm_owns(path):
     """
     True only if rpm recognizes the file as belonging to a
@@ -210,6 +332,22 @@ def _parse_dpkg_search(out, com_arquitetura=False):
 _dpkg_verify_cache = {}
 
 
+def _grafias_dpkg(path):
+    """Spellings to look for in the dpkg database, in order: the path, the resolved one, with and without /usr."""
+    try:
+        real = os.path.realpath(path)
+    except Exception:
+        real = path
+    grafias = []
+    for base in (path, real):
+        if not base:
+            continue
+        for cand in (base, _usrmerge_variant(base)):
+            if cand and cand not in grafias:
+                grafias.append(cand)
+    return grafias
+
+
 def _dpkg_owner(path, com_arquitetura=False):
     """
     Owner through dpkg, resilient to usrmerge and to alternative symlinks.
@@ -219,21 +357,10 @@ def _dpkg_owner(path, com_arquitetura=False):
     resolves to dash. Tries the original path, the resolved one and the variants
     with and without /usr, keeping the first valid answer.
     """
-    try:
-        real = os.path.realpath(path)
-    except Exception:
-        real = path
-
-    candidates = []
-    for base in (path, real):
-        if not base:
-            continue
-        for cand in (base, _usrmerge_variant(base)):
-            if cand and cand not in candidates:
-                candidates.append(cand)
-
-    for cand in candidates:
-        rc, out = _perguntar(["dpkg", "-S", cand], _dpkg_respondeu)
+    for cand in _grafias_dpkg(path):
+        # The name of a file is not a pattern: "/usr/lib/*" is not every file of /usr/lib.
+        literal = "".join("\\" + c if c in _CORINGAS_DPKG else c for c in cand)
+        rc, out = _perguntar(["dpkg", "-S", literal], _dpkg_respondeu)
         if rc == 0:
             pkg = _parse_dpkg_search(out, com_arquitetura)
             if pkg:

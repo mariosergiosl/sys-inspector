@@ -314,6 +314,12 @@ Before upgrading:
 
 ### Fixed
 
+- **Package manager asked once per setuid file.** 500 setuid files left in
+  `/tmp` by a common user added 11 to 32 seconds to every capture. The files
+  are now asked 50 at a time, with the same answer each one gets alone, also
+  for names with spaces or line breaks and for paths moved by the merge of
+  `/usr`. One that gets no clear answer is asked alone. On Debian and Ubuntu,
+  a file named `*` no longer gets the package of its neighbours.
 - **Live process shown as gone and new.** The start of a process came from
   the date of its folder in `/proc`, which the kernel sets again when it
   drops its cache: the comparison then showed the same process as one that

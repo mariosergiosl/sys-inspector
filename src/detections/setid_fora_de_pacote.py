@@ -84,6 +84,7 @@ INTERVALO_S = 24 * 3600
 NOVA_TENTATIVA_S = 600    # a partial scan (cold disk cache) is retried sooner
 MAX_ACHADOS = 50
 MAX_GUARDADOS = 500       # files kept in the state between scans
+LOTE_DE_PERGUNTAS = 500   # files asked to the package manager at a time
 
 MOTIVO_TEMPO = "a varredura parou no limite de %s segundos"
 MOTIVO_GUARDADOS = "%s arquivos fora de pacote, guardados so os primeiros %s"
@@ -103,6 +104,12 @@ def _dono_de_pacote(caminho_no_host):
     return package_owner(caminho_no_host) or (None if sem_resposta() == antes else SEM_RESPOSTA)
 
 
+def _preparar(arquivos):
+    """[F-580] One question to the package manager for many files; the doubtful ones are still asked alone."""
+    from src.collectors.integrity import preparar_donos
+    preparar_donos(arquivos)
+
+
 def _perguntar_de_novo(fora):
     """
     Second question about each file of the scan. Returns (files that stay, changed).
@@ -110,6 +117,7 @@ def _perguntar_de_novo(fora):
     Runs until each one has two answers, or two questions without any.
     """
     ficam, mudou = [], False
+    _preparar([i["arquivo"] for i in fora if i.get("consultas", 1) < 2])
     for item in fora:
         if item.get("consultas", 1) < 2:
             mudou = True
@@ -404,11 +412,14 @@ def detectar(contexto):
         total = getattr(contexto, "setid_total", len(arquivos))
         pastas_fora = getattr(contexto, "setid_pastas_fora", 0)
         fora, perguntados, sem_pergunta = [], set(), set()
-        for arq in sorted(arquivos, key=_ordem):
+        em_ordem = sorted(arquivos, key=_ordem)
+        for posicao, arq in enumerate(em_ordem):
             if len(fora) >= MAX_GUARDADOS:
-                # A question costs a run of the package manager: no more of them than what is kept.
+                # The package of these does not change the report: no more questions than what is kept.
                 sem_pergunta.add(arq["arquivo"])
                 continue
+            if posicao % LOTE_DE_PERGUNTAS == 0:
+                _preparar([a["arquivo"] for a in em_ordem[posicao:posicao + LOTE_DE_PERGUNTAS]])
             perguntados.add(arq["arquivo"])
             dono = _dono_de_pacote(arq["arquivo"])
             if not dono or dono == SEM_RESPOSTA:
