@@ -5,7 +5,7 @@ All notable changes to the **Sys-Inspector** project will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-29
 
 This version closes gaps in what the probes observe, keeps captures from
 being lost between the agent and the server, and adds the Settings,

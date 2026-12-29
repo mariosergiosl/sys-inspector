@@ -399,7 +399,7 @@ done
 %endif
 
 %changelog
-* Wed Dec 23 2026 Mario Luz <mario.mssl@gmail.com> - 2.1.0-1
+* Tue Dec 29 2026 Mario Luz <mario.mssl@gmail.com> - 2.1.0-1
 - Added: custody, settings, exports and collection plan screens, outputs
   with a queue, TAXII 2.1, reference machine, inferred timeline, new
   detection rules and vulnerability feeds, optional TPM agent key.
