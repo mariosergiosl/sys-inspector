@@ -31,10 +31,13 @@
 #      stays, with the date of the scan that last saw it, while it exists with the bit.
 #      The outcome of the collector is incomplete, in every capture that uses that state,
 #      until a scan ends; the same when a ceiling of quantity leaves a file out.
+#      What has the powers of root, and the folders where only root writes, come first.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
+import itertools
 import os
 import stat
 import time
@@ -45,7 +48,7 @@ from src.detections._comum import caminho, ler_estado, gravar_estado
 
 META = {
     "nome": "setid_fora_de_pacote",
-    "versao": "1.1",
+    "versao": "1.2",
     "descricao": "Arquivo com setuid ou setgid ja presente no host e fora de qualquer pacote",
     "custo": "captura",
     "precisa": ["estado"],
@@ -60,7 +63,10 @@ FORA = ("/var/lib/containers", "/var/lib/docker", "/var/lib/containerd", "/var/l
         "/var/lib/snapd/snaps", "/var/lib/machines", "/var/lib/kubelet", "/home/.snapshots", "/.snapshots")
 FORA_COM_BARRA = tuple(p + "/" for p in FORA)
 INSEGURAS = ("/tmp/", "/var/tmp/", "/dev/shm/", "/home/", "/root/")
-TETO_S = 45.0
+# Measured on 2026-12-29 with a cold disk cache on nine hosts: 3 to 46 seconds, the longest one
+# with 283 thousand files. 45 seconds cut that common host.
+TETO_S = 120.0
+LOTE = 50000              # entries of a folder read at a time: one with millions does not fill the memory
 INTERVALO_S = 24 * 3600
 NOVA_TENTATIVA_S = 600    # a partial scan (cold disk cache) is retried sooner
 MAX_ACHADOS = 50
@@ -68,6 +74,7 @@ MAX_GUARDADOS = 500       # files kept in the state between scans
 
 MOTIVO_TEMPO = "a varredura parou no limite de %s segundos"
 MOTIVO_GUARDADOS = "%s arquivos fora de pacote, guardados so os primeiros %s"
+MOTIVO_SEM_CONSULTA = "%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote"
 MOTIVO_ACHADOS = "%s achados, no relatorio so os primeiros %s"
 
 
@@ -152,60 +159,98 @@ def _limites(estado, total):
         limites.append((MOTIVO_TEMPO, ["%g" % float(estado.get("teto_s") or TETO_S)]))
     if (estado.get("total_fora") or 0) > MAX_GUARDADOS:
         limites.append((MOTIVO_GUARDADOS, [estado["total_fora"], MAX_GUARDADOS]))
+    if estado.get("sem_consulta"):
+        limites.append((MOTIVO_SEM_CONSULTA, [estado["sem_consulta"], MAX_GUARDADOS]))
     if total > MAX_ACHADOS:
         limites.append((MOTIVO_ACHADOS, [total, MAX_ACHADOS]))
     return limites
+
+
+def _so_do_root(st):
+    """Only root writes in this folder: nobody else fills it with files."""
+    return st.st_uid == 0 and not st.st_mode & stat.S_IWOTH
+
+
+def _ordem(item):
+    """[F-571] What a ceiling keeps: the files with the powers of root first, those in unsafe folders before."""
+    return (0 not in (item.get("uid"), item.get("gid")), not item["arquivo"].startswith(INSEGURAS))
+
+
+def _lotes(pasta):
+    """Entries of a folder, in batches sorted by inode: on a cold disk cache it saves one fifth of the time."""
+    with os.scandir(pasta) as entradas:
+        while True:
+            lote = list(itertools.islice(entradas, LOTE))
+            if not lote:
+                return
+            yield sorted(lote, key=lambda e: e.inode())
 
 
 def varrer(contexto, teto=TETO_S, relogio=time.time):
     """
     (files with setuid or setgid, complete) under PASTAS, without crossing file systems.
     A folder that cannot be listed goes to contexto.pastas_nao_lidas (F-565).
-    """
-    inicio = relogio()
-    achados, completa = [], True
 
-    def _nao_lida(exc):
+    [F-571] The folders where only root writes are read before all the others: a common user
+    with many files in /home or /tmp uses the time that is left, not that of the system.
+    """
+    inicio, raiz = relogio(), caminho(contexto)
+    achados, primeiras, depois = [], [], collections.deque()
+
+    def _nao_lida(exc, pasta):
         if isinstance(exc, FileNotFoundError):
             return      # removed during the scan
-        rel = "/" + os.path.relpath(exc.filename or raiz, raiz).replace(os.sep, "/")
+        rel = "/" + os.path.relpath(pasta, raiz).replace(os.sep, "/")
         if rel not in contexto.pastas_nao_lidas:
             contexto.pastas_nao_lidas.append(rel)
-    raiz = caminho(contexto)
+
+    def _ler(pilha, adiar):
+        """Reads the folders of the stack; False when the time ended."""
+        while pilha:
+            atual, rel_atual, dispositivo = pilha.pop()
+            if relogio() - inicio > teto:
+                return False
+            subpastas = []
+            try:
+                for n, lote in enumerate(_lotes(atual)):
+                    if n and relogio() - inicio > teto:
+                        return False
+                    for entrada in lote:
+                        rel = rel_atual.rstrip("/") + "/" + entrada.name
+                        try:
+                            st = entrada.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if _tem_bit(st):
+                            achados.append(dict(_dados(st), arquivo=rel))
+                        elif (stat.S_ISDIR(st.st_mode) and st.st_dev == dispositivo and rel not in FORA
+                              and not rel.startswith(FORA_COM_BARRA)):
+                            item = (entrada.path, rel, dispositivo)
+                            if adiar and not _so_do_root(st):
+                                depois.append(item)
+                            else:
+                                subpastas.append(item)
+            except OSError as exc:
+                _nao_lida(exc, atual)
+            pilha.extend(reversed(subpastas))
+        return True
+
     for pasta in PASTAS:
         base = caminho(contexto, pasta)
         if not os.path.isdir(base) or os.path.islink(base):
             continue
         try:
-            dispositivo = os.lstat(base).st_dev
+            st = os.lstat(base)
         except OSError:
             continue
-        for atual, dirs, arquivos in os.walk(base, onerror=_nao_lida):
-            if relogio() - inicio > teto:
-                return achados, False
-            rel = os.path.relpath(atual, raiz)
-            rel_atual = "/" if rel == "." else "/" + rel.replace(os.sep, "/")
-            guardar = []
-            for d in dirs:
-                rel_d = rel_atual.rstrip("/") + "/" + d
-                cheio = os.path.join(atual, d)
-                try:
-                    st = os.lstat(cheio)
-                except OSError:
-                    continue
-                if rel_d in FORA or rel_d.startswith(FORA_COM_BARRA) or st.st_dev != dispositivo or stat.S_ISLNK(st.st_mode):
-                    continue
-                guardar.append(d)
-            dirs[:] = guardar
-            for nome in arquivos:
-                cheio = os.path.join(atual, nome)
-                try:
-                    st = os.lstat(cheio)
-                except OSError:
-                    continue
-                if _tem_bit(st):
-                    achados.append(dict(_dados(st), arquivo=rel_atual.rstrip("/") + "/" + nome))
-    return achados, completa
+        (primeiras if _so_do_root(st) else depois).append((base, pasta, st.st_dev))
+    for item in primeiras:
+        if not _ler([item], True):
+            return achados, False
+    while depois:
+        if not _ler([depois.popleft()], False):
+            return achados, False
+    return achados, True
 
 
 def detectar(contexto):
@@ -217,15 +262,20 @@ def detectar(contexto):
         teto, inicio = float(cfg.get("setid_scan_timeout_s") or TETO_S), time.time()
         arquivos, completa = varrer(contexto, teto)
         durou = round(time.time() - inicio, 1)
-        fora = []
-        for arq in arquivos:
+        fora, sem_consulta = [], 0
+        for arq in sorted(arquivos, key=_ordem):
+            if len(fora) >= MAX_GUARDADOS:
+                # A question costs a run of the package manager: no more of them than what is kept.
+                sem_consulta += 1
+                continue
             dono = _dono_de_pacote(arq["arquivo"])
             if not dono or dono == SEM_RESPOSTA:
                 fora.append(dict(arq, consultas=1, consulta=SEM_RESPOSTA if dono else SEM_DONO, visto_em=agora))
-        fora += _nao_alcancados(contexto, estado, arquivos, completa)
+        fora = sorted(fora + _nao_alcancados(contexto, estado, arquivos, completa), key=_ordem)
         quando = agora if completa else agora - intervalo + NOVA_TENTATIVA_S
         estado = {"quando": quando, "visto_em": agora, "completa": completa, "teto_s": teto, "durou_s": durou,
                   "total_com_bit": len(arquivos), "total_fora": len(fora), "fora": fora[:MAX_GUARDADOS],
+                  "sem_consulta": sem_consulta,
                   "nao_lidas": contexto.pastas_nao_lidas[:TETO_NAO_LIDAS + 1]}
         gravar_estado(contexto, "setid_fora_de_pacote", estado)
     else:
@@ -236,7 +286,7 @@ def detectar(contexto):
     contexto.pastas_nao_lidas = list(estado.get("nao_lidas") or [])
     # Out: no answer about the package yet (asked again in the next capture), and what
     # was removed or lost the bit since the scan.
-    itens = [i for i in estado.get("fora") or []
+    itens = [i for i in sorted(estado.get("fora") or [], key=_ordem)
              if (i.get("consulta") != SEM_RESPOSTA or i.get("consultas", 1) >= 2)
              and _estado_do_arquivo(contexto, i["arquivo"]) is not None]
     contexto.limites = _limites(estado, len(itens))

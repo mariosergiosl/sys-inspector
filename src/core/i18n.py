@@ -7741,6 +7741,8 @@ INGLES = {
         'connection table %s read only up to %s lines',
     'memoria acompanhada em %s programas de %s':
         'memory followed on %s programs of %s',
+    '%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote':
+        '%s files with the bit whose package was not checked: there were already %s outside packages',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11220,6 +11222,8 @@ PORTUGUES = {
         'tabela de conex\xf5es %s lida s\xf3 at\xe9 %s linhas',
     'memoria acompanhada em %s programas de %s':
         'mem\xf3ria acompanhada em %s programas de %s',
+    '%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote':
+        '%s arquivos com o bit sem conferir o pacote: j\xe1 havia %s fora de pacote',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

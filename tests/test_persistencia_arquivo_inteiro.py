@@ -74,8 +74,13 @@ def host(monkeypatch, tmp_path):
     monkeypatch.setattr(P.glob, "glob", lambda padrao: [
         c[len(raiz):].replace(os.sep, "/") for c in glob_glob(real(padrao))])
     monkeypatch.setattr(P, "describe_provenance", lambda _p: {"package": None, "packaged": False})
-    monkeypatch.setattr("src.detections.contas_e_chaves.ler_arquivo_comum",
-                        lambda c, teto: open(real(c), "rb").read()[:teto].decode("utf-8", "replace"))
+
+    def ler(caminho, teto):
+        if not os.path.isfile(real(caminho)):
+            return None
+        with open(real(caminho), "rb") as arq:
+            return arq.read(teto).decode("utf-8", "replace")
+    monkeypatch.setattr("src.detections.contas_e_chaves.ler_arquivo_comum", ler)
     monkeypatch.setattr(T, "_varrer_imutaveis", lambda *a, **k: [])
 
     def grava(caminho, texto):

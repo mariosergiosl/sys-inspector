@@ -77,7 +77,7 @@ def test_completa_parcial_e_completa(host):
     host.alcance = 1
     alvos, item, achados = host.captura(1000.0 + DIA)
     assert alvos == [OPT, WWW] and item["situacao"] == "incompleto"
-    assert "45 segundos" in item["motivo"] and "nao_lidas" not in item
+    assert "120 segundos" in item["motivo"] and "nao_lidas" not in item
     assert achados[WWW]["evidence"]["visto_em"] == "1970-01-01 00:16 UTC"
     assert "1970-01-01 00:16 UTC" in achados[WWW]["description"]
     assert "visto_em" not in achados[OPT]["evidence"] and "last saw it" not in achados[OPT]["description"]
@@ -146,11 +146,11 @@ def test_limite_de_tempo_junto_com_pasta_nao_lida(host):
     host.alcance, host.nao_lidas = 1, ["/opt/fechada"]
     alvos, item, _a = host.captura(1000.0 + DIA)
     assert alvos == [OPT, WWW] and "nao_lidas" not in item
-    assert "45 segundos" in item["motivo"] and "/opt/fechada" in item["motivo"]
+    assert "120 segundos" in item["motivo"] and "/opt/fechada" in item["motivo"]
     assert motivo_do_coletor(item, i18n.EN).endswith(
-        "incomplete (the scan stopped at the limit of 45 seconds; folder(s) not read: /opt/fechada)")
+        "incomplete (the scan stopped at the limit of 120 seconds; folder(s) not read: /opt/fechada)")
     portugues = motivo_do_coletor(item, "pt-BR")
-    assert "a varredura parou no limite de 45 segundos; pasta(s) n\xe3o lida(s): /opt/fechada" in portugues
+    assert "a varredura parou no limite de 120 segundos; pasta(s) n\xe3o lida(s): /opt/fechada" in portugues
 
 
 def test_so_pasta_nao_lida_mantem_o_achado_dela_e_leva_a_lista_na_captura(host):
@@ -183,7 +183,7 @@ def test_comparacao_nao_da_por_sumido_o_que_a_varredura_nao_alcancou(host):
 @pytest.mark.parametrize("quantos,no_relatorio,trechos", [
     (50, 50, []),
     (60, 50, ["60 achados, no relatorio so os primeiros 50"]),
-    (510, 50, ["510 arquivos fora de pacote, guardados so os primeiros 500", "500 achados"]),
+    (510, 50, ["10 arquivos com o bit sem conferir o pacote: ja havia 500 fora de pacote", "500 achados"]),
 ])
 def test_corte_de_quantidade_aparece_no_desfecho(host, monkeypatch, quantos, no_relatorio, trechos):
     arquivos = [{"arquivo": _arquivo(host.raiz, "/opt/m/%03d" % n)[len(host.raiz):], "setuid": True}
@@ -204,3 +204,76 @@ def test_achado_mantido_tem_o_texto_nos_dois_idiomas(calado):
     portugues = i18n.traduzir_frase(texto, "pt-BR")
     assert portugues.startswith("Este arquivo tem o bit") and "2026-12-29 10:00 UTC" in portugues
     assert "last saw it" not in portugues
+
+
+# ------------------------------------------------------------------------------
+# [F-571] WHAT COMES FIRST WHEN A LIMIT CUTS
+# ------------------------------------------------------------------------------
+def _donos(monkeypatch, dono):
+    """The owner of each path as the test says it, without being root."""
+    def ajusta(st, caminho):
+        uid = dono(caminho.replace(os.sep, "/"))
+        return os.stat_result((st.st_mode, st.st_ino, st.st_dev, 1, uid, uid) + tuple(st)[6:10])
+    lstat = os.lstat
+    varrer = os.scandir
+
+    class Entrada(object):
+        def __init__(self, entrada):
+            self.entrada, self.name, self.path = entrada, entrada.name, entrada.path
+
+        def inode(self):
+            return self.entrada.inode()
+
+        def stat(self, follow_symlinks=True):
+            return ajusta(self.entrada.stat(follow_symlinks=follow_symlinks), self.path)
+
+    class Pasta(object):
+        def __init__(self, pasta):
+            self.entradas = varrer(pasta)
+
+        def __iter__(self):
+            return (Entrada(e) for e in self.entradas)
+
+        def __enter__(self):
+            return iter(self)
+
+        def __exit__(self, *_erro):
+            self.entradas.close()
+    monkeypatch.setattr(M.os, "lstat", lambda c: ajusta(lstat(c), str(c)))
+    monkeypatch.setattr(M.os, "scandir", Pasta)
+
+
+def test_usuario_com_600_arquivos_nao_empurra_o_do_root(host, monkeypatch):
+    """The files of the user come first in the folder order, and there are more than the ceiling."""
+    for n in range(600):
+        _arquivo(host.raiz, "/opt/ana/f%03d" % n)
+    _arquivo(host.raiz, "/var/www/zz/doroot")
+    _donos(monkeypatch, lambda c: 1000 if "/opt/ana" in c else 0)
+    perguntas = []
+    monkeypatch.setattr(M, "_dono_de_pacote", lambda a: perguntas.append(a))
+    host.alcance = 100
+    alvos, item, _a = host.captura(1000.0)
+    assert "/var/www/zz/doroot" in alvos and OPT in alvos and len(alvos) == M.MAX_ACHADOS
+    assert "sem conferir o pacote" in item["motivo"] and len(perguntas) == M.MAX_GUARDADOS
+
+
+def test_pasta_do_usuario_fica_para_depois_das_do_root(host, monkeypatch):
+    """The time ends in the folders of the user, after every folder of root was read."""
+    for n in range(30):
+        _arquivo(host.raiz, "/opt/ana/d%02d/x" % n)
+    _donos(monkeypatch, lambda c: 1000 if "/opt/ana" in c else 0)
+    host.alcance = 5
+    alvos, item, _a = host.captura(1000.0)
+    assert WWW in alvos and OPT in alvos and "parou no limite" in item["motivo"]
+
+
+def test_pasta_grande_lida_em_lotes(host, monkeypatch):
+    monkeypatch.setattr(M, "LOTE", 7)
+    for n in range(30):
+        _arquivo(host.raiz, "/opt/b%02d" % n)
+    host.alcance = 100
+    assert len(host.captura(1000.0)[0]) == 32
+
+
+def test_limite_padrao_cabe_num_host_comum():
+    assert M.TETO_S >= 2 * 46
