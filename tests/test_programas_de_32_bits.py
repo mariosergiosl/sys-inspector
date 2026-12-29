@@ -138,6 +138,28 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
     assert len([e for e in vistos if e[0] == "G"]) == 1
 
 
+def test_estrutura_do_kernel_que_o_bcc_nao_conhece(tmp_path, monkeypatch):
+    """
+    2026-12-29: on SLES 16.1 no BCC program compiled ("incomplete type 'struct bpf_task_work'"):
+    the kernel uses it and the uapi/linux/bpf.h that BCC 0.36.0 carries does not have it.
+    """
+    from src.probes import loader
+    btf, bcc = tmp_path / "vmlinux", tmp_path / "libbcc.so.0"
+
+    def _falta(tipos, biblioteca):
+        btf.write_bytes(tipos)
+        bcc.write_bytes(biblioteca)
+        return loader.estrutura_que_falta(str(btf), str(bcc))
+    assert "struct bpf_task_work {" in _falta(b"\0bpf_task_work\0", b"struct bpf_timer")
+    assert _falta(b"\0bpf_task_work\0", b"struct bpf_task_work") == "", "twice does not compile either"
+    assert _falta(b"\0bpf_timer\0", b"struct bpf_timer") == ""
+    assert _falta(b"\0bpf_task_work\0", b"") == ""
+    assert loader.estrutura_que_falta(str(btf), str(tmp_path / "ausente")) == ""
+    monkeypatch.setattr(loader, "estrutura_que_falta", lambda: "struct bpf_task_work {};\n")
+    fonte = loader.load_probe_source()
+    assert fonte.index("struct bpf_task_work {") < fonte.index("#include"), "before the headers that use it"
+
+
 def test_campos_do_kernel_vem_dos_tipos_e_nao_so_da_versao(tmp_path):
     """
     2026-12-29: the BCC engine did not compile on Rocky Linux 9.9, whose kernel 5.14 has

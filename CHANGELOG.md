@@ -247,6 +247,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BCC engine on Enterprise Linux 9.** The fallback engine did not compile on
   the 5.14 kernel of Rocky Linux 9.9, which has a member renamed in 6.4. The
   loader now looks at the types of the running kernel instead of the version.
+- **BCC engine on SLES 16.1.** The headers of its kernel use a structure that
+  the BCC of the distribution does not know, and no BCC program compiled. The
+  loader now provides it when it is missing.
 - **Revocation left a certificate accepted.** Right after a renewal, revoking
   the current certificate of an agent left the previous one valid for up to
   24 hours. Revocation now reaches every certificate of the agent still
