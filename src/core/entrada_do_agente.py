@@ -259,6 +259,9 @@ def reconstruir_arvore(json_data, tree_cls, node_cls):
                 continue
             if not hasattr(node, campo) or campo.startswith("_"):
                 continue
+            if valor is None and campo in getattr(node_cls, "NONE_E_NAO_LIDO", ()):
+                setattr(node, campo, None)
+                continue
             aceito, ajustado = _ajusta_ao_tipo(getattr(node, campo), valor)
             if aceito:
                 setattr(node, campo, ajustado)

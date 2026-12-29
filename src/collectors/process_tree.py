@@ -681,6 +681,10 @@ def _format_duration(seconds):
 # ------------------------------------------------------------------------------
 class ProcessNode:
     """Represents a single process in the tree."""
+    # [F-568] Fields with an initial value in which the agent writes None for "not read".
+    # A field that is born None (env_risco, seguranca, ns_diff) already accepts it.
+    NONE_E_NAO_LIDO = ("ns_lidos",)
+
     def __init__(self, pid, ppid, cmd, uid, prio=120, loginuid=None):
         self.pid = pid
         self.ppid = ppid
