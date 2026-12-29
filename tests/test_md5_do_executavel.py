@@ -296,3 +296,50 @@ def test_a_captura_comeca_e_encerra_a_memoria_dos_nomes(monkeypatch):
     assert P._NOMES["vistos"] == {}
     P.encerrar_captura()
     assert P._NOMES["vistos"] is None
+
+
+@pytest.fixture
+def lenta(monkeypatch):
+    """Calculator whose files answer just inside the deadline (0.19 s of 0.2 s), as 1.9 s of 2 s."""
+    monkeypatch.setattr(M, "PRAZO_REMOTO_S", 0.2)
+    monkeypatch.setattr(M, "ESPERA_REMOTA_S", 0.4, raising=False)
+    c = M.MD5DosExecutaveis()
+
+    def calcular(caminho, uid, reservado, guardar):
+        time.sleep(0.15)
+        return "abc", None, {}
+    c._calcular = calcular
+    return c
+
+
+def test_montagem_que_responde_no_limite_do_prazo_nao_segura_a_captura(lenta):
+    """FAILS on db906de: each process waited again, 40 of them for 40 times the answer."""
+    inicio = time.monotonic()
+    saidas = [lenta.calcular("/r/p", 1000, False, "/r") for _i in range(40)]
+    assert time.monotonic() - inicio < 1.5
+    assert saidas[0][0] == "abc" and saidas[-1] == (None, None, {"motivo": "espera", "montagem": "/r"})
+
+
+def test_a_espera_de_um_usuario_nao_tira_a_do_outro_nem_a_do_root(lenta):
+    for _i in range(5):
+        lenta.calcular("/r/p", 1000, False, "/r1")
+    assert lenta.calcular("/r/p", 0, False, "/r0")[0] == "abc"
+    assert lenta.calcular("/r/p", 1001, False, "/r2")[0] == "abc"
+    for uid in range(1002, 1012):
+        lenta.calcular("/r/p", uid, False, "/m%d" % uid)
+    assert lenta.calcular("/r/p", 2000, False, "/m")[2]["motivo"] == "espera"     # all the common users
+    assert lenta.calcular("/r/p", 0, False, "/r3")[0] == "abc"
+    time.sleep(0.3)
+    lenta.nova_captura()
+    assert lenta.calcular("/r/p", 1000, False, "/r1")[0] == "abc"
+
+
+def test_o_relatorio_diz_que_a_espera_acabou():
+    no = P.ProcessNode.__new__(P.ProcessNode)
+    no.md5, no.md5_motivo = M.NAO_CALCULADO, {"motivo": "espera", "montagem": "/mnt/<nfs>"}
+    antes = i18n.atual()
+    try:
+        i18n.definir("en")
+        assert "already been used (mount /mnt/<nfs>)" in H._texto_do_md5(no)
+    finally:
+        i18n.definir(antes)

@@ -7805,6 +7805,8 @@ INGLES = {
         '%d host log line(s) left out of the timeline, above the server ceiling',
     'Capturas por regra em cada cadeia (o total da cadeia e o dobro)':
         'Captures per rule in each chain (the whole chain has twice as many)',
+    'Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada (montagem %s).':
+        'Not calculated: the time this capture waits for remote mounts for this user had already been used (mount %s).',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11334,6 +11336,8 @@ PORTUGUES = {
         'outros usu\xe1rios',
     'Capturas por regra em cada cadeia (o total da cadeia e o dobro)':
         'Capturas por regra em cada cadeia (o total da cadeia \xe9 o dobro)',
+    'Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada (montagem %s).':
+        'N\xe3o calculado: a espera desta captura por montagens remotas para este usu\xe1rio j\xe1 tinha sido usada (montagem %s).',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

@@ -344,7 +344,9 @@ Before upgrading:
   a limit per file, and per user and range of size in each capture. When the
   MD5 is not calculated, the report gives the reason and the size of the
   file. The program of a container gets its MD5 too, and an executable on a
-  remote mount that does not answer no longer holds the capture.
+  remote mount that does not answer no longer holds the capture, nor does
+  one that answers slowly: the wait for remote mounts has a limit per user
+  in each capture.
 - **Kernel modules said to be loaded after the boot.** The date of the folder
   in `/sys/module` was taken as the load time. The kernel dates the folder
   again when it drops its cache, and `root` can set any date: a host got one

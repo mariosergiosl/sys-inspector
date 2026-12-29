@@ -35,6 +35,10 @@ MAX_POR_ARQUIVO = FAIXAS[-1][0]
 FATOR_DE_TODOS = 2
 MAX_ENTRADAS = 4096
 PRAZO_REMOTO_S = 2.0
+# Time a capture waits for remote mounts, per user; all the common users together,
+# FATOR_DE_TODOS times this. A mount that answers just inside the deadline would cost
+# almost the whole deadline for each process.
+ESPERA_REMOTA_S = 4.0
 # A change made in the same tick of the clock leaves the same ctime: a file changed this
 # recently is not kept. Without nanoseconds in the filesystem, the tick may be up to 2 s.
 TICK_NS = 50 * 1000 * 1000
@@ -57,12 +61,27 @@ class MD5DosExecutaveis(object):
     def __init__(self):
         self._memoria = collections.OrderedDict()
         self._gasto = {}
+        self._espera = {}
         self._presas = {}
         self._trava = threading.Lock()
 
     def nova_captura(self):
         with self._trava:
             self._gasto = {}
+            self._espera = {}
+
+    def _prazo_remoto(self, uid):
+        """Seconds this read may wait: the deadline, or what is left of the capture for the user."""
+        with self._trava:
+            resta = ESPERA_REMOTA_S - self._espera.get(uid, 0.0)
+            if uid != 0:
+                resta = min(resta, ESPERA_REMOTA_S * FATOR_DE_TODOS - self._espera.get("comuns", 0.0))
+        return max(0.0, min(PRAZO_REMOTO_S, resta))
+
+    def _somar_espera(self, uid, segundos):
+        with self._trava:
+            for chave in (uid,) if uid == 0 else (uid, "comuns"):
+                self._espera[chave] = self._espera.get(chave, 0.0) + segundos
 
     def _reservar(self, tamanho, uid, reservado):
         """True when the read fits in the limit of this capture; it is then already counted."""
@@ -89,17 +108,24 @@ class MD5DosExecutaveis(object):
         """
         if ponto_remoto is None:
             return self._calcular(caminho, uid, reservado, True)
+        prazo = self._prazo_remoto(uid)
+        if prazo <= 0:
+            return None, None, {"motivo": "espera", "montagem": ponto_remoto}
         presa = self._presas.get(ponto_remoto)
         if presa is None or not presa.is_alive():
             resposta = []
             # Not kept: the inode and the dates of a remote file are what its server says.
             presa = threading.Thread(target=lambda: resposta.append(self._calcular(caminho, uid, reservado, False)))
             presa.daemon = True
+            inicio = time.monotonic()
             presa.start()
-            presa.join(PRAZO_REMOTO_S)
+            presa.join(prazo)
+            self._somar_espera(uid, time.monotonic() - inicio)
             if resposta:
                 return resposta[0]
             self._presas[ponto_remoto] = presa
+            if prazo < PRAZO_REMOTO_S:
+                return None, None, {"motivo": "espera", "montagem": ponto_remoto}
         return None, None, {"motivo": "montagem", "montagem": ponto_remoto}
 
     def _calcular(self, caminho, uid, reservado, guardar):

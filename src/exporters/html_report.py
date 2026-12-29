@@ -864,6 +864,9 @@ def _texto_do_md5(node):
         return t("Nao calculado: o arquivo (%s) mudou durante a leitura.") % tamanho
     if motivo.get("motivo") == "montagem":
         return t("Nao calculado: a montagem remota %s nao respondeu.") % motivo.get("montagem")
+    if motivo.get("motivo") == "espera":
+        return t("Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada "
+                 "(montagem %s).") % motivo.get("montagem")
     return node.md5
 
 
