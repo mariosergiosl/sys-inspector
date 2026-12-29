@@ -61,10 +61,23 @@ def no_idioma(origem, campo, idioma=None):
     return traduzir_frase(str(origem.get(campo) or ""), idioma)
 
 
-def _padrao_do_ingles(molde):
-    """Expression that recognizes the text stored in English by the template (parts in the groups)."""
-    ingles = t(molde, EN)
-    return re.compile("^" + "(.*?)".join(re.escape(p) for p in ingles.split("%s")) + "$", re.S)
+def _partes_pelo_ingles(molde, texto):
+    """
+    Parts of the text stored in English by the template, or None. [F-564] Piece by piece
+    (str.find), in linear time: an expression with several lazy groups goes back and forth.
+    """
+    fixos = t(molde, EN).split("%s")
+    fim = len(texto) - len(fixos[-1])
+    if not texto.startswith(fixos[0]) or not texto.endswith(fixos[-1]) or fim < len(fixos[0]):
+        return None
+    pos, partes = len(fixos[0]), []
+    for fixo in fixos[1:-1]:
+        corte = texto.find(fixo, pos, fim)
+        if corte < 0:
+            return None
+        partes.append(texto[pos:corte])
+        pos = corte + len(fixo)
+    return partes + [texto[pos:fim]]
 
 
 def partes_do_achado(achado):
@@ -78,9 +91,10 @@ def partes_do_achado(achado):
         return textos
     titulo, descricao = achado.get("title") or "", achado.get("description") or ""
     for molde_t, molde_d in ACHADOS_COM_MOLDE:
-        mt, md = _padrao_do_ingles(molde_t).match(titulo), _padrao_do_ingles(molde_d).match(descricao)
-        if mt and md:
-            return {"title": [molde_t, list(mt.groups())], "description": [molde_d, list(md.groups())]}
+        do_titulo = _partes_pelo_ingles(molde_t, titulo)
+        da_descricao = do_titulo and _partes_pelo_ingles(molde_d, descricao)
+        if da_descricao:
+            return {"title": [molde_t, do_titulo], "description": [molde_d, da_descricao]}
     return None
 
 

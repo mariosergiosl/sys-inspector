@@ -178,7 +178,9 @@ _INTERPRETADORES_UNIT = _SHELLS + ("python", "python2", "python3", "perl",
                                    "ruby", "node", "php", "lua")
 _PALAVRAS_SHELL = ("if", "then", "else", "elif", "fi", "do", "done", "while",
                    "until", "for", "!", "exec", "nohup", "time", "command")
-_RE_EXEC = re.compile(r"^\s*Exec[A-Za-z]*\s*=\s*(.+)$", re.M)
+# [F-564] Spaces of the line only: with \s, a unit full of blank lines took quadratic
+# time, and "ExecStart=" (which clears the list) swallowed the command of the next line.
+_RE_EXEC = re.compile(r"^[^\S\n]*Exec[A-Za-z]*[^\S\n]*=[^\S\n]*(\S.*)$", re.M)
 # Commands that execute the next argument; ". " and "source" read the file and
 # execute it in the shell itself, and "eval" executes the text.
 _REPASSADORES = ("env", "nice", "nohup", "setsid", "stdbuf", "ionice",
@@ -198,7 +200,7 @@ def _inseguro(token):
 def _nome(token):
     """Executable name without folder and without version suffix."""
     nome = os.path.basename(token or "")
-    return re.sub(r"[\d.]+$", "", nome)
+    return nome.rstrip("0123456789.")
 
 
 def _primeiro_comando_inseguro(script):
@@ -271,7 +273,7 @@ def unit_executa_de_caminho_inseguro(conteudo):
         nome = _nome(exe)
         # -c may come grouped with other options (sh -ec "...").
         pos_c = [i for i, t in enumerate(tokens[1:], 1)
-                 if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", t)]
+                 if re.match(r"^-[A-Zabd-z]*c[A-Za-z]*$", t)]
         if nome in _SHELLS and pos_c:
             i = pos_c[0]
             if i + 1 < len(tokens):

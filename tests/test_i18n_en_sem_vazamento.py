@@ -570,8 +570,8 @@ def test_descricao_do_modulo_de_kernel_em_ingles(monkeypatch, carga, arquivo, co
 def test_moldura_sem_tempo_quadratico_e_com_os_mesmos_grupos():
     """AUD-218: with a space in the first class and in the following optional space, 8000 spaces took 1 s."""
     inicio = time.perf_counter()
-    assert i18n._MOLDURA.match(" " * 20000 + "(") is None
+    assert i18n._separa_moldura(" " * 20000 + "(") is None
     assert time.perf_counter() - inicio < 0.5
-    assert i18n._MOLDURA.match(": descricao").groups() == (": ", "descricao", "")
-    assert i18n._MOLDURA.match("Custodia:").groups() == ("", "Custodia", ":")
-    assert i18n._MOLDURA.match("- Conta").groups() == ("- ", "Conta", "")
+    assert i18n._separa_moldura(": descricao") == (": ", "descricao", "")
+    assert i18n._separa_moldura("Custodia:") == ("", "Custodia", ":")
+    assert i18n._separa_moldura("- Conta") == ("- ", "Conta", "")

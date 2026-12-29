@@ -86,14 +86,14 @@ def _do_repassador(nome, argumentos):
 
 def _do_interpretador(nome, argumentos, nivel):
     """Program an interpreter runs, when it is in a temporary folder."""
-    familia = re.sub(r"[\d.]+$", "", nome)
+    familia = nome.rstrip("0123456789.")
     com_valor = _OPCOES_COM_VALOR.get("bash" if familia in _SHELLS else familia, ())
     i = 0
     while i < len(argumentos):
         arg = argumentos[i]
         if arg in com_valor:
             i += 2
-        elif familia in _SHELLS and re.match(r"^-[a-z]*c[a-z]*$", arg):
+        elif familia in _SHELLS and re.match(r"^-[abd-z]*c[a-z]*$", arg):
             # What follows is a command line of its own, after any other option.
             resto = argumentos[i + 1:]
             while resto and resto[0].startswith("-"):

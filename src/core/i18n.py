@@ -348,9 +348,21 @@ def sem_acento(texto):
 
 # [AUD-215] Frame of the label: symbols and punctuation before (icon, ": ", "- ")
 # and colon or semicolon after. The core is what goes to the catalogue.
-# [AUD-218] No space in the first class: with \s in it and in the following \s*, a
-# long text of spaces that does not match took quadratic time (1 s for 8000).
-_MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U | re.S)
+# [F-564] Cut from both ends, in linear time. One expression for the three parts took
+# cubic time on a long run of spaces, and any user of the host writes a command line.
+_ANTES_DO_ROTULO = re.compile(r"[^\w\s(\[\"']*\s*", re.U)
+_FIM_DO_ROTULO = ":;" + chr(0xb7) + "("
+
+
+def _separa_moldura(texto):
+    """(before, label, after) of the text, or None when no label starts after the symbols."""
+    inicio = _ANTES_DO_ROTULO.match(texto).end()
+    if inicio == len(texto) or not (texto[inicio].isalnum() or texto[inicio] == "_"):
+        return None
+    rotulo = texto.rstrip()
+    if rotulo[-1] in _FIM_DO_ROTULO:
+        rotulo = rotulo[:-1].rstrip()
+    return texto[:inicio], rotulo[inicio:], texto[len(rotulo):]
 
 
 # [AUD-228] Labels written in English in the source (command states, tabs of the
@@ -1028,13 +1040,13 @@ def _emoldurado(chave, idioma):
     ": descricao", "Custodia:"): they stay as they came, and only the label changes.
     Plain text in the language, or None.
     """
-    m = _MOLDURA.match(chave)
-    if not m or not (m.group(1) or m.group(3)):
+    partes = _separa_moldura(chave)
+    if not partes or not (partes[0] or partes[2]):
         return None
-    miolo = _no_catalogo(m.group(2), idioma)
+    miolo = _no_catalogo(partes[1], idioma)
     if miolo is None:
         return None
-    return m.group(1) + miolo + m.group(3)
+    return partes[0] + miolo + partes[2]
 
 
 def _troca(texto, idioma):

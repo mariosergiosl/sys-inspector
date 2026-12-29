@@ -30,7 +30,9 @@ TEMPO_LIMITE = 20
 CAMPOS_JOURNALD = ("__REALTIME_TIMESTAMP,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,"
                    "_PID,_COMM,_UID,MESSAGE")
 RE_AUDIT = re.compile(r"type=(\S+) msg=audit\((\d+(?:\.\d+)?):(\d+)\):\s?(.*)")
-RE_CAMPO = re.compile(r"(\w+)=(\"[^\"]*\"|'[^']*'|\S+)")
+# [F-564] The name is tried only from its first character: from every character, a long
+# word without "=" takes quadratic time.
+RE_CAMPO = re.compile(r"(?<!\w)(\w+)=(\"[^\"]*\"|'[^']*'|\S+)")
 # auditd fields that identify who did what.
 CAMPOS_AUDIT = ("comm", "exe", "pid", "ppid", "uid", "auid", "ses", "key", "res",
                 "success", "syscall", "acct", "op", "terminal", "addr", "name")

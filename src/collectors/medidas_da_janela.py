@@ -80,7 +80,7 @@ def identidade(disco, raiz="/"):
         # mpath, LVM, CRYPT: the prefix of the device mapper uuid.
         grupo = "dm-" + (uuid.split("-")[0].lower() if "-" in uuid else "outros")
     else:
-        grupo = modelo or re.sub(r"\d+.*$", "", disco) or "disco"
+        grupo = modelo or re.sub(r"\d.*", "", disco) or "disco"
     wwid = _ler(os.path.join(base, "device/wwid")) or _ler(os.path.join(base, "wwid"))
     if uuid.startswith("mpath-"):
         wwid = uuid[len("mpath-"):]
