@@ -160,8 +160,8 @@ def test_arquivo_acima_do_teto_so_deixa_ele_mesmo_sem_conferir(host, monkeypatch
     _a, desfecho = _colhe()
     assert desfecho["user shell init"]["nao_lidas"] == ["/home/ana/.bashrc"]
     assert desfecho["cron"]["nao_lidas"] == ["/etc/cron.d/grande"]
-    assert "arquivo(s) lido(s) so em parte: /home/ana/.bashrc" in desfecho["user shell init"]["motivo"]
-    assert "read only in part: /home/ana/.bashrc" in motivo_do_coletor(desfecho["user shell init"], i18n.EN)
+    assert "arquivo(s) nao analisado(s) por inteiro: /home/ana/.bashrc" in desfecho["user shell init"]["motivo"]
+    assert "not analyzed whole: /home/ana/.bashrc" in motivo_do_coletor(desfecho["user shell init"], i18n.EN)
     payload = {"collector_outcome": list(desfecho.values())}
     achado = {"coletor": "persistence: user shell init", "source": "persistence"}
     assert nao_conferido(dict(achado, target="/home/ana/.bashrc"), payload)

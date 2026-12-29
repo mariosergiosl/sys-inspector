@@ -22,11 +22,11 @@ import re
 import time
 
 from src.core.findings import Finding, SEV_LOW, SEV_MEDIUM, SRC_HEURISTIC, CONF_PROBABLE
-from src.detections._comum import caminho, gravar_estado, ler_estado, nome_do_programa
+from src.detections._comum import caminho, do_root, gravar_estado, ler_estado, nome_do_programa
 
 META = {
     "nome": "memoria_crescente",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Memoria de um programa que cresce entre capturas ate ele ser reiniciado",
     "custo": "captura",
     "precisa": ["processos", "estado"],
@@ -36,7 +36,8 @@ META = {
 
 MB = 1024 * 1024
 MIN_RSS = 50 * MB            # smaller programs are not followed
-MAX_PROGRAMAS = 200
+MAX_PROGRAMAS = 2000         # [F-571] it was 200, in silence; those of root are kept first
+MOTIVO_PROGRAMAS = "memoria acompanhada em %s programas de %s"
 MAX_AMOSTRAS = 40
 DIA = 86400
 MIN_CRESCIMENTO = 50 * MB    # and 1.5 times the start
@@ -74,8 +75,12 @@ def cresceu(amostras):
             and subidas >= 0.8 * (len(v) - 1))
 
 
-def atualizar(programas, processos, agora):
-    """Adds this capture to the state; returns {key: (pid, node)} of the followed programs."""
+def atualizar(programas, processos, agora, limites=None):
+    """
+    Adds this capture to the state; returns {key: (pid, node)} of the followed programs.
+
+    PARAMETER limites: list for the outcome (desfecho_da_leitura).
+    """
     grupos = {}
     for pid, no in processos.items():
         if isinstance(no, dict) and no.get("exe_path") and not no.get("exited"):
@@ -105,12 +110,15 @@ def atualizar(programas, processos, agora):
             # Keeps the first and the last, and one of each two in the middle.
             p["amostras"] = p["amostras"][:1] + p["amostras"][1:-1:2] + p["amostras"][-1:]
         p["reinicios"] = [r for r in p["reinicios"] if agora - r["quando"] <= DIA][-20:]
-        p["visto"] = agora
+        p["visto"], p["root"] = agora, do_root(no)
         vivos[k] = (pid, no)
     for k in [k for k, p in programas.items() if agora - (p.get("visto") or 0) > DIA]:
         del programas[k]
     if len(programas) > MAX_PROGRAMAS:
-        ordem = sorted(programas, key=lambda k: -(programas[k]["amostras"] or [[0, 0]])[-1][1])
+        if limites is not None:
+            limites.append((MOTIVO_PROGRAMAS, [MAX_PROGRAMAS, len(programas)]))
+        ordem = sorted(programas, key=lambda k: (not programas[k].get("root"),
+                                                 -(programas[k]["amostras"] or [[0, 0]])[-1][1]))
         for k in ordem[MAX_PROGRAMAS:]:
             if not programas[k]["reinicios"]:
                 del programas[k]
@@ -165,7 +173,7 @@ def detectar(contexto):
     agora = float(contexto.agora or time.time())
     estado = ler_estado(contexto, "memoria_crescente", {})
     programas = estado.get("programas") if isinstance(estado.get("programas"), dict) else {}
-    vivos = atualizar(programas, contexto.processos or {}, agora)
+    vivos = atualizar(programas, contexto.processos or {}, agora, contexto.limites)
     gravar_estado(contexto, "memoria_crescente", {"programas": programas})
     achados, livre = [], _memoria_livre(contexto)
     for k, (pid, no) in sorted(vivos.items(), key=lambda x: x[1][0]):

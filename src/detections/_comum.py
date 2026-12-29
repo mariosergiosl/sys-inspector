@@ -24,6 +24,28 @@ def caminho(contexto, *partes):
     return os.path.join(raiz, *[p.lstrip("/") for p in partes])
 
 
+PASTAS_INSEGURAS = ("/tmp/", "/var/tmp/", "/dev/shm/", "/run/shm/")
+
+
+def do_root(no):
+    """True when the process runs with the uid of root."""
+    return str(no.get("uid")) == "0"
+
+
+def root_primeiro(processos):
+    """
+    [F-571] [(pid, node)] in the order every module with a ceiling reads them: root, then
+    what runs from an unsafe folder, then the others. A common user who starts many
+    processes does not push out of the ceiling what belongs to root.
+    """
+    def ordem(item):
+        pid, no = item
+        exe = no.get("exe_path") or ""
+        return (0 if do_root(no) else 1 if exe.startswith(PASTAS_INSEGURAS) else 2,
+                int(pid) if str(pid).isdigit() else 0)
+    return sorted(((p, n) for p, n in (processos or {}).items() if isinstance(n, dict)), key=ordem)
+
+
 def ler_estado(contexto, nome, padrao):
     """Module state written in the previous capture, or the default."""
     if not contexto.estado_dir:

@@ -19,7 +19,7 @@ from src.detections._comum import caminho, nome_do_programa, descricao_do_proces
 
 META = {
     "nome": "shell_reverso",
-    "versao": "1.1",
+    "versao": "1.2",
     "descricao": "Interpretador de comandos com entrada ou saida padrao num socket",
     "custo": "captura",
     "precisa": ["processos"],
@@ -53,14 +53,15 @@ def inodes_de_rede(contexto):
     for tabela in ("tcp", "tcp6", "udp", "udp6"):
         try:
             with open(caminho(contexto, "/proc/net", tabela), "r") as arq:
-                linhas = arq.read(8 * 1024 * 1024).splitlines()[1:]
+                # [F-571] Line by line: a ceiling of 8 MB left out the last connections.
+                next(arq, None)
+                leu = True
+                for linha in arq:
+                    partes = linha.split(None, 10)
+                    if len(partes) > 9 and partes[9].isdigit() and partes[9] != "0":
+                        inodes.add(partes[9])
         except OSError:
             continue
-        leu = True
-        for linha in linhas:
-            partes = linha.split()
-            if len(partes) > 9 and partes[9].isdigit():
-                inodes.add(partes[9])
     return inodes if leu else None
 
 

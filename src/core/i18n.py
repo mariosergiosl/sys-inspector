@@ -7697,8 +7697,8 @@ INGLES = {
         '%s files outside packages, only the first %s kept',
     '%s achados, no relatorio so os primeiros %s':
         '%s findings, only the first %s in the report',
-    'arquivo(s) lido(s) so em parte: %s':
-        'file(s) read only in part: %s',
+    'arquivo(s) nao analisado(s) por inteiro: %s':
+        'file(s) not analyzed whole: %s',
     'contas de /etc/passwd lidas so ate %s bytes':
         'accounts of /etc/passwd read only up to %s bytes',
     'a busca de arquivos imutaveis parou no limite de %s segundos':
@@ -7721,6 +7721,26 @@ INGLES = {
         'host state cut at %s items: %s',
     'a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas':
         'the previous capture did not read every account: those created after it were not checked',
+    'a listagem de /proc falhou: processos ocultos nao conferidos':
+        'listing /proc failed: hidden processes not checked',
+    '%s lido so ate %s bytes':
+        '%s read only up to %s bytes',
+    'regras YARA conferidas nos primeiros %s executaveis de %s':
+        'YARA rules checked on the first %s executables of %s',
+    'a conferencia das regras YARA parou no limite de %s segundos: %s executavel(is) sem conferir':
+        'the check of the YARA rules stopped at the limit of %s seconds: %s executable(s) not checked',
+    'a procura de utilitarios renomeados parou no limite de %s segundos':
+        'the search for renamed utilities stopped at the limit of %s seconds',
+    'a procura de sockets AF_PACKET parou no limite de %s segundos':
+        'the search for AF_PACKET sockets stopped at the limit of %s seconds',
+    'namespace de usuario do host (%s) nao lido':
+        'user namespace of the host (%s) not read',
+    'conexoes abertas lidas so nas primeiras %s redes':
+        'open connections read only on the first %s networks',
+    'tabela de conexoes %s lida so ate %s linhas':
+        'connection table %s read only up to %s lines',
+    'memoria acompanhada em %s programas de %s':
+        'memory followed on %s programs of %s',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11162,8 +11182,8 @@ PORTUGUES = {
         '%s arquivos fora de pacote, guardados s\xf3 os primeiros %s',
     '%s achados, no relatorio so os primeiros %s':
         '%s achados, no relat\xf3rio s\xf3 os primeiros %s',
-    'arquivo(s) lido(s) so em parte: %s':
-        'arquivo(s) lido(s) s\xf3 em parte: %s',
+    'arquivo(s) nao analisado(s) por inteiro: %s':
+        'arquivo(s) n\xe3o analisado(s) por inteiro: %s',
     'contas de /etc/passwd lidas so ate %s bytes':
         'contas de /etc/passwd lidas s\xf3 at\xe9 %s bytes',
     'a busca de arquivos imutaveis parou no limite de %s segundos':
@@ -11182,6 +11202,24 @@ PORTUGUES = {
         'Quantas regras do arquivo t\xeam esse efeito; a lista mostra as primeiras.',
     'a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas':
         'a captura anterior n\xe3o leu todas as contas: as criadas depois dela n\xe3o foram conferidas',
+    'a listagem de /proc falhou: processos ocultos nao conferidos':
+        'a listagem de /proc falhou: processos ocultos n\xe3o conferidos',
+    '%s lido so ate %s bytes':
+        '%s lido s\xf3 at\xe9 %s bytes',
+    'regras YARA conferidas nos primeiros %s executaveis de %s':
+        'regras YARA conferidas nos primeiros %s execut\xe1veis de %s',
+    'a conferencia das regras YARA parou no limite de %s segundos: %s executavel(is) sem conferir':
+        'a confer\xeancia das regras YARA parou no limite de %s segundos: %s execut\xe1vel(is) sem conferir',
+    'a procura de utilitarios renomeados parou no limite de %s segundos':
+        'a procura de utilit\xe1rios renomeados parou no limite de %s segundos',
+    'namespace de usuario do host (%s) nao lido':
+        'namespace de usu\xe1rio do host (%s) n\xe3o lido',
+    'conexoes abertas lidas so nas primeiras %s redes':
+        'conex\xf5es abertas lidas s\xf3 nas primeiras %s redes',
+    'tabela de conexoes %s lida so ate %s linhas':
+        'tabela de conex\xf5es %s lida s\xf3 at\xe9 %s linhas',
+    'memoria acompanhada em %s programas de %s':
+        'mem\xf3ria acompanhada em %s programas de %s',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

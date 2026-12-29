@@ -16,13 +16,14 @@
 import hashlib
 import os
 import stat
+import time
 
 from src.core.findings import Finding, SEV_MEDIUM, SRC_HEURISTIC, CONF_CONFIRMED, make_referral
-from src.detections._comum import (caminho, descricao_do_processo, DIRS_DE_PROGRAMA_INSTALADO)
+from src.detections._comum import caminho, descricao_do_processo, DIRS_DE_PROGRAMA_INSTALADO, root_primeiro
 
 META = {
     "nome": "utilitario_renomeado",
-    "versao": "1.1",
+    "versao": "1.2",
     "descricao": "Binario do sistema copiado com outro nome e executado fora dos diretorios "
                  "de programa",
     "custo": "captura",
@@ -33,38 +34,40 @@ META = {
 
 # Where the utilities compared with the process executable live.
 DIRS_DO_SISTEMA = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-# Ceilings: a binary larger than this is not read. Per size, the first candidates
-# are always compared by hash and the others while the total read stays under
-# MAX_BYTES (the cost stays bounded on any host). [F-501] Eight alone missed a
-# renamed copy: Debian has 20 utilities with the same size.
-MAX_BYTES = 64 * 1024 * 1024
-MAX_CANDIDATOS = 8
+# Ceilings: the size of the binary and the time of the whole module. [F-501] Eight
+# candidates per size missed a renamed copy: Debian has 20 utilities with the same size.
+# [F-571] And a total of 64 MB read, with binaries above it left out, missed others with
+# nothing saying so; only files of the same size are read, so the time limit is enough.
+MAX_BYTES = 1024 * 1024 * 1024
+TETO_S = 30.0
+MOTIVO_TEMPO = "a procura de utilitarios renomeados parou no limite de %s segundos"
 
 
-def _sha256(arquivo):
+def _sha256(arquivo, teto=None):
     """
     [AUD-204] Opens without blocking (a FIFO does not hang), checks on the open
     descriptor that it is a regular file (no window between stat and open) and reads
-    at most MAX_BYTES. Raises OSError otherwise.
+    at most the ceiling. Raises OSError otherwise.
     """
+    teto = MAX_BYTES if teto is None else teto
     fd = os.open(arquivo, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise OSError("nao e arquivo regular: %s" % arquivo)
-        if st.st_size > MAX_BYTES:
-            raise OSError("maior que %d bytes: %s" % (MAX_BYTES, arquivo))
+        if st.st_size > teto:
+            raise OSError("maior que %d bytes: %s" % (teto, arquivo))
         h, lidos = hashlib.sha256(), 0
         with os.fdopen(fd, "rb") as arq:
             fd = None
-            while lidos < MAX_BYTES:
-                bloco = arq.read(min(1024 * 1024, MAX_BYTES - lidos))
+            while lidos < teto:
+                bloco = arq.read(min(1024 * 1024, teto - lidos))
                 if not bloco:
                     break
                 h.update(bloco)
                 lidos += len(bloco)
             if arq.read(1):
-                raise OSError("cresceu alem de %d bytes: %s" % (MAX_BYTES, arquivo))
+                raise OSError("cresceu alem de %d bytes: %s" % (teto, arquivo))
         return h.hexdigest()
     finally:
         if fd is not None:
@@ -86,7 +89,7 @@ def indice_do_sistema(contexto):
                 st = os.stat(arquivo)
             except OSError:
                 continue
-            if not stat.S_ISREG(st.st_mode) or st.st_size == 0 or st.st_size > MAX_BYTES:
+            if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
                 continue
             # /bin may be a link to /usr/bin: the same file is counted once.
             chave = (st.st_dev, st.st_ino)
@@ -110,9 +113,9 @@ def _executavel(contexto, pid, no):
 
 def detectar(contexto):
     achados = []
-    indice, hashes, comparados = None, {}, 0
-    for pid, no in (contexto.processos or {}).items():
-        if not isinstance(no, dict) or no.get("exited"):
+    indice, hashes, prazo = None, {}, time.time() + TETO_S
+    for pid, no in root_primeiro(contexto.processos):
+        if no.get("exited"):
             continue
         exe = (no.get("exe_path") or "").replace(" (deleted)", "")
         if not exe or exe.startswith(DIRS_DE_PROGRAMA_INSTALADO):
@@ -125,23 +128,26 @@ def detectar(contexto):
             tamanho = os.stat(ler).st_size
         except OSError:
             continue
-        if not tamanho or tamanho > MAX_BYTES:
+        if not tamanho:
             continue
         if indice is None:
             indice = indice_do_sistema(contexto)
         candidatos = indice.get(tamanho) or []
         if not candidatos:
             continue
+        if tamanho > MAX_BYTES:
+            contexto.cortados.append(exe)
+            continue
+        if time.time() > prazo:
+            contexto.limites.append((MOTIVO_TEMPO, ["%g" % TETO_S]))
+            break
         try:
             proprio = _sha256(ler)
         except OSError:
             continue
         nome = os.path.basename(exe)
-        for n, (mostrado, arquivo) in enumerate(candidatos):
+        for mostrado, arquivo in candidatos:
             if arquivo not in hashes:
-                if n >= MAX_CANDIDATOS and comparados + tamanho > MAX_BYTES:
-                    continue
-                comparados += tamanho
                 try:
                     hashes[arquivo] = _sha256(arquivo)
                 except OSError:

@@ -963,8 +963,11 @@ def _get_details_html(node, mounts, tree=None):
     elif not abertas:
         html += "<div class='d-na' style='margin-left:10px'>No active connections</div>"
     if abertas:
+        total = getattr(node, "established_total", 0) or 0
         html += ("<div style='font-size:10px; font-weight:bold; color:#a0a0a0; margin:4px 0 2px 0; "
-                 "text-transform:uppercase'>%s</div>" % _esc(t("Abertas antes da captura")))
+                 "text-transform:uppercase'>%s%s</div>" % (
+                     _esc(t("Abertas antes da captura")),
+                     " (%s)" % _esc(t("%d de %d") % (len(abertas), total)) if total > len(abertas) else ""))
         for c in abertas:
             html += f"<div class='mono' style='color:#bbb; font-size:11px'>{_esc(c)}</div>"
 
@@ -1247,13 +1250,17 @@ def render_net_block(net_data):
     return html
 
 
-def _contagem_ou_estado(lista):
-    """Number of items, or the D-020 state when the source was not read."""
+def _contagem_ou_estado(lista, total=None):
+    """
+    Number of items, or the D-020 state when the source was not read.
+
+    PARAMETER total: how many there were on the host, when the list was cut.
+    """
     if lista is None:
         return ("<span style='color:%s;font-style:italic' title='%s'>%s</span>"
                 % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
                    ESTADO_AUSENTE[0]))
-    return "%d" % len(lista)
+    return _esc(t("%d de %d") % (len(lista), total)) if isinstance(total, int) else "%d" % len(lista)
 
 
 def _prefixo_da_mascara(mascara):
@@ -1306,13 +1313,15 @@ def render_rotas_arp(net_data):
         return ""
     titulo = ("Rotas e vizinhos lidos de /proc/net/route, /proc/net/ipv6_route "
               "e /proc/net/arp no instante da captura.")
+    totais = net_data.get("network_totals")
+    totais = totais if isinstance(totais, dict) else {}
     html = ("<div class='net-gw-dns' title='%s'><div><b>Rotas:</b> %s IPv4, "
             "%s IPv6</div>%s<div><b>ARP:</b> %s vizinho(s)</div>%s</div>"
-            % (_esc(titulo), _contagem_ou_estado(net_data.get("routes")),
-               _contagem_ou_estado(net_data.get("routes6")),
+            % (_esc(titulo), _contagem_ou_estado(net_data.get("routes"), totais.get("routes")),
+               _contagem_ou_estado(net_data.get("routes6"), totais.get("routes6")),
                _bloco_de_linhas(_linhas_de_rotas(net_data.get("routes"))
                                 + _linhas_de_rotas(net_data.get("routes6"))),
-               _contagem_ou_estado(net_data.get("arp")),
+               _contagem_ou_estado(net_data.get("arp"), totais.get("arp")),
                _bloco_de_linhas(_linhas_de_vizinhos(net_data.get("arp")))))
     promisc = net_data.get("promiscuous")
     virtuais = net_data.get("promiscuous_virtual")

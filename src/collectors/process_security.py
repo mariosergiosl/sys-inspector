@@ -39,7 +39,9 @@ AMBIENTE_DE_RISCO = ("LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "PYTHONPATH",
 # Those that inject a library into everything the process executes.
 AMBIENTE_DE_INJECAO = ("LD_PRELOAD", "LD_AUDIT")
 
-MAX_ENVIRON = 64 * 1024
+# [F-571] Above what execve accepts for arguments and environment together (6 MB, 3/4 of
+# the default stack limit). With 64 KB, a big variable in front hid an LD_PRELOAD.
+MAX_ENVIRON = 8 * 1024 * 1024
 MAX_VALOR = 300
 
 # High-impact capability bits (include/uapi/linux/capability.h).

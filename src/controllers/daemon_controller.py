@@ -1434,10 +1434,14 @@ class DaemonController:
         # needing to know different formats per mode.
         full_data = collect_full_inventory()
         # [F-515] The probes do not see a connection made before the capture.
+        conexoes = {"coletor": "open connections"}
         try:
-            conexoes_abertas.preencher(engine.tree.nodes)
+            limites = []
+            conexoes_abertas.preencher(engine.tree.nodes, limites=limites)
+            conexoes.update(desfecho_da_leitura([], limites))
         except Exception as exc:
             self.logger.error("[CAPTURE] Established connections not read: %s", exc)
+            conexoes.update(situacao="falhou", motivo=str(exc)[:200])
         full_data['processes'] = engine.tree.to_json()
         full_data['capture_duration'] = duracao
         full_data['disk_times'] = medidas_da_janela["discos"]
@@ -1500,7 +1504,7 @@ class DaemonController:
             full_data['scenario_window'] = janela
 
         # Static findings (persistence), the same set as the other modes.
-        desfecho = []
+        desfecho = [conexoes]
         # Probes that did not load leave the capture without kernel events; that
         # has to show together with the other outcomes, and not only on the console.
         falha_bpf = getattr(engine, "falha_bpf", None)

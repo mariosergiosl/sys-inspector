@@ -25,7 +25,7 @@ import os
 import re
 import logging
 from src.collectors.persistence import collect_persistence
-from src.core.findings import do_coletor, sort_findings, dedupe_findings
+from src.core.findings import desfecho_da_leitura, do_coletor, sort_findings, dedupe_findings
 
 
 def summarize_metrics(processes):
@@ -234,8 +234,9 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
         _registra(desfecho, "persistence", "falhou", exc)
     try:
         from src.collectors.hidden import collect_hidden
-        findings.extend(do_coletor(collect_hidden(), "hidden processes"))
-        _registra(desfecho, "hidden processes", "concluido")
+        falhas = []
+        findings.extend(do_coletor(collect_hidden(falhas), "hidden processes"))
+        _registra(desfecho, "hidden processes", "falhou" if falhas else "concluido", "; ".join(falhas))
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Hidden scan failed: {exc}")
         _registra(desfecho, "hidden processes", "falhou", exc)
@@ -270,8 +271,11 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
                              ("kernel posture",
                               host_posture.collect_kernel_posture)):
         try:
-            findings.extend(do_coletor(carregar(), rotulo))
-            _registra(desfecho, rotulo, "concluido")
+            nao_lidas, limites = [], []
+            partes = (nao_lidas, limites) if rotulo == "accounts" else ()
+            findings.extend(do_coletor(carregar(*partes), rotulo))
+            if desfecho is not None:
+                desfecho.append(dict({"coletor": rotulo}, **desfecho_da_leitura(nao_lidas, limites)))
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
                 f"[COLLECT] {rotulo} failed: {exc}")

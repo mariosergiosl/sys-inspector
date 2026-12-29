@@ -52,7 +52,7 @@ SRC_HEURISTIC = "heuristic"       # generic local rules
 # ------------------------------------------------------------------------------
 INCOMPLETO = "incompleto"      # finished, but some folder could not be listed
 MOTIVO_NAO_LIDAS = "pasta(s) nao lida(s): %s"
-MOTIVO_CORTADOS = "arquivo(s) lido(s) so em parte: %s"
+MOTIVO_CORTADOS = "arquivo(s) nao analisado(s) por inteiro: %s"
 MOTIVO_ACIMA_DO_TETO = "mais de %s pastas nao lidas, entre elas: %s"
 TETO_NAO_LIDAS = 100           # folders named in the outcome of one collector
 

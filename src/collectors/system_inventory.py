@@ -325,9 +325,17 @@ def get_net_info():
     # only the default route was collected, and compliance said "Covered". None when
     # the source cannot be read (not captured), an empty list when it was read and
     # there was nothing (D-020).
-    net_data["routes"] = ler_rotas_v4(_le_proc("/proc/net/route"))
-    net_data["routes6"] = ler_rotas_v6(_le_proc("/proc/net/ipv6_route"))
-    net_data["arp"] = ler_arp(_le_proc("/proc/net/arp"))
+    # [F-571] Only inventory: a list cut at _MAX_LINHAS_REDE says so in the block itself.
+    totais = {}
+    for nome, arquivo, ler, cabecalho in (("routes", "route", ler_rotas_v4, 1), ("routes6", "ipv6_route", ler_rotas_v6, 0),
+                                          ("arp", "arp", ler_arp, 1)):
+        texto = _le_proc("/proc/net/" + arquivo)
+        net_data[nome] = ler(texto)
+        linhas = (texto or "").count("\n") - cabecalho
+        if linhas > _MAX_LINHAS_REDE - cabecalho:
+            totais[nome] = linhas
+    if totais:
+        net_data["network_totals"] = totais
     # [F-370] Physical and virtual ones separated: a container bridge end
     # (veth, docker0, podman0) is promiscuous by construction, and flagging it together
     # with a physical card in promiscuous mode was noise.

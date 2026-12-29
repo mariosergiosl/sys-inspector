@@ -50,6 +50,11 @@ PID_MAX_PADRAO = 65536
 # hides keeps diverging.
 CONFIRMACOES = 2
 
+# [F-571] What the scan now running could not read. Until 2026-12-29 a failure only went to
+# the log, and the collector ended as complete: "no hidden process" without having looked.
+_FALHAS = []
+MOTIVO_SEM_LISTAGEM = "a listagem de %s falhou: processos ocultos nao conferidos" % PROC
+
 
 def _pids_listados():
     """PIDs that /proc admits to having, which is what `ps` sees."""
@@ -59,6 +64,8 @@ def _pids_listados():
         # None, not an empty set: with an empty listing, every live PID of the
         # host looked absent from it and was flagged as hidden (2026-11-20).
         LOG.error("Listing %s failed: %s", PROC, exc)
+        if MOTIVO_SEM_LISTAGEM not in _FALHAS:
+            _FALHAS.append(MOTIVO_SEM_LISTAGEM)
         return None
 
 
@@ -242,15 +249,19 @@ def find_hidden_threads(confirmacoes=CONFIRMACOES):
             for pid, d in sorted(suspeitos.items())]
 
 
-def collect_hidden():
+def collect_hidden(falhas=None):
     """
     Turns the divergences found into Findings.
+
+    PARAMETER falhas: list that receives the reason of each part that could not be done.
+    What the other part found is still returned.
 
     Severity is high for a hidden PID because no legitimate configuration
     produces that state, and medium for a thread divergence, where a read
     race is still a plausible explanation.
     """
     achados = []
+    del _FALHAS[:]
 
     try:
         for pid in find_hidden_pids():
@@ -284,6 +295,7 @@ def collect_hidden():
                     "pid:%d" % pid)))
     except Exception as exc:
         LOG.error("Hidden PID scan failed: %s", exc)
+        _FALHAS.append("%s: %s" % (type(exc).__name__, exc))
 
     try:
         for item in find_hidden_threads():
@@ -310,5 +322,8 @@ def collect_hidden():
                     "sucessivas, deixa de ser explicavel por corrida de leitura.")))
     except Exception as exc:
         LOG.error("Hidden thread scan failed: %s", exc)
+        _FALHAS.append("%s: %s" % (type(exc).__name__, exc))
+    if falhas is not None:
+        falhas.extend(_FALHAS)
 
     return achados

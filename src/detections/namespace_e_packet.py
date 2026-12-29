@@ -25,13 +25,14 @@
 # ==============================================================================
 
 import os
+import time
 
 from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_HEURISTIC, CONF_CONFIRMED, make_referral
-from src.detections._comum import caminho
+from src.detections._comum import caminho, root_primeiro
 
 META = {
     "nome": "namespace_e_packet",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Processo em namespace de usuario proprio com socket AF_PACKET",
     "custo": "captura",
     "precisa": ["processos"],
@@ -39,8 +40,12 @@ META = {
     "emite": ["T1068"],
 }
 
-MAX_PROCESSOS = 5000
-MAX_FDS = 4096
+# [F-571] Until 2026-12-29 the module stopped at 5,000 processes and 4,096 descriptors of each
+# one, and ended as complete. Only the processes in another user namespace whose network
+# has such a socket have their descriptors read, so the time limit is enough.
+TETO_S = 30.0
+MOTIVO_TEMPO = "a procura de sockets AF_PACKET parou no limite de %s segundos"
+MOTIVO_SEM_PID_1 = "namespace de usuario do host (%s) nao lido"
 
 
 def _link(contexto, *partes):
@@ -69,7 +74,7 @@ def sockets_do_processo(contexto, pid):
     """Inodes of the sockets among the descriptors of the process."""
     saida = set()
     try:
-        fds = os.listdir(caminho(contexto, "proc", str(pid), "fd"))[:MAX_FDS]
+        fds = os.listdir(caminho(contexto, "proc", str(pid), "fd"))
     except OSError:
         return saida
     for fd in fds:
@@ -82,11 +87,16 @@ def sockets_do_processo(contexto, pid):
 def detectar(contexto):
     host_user = _link(contexto, "proc", "1", "ns", "user")
     if not host_user:
+        contexto.limites.append((MOTIVO_SEM_PID_1, ["/proc/1/ns/user"]))
         return []
+    prazo = time.time() + TETO_S
     por_rede = {}
     achados = []
-    for chave, no in list((contexto.processos or {}).items())[:MAX_PROCESSOS]:
-        if not isinstance(no, dict) or no.get("exited"):
+    for chave, no in root_primeiro(contexto.processos):
+        if time.time() > prazo:
+            contexto.limites.append((MOTIVO_TEMPO, ["%g" % TETO_S]))
+            break
+        if no.get("exited"):
             continue
         pid = no.get("pid") or chave
         if str(pid) in ("0", "1") or not str(pid).isdigit():

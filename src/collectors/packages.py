@@ -260,7 +260,10 @@ def arquivos_em_uso(proc=PROC):
     return uso
 
 
-MAX_ENDERECOS = 10    # listening addresses listed per process
+# [F-571] Listening addresses listed per process. With 10, the eleventh port of a program
+# did not differ from the reference machine. Written in the block ("listening_max"), so the
+# comparison knows when a list was cut.
+MAX_ENDERECOS = 1000
 
 
 def _endereco_hex(texto):
@@ -550,7 +553,7 @@ def collect_packages(config=None):
     bloco["count"] = len(itens)
     # Listening before use: the per-package use needs it (AUD-096).
     try:
-        bloco["listening"] = sockets_em_escuta()
+        bloco["listening"], bloco["listening_max"] = sockets_em_escuta(), MAX_ENDERECOS
     except Exception as exc:
         bloco["listening"] = {}
         erros.append("sockets em escuta: %s" % exc)

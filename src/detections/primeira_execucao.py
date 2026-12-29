@@ -14,11 +14,11 @@
 # ==============================================================================
 
 from src.core.findings import Finding, SEV_LOW, SRC_HEURISTIC, CONF_CONFIRMED
-from src.detections._comum import ler_estado, gravar_estado
+from src.detections._comum import do_root, ler_estado, gravar_estado
 
 META = {
     "nome": "primeira_execucao",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Executavel nunca visto nas capturas anteriores do host",
     "custo": "captura",
     "precisa": ["processos", "estado"],
@@ -36,13 +36,16 @@ def detectar(contexto):
     ordem = [v for v in (estado.get("vistos") or []) if isinstance(v, str)]
     vistos = set(ordem)
     capturas = int(estado.get("capturas") or 0)
-    agora = set()
+    agora, do_dono = set(), set()
     for no in (contexto.processos or {}).values():
         if isinstance(no, dict):
             exe = (no.get("exe_path") or "").replace(" (deleted)", "")
             if exe.startswith("/"):
                 agora.add(exe)
-    novos = sorted(agora - vistos)
+                if do_root(no):
+                    do_dono.add(exe)
+    # [F-571] What root ran comes first: the list shows only the first ones.
+    novos = sorted(agora - vistos, key=lambda e: (e not in do_dono, e))
     # [AUD-138] Arrival order: those seen now go to the end, and the cut
     # removes those not seen for the longest time.
     atualizada = [v for v in ordem if v not in agora] + sorted(agora)
@@ -58,5 +61,7 @@ def detectar(contexto):
                      "of this agent. Package updates also produce new executables; the "
                      "rest is what changed in how the host is used." % capturas),
         evidence={"executaveis": novos[:MAX_NA_LISTA], "total": len(novos),
-                  "capturas_na_base": capturas},
+                  "capturas_na_base": capturas,
+                  # A full base forgets the oldest ones, which then come back as new.
+                  "base_no_limite": len(ordem) >= MAX_VISTOS},
         confidence=CONF_CONFIRMED)]

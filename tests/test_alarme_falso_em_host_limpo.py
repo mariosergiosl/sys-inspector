@@ -189,6 +189,6 @@ def test_utilitario_renomeado_entre_muitos_do_mesmo_tamanho(tmp_path, monkeypatc
     procs = {"50": {"name": "outro", "exe_path": "/tmp/c/outro", "ppid": 1}}
     contexto = Contexto(processos=procs, raiz=raiz)
     assert [f.evidence["original"] for f in utilitario_renomeado.detectar(contexto)] == ["/usr/bin/prog19"]
-    # The cost stays bounded: past the ceiling only the first eight are read.
-    monkeypatch.setattr(utilitario_renomeado, "MAX_BYTES", 1000)
-    assert utilitario_renomeado.detectar(contexto) == []
+    # The cost stays bounded: past the time limit no other file is read, and the outcome says so.
+    monkeypatch.setattr(utilitario_renomeado, "TETO_S", -1.0)
+    assert utilitario_renomeado.detectar(contexto) == [] and contexto.limites

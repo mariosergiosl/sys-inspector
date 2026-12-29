@@ -164,7 +164,7 @@ def analisar_contas(contas, estados, truncado=False):
                          "are not locked. Some packages ship them like this; an "
                          "account that should only run a service can also be "
                          "used to log in." % UID_MINIMO_DE_PESSOA),
-            evidence={"accounts": sistema_com_shell[:50]},
+            evidence={"accounts": sistema_com_shell[:50], "count": len(sistema_com_shell)},
             technique="T1078.003"))
 
     vazias = sorted(set(
@@ -197,12 +197,27 @@ def analisar_contas(contas, estados, truncado=False):
     return achados
 
 
-def collect_accounts(raiz=""):
-    """Reads passwd and shadow (optional root, for tests) and returns the findings."""
+MOTIVO_BASE_CORTADA = "%s lido so ate %s bytes"
+
+
+def collect_accounts(nao_lidas=None, limites=None, raiz=""):
+    """
+    Reads passwd and shadow (optional root, for tests) and returns the findings.
+
+    PARAMETER nao_lidas, limites: lists for the outcome (desfecho_da_leitura): a file that
+    could not be read, and one above the ceiling (F-571).
+    """
+    nao_lidas = [] if nao_lidas is None else nao_lidas
+    limites = [] if limites is None else limites
     passwd, corte_p = _le_base_de_contas(os.path.join(raiz or "/", "etc/passwd"))
     if passwd is None:
+        nao_lidas.append("/etc/passwd")
         return []
     shadow, corte_s = _le_base_de_contas(os.path.join(raiz or "/", "etc/shadow"))
+    if shadow is None:
+        nao_lidas.append("/etc/shadow")
+    limites.extend((MOTIVO_BASE_CORTADA, [nome, MAX_BASE_DE_CONTAS])
+                   for nome, corte in (("/etc/passwd", corte_p), ("/etc/shadow", corte_s)) if corte)
     return analisar_contas(ler_passwd(passwd),
                            estados_do_shadow(shadow) if shadow is not None
                            else None, truncado=corte_p or corte_s)

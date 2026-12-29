@@ -34,9 +34,13 @@ COPIAS_CONHECIDAS = ("/usr/bin/runc", "/usr/sbin/runc", "/usr/bin/crun", "/usr/l
                      "/usr/local/bin/runc", "/usr/local/sbin/runc", "/usr/libexec/crio/runc")
 
 
+# A bigger program in memory is reported all the same, without the SHA-256.
+MAX_BYTES = 64 * 1024 * 1024
+
+
 def _resumo(arquivo):
     try:
-        return _sha256(arquivo)
+        return _sha256(arquivo, MAX_BYTES)
     except OSError:
         return None
 

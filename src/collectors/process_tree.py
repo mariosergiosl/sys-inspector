@@ -824,6 +824,7 @@ class ProcessNode:
         # the initial value was wrong.
         self.connections = []
         self.established = []           # [F-515] outgoing, open when the capture ended
+        self.established_total = 0      # [F-571] how many there were; the list has a ceiling
         self.is_new = False
 
         # Signals of the lifecycle, credential, module and listening probes.

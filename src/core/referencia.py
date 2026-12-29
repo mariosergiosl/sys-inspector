@@ -48,6 +48,21 @@ def _endereco(texto):
     return "%s %s:%s" % (proto, endereco, porta)
 
 
+def _programa(proc):
+    """Name of the program of a process, "?" without one."""
+    partes = str(proc.get("exe_path") or proc.get("cmd") or "?").replace(" (deleted)", "").split()
+    return (partes[0].rsplit("/", 1)[-1] if partes else "") or "?"
+
+
+def _programas_cortados(payload):
+    """[F-571] Programs whose list of ports was cut: 10 per process on the older agents."""
+    bloco = (payload or {}).get("packages") or {}
+    teto = bloco.get("listening_max") if isinstance(bloco.get("listening_max"), int) else 10
+    processos = (payload or {}).get("processes") or {}
+    return set(_programa(processos.get(str(pid)) or {}) for pid, lista in (bloco.get("listening") or {}).items()
+               if len(lista or []) >= teto)
+
+
 def _portas(payload):
     bloco = (payload or {}).get("packages") or {}
     escuta = bloco.get("listening")
@@ -56,10 +71,7 @@ def _portas(payload):
     processos = (payload or {}).get("processes") or {}
     saida = {}
     for pid, lista in escuta.items():
-        proc = processos.get(str(pid)) or {}
-        partes = str(proc.get("exe_path") or proc.get("cmd") or "?").replace(" (deleted)", "").split()
-        programa = partes[0].rsplit("/", 1)[-1] if partes else ""
-        programa = programa or "?"
+        programa = _programa(processos.get(str(pid)) or {})
         for item in lista or []:
             saida["%s %s" % (programa, _endereco(item))] = ""
     return saida
@@ -131,6 +143,11 @@ def comparar(referencia, atual):
             continue
         if tipo == "tarefas" and not (_leu_as_pastas_do_at(referencia) and _leu_as_pastas_do_at(atual)):
             a, b = (dict((k, v) for k, v in x.items() if not k.startswith(_FONTES_NOVAS)) for x in (a, b))
+        if tipo == "portas":
+            # The ports a cut list left out are not a difference; those of other programs are.
+            em_a, em_b = _programas_cortados(referencia), _programas_cortados(atual)
+            a, b = (dict((k, v) for k, v in x.items() if k in y or k.partition(" ")[0] not in cortados)
+                    for x, y, cortados in ((a, b, em_b), (b, a, em_a)))
         corte_a, corte_b = _cortada(referencia, tipo), _cortada(atual, tipo)
         acrescentados = [] if corte_a else sorted(k for k in b if k not in a)
         retirados = [] if corte_b else sorted(k for k in a if k not in b)
