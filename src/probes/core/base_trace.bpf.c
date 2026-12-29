@@ -10,6 +10,8 @@
  *                - 22 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
  *                - 6 kernel tracepoints (tp)
+ *              and, for the same syscalls made by 32-bit programs, 34 more
+ *              programs (si_32_*) at the end of this file.
  *
  *              Zero compile-time LINUX_VERSION_CODE conditionals: all kernel
  *              struct/enum/type differences are resolved at load time via
@@ -492,9 +494,20 @@ static __always_inline void map_add_u64(void *map, __u32 pid, __u64 delta) {
  * @ctx:  BPF probe context.
  * @pid:  Process ID matching the companion 'E' event.
  * @argv: User-space argument vector pointer.
+ * @curto: The vector holds 32-bit pointers (program of 32 bits).
  */
+static __always_inline int si_ponteiro_do_argv(const char *const *argv, int i, int curto,
+                                               const char **saida) {
+    __u32 p32 = 0;
+    if (!curto)
+        return bpf_probe_read_user(saida, sizeof(*saida), &argv[i]);
+    int rc = bpf_probe_read_user(&p32, sizeof(p32), (const __u32 *)argv + i);
+    *saida = (const char *)(unsigned long)p32;
+    return rc;
+}
+
 static __always_inline void emit_exec_args(void *ctx, __u32 pid,
-                                           const char *const *argv) {
+                                           const char *const *argv, int curto) {
     if (!argv)
         return;
     __u32 idx = 0;
@@ -513,14 +526,14 @@ static __always_inline void emit_exec_args(void *ctx, __u32 pid,
 #pragma unroll
     for (int i = 0; i < 4; i++) {
         arg = NULL;
-        if (bpf_probe_read_user(&arg, sizeof(arg), &argv[i + 1]) != 0 || !arg)
+        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg) != 0 || !arg)
             break;
         bpf_probe_read_user_str(&ae->args[i * SI_ARG_SLOT_LEN], SI_ARG_SLOT_LEN, arg);
         count++;
     }
     if (arg) {
         const char *next_arg = NULL;
-        if (bpf_probe_read_user(&next_arg, sizeof(next_arg), &argv[5]) == 0 && next_arg)
+        if (si_ponteiro_do_argv(argv, 5, curto, &next_arg) == 0 && next_arg)
             ae->mais = 1;
     }
     if (count > 0)
@@ -532,9 +545,8 @@ static __always_inline void emit_exec_args(void *ctx, __u32 pid,
  * ============================================================================ */
 
 /** Probe 1: execve() syscall -> emits 'E' event plus argv[1..4] in args_events. */
-SEC("ksyscall/execve")
-int BPF_KPROBE_SYSCALL(si_sys_execve, const char *filename,
-                       const char *const *argv) {
+static __always_inline int si_execve(struct pt_regs *ctx, const char *filename,
+                                     const char *const *argv, int curto) {
     if (!si_should_emit('E'))
         return 0;
 
@@ -545,8 +557,14 @@ int BPF_KPROBE_SYSCALL(si_sys_execve, const char *filename,
     data->type_id = 'E';
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
     si_saida(&events, data, sizeof(*data));
-    emit_exec_args(ctx, data->pid, argv);
+    emit_exec_args(ctx, data->pid, argv, curto);
     return 0;
+}
+
+SEC("ksyscall/execve")
+int BPF_KPROBE_SYSCALL(si_sys_execve, const char *filename,
+                       const char *const *argv) {
+    return si_execve(ctx, filename, argv, 0);
 }
 
 /** Probe 2: openat() syscall -> emits 'O' file access event (active window only). */
@@ -1651,9 +1669,8 @@ int si_tp_kfree_skb(struct trace_event_raw_kfree_skb *args) {
  * ============================================================================ */
 
 /** Probe 38: execveat() syscall -> emits 'E' (proto=1, valor=dirfd) + argv[1..4]. */
-SEC("ksyscall/execveat")
-int BPF_KPROBE_SYSCALL(si_sys_execveat, int dirfd, const char *pathname,
-                       const char *const *argv) {
+static __always_inline int si_execveat(struct pt_regs *ctx, int dirfd, const char *pathname,
+                                       const char *const *argv, int curto) {
     if (!si_should_emit('E'))
         return 0;
 
@@ -1668,8 +1685,14 @@ int BPF_KPROBE_SYSCALL(si_sys_execveat, int dirfd, const char *pathname,
     if (pathname)
         bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
     si_saida(&events, data, sizeof(*data));
-    emit_exec_args(ctx, data->pid, argv);
+    emit_exec_args(ctx, data->pid, argv, curto);
     return 0;
+}
+
+SEC("ksyscall/execveat")
+int BPF_KPROBE_SYSCALL(si_sys_execveat, int dirfd, const char *pathname,
+                       const char *const *argv) {
+    return si_execveat(ctx, dirfd, pathname, argv, 0);
 }
 
 /** Probe 39: process_vm_writev() syscall -> emits 'P' (prio=-2) remote memory write. */
@@ -1848,3 +1871,206 @@ int BPF_KPROBE_SYSCALL(si_sys_fchmodat2, int dfd, const char *filename, unsigned
     si_saida(&events, data, sizeof(*data));
     return 0;
 }
+
+#if defined(__TARGET_ARCH_x86)
+/* ============================================================================
+ * 32-bit programs, and 64-bit ones that use int $0x80, enter the kernel through the
+ * __ia32_sys_* and __ia32_compat_sys_* functions, which the probes above do not see: until
+ * 2026-12-29 a 32-bit program could create a memfd, set setuid or truncate a log unrecorded.
+ * One program per call, attached to every entry this kernel has for it (ENTRADAS_DE_32_BITS
+ * in src/probes/backend.py). The six arguments come in bx, cx, dx, si, di and bp.
+ * ============================================================================ */
+static __always_inline __u32 si_a32(struct pt_regs *ctx, int n) {
+    struct pt_regs *regs = (struct pt_regs *)PT_REGS_PARM1(ctx);
+    switch (n) {
+    case 1: return (__u32)BPF_CORE_READ(regs, bx);
+    case 2: return (__u32)BPF_CORE_READ(regs, cx);
+    case 3: return (__u32)BPF_CORE_READ(regs, dx);
+    }
+    return (__u32)BPF_CORE_READ(regs, si);
+}
+
+SEC("kprobe")
+int si_32_openat(struct pt_regs *ctx) {
+    return ____si_sys_openat(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_open(struct pt_regs *ctx) {
+    return ____si_sys_open(ctx, (void *)(unsigned long)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_creat(struct pt_regs *ctx) {
+    return ____si_sys_creat(ctx, (void *)(unsigned long)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_openat2(struct pt_regs *ctx) {
+    return ____si_sys_openat2(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_chmod(struct pt_regs *ctx) {
+    return ____si_sys_chmod(ctx, (void *)(unsigned long)si_a32(ctx, 1), (int)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_fchmod(struct pt_regs *ctx) {
+    return ____si_sys_fchmod(ctx, (int)si_a32(ctx, 1), (int)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_fchmodat(struct pt_regs *ctx) {
+    return ____si_sys_fchmodat(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2),
+        (int)si_a32(ctx, 3));
+}
+
+SEC("kprobe")
+int si_32_fchmodat2(struct pt_regs *ctx) {
+    return ____si_sys_fchmodat2(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2),
+        (int)si_a32(ctx, 3));
+}
+
+SEC("kprobe")
+int si_32_memfd_create(struct pt_regs *ctx) {
+    return ____si_sys_memfd_create(ctx, (void *)(unsigned long)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_truncate(struct pt_regs *ctx) {
+    return ____si_sys_truncate(ctx, (void *)(unsigned long)si_a32(ctx, 1), (long)(int)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_ftruncate(struct pt_regs *ctx) {
+    return ____si_sys_ftruncate(ctx, (int)si_a32(ctx, 1), (long)(int)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_mknod(struct pt_regs *ctx) {
+    return ____si_sys_mknod(ctx, (void *)(unsigned long)si_a32(ctx, 1), (int)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_mknodat(struct pt_regs *ctx) {
+    return ____si_sys_mknodat(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2),
+        (int)si_a32(ctx, 3));
+}
+
+SEC("kprobe")
+int si_32_mount(struct pt_regs *ctx) {
+    return ____si_sys_mount(ctx, (void *)(unsigned long)si_a32(ctx, 1),
+        (void *)(unsigned long)si_a32(ctx, 2), (void *)(unsigned long)si_a32(ctx, 3), (int)si_a32(ctx, 4));
+}
+
+SEC("kprobe")
+int si_32_pivot_root(struct pt_regs *ctx) {
+    return ____si_sys_pivot_root(ctx, (void *)(unsigned long)si_a32(ctx, 1),
+        (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_utimensat(struct pt_regs *ctx) {
+    return ____si_sys_utimensat(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_bind(struct pt_regs *ctx) {
+    return ____si_sys_bind(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_ptrace(struct pt_regs *ctx) {
+    return ____si_sys_ptrace(ctx, (int)si_a32(ctx, 1), (int)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_process_vm_readv(struct pt_regs *ctx) {
+    return ____si_sys_process_vm_readv(ctx, (int)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_process_vm_writev(struct pt_regs *ctx) {
+    return ____si_sys_process_vm_writev(ctx, (int)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_mprotect(struct pt_regs *ctx) {
+    return ____si_sys_mprotect(ctx, (int)si_a32(ctx, 1), (int)si_a32(ctx, 2), (int)si_a32(ctx, 3));
+}
+
+SEC("kprobe")
+int si_32_bpf(struct pt_regs *ctx) {
+    return ____si_sys_bpf(ctx, (int)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_setns(struct pt_regs *ctx) {
+    return ____si_sys_setns(ctx, (int)si_a32(ctx, 1), (int)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_unshare(struct pt_regs *ctx) {
+    return ____si_sys_unshare(ctx, (int)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_init_module(struct pt_regs *ctx) {
+    return ____si_sys_init_module(ctx);
+}
+
+SEC("kprobe")
+int si_32_finit_module(struct pt_regs *ctx) {
+    return ____si_sys_finit_module(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_kexec_load(struct pt_regs *ctx) {
+    return ____si_sys_kexec_load(ctx);
+}
+
+SEC("kprobe")
+int si_32_io_uring_setup(struct pt_regs *ctx) {
+    return ____si_sys_io_uring_setup(ctx, (int)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_userfaultfd(struct pt_regs *ctx) {
+    return ____si_sys_userfaultfd(ctx, (int)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_execve(struct pt_regs *ctx) {
+    return si_execve(ctx, (void *)(unsigned long)si_a32(ctx, 1),
+                     (void *)(unsigned long)si_a32(ctx, 2), 1);
+}
+
+SEC("kprobe")
+int si_32_execveat(struct pt_regs *ctx) {
+    return si_execveat(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2),
+                       (void *)(unsigned long)si_a32(ctx, 3), 1);
+}
+
+/** truncate64 and ftruncate64: the length comes in two registers. */
+SEC("kprobe")
+int si_32_truncate64(struct pt_regs *ctx) {
+    return ____si_sys_truncate(ctx, (void *)(unsigned long)si_a32(ctx, 1),
+                               (long)(((__u64)si_a32(ctx, 3) << 32) | si_a32(ctx, 2)));
+}
+
+SEC("kprobe")
+int si_32_ftruncate64(struct pt_regs *ctx) {
+    return ____si_sys_ftruncate(ctx, si_a32(ctx, 1), (long)(((__u64)si_a32(ctx, 3) << 32) | si_a32(ctx, 2)));
+}
+
+/** socketcall(2, args): the bind of an older 32-bit C library. */
+SEC("kprobe")
+int si_32_socketcall(struct pt_regs *ctx) {
+    __u32 endereco = 0;
+    if (si_a32(ctx, 1) != 2)
+        return 0;
+    bpf_probe_read_user(&endereco, sizeof(endereco), (const __u32 *)(unsigned long)si_a32(ctx, 2) + 1);
+    return ____si_sys_bind(ctx, 0, (struct sockaddr *)(unsigned long)endereco);
+}
+#endif

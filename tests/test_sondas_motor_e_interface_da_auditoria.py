@@ -42,7 +42,7 @@ def _corpo(fonte, assinatura):
 # ------------------------------------------------------------------------------
 def test_bind_le_o_sockaddr_como_memoria_de_usuario(fonte_c):
     """REPROVA a sonda anterior: SAFE_KREAD_N num ponteiro do processo."""
-    corpo = _corpo(fonte_c, "int syscall__bind(")
+    corpo = _corpo(fonte_c, "int si_c_bind(")
     assert "SAFE_UREAD_N(&familia" in corpo
     assert "SAFE_KREAD" not in corpo
     assert "bpf_probe_read_user(dst, n, src)" in fonte_c

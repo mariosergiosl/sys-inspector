@@ -325,6 +325,11 @@ def test_every_probe_is_attached_and_documented():
     sondas = re.findall(r'SEC\("([^"]+)"\)\s*\n\s*int\s+(?:BPF_\w+\()?(\w+)', _ler("src/probes/core/base_trace.bpf.c"))
     assert len(sondas) > 60
     ligacao = _ler("src/probes/backend_core.py") + _ler("src/probes/selecao.py")
+    de_32 = {nome[6:] for _s, nome in sondas if nome.startswith("si_32_")}
+    sondas = [(s, nome) for s, nome in sondas if not nome.startswith("si_32_")]
+    from src.probes.backend import ENTRADAS_DE_32_BITS
+    assert de_32 == {programa for programa, _n in ENTRADAS_DE_32_BITS}
+    assert de_32 == set(re.findall(r"^int si_32_(\w+)\(", _ler("src/probes/base_trace.c"), re.M))
     assert _sem_citacao({nome for _s, nome in sondas}, ligacao) == []
     for idioma in IDIOMAS:
         # The documents name some of them by the program (si_kp_vfs_read) and not by the function.

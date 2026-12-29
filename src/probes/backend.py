@@ -76,6 +76,38 @@ SYSCALLS_OPCIONAIS = (
     ("fchmodat2", "syscall__fchmodat2", "bit setuid ou setgid ligado"),
 )
 
+# The same calls made by 32-bit programs: (program si_32_*, kernel names). Each name may
+# exist as __ia32_compat_sys_ and as __ia32_sys_; which one the kernel uses changed with
+# the version, so the program goes on all that exist (one call enters through only one).
+# kexec_file_load is out: it has no 32-bit number.
+ENTRADAS_DE_32_BITS = tuple((c, (c,)) for c in (
+    "execve", "execveat", "openat", "open", "creat", "openat2", "chmod", "fchmod", "fchmodat",
+    "fchmodat2", "memfd_create", "truncate", "ftruncate", "mknod", "mknodat", "mount",
+    "pivot_root", "bind", "socketcall", "ptrace", "process_vm_readv", "process_vm_writev",
+    "mprotect", "bpf", "setns", "unshare", "init_module", "finit_module", "kexec_load",
+    "io_uring_setup", "userfaultfd")) + (
+    ("utimensat", ("utimensat", "utimensat_time32")),
+    ("truncate64", ("ia32_truncate64", "x86_truncate64")),
+    ("ftruncate64", ("ia32_ftruncate64", "x86_ftruncate64")))
+
+
+def entradas_de_32_bits(ler=None):
+    """
+    [(program, kernel function)] of the 32-bit entries of this kernel; empty when it runs
+    no 32-bit program or has another architecture.
+    """
+    def do_kernel():
+        with open("/proc/kallsyms") as arq:
+            return [ln for ln in arq if " __ia32_" in ln]
+    try:
+        presentes = set(ln.split()[2] for ln in (ler or do_kernel)() if len(ln.split()) >= 3)
+    except (IOError, OSError):
+        return []
+    return [("si_32_" + programa, prefixo + nome) for programa, nomes in ENTRADAS_DE_32_BITS
+            for nome in nomes for prefixo in ("__ia32_compat_sys_", "__ia32_sys_")
+            if prefixo + nome in presentes]
+
+
 # Probes on internal kernel functions (no syscall prefix), optional.
 FUNCOES_OPCIONAIS = (
     ("commit_creds", "si_kp_commit_creds", "mudanca de credencial"),
@@ -189,6 +221,8 @@ class BackendBcc(object):
             self._anexar_opcional("tcp_v6_connect", "si_kp_tcp_v6_connect", "conexao IPv6")
             for chamada, funcao, desc in SYSCALLS_OPCIONAIS:
                 self._anexar_opcional(b.get_syscall_fnname(chamada), funcao, desc)
+            for programa, entrada in entradas_de_32_bits():
+                self._anexar_opcional(entrada, programa, "programa de 32 bits")
             for evento, funcao, desc in FUNCOES_OPCIONAIS:
                 self._anexar_opcional(evento, funcao, desc)
             # Accepted connection: it is a kretprobe, the socket only exists on return.

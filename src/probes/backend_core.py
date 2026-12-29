@@ -30,7 +30,8 @@ import os
 import platform
 import re
 
-from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_OPCIONAIS)
+from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_OPCIONAIS,
+                                entradas_de_32_bits)
 
 # Compiled object: next to the code (development copy) or where the
 # agent package installs it.
@@ -285,6 +286,7 @@ class BackendCore(object):
                 ("bpf_object__find_program_by_name", vp, [vp, cp]),
                 ("bpf_object__find_map_by_name", vp, [vp, cp]),
                 ("bpf_program__attach", vp, [vp]),
+                ("bpf_program__attach_kprobe", vp, [vp, ctypes.c_bool, cp]),
                 ("bpf_program__set_autoload", ci, [vp, ctypes.c_bool]),
                 ("libbpf_find_vmlinux_btf_id", ci, [cp, ci]),
                 ("bpf_link__destroy", ci, [vp]),
@@ -385,20 +387,24 @@ class BackendCore(object):
                     raise RuntimeError("sonda obrigatoria %s nao anexou" % prog)
                 if not obrigatorio:
                     self.opcionais[self._simbolo(simbolo)] = ok
+            for prog, entrada in entradas_de_32_bits():
+                self.opcionais[entrada] = self._anexar(prog, "programa de 32 bits", entrada)
         except Exception:
             self.descarregar(silencioso=True)
             raise
 
-    def _anexar(self, prog, desc):
+    def _anexar(self, prog, desc, entrada=None):
+        """Attaches one program: where its section says, or to the kernel function in entrada."""
         p = self.lib.bpf_object__find_program_by_name(self._obj, prog.encode())
         if not p:
             self._log("[!] CO-RE: programa %s ausente no objeto" % prog)
             return False
-        link = self.lib.bpf_program__attach(p)
+        link = (self.lib.bpf_program__attach_kprobe(p, False, entrada.encode()) if entrada
+                else self.lib.bpf_program__attach(p))
         erro = self._erro(link)
         if erro:
             self._log("[!] CO-RE: %s (%s) INDISPONIVEL neste kernel: %s"
-                      % (prog, desc, os.strerror(-erro)))
+                      % (entrada or prog, desc, os.strerror(-erro)))
             return False
         self._links.append(link)
         return True

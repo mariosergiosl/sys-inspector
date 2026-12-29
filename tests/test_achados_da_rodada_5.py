@@ -182,7 +182,7 @@ def test_io_start_zerado_ao_abrir_a_janela():
 
 
 def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
-    corpo = _funcao(_c(), "int syscall__execve(")
+    corpo = _funcao(_c(), "int si_c_execve(")
     codigo = "\n".join(l for l in corpo.splitlines() if not l.strip().startswith("//"))
     assert "__builtin_memset" not in codigo
     assert "if (lidos > 0) args_events.perf_submit" in corpo   # AUD-077

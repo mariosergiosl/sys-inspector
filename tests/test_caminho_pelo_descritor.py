@@ -81,8 +81,8 @@ def test_as_duas_sondas_leem_o_caminho_do_descritor():
     assert "read_fd_path((int)fd, data)" in _corpo(core, "int BPF_KPROBE_SYSCALL(si_sys_ftruncate")
     assert "mnt_mountpoint" in _corpo(core, "static __always_inline void read_fd_path")
     bcc = _fonte("src", "probes", "base_trace.c")
-    assert "si_caminho_do_fd(dfd, data)" in _corpo(bcc, "int syscall__utimensat")
-    assert "si_caminho_do_fd((int)fd, data)" in _corpo(bcc, "int syscall__ftruncate")
+    assert "si_caminho_do_fd(dfd, data)" in _corpo(bcc, "int si_c_utimensat")
+    assert "si_caminho_do_fd((int)fd, data)" in _corpo(bcc, "int si_c_ftruncate")
 
 
 def test_constantes_iguais_nas_sondas_e_no_agente():
