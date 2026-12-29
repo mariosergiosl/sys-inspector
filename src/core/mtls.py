@@ -54,6 +54,8 @@ def _gravar_privado(caminho, dados):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as arq:
         arq.write(dados)
+        arq.flush()
+        os.fsync(arq.fileno())
     os.rename(tmp, caminho)
 
 
@@ -67,14 +69,25 @@ def _agora_utc():
 
 
 def garantir_ca(cert, chave, nome="Sys-Inspector Agent CA", dias=1825):
-    """Creates the agent CA if missing. Returns True when it created it."""
+    """
+    Creates the agent CA when neither file exists. Returns True when it created it.
+
+    With only one of them it raises: another CA over the one that is left would make
+    every certificate already issued worthless.
+    """
     from cryptography import x509
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.x509.oid import NameOID
-    if os.path.exists(cert) and os.path.exists(chave):
+    tem_cert, tem_chave = os.path.exists(cert), os.path.exists(chave)
+    if tem_cert and tem_chave:
         return False
+    if tem_cert or tem_chave:
+        raise ErroMtls("CA dos agentes incompleta: falta %s, e existe %s. Restaure o arquivo que falta "
+                       "da copia de seguranca. So se nenhum agente foi registrado com esta CA, mova o "
+                       "que existe para outra pasta: o servidor cria uma CA nova."
+                       % ((chave, cert) if tem_cert else (cert, chave)))
     privada = rsa.generate_private_key(65537, 2048, default_backend())
     sujeito = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(nome)[:64]),
                          x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Sys-Inspector")])
@@ -96,6 +109,36 @@ def garantir_ca(cert, chave, nome="Sys-Inspector Agent CA", dias=1825):
                                                  serialization.NoEncryption()))
     _gravar_publico(cert, certificado.public_bytes(serialization.Encoding.PEM))
     return True
+
+
+def terminar_troca_do_par(cert, chave):
+    """
+    Finishes a replacement of the client pair that a stop left in the middle.
+
+    cert.novo is written last, so while it exists the new pair is whole: what is
+    still to be renamed is renamed. Returns whether there was one.
+    """
+    if not os.path.exists(cert + ".novo"):
+        return False
+    if os.path.exists(chave + ".novo"):
+        os.rename(chave + ".novo", chave)
+    os.rename(cert + ".novo", cert)
+    return True
+
+
+def trocar_par(cert, chave, cert_pem, chave_pem):
+    """Replaces the client key and certificate together; a certificate of another key is refused."""
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import serialization
+    publica = [k.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+               for k in (x509.load_pem_x509_certificate(cert_pem, default_backend()).public_key(),
+                         serialization.load_pem_private_key(chave_pem, None, default_backend()).public_key())]
+    if publica[0] != publica[1]:
+        raise ErroMtls("o certificado recebido nao e da chave deste pedido")
+    _gravar_privado(chave + ".novo", chave_pem)
+    _gravar_publico(cert + ".novo", cert_pem)
+    terminar_troca_do_par(cert, chave)
 
 
 def gerar_pedido(agent_uuid):
@@ -326,14 +369,14 @@ class Certificados(object):
                  "revogado")
         return [dict(zip(nomes, l)) for l in linhas]
 
-    def registrar(self, meta, trocando=False):
-        """Stores the issued certificate; on renewal, marks the previous ones of the agent."""
+    def registrar(self, meta):
+        """
+        Stores the issued certificate. The previous ones of the agent stay active until
+        this one is used (see autorizar): the answer that carries it may be lost, and
+        until 2026-12-29 the agent was then left with a certificate already replaced.
+        """
         agora = time.time()
         with closing(self._conn()) as conn:
-            if trocando:
-                conn.execute("UPDATE agent_certificates SET situacao = ?, trocado_em = ? "
-                             "WHERE agent_uuid = ? AND situacao = ?",
-                             (TROCADO, agora, meta["agent_uuid"], ATIVO))
             sqldb.inserir(conn, "INSERT INTO agent_certificates (agent_uuid, serial, impressao, "
                           "de, ate, situacao, emitido) VALUES (?, ?, ?, ?, ?, ?, ?)",
                           (meta["agent_uuid"], meta["serial"], meta["impressao"],
@@ -341,14 +384,21 @@ class Certificados(object):
             conn.commit()
 
     def revogar(self, serial, quem, motivo="comprometido"):
-        """Revokes a certificate at once. Returns whether there was anything to revoke."""
+        """
+        Revokes at once the certificate and every other one of the same agent that is
+        still inside its validity: the one replaced in the last hours is accepted too,
+        and whoever took the host has both. Returns how many were revoked.
+        """
+        agora = time.time()
         with closing(self._conn()) as conn:
             cur = conn.execute("UPDATE agent_certificates SET situacao = ?, revogado_em = ?, "
-                               "revogado_por = ?, motivo = ? WHERE serial = ? AND situacao <> ?",
-                               (REVOGADO, time.time(), str(quem)[:64], str(motivo)[:120],
-                                str(serial), REVOGADO))
+                               "revogado_por = ?, motivo = ? WHERE situacao <> ? AND (serial = ? OR "
+                               "(ate > ? AND agent_uuid = (SELECT c.agent_uuid FROM agent_certificates c "
+                               "WHERE c.serial = ?)))",
+                               (REVOGADO, agora, str(quem)[:64], str(motivo)[:120], REVOGADO,
+                                str(serial), agora, str(serial)))
             conn.commit()
-            return (cur.rowcount or 0) > 0
+            return max(0, cur.rowcount or 0)
 
     def tem_ativo(self, agent_uuid):
         """[REV-003] Whether the agent already has an active certificate."""
@@ -375,14 +425,19 @@ class Certificados(object):
         (True, "ok") when the presented certificate is known, of the same
         agent as the body, not revoked, within validity and, if renewed, within
         the transition window (point 6). Otherwise (False, reason).
+
+        The first use of a certificate marks the older ones of the agent as replaced:
+        only then is it known that the agent has the new one.
         """
         if uuid_do_corpo is not None and ident.get("agent_uuid") != str(uuid_do_corpo):
             return False, "uuid do certificado diferente do corpo"
         agora = time.time() if agora is None else agora
         with closing(self._conn()) as conn:
-            linha = conn.execute("SELECT agent_uuid, situacao, ate, trocado_em FROM "
-                                 "agent_certificates WHERE serial = ? AND impressao = ?",
-                                 (ident.get("serial"), ident.get("impressao"))).fetchone()
+            linha = conn.execute("SELECT agent_uuid, situacao, ate, trocado_em, id, (SELECT COUNT(*) "
+                                 "FROM agent_certificates v WHERE v.agent_uuid = c.agent_uuid AND "
+                                 "v.situacao = ? AND v.id < c.id) FROM agent_certificates c "
+                                 "WHERE serial = ? AND impressao = ?",
+                                 (ATIVO, ident.get("serial"), ident.get("impressao"))).fetchone()
         if not linha:
             return False, "certificado desconhecido"
         if linha[0] != ident.get("agent_uuid"):
@@ -393,4 +448,10 @@ class Certificados(object):
             return False, "certificado vencido"
         if linha[1] == TROCADO and agora > float(linha[3] or 0) + self.transicao:
             return False, "certificado trocado fora da janela de transicao"
+        if linha[1] == ATIVO and linha[5]:
+            with closing(self._conn()) as conn:
+                conn.execute("UPDATE agent_certificates SET situacao = ?, trocado_em = ? WHERE "
+                             "agent_uuid = ? AND situacao = ? AND id < ?",
+                             (TROCADO, agora, linha[0], ATIVO, linha[4]))
+                conn.commit()
         return True, "ok"

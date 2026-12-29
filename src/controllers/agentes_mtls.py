@@ -95,14 +95,14 @@ def _corpo(h):
         return None
 
 
-def _emitir(controller, csr, agent_uuid, trocando):
+def _emitir(controller, csr, agent_uuid):
     with open(controller.ca_dos_agentes[0], "rb") as arq:
         ca_pem = arq.read()
     with open(controller.ca_dos_agentes[1], "rb") as arq:
         chave = arq.read()
     pem, meta = mtls.assinar_pedido(csr, ca_pem, chave, agent_uuid,
                                     dias=controller.validade_do_certificado)
-    controller.certificados.registrar(meta, trocando=trocando)
+    controller.certificados.registrar(meta)
     return pem, meta
 
 
@@ -149,7 +149,7 @@ def registrar_agente(h, controller):
         h._reply({"status": "unauthorized"}, status=401)
         return
     try:
-        pem, meta = _emitir(controller, dados["csr_pem"], agent_uuid, trocando=True)
+        pem, meta = _emitir(controller, dados["csr_pem"], agent_uuid)
     except Exception as exc:
         h._reply({"status": "bad_csr", "detail": str(exc)[:200]}, status=400)
         return
@@ -169,14 +169,13 @@ def renovar_certificado(h, controller):
         return
     ident = mtls.identidade(_peer_der(h))
     if controller.certificados.situacao(ident["serial"]) != mtls.ATIVO:
-        # [AUD-149] An already renewed certificate is only valid in the transition window; it does not
-        # ask for another renewal.
+        # [AUD-149] A certificate whose replacement was already used is only valid in the
+        # transition window; it does not ask for another renewal.
         h._reply({"status": "certificate_not_active"}, status=409)
         return
     dados = _corpo(h) or {}
     try:
-        pem, meta = _emitir(controller, dados.get("csr_pem") or "", h.agente_do_certificado,
-                            trocando=True)
+        pem, meta = _emitir(controller, dados.get("csr_pem") or "", h.agente_do_certificado)
     except Exception as exc:
         h._reply({"status": "bad_csr", "detail": str(exc)[:200]}, status=400)
         return

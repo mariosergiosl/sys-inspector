@@ -471,10 +471,16 @@ class Outbox(object):
         if (not getattr(self, "client_cert", "") or not getattr(self, "client_key", "")
                 or not self.server_ip):
             return None
+        from src.core import mtls
+        renovando = False
+        try:
+            if mtls.terminar_troca_do_par(self.client_cert, self.client_key):
+                LOG.info("[MTLS] Certificate replacement interrupted before, now finished")
+        except OSError as exc:
+            LOG.warning("[MTLS] Certificate replacement not finished: %s", exc)
         if agora - getattr(self, "_certificado_conferido_em", 0.0) < 3600:
             return None
         self._certificado_conferido_em = agora
-        from src.core import mtls
         uuid = str(getattr(self.db, "agent_id", ""))
         try:
             if not self._tem_certificado():
@@ -492,8 +498,8 @@ class Outbox(object):
                 with urllib.request.urlopen(pedido, timeout=self.timeout,
                                             context=self._ssl_context()) as resp:
                     resposta = json.loads(resp.read().decode("utf-8"))
-                mtls._gravar_privado(self.client_key, chave)
-                mtls._gravar_publico(self.client_cert, resposta["cert_pem"].encode("ascii"))
+                mtls.trocar_par(self.client_cert, self.client_key,
+                                resposta["cert_pem"].encode("ascii"), chave)
                 # Single-use token: it does not stay on disk after being used.
                 with open(self.enroll_token_file, "w") as arq:
                     arq.write("")
@@ -503,27 +509,31 @@ class Outbox(object):
                 atual = arq.read()
             if mtls.dias_restantes(atual) > self.renew_days:
                 return None
+            renovando = True
             csr, chave = mtls.gerar_pedido(uuid)
             resposta = self._post("/api/v1/cert/renew", {"csr_pem": csr.decode("ascii")})
-            mtls._gravar_privado(self.client_key + ".novo", chave)
-            mtls._gravar_publico(self.client_cert + ".novo", resposta["cert_pem"].encode("ascii"))
-            os.rename(self.client_key + ".novo", self.client_key)
-            os.rename(self.client_cert + ".novo", self.client_cert)
+            mtls.trocar_par(self.client_cert, self.client_key,
+                            resposta["cert_pem"].encode("ascii"), chave)
             LOG.info("[MTLS] Agent certificate renewed")
             return "trocado"
         except urllib.error.HTTPError as exc:
-            if exc.code == 409:
+            if renovando:
+                LOG.error("[MTLS] Certificate renewal refused by the server: HTTP %s. The current "
+                          "certificate stays in use while the server accepts it; it is tried again "
+                          "in 10 minutes%s", exc.code,
+                          ". It was already replaced by another one: this host needs a registration "
+                          "token bound to its uuid" if exc.code == 409 else "")
+            elif exc.code == 409:
                 # [REV-003] The server refuses an unbound token for an agent that
                 # already has a certificate: say so, the generic line said only "Conflict".
                 LOG.error("[MTLS] Enrollment refused: this agent uuid already has an active "
                           "certificate on the server; reinstalling needs a registration token "
                           "bound to this uuid")
             else:
-                LOG.warning("[MTLS] Certificate enrollment or renewal failed: HTTP %s",
-                            exc.code)
+                LOG.warning("[MTLS] Certificate enrollment failed: HTTP %s", exc.code)
             self._certificado_conferido_em = agora - 3000
         except Exception as exc:
-            LOG.warning("[MTLS] Certificate enrollment or renewal failed: %s: %s",
+            LOG.warning("[MTLS] Certificate %s failed: %s: %s", "renewal" if renovando else "enrollment",
                         type(exc).__name__, str(exc)[:200])
             self._certificado_conferido_em = agora - 3000
             return None

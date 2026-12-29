@@ -3023,6 +3023,12 @@ INGLES = {
         "To turn it on, set server.agent_port and server.agent_auth_mode (hibrido or mtls).",
     "Modo:": "Mode:",
     "Certificados emitidos": "Issued certificates",
+    "Certificados do agente revogados: %d.": "Certificates of the agent revoked: %d.",
+    "Revogar um certificado revoga todos os do mesmo agente ainda dentro da validade.":
+        "Revoking a certificate revokes every certificate of the same agent still within validity.",
+    "Nada a revogar.": "Nothing to revoke.",
+    "Token revogado.": "Token revoked.",
+    "Token (aparece so agora):": "Token (shown only now):",
     "Agente": "Agent",
     "Serie": "Serial",
     "Vence": "Expires",

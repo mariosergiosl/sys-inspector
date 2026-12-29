@@ -872,6 +872,8 @@ def tela_certificados(h, controller, principal, aviso=""):
     corpo = ("%s<p>Modo: <b>%s</b>, porta dos agentes %s.</p>"
              "<h3>Certificados emitidos</h3><table><tr><th>Agente</th><th>Serie</th>"
              "<th>Situacao</th><th>Vence</th><th>Acao</th></tr>%s</table>"
+             "<p style='color:#949494;font-size:12px'>Revogar um certificado revoga todos os do "
+             "mesmo agente ainda dentro da validade.</p>"
              "<h3>Token de registro</h3><form method='post' action='/admin/certificados'>"
              "<input type='hidden' name='acao' value='token'>"
              "<label>Rotulo<input name='rotulo' %s></label>"
@@ -916,13 +918,13 @@ def acao_de_certificados(h, controller, principal):
                                          detalhe=str(campos.get("id")), perfil=principal["perfil"])
             aviso = "Token revogado." if ok else "Nada a revogar."
         elif campos.get("acao") == "revogar":
-            ok = cert.revogar(campos.get("serial") or "", principal["nome"])
+            quantos = cert.revogar(campos.get("serial") or "", principal["nome"])
             controller.acessos.registrar(principal["nome"], _endereco(h), "", "certificado "
                                          "revogado", None, None, tipo="administracao",
-                                         resultado="ok" if ok else "sem efeito",
-                                         detalhe=(campos.get("serial") or "")[:40],
+                                         resultado="ok" if quantos else "sem efeito",
+                                         detalhe="%s (%d)" % ((campos.get("serial") or "")[:40], quantos),
                                          perfil=principal["perfil"])
-            aviso = "Certificado revogado." if ok else "Nada a revogar."
+            aviso = "Certificados do agente revogados: %d." % quantos if quantos else "Nada a revogar."
         else:
             raise ValueError("Acao desconhecida.")
     except Exception as exc:

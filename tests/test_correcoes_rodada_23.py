@@ -296,7 +296,7 @@ def test_aud_165_tar_com_link_e_recusado(tmp_path):
                    [(arquivo_frio.MANIFESTO, b'{"formato": 1, "capturas": []}'),
                     ("capturas/1.json", link, None)])
     with pytest.raises(arquivo_frio.ErroDeArquivo, match="nao e arquivo regular"):
-        arquivo_frio._ler(arquivo)
+        list(arquivo_frio.percorrer(arquivo))
     with pytest.raises(backup.ErroDeBackup, match="nao e arquivo regular"):
         backup.conferir(arquivo)
 
@@ -312,7 +312,7 @@ def test_aud_165_membro_acima_do_teto(tmp_path):
 def test_aud_165_rowcount_da_lapide():
     from src.core import arquivo_frio
     codigo = open(arquivo_frio.__file__, encoding="utf-8").read()
-    assert "viraram += conn.execute(" in codigo and '"viraram_lapide": viraram' in codigo
+    assert "blob)).rowcount:" in codigo and '"viraram_lapide": len(lapides)' in codigo
 
 
 # --------------------------------------------------------------------- AUD-166

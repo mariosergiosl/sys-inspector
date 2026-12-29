@@ -8070,6 +8070,17 @@ class ServerController:
         """Starts the Server HTTP Daemon."""
         port = self.config['network']['bind_port']
 
+        # Held until the process ends: the restore refuses a database in use.
+        destino = sqldb.destino_da_config(self.config['storage'])
+        self._banco_em_uso = None
+        if sqldb.motor_do_destino(destino) != sqldb.MOTOR_POSTGRESQL:
+            try:
+                self._banco_em_uso = sqldb.marcar_em_uso(destino)
+                if self._banco_em_uso is None:
+                    self.logger.error("[SERVER] Another server is already using the database %s", destino)
+            except OSError as exc:
+                self.logger.warning("[SERVER] Database not marked as in use: %s", exc)
+
         # Listening address from the configuration (network.bind_address). It was fixed
         # at 0.0.0.0, and whoever configured 127.0.0.1 to put a proxy in
         # front exposed the panel on all interfaces without knowing.

@@ -12,7 +12,11 @@
 #              SHA-256 of each file. Restore checks every SHA-256
 #              before writing anything, and never deletes: an existing file is only
 #              replaced with 'forcar', and the previous version stays beside it with a
-#              date suffix. The restored database goes through integrity_check.
+#              date suffix, together with the -wal, -shm and -journal of the
+#              database, which SQLite would apply over the new one. The database
+#              goes through integrity_check and the count of captures before it
+#              takes the place of the previous one, and the restore refuses a
+#              database in use.
 #              A PostgreSQL database is out: its copy is pg_dump.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
@@ -169,6 +173,7 @@ def criar(config, caminho_config, pasta_destino, agora=None, versao=""):
         copia_banco = os.path.join(trabalho, "banco.db")
         _copia_do_banco(banco, copia_banco)
         itens = [{"origem": banco, "nome": "arquivos/banco.db", "papel": "banco",
+                  "capturas": sqldb.conferir_sqlite(copia_banco)[1],
                   "modo": os.stat(banco).st_mode & 0o7777, "local": copia_banco}]
         for i, a in enumerate(arquivos):
             # [REV-035] Each file is copied first and the hash, the size and the
@@ -355,12 +360,19 @@ def restaurar(arquivo, raiz=None, forcar=False, agora=None, config=None, caminho
     manifesto = _ler(arquivo)
     if not raiz:
         _conferir_no_servidor(manifesto, config, caminho_config)
-    destinos = [(it, _destino(it["origem"], raiz)) for it in manifesto["itens"]]
+    # The database first: when it is refused, no other file was replaced.
+    itens = sorted(manifesto["itens"], key=lambda it: it.get("papel") != "banco")
+    destinos = [(it, _destino(it["origem"], raiz)) for it in itens]
     existentes = [d for _it, d in destinos if os.path.exists(d)]
     if existentes and not forcar:
         raise ErroDeBackup("Ja existem %d arquivo(s) no destino (primeiro: %s). Use a opcao "
                            "de forcar: a versao atual de cada um fica guardada ao lado."
                            % (len(existentes), existentes[0]))
+    for it, destino in destinos:
+        quem = sqldb.em_uso(destino) if it.get("papel") == "banco" else ""
+        if quem:
+            raise ErroDeBackup("Banco em uso (%s): %s. Pare o servidor "
+                               "(systemctl stop sys-inspector-server) e repita." % (destino, quem))
     sufixo = ".antes-restauracao-%s" % time.strftime("%Y%m%d-%H%M%SZ", time.gmtime(agora))
     resultado = {"gravados": [], "guardados": [], "banco": None}
     # [REV-007] Second pass over the copy: each item goes from the tar to the
@@ -380,21 +392,47 @@ def restaurar(arquivo, raiz=None, forcar=False, agora=None, config=None, caminho
             if gravado != it["sha256"]:
                 os.remove(parcial)
                 raise ErroDeBackup("SHA-256 diferente ao gravar: %s" % destino)
-            if os.path.exists(destino):
-                guarda = destino + sufixo
-                os.rename(destino, guarda)
-                resultado["guardados"].append(guarda)
+            sqldb.gravar_no_disco(parcial)
+            do_banco = it.get("papel") == "banco"
+            if do_banco:
+                # Checked before the current database leaves its place.
+                try:
+                    na_copia = _conferir_banco(parcial, it.get("capturas"))
+                except ErroDeBackup:
+                    os.remove(parcial)
+                    raise
+                finally:
+                    # A read-only connection leaves its own -wal and -shm behind.
+                    for ao_lado in sqldb.AUXILIARES_DO_SQLITE:
+                        if os.path.lexists(parcial + ao_lado):
+                            os.remove(parcial + ao_lado)
+            # The files beside the database go first: with the new one in place, SQLite
+            # would apply the old -wal over it. The suffix goes before "-wal", so the
+            # guarded database opens with everything it had.
+            for ao_lado in (sqldb.AUXILIARES_DO_SQLITE if do_banco else ()) + ("",):
+                if os.path.lexists(destino + ao_lado):
+                    guarda = destino + sufixo + ao_lado
+                    os.rename(destino + ao_lado, guarda)
+                    resultado["guardados"].append(guarda)
             os.rename(parcial, destino)
+            sqldb.gravar_no_disco(os.path.dirname(destino) or ".")
             if _sha256(destino) != it["sha256"]:
                 raise ErroDeBackup("SHA-256 diferente depois de gravar: %s" % destino)
             resultado["gravados"].append(destino)
-            if it.get("papel") == "banco":
-                resultado["banco"] = _conferir_banco(destino)
+            if do_banco:
+                resultado["banco"] = _conferir_banco(destino, na_copia["capturas"])
     return resultado
 
 
-def _conferir_banco(caminho):
-    integro, capturas = sqldb.conferir_sqlite(caminho)
+def _conferir_banco(caminho, esperadas=None):
+    """integrity_check and count of captures; esperadas: the count of the copy, when it has one."""
+    try:
+        integro, capturas = sqldb.conferir_sqlite(caminho)
+    except sqldb.sqlite3.Error as exc:
+        raise ErroDeBackup("Banco da copia ilegivel: %s" % exc)
     if integro != "ok":
         raise ErroDeBackup("Banco restaurado reprovou o integrity_check: %s" % integro)
+    if esperadas is not None and capturas != esperadas:
+        raise ErroDeBackup("Banco com %s captura(s), e a copia tem %s: %s"
+                           % (capturas, esperadas, caminho))
     return {"caminho": caminho, "integrity_check": integro, "capturas": capturas}

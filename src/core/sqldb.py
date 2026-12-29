@@ -170,6 +170,60 @@ def conferir_sqlite(caminho):
     return integro, capturas
 
 
+# What SQLite keeps beside the database. The -wal holds writes that are not in the
+# database file yet, and stays on disk when the process ends without closing it.
+AUXILIARES_DO_SQLITE = ("-wal", "-shm", "-journal")
+SUFIXO_EM_USO = ".in-use"
+
+
+def marcar_em_uso(caminho):
+    """
+    Lock file of the server beside its SQLite database, held while it runs. The
+    kernel frees it when the process ends, whatever the way. Returns the open file
+    (the caller keeps it), or None when another process holds it.
+    """
+    import fcntl
+    arquivo = open(caminho + SUFIXO_EM_USO, "a")
+    try:
+        fcntl.flock(arquivo.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (IOError, OSError):
+        arquivo.close()
+        return None
+    return arquivo
+
+
+def em_uso(caminho):
+    """
+    Who uses this SQLite database now, in words, or "" when nobody does: the lock of
+    the server, and any process with one of its files open.
+    """
+    if os.path.exists(caminho + SUFIXO_EM_USO):
+        trava = marcar_em_uso(caminho)
+        if trava is None:
+            return "o servidor esta no ar"
+        trava.close()
+    alvos = set(os.path.realpath(caminho) + s for s in ("",) + AUXILIARES_DO_SQLITE)
+    for pid in (os.listdir("/proc") if os.path.isdir("/proc") else []):
+        if not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        try:
+            for fd in os.listdir("/proc/%s/fd" % pid):
+                if os.readlink("/proc/%s/fd/%s" % (pid, fd)) in alvos:
+                    return "o processo %s esta com o banco aberto" % pid
+        except OSError:
+            continue            # it ended, or belongs to another user
+    return ""
+
+
+def gravar_no_disco(caminho):
+    """fsync of a file or of a folder (after a rename inside it)."""
+    fd = os.open(caminho, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def destino_da_config(storage):
     """
     Database destination from the storage block of the configuration.

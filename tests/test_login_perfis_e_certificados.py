@@ -371,8 +371,9 @@ def test_ponto_6_certificado_trocado_so_vale_na_janela(tmp_path):
     cert.registrar(meta1)
     id1 = mtls.identidade(_der(pem1))
     assert cert.autorizar(id1, UUID) == (True, "ok")
-    _pem2, meta2 = mtls.assinar_pedido(mtls.gerar_pedido(UUID)[0], ca_pem, ca_key, UUID)
-    cert.registrar(meta2, trocando=True)
+    pem2, meta2 = mtls.assinar_pedido(mtls.gerar_pedido(UUID)[0], ca_pem, ca_key, UUID)
+    cert.registrar(meta2)
+    assert cert.autorizar(mtls.identidade(_der(pem2)), UUID) == (True, "ok")
     assert cert.autorizar(id1, UUID)[0] is True
     assert cert.autorizar(id1, UUID, agora=time.time() + 25 * 3600)[0] is False
     assert cert.autorizar(id1, "outro")[0] is False
