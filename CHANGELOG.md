@@ -307,8 +307,9 @@ Before upgrading:
   finding failed, or did not read every folder, the timeline and the
   comparison of captures said the finding was gone, and the next capture
   showed it as new. Both screens now say it could not be checked, with the
-  reason, and a finding that is still there is not new after that. Each
-  finding in the capture now names its collector.
+  reason, and a finding that is still there is not new after that. When only
+  some folders could not be read, this holds only for the findings inside
+  them. Each finding in the capture now names its collector.
 - **False warning of a wrong type.** Opening a report wrote in the log of the
   server that a process had fields of the wrong type when the agent had only
   not been able to read its namespaces.
