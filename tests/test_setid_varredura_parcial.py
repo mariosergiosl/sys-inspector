@@ -161,6 +161,7 @@ def test_so_pasta_nao_lida_mantem_o_achado_dela_e_leva_a_lista_na_captura(host):
 
     def sem_a_pasta(contexto, teto):
         arquivos, completa = varrer(contexto, teto)
+        contexto.setid_total -= 1       # the file of that folder was not seen
         return [a for a in arquivos if not a["arquivo"].startswith("/var/www/")], completa
     M.varrer = sem_a_pasta          # monkeypatch of the fixture puts the original back
     alvos, item, achados = host.captura(1000.0 + DIA)
@@ -277,3 +278,149 @@ def test_pasta_grande_lida_em_lotes(host, monkeypatch):
 
 def test_limite_padrao_cabe_num_host_comum():
     assert M.TETO_S >= 2 * 46
+
+
+# ------------------------------------------------------------------------------
+# [F-576] MEMORY WHILE THE DISK IS READ
+# ------------------------------------------------------------------------------
+def _so_ana(caminho):
+    return 1000 if "/ana" in caminho else 0
+
+
+def test_arquivos_do_usuario_alem_do_teto_so_sao_contados(host, monkeypatch):
+    monkeypatch.setattr(M, "MAX_LIDOS", 20)
+    for n in range(90):
+        _arquivo(host.raiz, "/opt/ana/f%03d" % n)
+    _arquivo(host.raiz, "/var/www/zz/doroot")
+    _donos(monkeypatch, _so_ana)
+    host.alcance = 1000
+    ctx = Contexto(processos={}, raiz=host.raiz, estado_dir=host.estado, agora=1000.0)
+    arquivos, completa = M.varrer(ctx)
+    assert completa and len(arquivos) == 20 and ctx.setid_total == 93
+    assert set(a["arquivo"] for a in arquivos if a["uid"] == 0) == {OPT, WWW, "/var/www/zz/doroot"}
+    alvos, item, _a = host.captura(1000.0)
+    assert {OPT, WWW, "/var/www/zz/doroot"} <= set(alvos)
+    assert item["situacao"] == "incompleto" and "93 arquivos com o bit no host, analisados so 20" in item["motivo"]
+
+
+def test_a_lista_nunca_passa_de_duas_vezes_o_teto(host, monkeypatch):
+    monkeypatch.setattr(M, "MAX_LIDOS", 20)
+    maior, junta = [0], M._Achados.junta
+
+    def medida(self, st, rel):
+        junta(self, st, rel)
+        maior[0] = max(maior[0], len(self.itens))
+    monkeypatch.setattr(M._Achados, "junta", medida)
+    for n in range(200):
+        _arquivo(host.raiz, "/opt/ana/f%03d" % n)
+    host.alcance = 1000
+    host.captura(1000.0)
+    assert 0 < maior[0] < 40
+
+
+def test_links_para_um_arquivo_do_root_nao_tiram_os_outros_do_root(host, monkeypatch):
+    """With protected_hardlinks=0 a common user makes links to a setuid file of root: same owner, other names."""
+    monkeypatch.setattr(M, "MAX_LIDOS", 12)
+    for n in range(50):
+        os.makedirs(os.path.join(host.raiz, "opt/ana"), exist_ok=True)
+        os.link(os.path.join(host.raiz, "opt/a"), os.path.join(host.raiz, "opt/ana/l%02d" % n))
+    _arquivo(host.raiz, "/var/www/zz/doroot")
+    lstat = os.lstat
+
+    def _st(caminho):
+        st = lstat(caminho)
+        return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, 0, 0) + tuple(st)[6:10])
+    achados = M._Achados()
+    for rel in ["/opt/a"] + ["/opt/ana/l%02d" % n for n in range(50)] + [WWW, "/var/www/zz/doroot"]:
+        achados.junta(_st(os.path.join(host.raiz, rel.lstrip("/"))), rel)
+    nomes = [a["arquivo"] for a in achados.primeiros()]
+    assert sorted(nomes[:3]) == sorted([OPT, WWW, "/var/www/zz/doroot"])
+    assert len(nomes) == 12 and achados.total == 53
+
+
+@pytest.mark.parametrize("modo,uid,gid,do_root", [
+    ("0o4755", 0, 0, True), ("0o4755", 0, 100, True), ("0o2755", 1000, 0, True),
+    # A setuid file of the user created in a folder of group root gives no power of root.
+    ("0o4755", 1000, 0, False), ("0o4755", 1000, 1000, False)])
+def test_o_que_da_os_poderes_do_root(modo, uid, gid, do_root):
+    assert M._do_root({"modo": modo, "uid": uid, "gid": gid, "arquivo": "/x"}) is do_root
+
+
+def test_arquivo_conhecido_fora_do_teto_continua_enquanto_existir(host, monkeypatch):
+    """A file of the user already in the report, then hundreds of others read before it."""
+    conhecido = _arquivo(host.raiz, "/opt/ana/zz/antigo")
+    _donos(monkeypatch, _so_ana)
+    host.alcance = 10000
+    assert "/opt/ana/zz/antigo" in host.captura(1000.0)[0]
+    monkeypatch.setattr(M, "MAX_LIDOS", 60)
+    for n in range(200):
+        _arquivo(host.raiz, "/opt/ana/f%03d" % n)
+    alvos, item, _a = host.captura(1000.0 + DIA)
+    assert "/opt/ana/zz/antigo" in alvos and item["situacao"] == "incompleto"
+    os.remove(conhecido)
+    assert "/opt/ana/zz/antigo" not in host.captura(1000.0 + 2 * DIA)[0]
+
+
+def test_arquivo_conhecido_sem_consulta_ao_pacote_continua(host, monkeypatch):
+    """[F-576] Seen by the scan and not asked about, because there were enough others: it left the report."""
+    _arquivo(host.raiz, "/var/www/ana/antigo")
+    _donos(monkeypatch, _so_ana)
+    host.alcance = 10000
+    assert "/var/www/ana/antigo" in host.captura(1000.0)[0]
+    monkeypatch.setattr(M, "MAX_GUARDADOS", 30)
+    for n in range(100):
+        _arquivo(host.raiz, "/opt/ana/f%03d" % n)
+    alvos, _item, achados = host.captura(1000.0 + DIA)
+    assert "/var/www/ana/antigo" in alvos
+    assert "visto_em" not in achados["/var/www/ana/antigo"]["evidence"]     # this scan did see it
+
+
+def test_fila_de_pastas_do_usuario_tem_teto_e_a_do_root_nao(host, monkeypatch):
+    monkeypatch.setattr(M, "MAX_FILA", 40 * (M.PESO_DA_PASTA + 80))
+    monkeypatch.setattr(M, "MAX_FILA_DONO", 20 * (M.PESO_DA_PASTA + 80))
+    for n in range(100):
+        os.makedirs(os.path.join(host.raiz, "opt/ana/d%03d" % n))
+        os.makedirs(os.path.join(host.raiz, "opt/zz/r%03d" % n))
+    _arquivo(host.raiz, "/opt/zz/r099/doroot")
+    os.chmod(os.path.join(host.raiz, "opt/zz"), 0o1777)      # read in the second part, owner root
+    _donos(monkeypatch, _so_ana)
+    host.alcance = 10000
+    alvos, item, _a = host.captura(1000.0)
+    assert "/opt/zz/r099/doroot" in alvos
+    assert item["situacao"] == "incompleto" and "pastas de usuario comum sem ler" in item["motivo"]
+
+
+def test_pasta_enorme_de_um_usuario_nao_atrasa_a_dos_outros(host, monkeypatch):
+    """One batch for each owner in turn: the time ends in the folder with more files."""
+    monkeypatch.setattr(M, "LOTE", 5)
+    for n in range(100):
+        _arquivo(host.raiz, "/opt/ana/f%03d" % n, 0o644)
+    _arquivo(host.raiz, "/var/www/beto/x")
+    _donos(monkeypatch, lambda c: 1000 if "/ana" in c else 1001 if "/beto" in c else 0)
+    host.alcance = 12
+    alvos, item, _a = host.captura(1000.0)
+    assert "/var/www/beto/x" in alvos and "parou no limite" in item["motivo"]
+
+
+@pytest.mark.parametrize("abertas", [0, 64])
+def test_nada_se_perde_com_muitas_pastas_grandes(host, monkeypatch, abertas):
+    monkeypatch.setattr(M, "LOTE", 3)
+    monkeypatch.setattr(M, "MAX_ABERTAS", abertas)
+    esperado = {OPT, WWW}
+    for p in range(8):
+        for n in range(5):
+            esperado.add("/opt/ana/p%d/s/f%d" % (p, n))
+            _arquivo(host.raiz, "/opt/ana/p%d/s/f%d" % (p, n))
+            _arquivo(host.raiz, "/opt/ana/p%d/n%d" % (p, n), 0o644)
+    _donos(monkeypatch, _so_ana)
+    host.alcance = 10000
+    alvos, item, _a = host.captura(1000.0)
+    assert set(alvos) == esperado and item["situacao"] == "concluido"
+
+
+def test_configuracao_distribuida_nao_encurta_o_limite():
+    """The configuration of a new installation had the old limit written, which wins over the one of the code."""
+    import yaml
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "conf", "config.yaml")) as arq:
+        cfg = yaml.safe_load(arq)["detections"]
+    assert (cfg["setid_scan_timeout_s"], cfg["setid_scan_interval_s"]) == (M.TETO_S, M.INTERVALO_S)

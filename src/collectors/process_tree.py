@@ -461,6 +461,8 @@ def _encerra(proc):
 IMUTAVEIS_ACHADOS = 200
 IMUTAVEIS_ARQUIVOS = 1000000
 IMUTAVEIS_SEGUNDOS = 20.0
+MAX_PASTAS_ESPERANDO = 20000     # [F-576] folders of common users waiting to be read
+MOTIVO_IMUTAVEIS_PASTAS = "%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite"
 MOTIVO_IMUTAVEIS_TEMPO = "a busca de arquivos imutaveis parou no limite de %s segundos"
 MOTIVO_IMUTAVEIS_ARQUIVOS = "a busca de arquivos imutaveis parou no limite de %s arquivos"
 MOTIVO_IMUTAVEIS_ACHADOS = "a busca de arquivos imutaveis parou no limite de %s achados"
@@ -576,7 +578,7 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
 
     deadline = time.time() + budget_s
     achados = []
-    escaneados, calados = [0], [0]
+    escaneados, calados, pastas_fora = [0], [0], [0]
 
     def _checar(caminho):
         """
@@ -616,6 +618,14 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         except OSError:
             return (2, 0)
 
+    def _mais_uma(esperando, subdirs, entrada):
+        """[F-576] Keeps a folder to visit; those a common user creates have a ceiling, for the memory."""
+        ordem = _ordem(entrada)
+        if ordem[0] and esperando + len(subdirs) >= MAX_PASTAS_ESPERANDO:
+            pastas_fora[0] += 1
+        else:
+            subdirs.append((ordem, entrada.path))
+
     def _limite():
         """The ceiling that stops the search now, or None."""
         if len(achados) >= cap:
@@ -637,6 +647,8 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         """
         pilha = [raiz]
         while pilha:
+            if time.time() > deadline:
+                return _limite()
             try:
                 entradas = os.scandir(pilha.pop())
             except OSError:
@@ -647,7 +659,9 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
                     if e.is_symlink():
                         continue
                     if e.is_dir(follow_symlinks=False):
-                        subdirs.append(e)
+                        if time.time() > deadline:
+                            return _limite()
+                        _mais_uma(len(pilha), subdirs, e)
                         continue
                     if not e.is_file(follow_symlinks=False):
                         continue
@@ -659,8 +673,8 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
                 if not _sem_atributo(e.path):
                     _checar(e.path)
                 escaneados[0] += 1
-            subdirs.sort(key=_ordem)
-            pilha.extend(sd.path for sd in reversed(subdirs))
+            subdirs.sort()
+            pilha.extend(sd for _o, sd in reversed(subdirs))
         return None
 
     for d in dirs:
@@ -670,6 +684,8 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         if corte:
             limites.append(corte)
             break
+    if pastas_fora[0]:
+        limites.append((MOTIVO_IMUTAVEIS_PASTAS, [pastas_fora[0]]))
     if calados[0]:
         limites.append((MOTIVO_LSATTR_CALADO, [calados[0]]))
 

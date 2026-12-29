@@ -7743,6 +7743,10 @@ INGLES = {
         'memory followed on %s programs of %s',
     '%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote':
         '%s files with the bit whose package was not checked: there were already %s outside packages',
+    '%s arquivos com o bit no host, analisados so %s, os do root primeiro':
+        '%s files with the bit on the host, only %s analyzed, those of root first',
+    '%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite':
+        '%s folders of common users not read: the queue of folders reached its limit',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11224,6 +11228,8 @@ PORTUGUES = {
         'mem\xf3ria acompanhada em %s programas de %s',
     '%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote':
         '%s arquivos com o bit sem conferir o pacote: j\xe1 havia %s fora de pacote',
+    '%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite':
+        '%s pastas de usu\xe1rio comum sem ler: a fila de pastas chegou ao limite',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

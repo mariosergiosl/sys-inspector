@@ -244,6 +244,13 @@ Before upgrading:
   reverse shell, open connection and growing memory checks. The limits are
   now far above a common host, what belongs to root is read first, and a
   limit that still cuts is in the outcome of the collector.
+- **Memory of the setuid scan.** A common user with millions of hard links
+  to a setuid file of their own could fill the memory of the agent, and the
+  service was stopped by its limit. The scan now keeps at most 5,000 files,
+  with those of root first, and counts the rest; the folders waiting to be
+  read also have a limit, and are read in turns, one owner at a time. The
+  search for immutable files has the same limit of folders, and stops at its
+  time limit also in a tree with folders only.
 - **Connections with an incomplete body.** With no password and no token,
   about a thousand connections that announced a body and did not send it
   took every file descriptor of the server, and no agent could deliver.
@@ -333,6 +340,9 @@ Before upgrading:
 - **Hidden processes reported as checked.** When the listing of `/proc`
   failed, the search for hidden processes looked at nothing and ended as
   complete. It is now a failed collector, with the reason.
+- **Comparison with the reference stopped by a malformed capture.** A part
+  of the capture in a format that is not the expected one, such as a number
+  in place of a list, is now not collected, instead of an error.
 - **Reverse shell inside a container.** The check looked for the connection
   only in the network of the host, and a shell connected from the network of
   a container gave no finding. It now reads the network of each process.

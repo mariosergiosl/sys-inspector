@@ -192,8 +192,8 @@ forensics:
   # yara:
   #   enabled: true
   #   rules_dir: "/etc/sys-inspector/yara"
-  #   max_files: 50      # executables checked in one capture
-  #   max_mb: 20         # read of each executable
+  #   max_files: 500     # executables checked in one capture
+  #   max_mb: 100        # read of each executable
   #   timeout_s: 10      # of each check
   # Written in the custody record of each capture.
   # case_id: ""
@@ -457,7 +457,7 @@ daemon:
 # two scans and maximum seconds of each one.
 detections:
   setid_scan_interval_s: 86400
-  setid_scan_timeout_s: 45
+  setid_scan_timeout_s: 120
 
 # Chain of custody, server side. Each agent signs the custody record of every
 # capture (rsa-pss-sha256); the server checks that signature with the agent's

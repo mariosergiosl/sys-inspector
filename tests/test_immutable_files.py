@@ -322,3 +322,26 @@ def test_sem_lsattr_ou_sem_resposta_nao_e_concluido(lab, monkeypatch):
     limites = []
     pt._varrer_imutaveis(["/tmp"], limites=limites)
     assert "o host nao tem o lsattr" in limites[0][0] % tuple(limites[0][1])
+
+
+def test_so_pastas_tambem_param_no_limite_de_tempo(monkeypatch, tmp_path):
+    """[F-576] The time was only checked at each file: a tree of folders alone had no end."""
+    monkeypatch.setattr(pt.shutil, "which", lambda _n: "/usr/bin/lsattr")
+    for n in range(30):
+        os.makedirs(os.path.join(str(tmp_path), "d%02d" % n, "s"))
+    limites = []
+    pt._immutable_files_in([str(tmp_path)], budget_s=-1, limites=limites)
+    assert limites and limites[0][0] == pt.MOTIVO_IMUTAVEIS_TEMPO
+
+
+def test_pastas_de_usuario_esperando_tem_teto(monkeypatch, tmp_path):
+    monkeypatch.setattr(pt.shutil, "which", lambda _n: "/usr/bin/lsattr")
+    monkeypatch.setattr(pt, "MAX_PASTAS_ESPERANDO", 5)
+    for n in range(30):
+        os.makedirs(os.path.join(str(tmp_path), "d%02d" % n))
+    if os.geteuid() == 0:
+        for n in range(30):
+            os.chown(os.path.join(str(tmp_path), "d%02d" % n), 1000, 1000)
+    limites = []
+    pt._immutable_files_in([str(tmp_path)], limites=limites)
+    assert (pt.MOTIVO_IMUTAVEIS_PASTAS, [25]) in limites
