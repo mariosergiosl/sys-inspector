@@ -385,7 +385,8 @@ def varrer(contexto, teto=TETO_S, relogio=time.time):
         if _so_do_root(st):
             primeiras.append((pasta, st.st_dev))
         else:
-            fila.junta(st.st_uid, (pasta, st.st_dev, None))
+            # At the end of the stack: those of one owner are read in the order of PASTAS.
+            fila.junta(st.st_uid, (pasta, st.st_dev, None), no_fim=True)
     completa = all(_do_sistema([item]) for item in primeiras) and _das_filas()
     contexto.setid_total, contexto.setid_pastas_fora = achados.total, fila.fora
     return achados.primeiros(), completa

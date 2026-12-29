@@ -424,3 +424,10 @@ def test_configuracao_distribuida_nao_encurta_o_limite():
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "conf", "config.yaml")) as arq:
         cfg = yaml.safe_load(arq)["detections"]
     assert (cfg["setid_scan_timeout_s"], cfg["setid_scan_interval_s"]) == (M.TETO_S, M.INTERVALO_S)
+
+
+def test_pastas_do_mesmo_dono_na_ordem_declarada(host, monkeypatch):
+    """The time ends after one folder: it is the first of PASTAS, also when a common user owns them all."""
+    _donos(monkeypatch, lambda c: 1000)
+    host.alcance = 1
+    assert host.captura(1000.0)[0] == [OPT]
