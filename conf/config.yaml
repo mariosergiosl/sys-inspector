@@ -48,6 +48,13 @@ network:
   # Port for the Web Interface (Live/Server mode)
   bind_port: 8080
 
+  # Simultaneous connections of each port, in total and from the same address;
+  # above them the connection is refused at once. 0: no limit. With agents
+  # behind the same NAT address or a proxy, raise the second one, and prefer
+  # server.agent_port, which gives the agents their own count.
+  max_connections: 512
+  max_connections_per_address: 64
+
   # Address the dashboard is reached at, used in the links of the alerts
   # (Telegram). Without it, a wildcard bind_address (0.0.0.0) falls back to
   # the host FQDN, with a warning in the log.
@@ -79,6 +86,10 @@ network:
     # address the attempts came from, so nobody can lock it from outside.
     max_attempts: 5
     lockout_minutes: 15
+    # Password checks each address may cause per minute, before the server
+    # computes the password hash. 0: no limit. Behind a reverse proxy, every
+    # user has the address of the proxy.
+    max_attempts_per_address: 20
     min_password_length: 12
     # true lets the analista role run the test scenario and restart agents.
     analyst_can_run_destructive: false
@@ -132,11 +143,13 @@ storage:
 
   # [v0.70] Retention Policy: Max number of snapshots to keep per Agent.
   # When limit is reached, the content of the oldest snapshots is removed. On an
-  # agent with a server, only snapshots already delivered are removed.
+  # agent with a server, a snapshot is removed when the server confirms it was
+  # stored, and this limit applies only with little free disk (min_free_mb).
   max_snapshots: 100
 
-  # Agent with a server: disk limit, in MB, for snapshots not delivered yet
-  # (server down or slow). Past it, the oldest one loses its content and its
+  # Agent with a server: disk limit, in MB, for snapshots waiting for delivery
+  # or for the confirmation of the server (down, slow or unable to store). Past
+  # it, the delivered ones leave first, then the others, from the oldest: its
   # signed custody record goes to the server as a declared loss.
   max_pending_mb: 1024
 
@@ -162,7 +175,7 @@ packages:
 # ------------------------------------------------------------------------------
 # When a finding is raised, preserve enough of the artifact to IDENTIFY it and
 # DIRECT the next analysis -- never the bulk of it. Mass collection (memory
-# images, traffic dumps) is bench work and is deliberately out of scope: what is
+# images, traffic dumps) is laboratory work and deliberately out of scope: what is
 # kept here is the full-object hash, the metadata, and a small excerpt.
 #
 # DISABLED BY DEFAULT ON PURPOSE. Turning this on makes the agent WRITE to the
@@ -275,7 +288,7 @@ daemon:
   # elapses). A cycle that does not capture SAYS SO in the log, with the reason
   # and the time left: an idle agent and a stuck agent must not look alike.
   #
-  # Turning this on changes what an agent does in the field, which is a
+  # Turning this on changes what an agent does on its host, which is a
   # decision for whoever operates it, not a side effect of an upgrade.
   #
   # The check-in itself is cheap: the host capabilities and the clock offset
@@ -396,7 +409,7 @@ daemon:
     # Every key of this block can be overridden per agent on the server
     # screen (/ocioso/<agent>); the override travels in the check-in answer.
 
-  # [FUTURE] Remote Server Config (Store-and-Forward)
+  # Server that receives the captures (store and forward)
   server_ip: "10.0.0.1"
   # With server.agent_port set on the server, this is that port.
   server_port: 443

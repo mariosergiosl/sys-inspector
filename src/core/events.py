@@ -220,9 +220,12 @@ class EventStore(object):
             LOG.error("Event schema failed: %s", exc)
 
     # --------------------------------------------------------------------------
-    def add(self, eventos):
+    def add(self, eventos, exigir=False):
         """
         Stores events, ignoring those that already exist.
+
+        PARAMETER exigir: raises when the database refused the write, for whoever can
+            try again (the ingestion). Without it the failure only goes to the log.
 
         Deduplication by fingerprint allows resending without special
         care: the same capture processed twice does not duplicate the
@@ -271,6 +274,8 @@ class EventStore(object):
                 conn.commit()
         except Exception as exc:
             LOG.error("Storing events failed: %s", exc)
+            if exigir:
+                raise
         return gravados
 
     @staticmethod
@@ -813,7 +818,9 @@ class SerieDeCapturas(object):
         with self._trava:
             if len(self._ultima) >= self._max and agent_uuid not in self._ultima:
                 self._ultima.pop(next(iter(self._ultima)))
-            self._ultima[agent_uuid] = (snap_id, atual)
+            # A capture handled again never takes the place of a newer one.
+            if (self._ultima.get(agent_uuid) or (0,))[0] <= snap_id:
+                self._ultima[agent_uuid] = (snap_id, atual)
         if not guardada:
             return []
         return events_inferred_from_series(guardada[1], atual, agent_uuid, snap_id, clock_offset,

@@ -106,6 +106,49 @@ def test_senha_errada_trava_a_conta(tmp_path):
     assert a.entrar("ana", SENHA, agora=time.time() + 16 * 60)[0] is not None
 
 
+def _contar_hashes(monkeypatch):
+    """Number of PBKDF2 computations asked by the login."""
+    feitos = []
+    monkeypatch.setattr(aut, "confere_senha", lambda *a: feitos.append(a) or a[1] == "certa")
+    return feitos
+
+
+def test_limite_por_endereco_vem_antes_do_hash(tmp_path, monkeypatch):
+    """FAILS on 5fb652c: every attempt, with any name, cost one password computation."""
+    nucleo, acessos = _nucleo(tmp_path, max_attempts_per_address=4)
+    feitos = _contar_hashes(monkeypatch)
+    motivos = [nucleo.entrar("nome%d" % i, "errada", endereco="192.0.2.1")[1] for i in range(10)]
+    assert motivos == ["credencial"] * 4 + ["limite"] * 6 and len(feitos) == 4
+    assert nucleo.entrar("x", "errada", endereco="192.0.2.2")[1] == "credencial"
+    linhas = [r for r in acessos.recentes(limite=50) if "limite de tentativas" in str(r)]
+    assert len(linhas) == 1, "one line in the access record for each window"
+    # The window ends.
+    agora = aut.time.monotonic()
+    monkeypatch.setattr(aut.time, "monotonic", lambda: agora + 61)
+    assert nucleo.entrar("x", "errada", endereco="192.0.2.1")[1] == "credencial"
+
+
+def test_login_certo_nao_gasta_o_limite(tmp_path, monkeypatch):
+    nucleo, _ = _nucleo(tmp_path, max_attempts_per_address=2)
+    nucleo.criar_local("ana", SENHA, aut.ANALISTA)
+    _contar_hashes(monkeypatch)
+    for _ in range(6):
+        assert nucleo.entrar("ana", "certa", endereco="192.0.2.1")[0]
+    assert nucleo.por_endereco._feitas == {}
+
+
+def test_tentativas_ao_mesmo_tempo_nao_passam_do_limite():
+    t = aut.TentativasPorEndereco(5)
+    passaram = []
+    linhas = [threading.Thread(target=lambda: passaram.append(t.tomar("a")[0] is not None)) for _ in range(40)]
+    for linha in linhas:
+        linha.start()
+    for linha in linhas:
+        linha.join()
+    assert passaram.count(True) == 5
+    assert aut.TentativasPorEndereco(0).tomar("a") == (0, None)
+
+
 def test_ponto_1_codigo_errado_do_segundo_fator_conta_tentativa(tmp_path):
     """Fails the study: with the right password, the code could be tried without limit."""
     a, _ = _nucleo(tmp_path)
@@ -567,6 +610,14 @@ def test_login_errado_mesma_frase_e_volta_externa_recusada(painel):
     r, _ = _pedido(painel, "POST", "/login",
                    "usuario=chefe&senha=%s&volta=//evil.test/x" % SENHA)
     assert r.getheader("Location") == "/"
+
+
+def test_login_acima_do_limite_responde_429(painel):
+    painel.controller.autenticacao.por_endereco.maximo = 1
+    corpo = "usuario=chefe&senha=errada&codigo="
+    assert _pedido(painel, "POST", "/login", corpo)[0].status == 401
+    r, pagina = _pedido(painel, "POST", "/login", corpo)
+    assert r.status == 429 and "<form method='post' action='/login'" in pagina
 
 
 def test_login_de_outra_origem_recusado(painel):

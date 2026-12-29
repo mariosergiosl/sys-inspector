@@ -272,6 +272,48 @@ _COLUNAS_USUARIO = ("id", "nome", "exibicao", "email", "origem", "sub_externo", 
                     "criado", "atualizado", "ultimo_login")
 
 
+class TentativasPorEndereco(object):
+    """
+    Password checks an address may cause in a window, in memory.
+
+    The check costs CPU on purpose (PBKDF2). The place is taken before it, so
+    requests sent at the same time do not pass together, and a correct login gives
+    it back.
+    """
+
+    def __init__(self, maximo, janela=60):
+        self.maximo = maximo
+        self.janela = janela
+        self._trava = threading.Lock()
+        self._feitas = {}
+
+    def _vivas(self, endereco, agora):
+        return [m for m in self._feitas.get(endereco, ()) if agora - m < self.janela]
+
+    def tomar(self, endereco):
+        """(mark, None) when the attempt may go on; (None, True when it is the first refusal)."""
+        if not self.maximo:
+            return 0, None
+        agora = time.monotonic()
+        with self._trava:
+            for outro in [e for e, m in self._feitas.items() if agora - m[-1] >= self.janela]:
+                del self._feitas[outro]
+            vivas = self._vivas(endereco, agora)
+            if len(vivas) > self.maximo:
+                return None, False
+            # One mark above the limit records that the refusal was already told.
+            self._feitas[endereco] = vivas + [agora]
+            return (None, True) if len(vivas) == self.maximo else (agora, None)
+
+    def devolver(self, endereco, marca):
+        with self._trava:
+            marcas = self._feitas.get(endereco) or []
+            if marca in marcas:
+                marcas.remove(marca)
+                if not marcas:
+                    del self._feitas[endereco]
+
+
 class Autenticacao(object):
     """Users, sessions and panel login, in the server database."""
 
@@ -284,6 +326,7 @@ class Autenticacao(object):
         self.validade = int(op.get("session_max_hours", 8)) * 3600
         self.max_tentativas = max(1, int(op.get("max_attempts", 5)))
         self.trava = int(op.get("lockout_minutes", 15)) * 60
+        self.por_endereco = TentativasPorEndereco(max(0, int(op.get("max_attempts_per_address", 20))))
         self.senha_minima = max(SENHA_MINIMA, int(op.get("min_password_length", SENHA_MINIMA)))
         self.analista_com_risco = bool(op.get("analyst_can_run_destructive", False))
         self._trava = threading.Lock()
@@ -670,13 +713,21 @@ class Autenticacao(object):
         """
         Local login. Returns (user, reason): user (dict) when logged in, or
         None with the reason ("credencial", "travado", "segundo_fator",
-        "desativado"). The screen shows a single sentence for all reasons.
+        "desativado", "limite": too many attempts from the address in the last
+        minute, refused before any password computation). The screen shows a single sentence for all reasons.
         PARAMETER confirmar: [F-513] action confirmed by someone already logged in; the same
                              checks and lock, recorded with that name instead of "login".
         """
         agora = time.time() if agora is None else agora
         nome = str(nome or "").strip()[:64]
         endereco = str(endereco or "")[:64]
+        marca, primeira = self.por_endereco.tomar(endereco)
+        if marca is None:
+            if primeira:
+                # One line in the access record per window, not one per attempt.
+                self._registrar(nome or "vazio", confirmar or "login", "recusado", endereco, navegador,
+                                detalhe="limite de tentativas do endereco")
+            return None, "limite"
         # [AUD-142] The hash (PBKDF2, 600 thousand iterations) is computed outside the lock
         # and with no open connection: simultaneous attempts do not queue the other
         # logins. A nonexistent or deactivated user costs the same computation.
@@ -722,6 +773,7 @@ class Autenticacao(object):
                                  "endereco = ?", (alvo["id"], endereco))
             conn.commit()
         if motivo is None:
+            self.por_endereco.devolver(endereco, marca)
             acao = confirmar or ("login da conta de emergencia" if alvo["emergencia"] else "login")
             self._registrar(alvo["nome"], acao, "ok", endereco, navegador, perfil=alvo["perfil"])
             if alvo["emergencia"] and not confirmar:

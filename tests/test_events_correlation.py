@@ -421,8 +421,11 @@ def test_events_are_derived_at_ingestion():
     import os
     fonte = io.open(os.path.join("src", "controllers", "server_controller.py"),
                     encoding="utf-8").read()
-    assert "_registrar_eventos" in fonte
-    assert "on_stored=_registrar_eventos" in fonte
+    assert "depois = DepoisDeGravar(self)" in fonte
+    assert "on_stored=depois" in fonte
+    fonte = io.open(os.path.join("src", "controllers", "depois_de_gravar.py"),
+                    encoding="utf-8").read()
+    assert '("events", self.registrar_eventos)' in fonte and "events_from_capture(dados," in fonte
 
 
 def test_the_hook_runs_before_the_entry_is_closed():
@@ -437,7 +440,7 @@ def test_the_hook_runs_before_the_entry_is_closed():
                     encoding="utf-8").read()
     bloco = fonte.split("def process_batch")[1]
     # rindex: a loss declared twice is closed earlier, and stores nothing.
-    assert bloco.index("on_stored(") < bloco.rindex('queue.mark_done')
+    assert bloco.index("_depois_de_gravar(") < bloco.rindex('queue.mark_done')
 
 
 def test_a_failing_hook_does_not_lose_the_capture():

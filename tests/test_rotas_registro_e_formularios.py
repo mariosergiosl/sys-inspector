@@ -203,7 +203,7 @@ def test_digest_confirmation_ignores_other_agents(tmp_path):
 def test_checkin_passes_the_agent_to_the_confirmation(srv):
     import inspect
     fonte = inspect.getsource(srv.ServerHTTPHandler)
-    assert "digests_present(\n                        pedidos[:500], agent_uuid)" in fonte
+    assert "digests_present(pedidos, agent_uuid)" in fonte
 
 
 def test_queue_deduplicates_per_agent(tmp_path):

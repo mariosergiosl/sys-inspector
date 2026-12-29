@@ -119,8 +119,10 @@ def test_o_servidor_confere_na_gravacao_e_tem_a_tela():
     fonte = io.open(os.path.join(RAIZ, "src", "controllers",
                                  "server_controller.py"),
                     encoding="utf-8").read()
-    assert "conferir_na_ingestao(" in fonte
-    assert "self.db.set_custody_check(snap_id, resultado)" in fonte
+    etapas = io.open(os.path.join(RAIZ, "src", "controllers", "depois_de_gravar.py"),
+                     encoding="utf-8").read()
+    assert "conferir_na_ingestao(" in etapas
+    assert "c.db.set_custody_check(snap_id, resultado)" in etapas
     rota = fonte[fonte.index("elif self.path.startswith('/custodia/'):"):]
     rota = rota[:rota.index("self._serve_custodia(")]
     assert "id_valido(alvo_cust)" in rota

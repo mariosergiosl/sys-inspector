@@ -223,8 +223,9 @@ def test_desligado_ou_sem_achado_nao_enfileira():
 def test_o_servidor_so_enfileira():
     import io
     import os
-    fonte = io.open(os.path.join("src", "controllers", "server_controller.py"), encoding="utf-8").read()
-    assert "self.notifier.enfileirar(" in fonte and "self.notifier.notify(" not in fonte
+    fonte = "".join(io.open(os.path.join("src", "controllers", nome), encoding="utf-8").read()
+                    for nome in ("server_controller.py", "depois_de_gravar.py"))
+    assert "self.c.notifier.enfileirar(" in fonte and "notifier.notify(" not in fonte
 
 
 def test_nothing_to_report_is_not_an_error(avisador):

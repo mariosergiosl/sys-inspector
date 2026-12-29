@@ -55,8 +55,8 @@ def test_fila_vazia_devolve_zero(tmp_path):
 def test_laco_do_servidor_so_espera_com_a_fila_vazia():
     fonte = io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"), encoding="utf-8").read()
     laco = fonte.split("def _drain():")[1].split("t_queue = threading.Thread")[0]
-    assert "drenar(self.queue, self.db, on_stored=_registrar_eventos," in laco
-    assert "parar=self.shutdown_event.is_set)" in laco
+    assert "drenar(self.queue, self.db, on_stored=depois," in laco
+    assert "parar=self.shutdown_event.is_set, ao_esgotar=depois.esgotou)" in laco
     assert "if done < TETO_POR_RODADA:\n                    self.shutdown_event.wait(3)" in laco
     assert TETO_POR_RODADA >= 500
 

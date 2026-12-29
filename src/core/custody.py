@@ -562,13 +562,12 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
                          "ja guarda capturas anteriores deste agente")
     elif not anterior or not anterior.get("digest"):
         estado_elo = "anterior nao guardada aqui"
-        problemas.append("a captura anterior deste agente nao esta no servidor")
+        problemas.append(SEM_ANTERIOR)
     elif registro.get("previous_digest") == anterior.get("digest"):
         estado_elo = "ok"
     else:
         estado_elo = "quebrado"
-        problemas.append("o elo nao aponta para a captura anterior guardada "
-                         "(captura perdida ou fora de ordem)")
+        problemas.append(ELO_QUEBRADO)
 
     fp = registro.get("agent_key_fingerprint")
     fp_ant = (anterior or {}).get("agent_key_fingerprint")
@@ -599,6 +598,26 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
     return saida
 
 
+# Text of the two link problems that a capture stored late solves.
+SEM_ANTERIOR = "a captura anterior deste agente nao esta no servidor"
+ELO_QUEBRADO = ("o elo nao aponta para a captura anterior guardada "
+                "(captura perdida ou fora de ordem)")
+
+
+def refazer_elo(check):
+    """
+    Check of a capture whose previous one was stored late by the server.
+
+    The break was of the order of storage, not of the agent: the link becomes ok,
+    the problem leaves the list, and elo_refeito_em says when. None when there was
+    no link problem.
+    """
+    if (check or {}).get("elo") not in ("quebrado", "anterior nao guardada aqui"):
+        return None
+    problemas = [p for p in check.get("problemas") or [] if p not in (SEM_ANTERIOR, ELO_QUEBRADO)]
+    return dict(check, elo="ok", problemas=problemas, elo_refeito_em=time.time())
+
+
 def registros_na_ordem(linhas):
     """
     [F-484] Custody records of an agent in the order of the chain.
@@ -607,17 +626,22 @@ def registros_na_ordem(linhas):
     A declared loss may arrive long after its neighbours (a capture lost by an
     older version, declared after the upgrade). It goes back to its place only
     when it points to a capture of the series; otherwise it stays where it was
-    stored, and conferir_serie reports the break. Every other record keeps the
-    storage order: a capture out of order is still a break.
+    stored, and conferir_serie reports the break. The same goes for a capture the
+    server itself stored late, after a failed write (gravada_depois in its check).
+    Every other record keeps the storage order: a capture out of order is still a
+    break.
     """
+    def _tardia(linha):
+        return bool(linha.get("loss") or (linha.get("check") or {}).get("gravada_depois"))
+
     com_registro = [l for l in linhas or [] if l.get("custody")]
     digests = set(l["custody"].get("digest") for l in com_registro)
     soltas, seguintes, iniciais = [], {}, {}
     for l in com_registro:
         anterior = l["custody"].get("previous_digest")
-        if l.get("loss") and anterior in digests:
+        if _tardia(l) and anterior in digests:
             seguintes.setdefault(anterior, []).append(l["custody"])
-        elif l.get("loss") and soltas:
+        elif _tardia(l) and soltas:
             # It may come before everything stored here: placed below.
             iniciais[l["custody"].get("digest")] = l["custody"]
         else:

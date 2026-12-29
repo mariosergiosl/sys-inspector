@@ -365,7 +365,8 @@ RESULTADOS = {"aplicada": ("ok", "Alteracao aplicada, sem reiniciar o servidor."
               "cancelada": ("ok", "Alteracao cancelada antes de valer."),
               "tarde": ("erro", "Esta alteracao ja estava valendo ou ja tinha sido cancelada.")}
 RECUSAS = {"credencial": "Senha errada: nada foi alterado.", "segundo_fator": "Codigo errado: nada foi alterado.",
-           "travado": "Conta travada por tentativas demais: nada foi alterado."}
+           "travado": "Conta travada por tentativas demais: nada foi alterado.",
+           "limite": "Muitas tentativas deste endereco. Espere um minuto e tente de novo."}
 
 
 def _esc(valor):

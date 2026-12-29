@@ -199,6 +199,8 @@ class DatabaseManager:
         # there is a server to deliver to. 0: no server, only the count ceiling.
         self.max_pending_mb = 0
         self.min_free_mb = 0
+        # Last capture asked to the server in get_confirmed_candidates.
+        self._ultimo_a_confirmar = 0
         self.logger = logging.getLogger("DBManager")
         # Folder of the local state (.agent_id, generated keys). On SQLite it is that of the
         # database file, as it always was; with PostgreSQL the destination is an
@@ -485,13 +487,15 @@ class DatabaseManager:
         [F-484] A loss declared late (a capture erased by an older version) is
         stored after newer captures and is not the end of the chain: from the
         last delivered capture on, only a loss that continues the chain counts.
+        The same goes for a capture stored late by the server (gravada_depois).
         """
         try:
             with closing(self._get_conn()) as conn:
                 base = conn.execute(
                     "SELECT MAX(id) FROM snapshots WHERE agent_uuid = ? AND id < ? "
-                    "AND custody IS NOT NULL AND loss IS NULL",
-                    (agent_uuid, before_id)).fetchone()[0]
+                    "AND custody IS NOT NULL AND loss IS NULL "
+                    "AND (custody_check IS NULL OR custody_check NOT LIKE ?)",
+                    (agent_uuid, before_id, '%"gravada_depois": true%')).fetchone()[0]
                 fim = None
                 for (texto,) in conn.execute(
                         "SELECT custody FROM snapshots WHERE agent_uuid = ? AND id >= ? "
@@ -504,6 +508,39 @@ class DatabaseManager:
         except Exception as e:
             self.logger.error(f"Get Previous Custody Failed: {e}")
             return None
+
+    def chega_fora_de_ordem(self, agent_uuid, registro):
+        """
+        Whether the captures of this agent already stored end in another link than the
+        one this custody record points to. Asked only for an entry whose write failed
+        before: until then the order of arrival is the order of the chain. Raises on
+        failure, so the entry waits instead of being stored in the wrong place.
+        """
+        with closing(self._get_conn()) as conn:
+            proximo = (conn.execute("SELECT MAX(id) FROM snapshots").fetchone()[0] or 0) + 1
+        fim = self.get_previous_custody(agent_uuid, proximo)
+        return bool(fim and fim.get("digest") != (registro or {}).get("previous_digest"))
+
+    def refazer_elo_seguinte(self, agent_uuid, digest, refazer):
+        """
+        Stores again the check of the captures that point to this digest.
+
+        PARAMETER refazer: function that receives the stored check and returns the new
+            one, or None to leave it. Returns how many changed.
+        """
+        with closing(self._get_conn()) as conn:
+            mudaram = 0
+            for ident, bruto in conn.execute(
+                    "SELECT id, custody_check FROM snapshots WHERE agent_uuid = ? "
+                    "AND previous_digest = ? AND custody_check IS NOT NULL",
+                    (agent_uuid, digest)).fetchall():
+                novo = refazer(json.loads(bruto))
+                if novo is not None:
+                    conn.execute("UPDATE snapshots SET custody_check = ? WHERE id = ?",
+                                 (json.dumps(novo), ident))
+                    mudaram += 1
+            conn.commit()
+            return mudaram
 
     def get_custody_by_digest(self, agent_uuid, digest):
         """Custody of the capture of this agent with that digest, or None."""
@@ -647,9 +684,13 @@ class DatabaseManager:
 
     def insert_snapshot(self, encrypted_bundle, agent_uuid="local", metrics=None,
                         custody=None, findings_summary=None,
-                        capture_type=CAPTURE_FULL, loss=None):
+                        capture_type=CAPTURE_FULL, loss=None, gravada_depois=False):
         """
         Stores a capture. Returns its id, or None when the write failed.
+
+        PARAMETER gravada_depois: the write failed before and later captures of the
+            agent are already stored. The row is dated by the capture and marked, so
+            it goes back to its place in the chain of custody.
 
         PARAMETER loss: [F-484] {"reason", "lost_at"} of a capture the agent
             lost before delivery. The row keeps custody and summary, with the
@@ -666,7 +707,7 @@ class DatabaseManager:
         blob_json = TOMBSTONE if loss else json.dumps(encrypted_bundle)
         agora = time.time()
         instante = agora
-        if loss:
+        if loss or gravada_depois:
             capturada = numero_finito((custody or {}).get("captured_at"))
             instante = min(capturada, agora) if capturada else agora
 
@@ -688,8 +729,8 @@ class DatabaseManager:
                         cpu_avg, mem_used_mb, pids_count, alert_score, is_alert,
                         json_blob, synced, digest, previous_digest, custody,
                         findings_summary, capture_type,
-                        loss, purged_at, payload_bytes
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+                        loss, purged_at, payload_bytes, custody_check
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     agent_uuid,
                     instante,
@@ -706,7 +747,8 @@ class DatabaseManager:
                     capture_type or CAPTURE_FULL,
                     json.dumps(loss) if loss else None,
                     agora if loss else None,
-                    0 if loss else len(blob_json)
+                    0 if loss else len(blob_json),
+                    json.dumps({"gravada_depois": True}) if gravada_depois else None
                 ))
                 screen_data.guardar_instante(conn, snap_id, json.dumps(custody) if custody else None)
                 # Keeps the id of the freshly inserted row to return to the caller
@@ -724,13 +766,17 @@ class DatabaseManager:
                 # was delivered. Until 2026-12-22 it also erased captures still
                 # waiting, with no log line: 150 captures with the server down
                 # lost 50, and the server showed a broken chain.
+                # Delivered is not stored either: until 2026-12-29 the ceiling erased
+                # what was delivered and not confirmed, and a capture the server could
+                # not write was lost at both ends. With a server, it only covers a
+                # capture without digest, which can never be confirmed.
                 if self.max_snapshots and self.max_snapshots > 0:
                     conn.execute(
-                        "UPDATE snapshots SET json_blob = ?, purged_at = ? "
+                        "UPDATE snapshots SET json_blob = ?, purged_at = ?, payload_bytes = 0 "
                         "WHERE id IN (SELECT id FROM snapshots "
                         "WHERE agent_uuid = ? AND " + HAS_PAYLOAD + " "
                         "ORDER BY id DESC LIMIT " + sqldb.SEM_LIMITE + " OFFSET ?)"
-                        + (" AND synced = 1" if self.max_pending_mb else ""),
+                        + (" AND synced = 1 AND digest IS NULL" if self.max_pending_mb else ""),
                         (TOMBSTONE, time.time(), agent_uuid,
                          self.max_snapshots))
                 perdidas = (self._limitar_fila(conn, agent_uuid)
@@ -741,8 +787,10 @@ class DatabaseManager:
                     self.logger.warning(
                         "[QUEUE] %d undelivered capture(s) lost: the local queue reached its "
                         "limit (%s). The custody records stay and go to the server as a "
-                        "declared loss. Oldest id: %s",
-                        len(perdidas), perdidas[0][1], min(p[0] for p in perdidas))
+                        "declared loss. Delivered and waiting for the confirmation of the "
+                        "server: %d. Oldest id: %s",
+                        len(perdidas), perdidas[0][1], sum(1 for p in perdidas if p[2]),
+                        min(p[0] for p in perdidas))
                 return snap_id
         except Exception as e:
             self.logger.error(f"Insert Failed: {e}")
@@ -772,6 +820,12 @@ class DatabaseManager:
             with closing(self._get_conn()) as conn:
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_fila ON snapshots"
                              "(agent_uuid, synced, id, payload_bytes)")
+                # Delivered captures count for the limit until the server confirms
+                # them; earlier versions did not keep their size up to date.
+                conn.execute("UPDATE snapshots SET payload_bytes = CASE WHEN " + HAS_PAYLOAD
+                             + " THEN LENGTH(json_blob) ELSE 0 END WHERE agent_uuid = ? "
+                             "AND synced = 1 AND (payload_bytes IS NULL OR (payload_bytes > 0 "
+                             "AND purged_at IS NOT NULL))", (self.agent_id,))
                 antigas = [r[0] for r in conn.execute(
                     "SELECT id FROM snapshots WHERE agent_uuid = ? AND synced = 0 "
                     "AND payload_bytes IS NULL ORDER BY id", (self.agent_id,))]
@@ -809,26 +863,31 @@ class DatabaseManager:
         Two limits: max_pending_mb for the whole queue and, when the disk has less
         than min_free_mb free, no more than max_snapshots captures, which is what
         older versions always kept. The newest capture is never dropped.
-        Returns [(id, reason)] of what was lost.
+
+        A capture delivered and not confirmed counts too, and leaves first: the
+        server has it, although it did not say yet that it is stored. Its loss is
+        declared like the others; the server keeps the content if it has it.
+        Returns [(id, reason, delivered)] of what was lost.
         """
         teto = self.max_pending_mb * 1048576.0
         livre = self._livre_no_disco_mb() if self.min_free_mb else None
         aperto = livre is not None and livre < self.min_free_mb
         somado, perdidas = 0, []
-        for n, (ident, tamanho) in enumerate(conn.execute(
-                "SELECT id, payload_bytes FROM snapshots WHERE agent_uuid = ? AND synced = 0 "
-                "AND payload_bytes > 0 ORDER BY id DESC", (agent_uuid,)).fetchall()):
+        for n, (ident, tamanho, entregue) in enumerate(conn.execute(
+                "SELECT id, payload_bytes, synced FROM snapshots WHERE agent_uuid = ? "
+                "AND synced IN (0, 1) AND payload_bytes > 0 AND (synced = 0 OR digest IS NOT NULL) "
+                "ORDER BY synced, id DESC", (agent_uuid,)).fetchall()):
             somado += tamanho
             if n == 0:
                 continue
             if somado > teto:
-                perdidas.append((ident, PERDA_POR_TAMANHO))
+                perdidas.append((ident, PERDA_POR_TAMANHO, entregue))
             elif aperto and self.max_snapshots and n >= self.max_snapshots:
-                perdidas.append((ident, PERDA_POR_DISCO))
+                perdidas.append((ident, PERDA_POR_DISCO, entregue))
         agora = time.time()
-        for ident, motivo in perdidas:
+        for ident, motivo, _ in perdidas:
             conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ?, payload_bytes = 0, "
-                         "loss = ? WHERE id = ?",
+                         "synced = 0, loss = ? WHERE id = ?",
                          (TOMBSTONE, agora,
                           json.dumps({"reason": motivo, "lost_at": agora}), ident))
         return perdidas
@@ -956,17 +1015,23 @@ class DatabaseManager:
         stored: delivery ends in the server ingestion queue, and between the
         queue and the disk there is still a step that can fail. Deleting here based
         on the delivery acknowledgement would lose the capture at BOTH ends.
+
+        Each call continues after the last capture asked, and starts again at the
+        end: captures the server never confirms do not hold the others.
         """
         try:
             with closing(self._get_conn()) as conn:
                 # HAS_PAYLOAD and not "IS NOT NULL": the tombstone is a marker, and
                 # with IS NOT NULL the first `limit` rows already purged
                 # came back every time and cleanup stopped advancing.
-                cursor = conn.execute(
-                    "SELECT id, digest FROM snapshots "
-                    "WHERE synced = 1 AND digest IS NOT NULL AND agent_uuid = ? AND "
-                    + HAS_PAYLOAD + " ORDER BY id ASC LIMIT ?", (self.agent_id, limit))
-                return [{"id": r[0], "digest": r[1]} for r in cursor]
+                consulta = ("SELECT id, digest FROM snapshots "
+                            "WHERE synced = 1 AND digest IS NOT NULL AND agent_uuid = ? AND "
+                            + HAS_PAYLOAD + " AND id > ? ORDER BY id ASC LIMIT ?")
+                linhas = conn.execute(consulta, (self.agent_id, self._ultimo_a_confirmar, limit)).fetchall()
+                if not linhas and self._ultimo_a_confirmar:
+                    linhas = conn.execute(consulta, (self.agent_id, 0, limit)).fetchall()
+                self._ultimo_a_confirmar = linhas[-1][0] if len(linhas) >= limit else 0
+                return [{"id": r[0], "digest": r[1]} for r in linhas]
         except Exception as e:
             self.logger.error(f"Listing confirmed candidates failed: {e}")
             return []
@@ -991,7 +1056,7 @@ class DatabaseManager:
                 # freed and grew without limit, exactly the problem
                 # this function exists to solve.
                 cur = conn.execute(
-                    "UPDATE snapshots SET json_blob = ?, purged_at = ? "
+                    "UPDATE snapshots SET json_blob = ?, purged_at = ?, payload_bytes = 0 "
                     "WHERE agent_uuid = ? AND id IN (%s)" % marcas,
                     [TOMBSTONE, time.time(), self.agent_id] + list(snapshot_ids))
                 conn.commit()
@@ -1253,8 +1318,8 @@ class DatabaseManager:
         """
         Row of this agent with this digest, or None: id, custody (as stored),
         perda (the declared loss, or None), conferida (whether the custody check
-        after the write was done) and perda_anterior (the loss that a late
-        delivery replaced).
+        after the write was done), conferida_em, perda_anterior (the loss that a
+        late delivery replaced) and gravada_depois (see insert_snapshot).
         """
         if not digest:
             return None
@@ -1269,6 +1334,8 @@ class DatabaseManager:
         return {"id": row[0], "custody": json.loads(row[2]) if row[2] else {},
                 "perda": json.loads(row[3]) if row[3] else None,
                 "conferida": "conteudo" in check,
+                "conferida_em": check.get("conferido_em"),
+                "gravada_depois": bool(check.get("gravada_depois")),
                 "perda_anterior": check.get("perda_anterior")}
 
     def pacote_guardado(self, snap_id):

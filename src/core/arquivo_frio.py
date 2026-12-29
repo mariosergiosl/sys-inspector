@@ -245,8 +245,8 @@ def conferir(destino_banco, caminho, decifrar=None):
         series, da_cadeia = {}, []
         for agente in sorted(agentes):
             registros = registros_na_ordem(
-                [{"custody": _json(r[0]), "loss": r[1]} for r in conn.execute(
-                    "SELECT custody, loss FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
+                [{"custody": _json(r[0]), "loss": r[1], "check": _json(r[2])} for r in conn.execute(
+                    "SELECT custody, loss, custody_check FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
                     (agente,)) if r[0]])
             ok, falhas = conferir_serie([r for r in registros if r])
             # [REV-039] Starting outside this database is said, not failed.

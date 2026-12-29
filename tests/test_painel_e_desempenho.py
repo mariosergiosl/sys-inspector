@@ -288,7 +288,7 @@ def test_compliance_list_shows_the_evaluated_total():
 # Queue screen: common requests by profile
 # ------------------------------------------------------------------------------
 def _tela_da_fila(perfil):
-    fila = types.SimpleNamespace(stats=lambda: {"pending": 0, "done": 0, "failed": 0,
+    fila = types.SimpleNamespace(stats=lambda: {"pending": 0, "done": 0, "failed": 0, "exhausted": 0,
                                                 "by_agent": {}},
                                  get_priority=lambda u: 50)
     controller = types.SimpleNamespace(

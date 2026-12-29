@@ -305,9 +305,12 @@ def test_aud_140_scap_runs_com_retencao(tmp_path, monkeypatch):
     loja = scap.ScapStore(str(tmp_path / "s.db"))
     bloco = {"situacao": scap.SITUACAO_CONCLUIDO, "perfil": {"id": "stig"}, "regras": [],
              "contagem": {"pass": 1}}
-    for _ in range(5):
-        assert loja.add("ag", 1, dict(bloco))
+    for n in range(5):
+        assert loja.add("ag", n, dict(bloco))
     assert len(loja.rodadas("ag")) == 3
+    # The step of the ingestion may run again: one row per capture.
+    assert loja.add("ag", 4, dict(bloco))
+    assert [r["capture_id"] for r in loja.rodadas("ag")].count(4) == 1
     loja.add("outro", 2, dict(bloco))
     assert len(loja.rodadas("ag")) == 3 and len(loja.rodadas("outro")) == 1
 

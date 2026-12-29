@@ -122,6 +122,7 @@ def test_linha_da_tela_diz_que_e_inferencia():
 def test_servidor_soma_os_inferidos_na_chegada():
     import inspect
     from src.controllers import server_controller as S
+    from src.controllers import depois_de_gravar
     fonte = inspect.getsource(S)
-    assert "self.serie.eventos(agent_uuid, snap_id, dados, desvio)" in fonte
+    assert "self.c.serie.eventos(agent_uuid, snap_id, dados, desvio)" in inspect.getsource(depois_de_gravar)
     assert '"inferred.series"' in fonte

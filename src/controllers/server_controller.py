@@ -17,6 +17,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import io
 import os
 import re
 import ssl
@@ -39,18 +40,16 @@ from src.exporters.html_report import generate_report, ANCORA_EXECUTIVO, MARCA_B
 from src.exporters.web_assets import JS_COLUNAS_AJUSTAVEIS
 from src.exporters import estilo_comum
 from src.collectors.process_tree import ProcessTree, ProcessNode
-from src.core.entrada_do_agente import (reconstruir_arvore, sanear_resumo_achados,
-                                        real_tolerante)
+from src.core.entrada_do_agente import (inteiro_tolerante, reconstruir_arvore, real_tolerante,
+                                        sanear_host, sanear_resumo_achados)
 from src.core.crypto import load_private_key, decrypt_data
-from src.core.ingest import IngestQueue, TETO_POR_RODADA, drenar, sanear_perda
-from src.core.custody import (conferir_na_ingestao, conferir_serie, conferir_assinatura,
-                              conferencia_viva, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
+from src.core.ingest import IngestQueue, TETO_POR_RODADA, drenar
+from src.core.custody import (conferir_serie, conferencia_viva, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
                               SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, SIG_VERIFICADA)
-from src.core.carimbo_tempo import C_DESLIGADO, C_PENDENTE
 from src.core.retention import RetentionPolicy
 from src.core.notify import Notifier
 from src.core.capabilities import missing_for_scenarios
-from src.core.events import EventStore, SerieDeCapturas, events_from_capture
+from src.core.events import EventStore, SerieDeCapturas
 from src.core import marca
 from src.core import risk
 from src.core import sqldb
@@ -175,6 +174,8 @@ from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
                            traduzir_texto, traduzir_frase, lang_html)
 from src.core import calendario
 from src.controllers import painel_acesso
+from src.controllers import limites_de_conexao as limites
+from src.controllers.depois_de_gravar import DepoisDeGravar
 from src.controllers import agentes_mtls
 from src.controllers import tela_comparacao
 from src.controllers import tela_custodia
@@ -578,10 +579,11 @@ ORIGEM_DA_ACAO = (('/cmd/', '/agent/{id}'), ('/cmdcadencia/', '/agent/{id}'),
 def custodia_anterior(db, agent_uuid, snap_id, payload, perda=None):
     """
     Custody the link of a capture is checked against: the previous one of the
-    agent, or, for a loss and for content that arrived after its loss, the one it
-    points to, because later captures may already be stored.
+    agent, or, for a loss, for content that arrived after its loss and for a capture
+    stored after a failed write, the one it points to, because later captures may
+    already be stored.
     """
-    if perda or payload.get("perda_anterior"):
+    if perda or payload.get("perda_anterior") or payload.get("gravada_depois"):
         return db.get_custody_by_digest(
             agent_uuid, (payload.get("custody") or {}).get("previous_digest"))
     return db.get_previous_custody(agent_uuid, snap_id)
@@ -1612,9 +1614,13 @@ def cartoes_da_saude(metricas):
                     " ".join(partes[2:]))
     cap = valor("captures")
     pend, falha = valor("ingest_queue", state="pending"), valor("ingest_queue", state="failed")
-    saida += cartao(t("Capturas guardadas"), "%d" % (cap or 0),
-                    _esc("%s: %d %s, %d %s" % (t("fila de ingestao"), pend or 0, t("pendentes"),
-                                               falha or 0, t("com falha"))))
+    esgotadas = valor("ingest_queue", state="exhausted")
+    fila = _esc("%s: %d %s, %d %s" % (t("fila de ingestao"), pend or 0, t("pendentes"),
+                                      falha or 0, t("com falha")))
+    if esgotadas:
+        fila += "<br><span class='saude-estado mudo'>%s</span>" % _esc(
+            t("%d sem gravar, com as tentativas esgotadas") % esgotadas)
+    saida += cartao(t("Capturas guardadas"), "%d" % (cap or 0), fila)
     enviados = valor("siem_events_sent_total")
     if enviados is None:
         saida += cartao(t("SIEM"), _esc(t("desligado")))
@@ -3140,8 +3146,8 @@ def instante_iso(valor):
 
 
 # [F-492] Seconds a connection has to finish the TLS handshake, and then to send
-# the request line and the headers. The body and the answer have no limit here: a
-# capture or a report may be slow on a narrow link.
+# the request line and the headers. The limits of the body, of the answer and of
+# the number of connections are in limites_de_conexao.py.
 LIMITE_DO_HANDSHAKE = 10
 LIMITE_DO_CABECALHO = 60
 
@@ -3162,7 +3168,31 @@ class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     # Set before serve_forever; without it nothing is served (D-033).
     contexto_tls = None
 
+    def __init__(self, *args, **kwargs):
+        # run() replaces it with the limits of the configuration.
+        self.vagas = limites.Vagas()
+        HTTPServer.__init__(self, *args, **kwargs)
+
+    def process_request(self, request, client_address):
+        """Refuses at once, without a thread, the connection above the limits."""
+        if not self.vagas.ocupar(client_address[0]):
+            self.shutdown_request(request)
+            return
+        try:
+            ThreadingMixIn.process_request(self, request, client_address)
+        except Exception:
+            # No thread was created, so nobody else frees the place.
+            self.vagas.liberar(client_address[0])
+            raise
+
     def process_request_thread(self, request, client_address):
+        """The whole life of a connection; its place is free when it ends."""
+        try:
+            self._atender(request, client_address)
+        finally:
+            self.vagas.liberar(client_address[0])
+
+    def _atender(self, request, client_address):
         """Handshake with a time limit, then the request, all in this thread."""
         if self.contexto_tls is None:
             self.shutdown_request(request)
@@ -3277,13 +3307,26 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     Handles API and Dashboard requests for the Server Mode.
     """
 
-    # Applied by the standard library to the connection; removed after the headers.
+    # For the request line and the headers together. The standard library applies it to
+    # each read, which one byte at a time would extend without end; see setup().
     timeout = LIMITE_DO_CABECALHO
 
+    def setup(self):
+        BaseHTTPRequestHandler.setup(self)
+        self.rfile.close()
+        self._leitura = limites.LeituraComPrazo(self.connection, self.timeout)
+        self.rfile = io.BufferedReader(self._leitura)
+
     def parse_request(self):
-        """[F-492] The time limit covers only the request line and the headers."""
+        """
+        [F-492] After the headers, the body has its own deadline: short for a form,
+        longer for a capture, and in both extended by what keeps arriving.
+        """
         certo = BaseHTTPRequestHandler.parse_request(self)
-        self.connection.settimeout(None)
+        self.connection.settimeout(limites.LIMITE_SEM_PROGRESSO)
+        captura = certo and self.path.split("?")[0] == PATH_INGEST
+        self._leitura.fase(limites.FOLGA_DA_CAPTURA if captura else limites.FOLGA_DO_FORMULARIO,
+                           limites.TAXA_MINIMA)
         if certo:               # [AUD-277] A malformed request has no headers, and no body to count
             self.rfile = _CorpoContado(self.rfile)
         return certo
@@ -3304,12 +3347,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             BaseHTTPRequestHandler.finish(self)
 
     def _descarta_o_resto(self):
-        if not isinstance(self.rfile, _CorpoContado):
-            return
+        if not isinstance(self.rfile, _CorpoContado) or self._leitura.esgotado:
+            return                  # a body that ran out of time gets no more of it
         falta = min((tamanho_do_corpo(self.headers) or 0) - self.rfile.lidos, MAX_DESCARTE_BYTES)
-        prazo = time.time() + TEMPO_DE_DESCARTE
-        while falta > 0 and time.time() < prazo:
-            self.connection.settimeout(max(0.1, prazo - time.time()))
+        self._leitura.fase(TEMPO_DE_DESCARTE)
+        while falta > 0:
             pedaco = self.rfile.read1(min(falta, 65536))
             if not pedaco:
                 return
@@ -4682,7 +4724,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # much smaller than that of the capture delivery.
             data = self._read_json(limite=MAX_CORPO_DO_CHECKIN
                                    if self.path in (PATH_SLOT, PATH_AGENT_KEY) else None)
-            if data is None:
+            if not isinstance(data, dict):
                 self._reply({"status": "bad_request"}, status=400)
                 return
 
@@ -4719,20 +4761,20 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
 
             if self.path == PATH_SLOT:
-                resposta = controller.queue.grant_slots(agent_uuid, data.get('pending', 0))
+                resposta = controller.queue.grant_slots(agent_uuid, inteiro_tolerante(data.get('pending')))
                 # The same response carries what the analyst requested, avoiding a
                 # second round trip just to ask for orders.
                 resposta["commands"] = controller.commands.take_for(agent_uuid)
                 # Confirms what IS STORED, not what was received. That is what
                 # authorizes the agent to free space without risk of the capture being
                 # lost on both sides.
-                pedidos = data.get("confirm_digests") or []
+                pedidos = data.get("confirm_digests")
+                pedidos = [d for d in pedidos[:500] if isinstance(d, str)] if isinstance(pedidos, list) else []
                 if pedidos:
-                    resposta["stored_digests"] = controller.db.digests_present(
-                        pedidos[:500], agent_uuid)
+                    resposta["stored_digests"] = controller.db.digests_present(pedidos, agent_uuid)
                 # Host identity also arrives at check-in, so an idle
                 # agent keeps showing correctly in the hosts list.
-                host = data.get('host') or {}
+                host, _ = sanear_host(data.get('host'))
                 if host:
                     controller.db.update_agent_status(
                         agent_uuid, "ONLINE", hostname=host.get("hostname"),
@@ -4799,7 +4841,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # findings_summary["items"], but the agent only sends the count per
             # level (summarize_by_severity) and the key never existed: the alert
             # never fired. Now it leaves when the capture is written, with the
-            # decrypted findings (see _registrar_eventos in run), seconds
+            # decrypted findings (see depois_de_gravar.py), seconds
             # after receipt.
             self._reply({"status": result}, status=201 if result == "received" else 200)
             return
@@ -6943,17 +6985,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     % (_esc(titulo), cor, cor, valor, rotulo))
 
         painel = ("<div style='display:flex;gap:8px;flex-wrap:wrap;"
-                  "margin:0 0 10px'>%s%s%s</div>"
+                  "margin:0 0 10px'>%s%s%s%s</div>"
                   % (_bloco("aguardando", stats["pending"],
                             "#ffd166" if stats["pending"] else "#666",
                             "Capturas recebidas e ainda nao gravadas"),
                      _bloco("processadas", stats["done"], "#6bcB77",
                             "Capturas ja gravadas como evidencia"),
                      _bloco("com falha", stats["failed"],
-                            "#ff4d4d" if stats["failed"] else "#666",
-                            "Capturas que nao puderam ser gravadas. Diferente "
-                            "de zero aqui merece investigacao: e evidencia que "
-                            "chegou e nao ficou.")))
+                            "#ffd166" if stats["failed"] else "#666",
+                            "Capturas que ainda nao puderam ser gravadas. O servidor "
+                            "tenta de novo, com espera crescente, por cerca de um dia."),
+                     _bloco("esgotadas", stats["exhausted"],
+                            "#ff4d4d" if stats["exhausted"] else "#666",
+                            "Capturas que gastaram todas as tentativas. O conteudo "
+                            "continua na fila: corrija a causa, que esta no log do "
+                            "servidor, e reinicie o servico para tentar de novo.")))
 
         corpo = ("<div class='controles'>"
                  "<span class='rotulo'>Fila de ingestao</span>"
@@ -8031,6 +8077,7 @@ class ServerController:
                     or '0.0.0.0')
         server = ThreadingHTTPServer((endereco, port), ServerHTTPHandler)
         server.controller = self
+        server.vagas = limites.vagas_da_config(self.config.get('network'))
 
         # HTTPS is the ONLY transport of this server (D-033). There is no
         # plaintext branch: neither by configuration, nor as a fallback when
@@ -8064,6 +8111,7 @@ class ServerController:
             servidor_agentes = ThreadingHTTPServer((endereco, self.porta_dos_agentes),
                                                    ServerHTTPHandler)
             servidor_agentes.controller = self
+            servidor_agentes.vagas = limites.vagas_da_config(self.config.get('network'))
             servidor_agentes.papel = "agentes"
             try:
                 cert, key = caminhos_tls(self.config)
@@ -8104,101 +8152,6 @@ class ServerController:
                              "removed after %d days" % politica.events_max_age_days
                              if politica.events_max_age_days else "all kept")
 
-        def _registrar_eventos(snap_id, agent_uuid, payload):
-            """
-            Derives the timeline of the freshly written capture.
-
-            It happens at ingestion because it is the only moment in which the server already
-            has the key and the data together; deriving on demand would require
-            decrypting everything again on each opening of the screen.
-            """
-            dados = self.decrypt(payload.get("bundle"))
-            falhou = bool(dados is None and self.priv_key
-                          and payload.get("bundle"))
-            # [C-171] Checks custody at write time: content against the digest,
-            # link with the previous one of the same agent, key continuity. It runs
-            # even without the analyst key (the content stays "not checked").
-            try:
-                registro = payload.get("custody") or {}
-                assinatura = None
-                try:
-                    if payload.get("agent_public_key"):
-                        estado = self.chaves.primeiro_uso(
-                            agent_uuid, payload["agent_public_key"], registro,
-                            payload.get("agent_key_change"))
-                        if estado == "trocada":
-                            self.logger.warning(
-                                "[CUSTODY] Signing key of %s replaced by %s, change signed by "
-                                "the previous key", agent_uuid,
-                                registro.get("agent_key_fingerprint"))
-                    chave = self.chaves.chave(agent_uuid)
-                    assinatura = conferir_assinatura(
-                        registro, chave,
-                        encadeada=captura_ja_encadeada(self.db, agent_uuid, registro, chave))
-                except Exception as e:
-                    self.logger.error("[CUSTODY] Signature check failed for %s: %s",
-                                      snap_id, e)
-                perda = sanear_perda(payload.get("loss"))
-                # [F-484] A loss may be declared after later captures arrived: the
-                # link is checked against the capture it points to.
-                anterior = custodia_anterior(self.db, agent_uuid, snap_id, payload, perda)
-                resultado = conferir_na_ingestao(
-                    payload.get("custody"), dados, anterior,
-                    falha_decifragem=falhou, assinatura=assinatura, perda=perda)
-                if payload.get("perda_anterior"):
-                    resultado["perda_anterior"] = payload["perda_anterior"]
-                resultado["carimbo"] = {"estado": C_PENDENTE if self.carimbos else C_DESLIGADO}
-                self.db.set_custody_check(snap_id, resultado)
-                if self.carimbos and registro.get("digest"):
-                    self.carimbos.pedir(snap_id)
-                if resultado.get("problemas"):
-                    self.logger.warning("[CUSTODY] Capture %s of %s: %s",
-                                        snap_id, agent_uuid,
-                                        "; ".join(resultado["problemas"]))
-            except Exception as e:
-                self.logger.error("[CUSTODY] Check failed for %s: %s",
-                                  snap_id, e)
-            if not dados:
-                return
-            host = payload.get("host") or {}
-            try:
-                itens = itens_para_alerta(dados)
-                if itens:
-                    # [F-026] Own queue: a destination that does not answer does not
-                    # hold up ingestion.
-                    self.notifier.enfileirar(
-                        host.get("hostname") or agent_uuid, itens,
-                        url="%s/agent/%s" % (self.public_url, agent_uuid),
-                        origem=origem_da_escalada(dados))
-            except Exception as e:
-                self.logger.error("[NOTIFY] Failed: %s", e)
-            if self.siem.enabled:
-                link = "%s/agent/%s?capture=%s" % (self.public_url, agent_uuid, snap_id)
-                # Own queue: a slow or down receiver does not hold up ingestion.
-                self.siem.enfileirar(host.get("hostname") or agent_uuid, agent_uuid, snap_id,
-                                     itens_para_alerta(dados), url=link)
-            try:
-                self.saidas.acrescentar(agent_uuid, host.get("hostname") or agent_uuid, snap_id,
-                                        itens_para_alerta(dados))
-            except Exception as e:
-                self.logger.error("[EXPORTS] Capture %s not queued: %s", snap_id, e)
-            desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
-            eventos = events_from_capture(dados, agent_uuid, snap_id, desvio)
-            try:
-                eventos.extend(self.serie.eventos(agent_uuid, snap_id, dados, desvio))
-            except Exception as e:
-                self.logger.error("[EVENTS] Series inference of capture %s failed: %s", snap_id, e)
-            n = self.events.add(eventos)
-            if isinstance(dados.get("scap"), dict):
-                try:
-                    self.scap.add(agent_uuid, snap_id, dados["scap"])
-                except Exception as e:
-                    self.logger.error("[SCAP] Run of capture %s not stored: %s",
-                                      snap_id, e)
-            if n:
-                self.logger.debug("[EVENTS] %d event(s) from capture %s",
-                                  n, snap_id)
-
         def _preparar_telas():
             """[F-530] [F-529] Does nothing when the database is already prepared."""
             self.db.prepare_screens(self.shutdown_event.is_set)
@@ -8211,6 +8164,13 @@ class ServerController:
         self.saidas.iniciar(self.shutdown_event)
         self.planos.iniciar(self.shutdown_event)
 
+        # What was waiting before this start: whoever repaired the cause restarts the service.
+        voltaram = self.queue.retomar_esgotadas()
+        if voltaram:
+            self.logger.warning("[INGEST] %d capture(s) that used all the attempts go back to the "
+                                "queue", voltaram)
+        depois = DepoisDeGravar(self)
+
         def _drain():
             ciclos = 0
             while not self.shutdown_event.is_set():
@@ -8218,8 +8178,8 @@ class ServerController:
                 # wait below only happens when this round left the queue empty.
                 done = 0
                 try:
-                    done = drenar(self.queue, self.db, on_stored=_registrar_eventos,
-                                  parar=self.shutdown_event.is_set)
+                    done = drenar(self.queue, self.db, on_stored=depois,
+                                  parar=self.shutdown_event.is_set, ao_esgotar=depois.esgotou)
                     if done:
                         self.logger.info("[INGEST] %d capture(s) stored from the queue", done)
                 except Exception as e:

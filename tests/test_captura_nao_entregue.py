@@ -128,16 +128,49 @@ def test_servidor_fora_por_150_capturas_nao_perde_nenhuma(tmp_path, monkeypatch)
     assert ok, problemas
 
 
-def test_o_entregue_continua_limitado_pelo_teto(tmp_path):
-    """The ceiling still frees the disk: only what was delivered leaves, the oldest first."""
+def _com_conteudo(db):
+    return [r[0] for r in _sql(db, "SELECT id FROM snapshots WHERE json_blob != ? ORDER BY id", (TOMBSTONE,))]
+
+
+def test_o_entregue_e_nao_confirmado_nao_sai_pelo_teto(tmp_path):
+    """
+    Delivered is not stored. FAILS on 5fb652c: the count ceiling erased the content the server had received and could
+    not write, and the capture was lost at both ends.
+    """
     db = _agente(tmp_path, teto=5)
     _capturar(db, 8)
     ids = [r[0] for r in _sql(db, "SELECT id FROM snapshots ORDER BY id")]
     db.mark_as_synced(ids[:6])
     _capturar(db, 1)
-    com_conteudo = [r[0] for r in _sql(db, "SELECT id FROM snapshots WHERE json_blob != ? ORDER BY id",
-                                       (TOMBSTONE,))]
-    assert com_conteudo == ids[4:] + [ids[-1] + 1]
+    assert _com_conteudo(db) == ids + [ids[-1] + 1]
+    # Confirmed by the server, it leaves.
+    assert db.purge_confirmed(ids[:4]) == 4
+    assert _com_conteudo(db) == ids[4:] + [ids[-1] + 1]
+    assert _sql(db, "SELECT COUNT(*) FROM snapshots WHERE loss IS NOT NULL") == [(0,)]
+
+
+def test_no_limite_em_disco_o_entregue_sai_antes_do_nao_entregue(tmp_path):
+    """The server has a copy of the delivered one; the loss is declared all the same."""
+    db = _agente(tmp_path, pendente_mb=3)
+    _capturar(db, 2, tamanho=MEGA)
+    ids = [r[0] for r in _sql(db, "SELECT id FROM snapshots ORDER BY id")]
+    db.mark_as_synced(ids[1:])
+    _capturar(db, 1, tamanho=MEGA)
+    assert _com_conteudo(db) == [ids[0], ids[1] + 1]
+    assert _sql(db, "SELECT synced, payload_bytes FROM snapshots WHERE id = ?", (ids[1],)) == [(0, 0)]
+    assert json.loads(_sql(db, "SELECT loss FROM snapshots WHERE id = ?", (ids[1],))[0][0])["reason"] == \
+        PERDA_POR_TAMANHO
+
+
+def test_as_nunca_confirmadas_nao_seguram_as_outras(tmp_path):
+    """FAILS on 5fb652c: the first ones came back in every request, and the rest was never asked."""
+    db = _agente(tmp_path)
+    _capturar(db, 7)
+    ids = [r[0] for r in _sql(db, "SELECT id FROM snapshots ORDER BY id")]
+    db.mark_as_synced(ids)
+    pedidas = [c["id"] for _ in range(3) for c in db.get_confirmed_candidates(limit=3)]
+    assert pedidas == ids
+    assert [c["id"] for c in db.get_confirmed_candidates(limit=3)] == ids[:3]
 
 
 def test_agente_sem_servidor_mantem_o_teto_de_sempre(tmp_path):

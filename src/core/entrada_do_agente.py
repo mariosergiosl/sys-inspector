@@ -96,6 +96,80 @@ def sanear_resumo_achados(bruto):
     return limpo
 
 
+# Fields of the delivery envelope by type. They travel outside the encrypted
+# content, so whoever holds the agent token writes them freely.
+_ENVELOPE_DICIONARIOS = ("host", "metrics", "custody", "findings_summary")
+_ENVELOPE_TEXTOS = ("capture_type", "agent_public_key")
+_HOST_TEXTOS = ("hostname", "ip_address", "os_info", "os_id", "os_version_id", "fqdn", "clock_source")
+_HOST_NUMEROS = ("cycle_seconds", "capture_every", "host_uptime", "agent_uptime", "clock_offset")
+_HOST_LISTAS = ("hostnames", "ip_addresses")
+_CUSTODIA_TEXTOS = ("digest", "previous_digest", "agent_uuid", "agent_key_fingerprint",
+                    "agent_key_event", "agent_key_store", "signature", "signature_algorithm")
+# Written by the server while it processes an entry, never accepted from the agent.
+_SO_DO_SERVIDOR = ("perda_anterior", "gravada_depois", "envelope_invalido")
+
+
+def _tirar_tipo_errado(origem, nome, textos=(), numeros=(), listas=()):
+    """Copy of a dict without the known fields of the wrong type, and the names taken out."""
+    limpo, fora = dict(origem), []
+    for campo in textos:
+        if limpo.get(campo) is not None and not isinstance(limpo[campo], str):
+            fora.append(campo)
+    for campo in numeros:
+        if limpo.get(campo) is not None and numero_finito(limpo[campo]) is None:
+            fora.append(campo)
+    for campo in listas:
+        if limpo.get(campo) is not None and not (
+                isinstance(limpo[campo], list) and all(isinstance(v, str) for v in limpo[campo])):
+            fora.append(campo)
+    for campo in fora:
+        del limpo[campo]
+    return limpo, ["%s.%s" % (nome, campo) for campo in fora]
+
+
+def sanear_host(bruto):
+    """Host identity with each known field in its type; returns (dict, fields refused)."""
+    if bruto is not None and not isinstance(bruto, dict):
+        return {}, ["host"]
+    limpo, fora = _tirar_tipo_errado(bruto or {}, "host", _HOST_TEXTOS, _HOST_NUMEROS, _HOST_LISTAS)
+    if limpo.get("capabilities") is not None and not isinstance(limpo["capabilities"], dict):
+        del limpo["capabilities"]
+        fora.append("host.capabilities")
+    return limpo, fora
+
+
+def sanear_envelope(bruto):
+    """
+    Delivery envelope with each known field in its type, before anything is stored.
+
+    A field of the wrong type is left out and named, and the capture goes on: it is
+    evidence, and refusing it would let a host hide a capture by sending it broken.
+    Until 2026-12-29 a "host" that was a list raised after the write, and the capture
+    stayed without custody check, alerts and events.
+    Returns (envelope, names of the refused fields). host, metrics, custody and
+    findings_summary are always dicts.
+    """
+    if not isinstance(bruto, dict):
+        return dict((c, {}) for c in _ENVELOPE_DICIONARIOS), ["envelope"]
+    limpo, fora = _tirar_tipo_errado(bruto, "envelope", _ENVELOPE_TEXTOS)
+    for campo in _SO_DO_SERVIDOR:
+        limpo.pop(campo, None)
+    for campo in _ENVELOPE_DICIONARIOS:
+        if limpo.get(campo) is None:
+            limpo[campo] = {}
+        elif not isinstance(limpo[campo], dict):
+            limpo[campo] = {}
+            fora.append(campo)
+    for campo in ("agent_key_change", "loss"):
+        if limpo.get(campo) is not None and not isinstance(limpo[campo], dict):
+            del limpo[campo]
+            fora.append(campo)
+    limpo["host"], fora_do_host = sanear_host(limpo["host"])
+    # A custody field taken out changes the signed record: the signature check fails.
+    limpo["custody"], fora_da_custodia = _tirar_tipo_errado(limpo["custody"], "custody", _CUSTODIA_TEXTOS)
+    return limpo, fora + fora_do_host + fora_da_custodia
+
+
 def _ajusta_ao_tipo(padrao, valor):
     """
     Value converted to the type of the field default.

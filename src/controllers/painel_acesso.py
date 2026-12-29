@@ -81,6 +81,7 @@ ROTULO_DO_PERFIL = {aut.ADMIN: "administrador", aut.ANALISTA: "analista",
 BOTAO_DO_PERFIL = {aut.ADMIN: "tornar administrador", aut.ANALISTA: "tornar analista",
                    aut.AUDITOR: "tornar auditor"}
 _FRASE_DE_RECUSA = "Usuario, senha ou codigo invalidos, ou acesso temporariamente travado."
+_FRASE_DO_LIMITE = "Muitas tentativas deste endereco. Espere um minuto e tente de novo."
 
 
 def _hora(instante):
@@ -281,7 +282,7 @@ def porteiro(h, controller):
 # ------------------------------------------------------------------------------
 # LOGIN E SAIDA
 # ------------------------------------------------------------------------------
-def tela_login(h, controller, erro=""):
+def tela_login(h, controller, erro="", codigo=401):
     """GET /login: local form and, if configured, the OIDC button."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     volta = volta_segura((consulta.get("volta") or ["/"])[0])
@@ -321,7 +322,7 @@ def tela_login(h, controller, erro=""):
              "Entrar</button></form>%s</div></body></html>"
              % (aviso, _esc(volta), estilo_campo, estilo_campo, estilo_campo, oidc))
     from src.core.i18n import traduzir_html
-    _html(h, 401 if erro else 200, traduzir_html(corpo))
+    _html(h, codigo if erro else 200, traduzir_html(corpo))
 
 
 def entrar(h, controller):
@@ -331,11 +332,14 @@ def entrar(h, controller):
         h._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
         return
     campos = ler_formulario(h) or {}
-    usuario, _ = controller.autenticacao.entrar(
+    usuario, motivo = controller.autenticacao.entrar(
         campos.get("usuario"), campos.get("senha"), campos.get("codigo"),
         endereco=_endereco(h), navegador=_navegador(h))
     if not usuario:
         h.path = "/login?volta=" + urlparse.quote(volta_segura(campos.get("volta")), safe="")
+        if motivo == "limite":
+            tela_login(h, controller, erro=_FRASE_DO_LIMITE, codigo=429)
+            return
         tela_login(h, controller, erro=_FRASE_DE_RECUSA)
         return
     token = controller.autenticacao.abrir_sessao(usuario, _endereco(h), _navegador(h))

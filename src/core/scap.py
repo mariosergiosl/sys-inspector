@@ -746,6 +746,9 @@ class ScapStore(object):
                          if isinstance(c, dict) and "texto" in c)
         conn = self._sqldb.conectar(self.db_path)
         try:
+            # The step is repeated after a stop of the server: one row per capture.
+            conn.execute("DELETE FROM scap_runs WHERE agent_uuid = ? AND capture_id = ?",
+                         (agent_uuid, capture_id))
             conn.execute("INSERT INTO scap_runs (agent_uuid, capture_id, ts, perfil, resumo, "
                          "correcoes) VALUES (?, ?, ?, ?, ?, ?)",
                          (agent_uuid, capture_id, float(bloco.get("pedido_em") or time.time()),
