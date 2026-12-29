@@ -276,6 +276,19 @@ def test_shell_reverso_depois_de_8_mb_da_tabela(tmp_path):
     assert len(achados) == 1
 
 
+@so_linux
+def test_shell_reverso_dentro_de_um_conteiner(tmp_path):
+    """The connection is only in the table of the network of the container; a local socket stays out."""
+    (tmp_path / "proc/net").mkdir(parents=True)
+    (tmp_path / "proc/net/tcp").write_text(TCP.splitlines(True)[0])
+    for pid, rede, inode in ((5, "net:[7]", "888"), (6, "net:[7]", "999"), (7, "net:[1]", "888")):
+        _proc(tmp_path, pid, rede=rede, sockets=(inode,) * 3, tabelas={
+            "tcp": TCP if rede == "net:[7]" else TCP.splitlines(True)[0]})
+    nos = dict((str(p), {"pid": p, "exe_path": "/bin/bash", "uid": 0}) for p in (5, 6, 7))
+    achados, _d = _roda(shell_reverso, nos, tmp_path)
+    assert [a.evidence["pid"] for a in achados] == ["5"]
+
+
 # ------------------------------------------------------------------------------
 # ENVIRONMENT, MEMORY, FIRST EXECUTION, ACCOUNTS, NETWORK AND PORTS
 # ------------------------------------------------------------------------------

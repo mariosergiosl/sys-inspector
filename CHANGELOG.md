@@ -333,6 +333,9 @@ Before upgrading:
 - **Hidden processes reported as checked.** When the listing of `/proc`
   failed, the search for hidden processes looked at nothing and ended as
   complete. It is now a failed collector, with the reason.
+- **Reverse shell inside a container.** The check looked for the connection
+  only in the network of the host, and a shell connected from the network of
+  a container gave no finding. It now reads the network of each process.
 - **Tasks of `at` in the comparison with the reference.** The folders
   `/var/spool/atjobs` and `/var/spool/cron/atjobs` were not compared, nor
   the eleventh listening port of a program. A reference taken by an older

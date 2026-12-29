@@ -44,15 +44,18 @@ def descritores_em_socket(contexto, pid):
     return saida
 
 
-def inodes_de_rede(contexto):
+def inodes_de_rede(contexto, pid=None):
     """
-    [AUD-138] Inodes of the host TCP and UDP sockets (IPv4 and IPv6), from
-    /proc/net. None when no table can be read (no way to tell them apart).
+    [AUD-138] Inodes of the TCP and UDP sockets (IPv4 and IPv6) of the network of the
+    process, or of the host without pid. None when no table can be read (no way to tell
+    them apart). [F-575] Until 2026-12-29 only the tables of the host were read, and a
+    reverse shell inside a container, which has its own, gave no finding.
     """
+    pasta = "/proc/%s/net" % pid if pid else "/proc/net"
     inodes, leu = set(), False
     for tabela in ("tcp", "tcp6", "udp", "udp6"):
         try:
-            with open(caminho(contexto, "/proc/net", tabela), "r") as arq:
+            with open(caminho(contexto, pasta, tabela), "r") as arq:
                 # [F-571] Line by line: a ceiling of 8 MB left out the last connections.
                 next(arq, None)
                 leu = True
@@ -65,13 +68,26 @@ def inodes_de_rede(contexto):
     return inodes if leu else None
 
 
+def _rede_do_processo(contexto, pid, lidas):
+    """Inodes of the network of the process, each network read once; the host tables when its own cannot be read."""
+    try:
+        rede = os.readlink(caminho(contexto, "/proc", str(pid), "ns", "net"))
+    except OSError:
+        rede = None
+    if rede not in lidas:
+        lidas[rede] = inodes_de_rede(contexto, pid) if rede else None
+        if lidas[rede] is None:
+            lidas[rede] = inodes_de_rede(contexto)
+    return lidas[rede]
+
+
 def _inode(alvo):
     return alvo[len("socket:["):-1] if alvo.startswith("socket:[") else ""
 
 
 def detectar(contexto):
     achados = []
-    rede, lida = None, False
+    lidas = {}
     for pid, no in (contexto.processos or {}).items():
         if not isinstance(no, dict) or no.get("exited"):
             continue
@@ -79,8 +95,7 @@ def detectar(contexto):
         if programa not in SHELLS:
             continue
         sockets = descritores_em_socket(contexto, pid)
-        if sockets and not lida:
-            rede, lida = inodes_de_rede(contexto), True
+        rede = _rede_do_processo(contexto, pid, lidas) if sockets else None
         if rede is not None:
             # A local socket (AF_UNIX, the one of systemd and journald) is not a reverse
             # shell: only what is in the network tables counts.
