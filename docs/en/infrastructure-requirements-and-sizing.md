@@ -224,7 +224,7 @@ The table below collects measured sizes and hard caps enforced directly in code 
 | Component | Location | Typical usage / Code cap | Operational control |
 | --- | --- | --- | --- |
 | **CO-RE object + agent code** | Agent (`/usr/lib/sys-inspector`, `/usr/lib/python*`) | `< 15 MB` | Fixed by RPM package or container image. |
-| **Local SQLite queue (outbox)** | Agent (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` to `200 MB` with the server answering; up to `1 GB` with the server down | `storage.max_snapshots: 100` for delivered captures; `storage.max_pending_mb: 1024` and `storage.min_free_mb: 512` for the ones still waiting. |
+| **Local SQLite queue (outbox)** | Agent (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` to `200 MB` with the server answering; up to `1 GB` with the server down | A capture leaves when the server confirms it was stored. `storage.max_pending_mb: 1024` and `storage.min_free_mb: 512` limit the ones still waiting for delivery or for the confirmation; `storage.max_snapshots: 100` limits an agent without a server. |
 | **Targeted acquisition (`acquired/`)** | Agent (`/var/lib/sys-inspector/acquired/`) | `0 MB` by default (disabled); `4 MiB` cap per capture when enabled | `forensics.acquisition.capture_max_bytes: 4194304`, `copy_max_bytes: 262144`. |
 | **Local OpenSCAP ARFs (`scap/`)** | Agent (`/var/lib/sys-inspector/scap/`) | `7 MB` to `23 MB` per run (ARF `.xz`, measured on SLE 15) x `keep_arf: 3` = `~21` to `70 MB` | `daemon.scap.keep_arf: 3` (`0` disables local ARF retention). |
 | **Vulnerability databases (`vuln/`)** | Server (`/var/lib/sys-inspector/vuln/`) | `~50 MB` to `300 MB` compressed as `.idx.json.gz` (varies by distro count); streaming decompression capped at `2 GiB` (SLE 15 SP6 ~240 MB raw) | Updated on demand with `--vuln-baixar` / `--vuln-importar`. |
@@ -329,19 +329,19 @@ The table below summarizes the **13 Linux distributions on which the agent ran i
 | 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server` (RPM, `15.3` repo) | BCC (`python3-bcc`, kernel without BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
 | 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server` (RPM, `SLE_15_SP6` repo) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
 | 4 | **SUSE Linux Enterprise Server** | `15 SP7` | `base`, `agent`, `server` (RPM, `15.7` repo) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
-| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS agent package installed and measured on 2026-12-14) | CO-RE (`44/44` probes) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
-| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS agent and server packages installed and agent measured on 2026-12-14) | CO-RE (`44/44` probes, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS agent package installed and measured on 2026-12-14) | CO-RE (historical measurement of 2026-12-14: `44/44` probes of version 2.0.0) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS agent and server packages installed and agent measured on 2026-12-14) | CO-RE (historical measurement of 2026-12-14: `44/44` probes of version 2.0.0, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
 | 7 | **Debian** | `13.8` (Trixie) | `base`, `agent` (DEB `Debian_13`; install `curl gpg` first on minimal Debian) | CO-RE (`dpkg --verify`) | AppArmor | Debian OVAL (`www.debian.org`) |
 | 8 | **Ubuntu LTS** | `24.04.3` (Noble) | `base`, `agent` (DEB `xUbuntu_24.04`) | CO-RE (`dpkg --verify`) | AppArmor | Ubuntu OVAL (`security-metadata.canonical.com`) |
 | 9 | **Rocky Linux** | `9.9` | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (`rhel-9`) |
 | 10 | **Oracle Linux** | `9.5` (UEK7) | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=ol9_codeready_builder`) | CO-RE (no `kernel-uek-devel` needed) | SELinux | Oracle Linux OVAL (`linux.oracle.com`) |
-| 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (RHEL family) |
-| 12 | **Fedora** | `45` | `base`, `agent` (RPM `Fedora_45`) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
-| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM `AmazonLinux_2023`) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
+| 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat CSAF VEX, reduced to RHEL 10 (`security.access.redhat.com`) |
+| 12 | **Fedora** | `45` | `base`, `agent` (RPM `Fedora_45`) | CO-RE | SELinux | Advisories of the updates repository (`updateinfo.xml`) |
+| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM `AmazonLinux_2023`) | CO-RE | SELinux | Advisories of the distribution repository (`updateinfo.xml`) |
 
 ### 7.3 Scenario 3: Isolated environment without internet access (Air-Gapped)
 
-In classified, industrial, or highly restricted networks where no internal server has an internet route, Sys-Inspector operates fully offline. An external workstation downloads the official feeds, validates their `SHA-256` digests, and transfers them via approved media or internal repository for import via `--vuln-importar` and `--controles-importar`. The embedded `34`-technique MITRE ATT&CK catalog, `SHA-256` / `RSA-PSS` chain of custody, and standalone HTML reports operate with zero external dependency, as shown in Figure 5.
+In classified, industrial, or highly restricted networks where no internal server has an internet route, Sys-Inspector operates fully offline. An external workstation downloads the official feeds, validates their `SHA-256` digests, and transfers them via approved media or internal repository for import via `--vuln-importar` and `--controles-importar`. The embedded `35`-technique MITRE ATT&CK catalog, `SHA-256` / `RSA-PSS` chain of custody, and standalone HTML reports operate with zero external dependency, as shown in Figure 5.
 
 ![Illustrated Topology: Air-Gapped Isolated Network](../assets/diagrams/en/28_vis_topologia_cenario_airgapped.svg)
 

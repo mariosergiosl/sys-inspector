@@ -141,7 +141,7 @@ The entire custody and preservation core of Sys-Inspector is built around formal
 - **Targeted acquisition with verifiable excerpt (`src/core/acquisition.py`):** preserves `copy_sha256`, explicit `hash_scope` (`full`, `excerpt`, `prefix`), a `4 KiB` excerpt of flagged artifacts, and emits the `referral` block indicating precisely when the examiner should proceed to bench acquisition (RAM or disk image).
 - **Chained nominal access trail (`src/core/acessos.py`):** logs user, role, timestamp, and capture viewed or downloaded on every server decryption, chaining entries with `SHA-256` to satisfy the handling record required by RFC 3227 and Brazilian CPP (`art. 158-E, par. 3`).
 - **Auditable tombstone retention (`src/core/retention.py`):** when old captures expire under the retention policy, retains a `TOMBSTONE` record with the original `digest` so the `previous_digest` chain never loses verifiable continuity.
-- **Two timestamps per fact and standalone HTML report (`src/exporters/html_report.py`):** separates occurrence time from collection time and delivers a self-contained report usable offline (including the local 34-technique ATT&CK catalog).
+- **Two timestamps per fact and standalone HTML report (`src/exporters/html_report.py`):** separates occurrence time from collection time and delivers a self-contained report usable offline (including the local 35-technique ATT&CK catalog).
 
 ### Standards and operational example
 

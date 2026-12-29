@@ -441,7 +441,7 @@ When storing each capture, the server executes `conferir_na_ingestao()`, evaluat
 
 To validate the complete historical series, `conferir_serie()` combines `verify_chain()` with tracking of the last known fingerprint, detecting key swaps even when intermediate records lack a fingerprint.
 
-**Declared loss.** When the undelivered queue of the agent passes its disk limit (`storage.max_pending_mb`), the oldest capture loses its content, but its custody record, already signed, goes to the server with the reason. The `/custodia` screen shows the capture as lost on the agent, with its findings summary, and the series stays verifiable. A gap without a declaration is still a break. The server refuses a declared loss for a capture it already stores.
+**Declared loss.** When the local queue of the agent passes its disk limit (`storage.max_pending_mb`), the oldest capture loses its content, first among the delivered ones the server has not confirmed as stored, but its custody record, already signed, goes to the server with the reason. The `/custodia` screen shows the capture as lost on the agent, with its findings summary, and the series stays verifiable. A gap without a declaration is still a break. The server refuses a declared loss for a capture it already stores. A capture the server receives and cannot store stays in its queue, with the content, and is tried again for about one day; stored after the following ones, it goes back to its place in the series.
 
 The retention policy (`src/core/retention.py`) operates in two modes declared in the report:
 

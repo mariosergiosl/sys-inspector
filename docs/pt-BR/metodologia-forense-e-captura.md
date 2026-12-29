@@ -441,7 +441,7 @@ Ao gravar cada captura, o servidor executa `conferir_na_ingestao()`, avaliando q
 
 Para validar a série histórica completa, `conferir_serie()` combina `verify_chain()` com o rastreamento da última impressão digital conhecida, detectando trocas de chave mesmo quando há registros intermediários sem impressão digital.
 
-**Perda declarada.** Quando a fila não entregue do agente passa do limite em disco (`storage.max_pending_mb`), a captura mais antiga perde o conteúdo, mas o registro de custódia, já assinado, segue para o servidor com o motivo. A tela `/custodia` mostra a captura como perdida no agente, com o resumo dos achados, e a série continua conferível. Uma falta sem declaração continua sendo ruptura. O servidor recusa a declaração de perda de uma captura que ele já guarda.
+**Perda declarada.** Quando a fila local do agente passa do limite em disco (`storage.max_pending_mb`), a captura mais antiga perde o conteúdo, primeiro entre as já entregues que o servidor ainda não confirmou ter gravado, mas o registro de custódia, já assinado, segue para o servidor com o motivo. A tela `/custodia` mostra a captura como perdida no agente, com o resumo dos achados, e a série continua conferível. Uma falta sem declaração continua sendo ruptura. O servidor recusa a declaração de perda de uma captura que ele já guarda. A captura que o servidor recebe e não consegue gravar continua na fila dele, com o conteúdo, e é tentada de novo por cerca de um dia; gravada depois das seguintes, ela volta ao seu lugar na série.
 
 A política de retenção (`src/core/retention.py`) opera em dois modos declarados no relatório:
 

@@ -201,6 +201,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Connections with an incomplete body.** With no password and no token,
+  about a thousand connections that announced a body and did not send it
+  took every file descriptor of the server, and no agent could deliver.
+  The body now has a deadline (10 seconds for a form, 30 for a capture,
+  plus the time its bytes take at 1 KiB/s), one byte at a time no longer
+  extends the deadline of the headers, and each port has a limit of
+  connections, in total and from the same address
+  (`network.max_connections`, `network.max_connections_per_address`).
+  The systemd unit asks for 8192 descriptors. With more than 64 agents
+  behind one address, raise the second limit before updating.
+- **Limit of login attempts per address.** Every attempt cost one
+  password computation, with any user name. Above
+  `network.auth.max_attempts_per_address` (20 per minute) the server
+  answers 429 without it, with one line in the access record.
+- **Delivery with fields of the wrong type.** A `host` that was a list
+  left the capture stored without custody check, alerts and events. The
+  whole envelope is checked before the capture is stored; a field of
+  the wrong type is left out and the custody screen says so.
+- **Limit of the shared token, documented.** Whoever has the token of
+  one host can deliver and take commands under the name of another. The
+  manuals say it and recommend mTLS when hosts do not trust each other.
 - **Silent connections.** One TCP connection that sent nothing stopped the
   panel and the delivery of every agent, with no password and no token. The
   TLS handshake now runs in the thread of each connection, limited to 10
@@ -354,6 +375,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scenario module triggers an EDR or antivirus and asks to agree on the
   run with the security team. The quick table credited
   `/etc/ld.so.preload` to `--rootkit`; it comes from `--lote2`.
+- **Capture lost when the server could not store it.** Also in 2.0.3 and
+  older. A write that failed once (disk full, database locked) left the
+  entry as failed for ever, the resend of the agent was answered as a
+  duplicate, and the agent erased its copy by the count limit. The server
+  now tries again, with a wait of 30 seconds to 1 hour, for about one
+  day; the resend puts the entry back in the queue; the agent keeps a
+  delivered capture until the server confirms it was stored. When the
+  attempts end, the Health screen shows it and an alert goes out, and a
+  restart of the server tries again. The failed entries that an older
+  version left are tried in the first start of this one: before updating,
+  look at the failed count of the Queue screen and correct the cause.
+- **Alerts lost by a failure after the write.** An error or a stop of the
+  server between the custody check and the alerts ended with the entry
+  as done, without alerts, exports or timeline events. Each step is now
+  recorded, and only the missing one is repeated.
+- **Import of a base blocked by an incomplete record.** A replacement
+  record without one of its fields stopped every later import of the
+  vulnerability or control bases. It is now discarded with a line in the
+  log.
 - **Captures lost before delivery.** The count ceiling of the agent
   (`storage.max_snapshots`) erased captures that the server had not received
   yet, with no log line, and the server showed a broken chain of custody. Only

@@ -271,8 +271,8 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %endif
 %if 0%{?suse_version}
-# Weekly update of the server databases, shipped DISABLED: enabling it makes
-# the server reach the internet once a week (systemctl enable --now).
+# Daily update of the server databases. On in a new installation of the server:
+# it makes the server reach the internet once a day (systemctl disable --now).
 install -m 0644 systemd/sys-inspector-feeds.service %{buildroot}%{_unitdir}/
 install -m 0644 systemd/sys-inspector-feeds.timer %{buildroot}%{_unitdir}/
 %endif

@@ -90,9 +90,9 @@ Controla o banco de dados local (obrigatório SQLite no agente) ou central (SQLi
 | `storage.type` | string | `"sqlite"` | Comum | `sqlite` (padrão) ou `postgresql` (exclusivo do servidor; o agente recusa iniciar com `postgresql`). |
 | `storage.postgresql_dsn` | string | *(comentado)* | Servidor | DSN PostgreSQL (`postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass`). A senha nunca entra neste arquivo: usar `passfile=` (`0600`), `PGPASSWORD` ou `~/.pgpass`. |
 | `storage.sqlite_path` | string | `"/var/lib/sys-inspector/sys_inspector.db"` | Comum | Caminho do banco SQLite. A pasta também armazena o estado local `.agent_id` mesmo quando o servidor usa PostgreSQL. |
-| `storage.max_snapshots` | int | `100` | Agente | Quantidade de capturas mantidas com conteúdo no banco local. Com servidor configurado, só a captura entregue perde o conteúdo; sem servidor, as mais antigas perdem. |
-| `storage.max_pending_mb` | int | `1024` | Agente | Limite em disco para as capturas ainda não entregues (servidor fora do ar ou lento). Passando dele, a mais antiga perde o conteúdo e o registro de custódia assinado vai ao servidor como perda declarada. |
-| `storage.min_free_mb` | int | `512` | Agente | Com menos que isso livre no disco, a fila não entregue guarda no máximo `max_snapshots` capturas. |
+| `storage.max_snapshots` | int | `100` | Agente | Quantidade de capturas mantidas com conteúdo no banco local de um agente sem servidor; as mais antigas perdem o conteúdo. Com servidor configurado, a captura sai quando o servidor confirma que a gravou, e este valor só vale com pouco disco livre (`storage.min_free_mb`). |
+| `storage.max_pending_mb` | int | `1024` | Agente | Limite em disco para as capturas que esperam a entrega ou a confirmação do servidor (fora do ar, lento ou sem conseguir gravar). Passando dele, saem primeiro as já entregues e depois as outras, sempre da mais antiga: ela perde o conteúdo e o registro de custódia assinado vai ao servidor como perda declarada. |
+| `storage.min_free_mb` | int | `512` | Agente | Com menos que isso livre no disco, a fila local guarda no máximo `max_snapshots` capturas. |
 
 ---
 
@@ -194,13 +194,16 @@ Controla escuta web, autenticação obrigatória, bloqueio por tentativas e inte
 | --- | --- | --- | --- |
 | `network.bind_address` | string | `"0.0.0.0"` | Endereço IP de escuta do painel HTTPS e da API. |
 | `network.bind_port` | int | `8080` | Porta HTTPS do painel (`8080` no pacote; `8443` no contêiner/Vagrant). |
+| `network.max_connections` | int | `512` | Conexões simultâneas de cada porta; acima disso a conexão é recusada na hora. `0`: sem limite. |
+| `network.max_connections_per_address` | int | `64` | Conexões simultâneas do mesmo endereço em cada porta. Com muitos agentes atrás do mesmo NAT ou proxy, aumentar. `0`: sem limite. |
 | `network.public_url` | string | *(comentado)* | URL externa usada em links de alertas (ex.: Telegram). |
 | `network.ssl_cert` / `network.ssl_key` | string | `/etc/sys-inspector/server_*.pem` | Fallback do par TLS caso `server.ssl_cert`/`server.ssl_key` não estejam definidos. |
 | `network.auth.username` / `password_hash` | string | `"admin"` / `""` | Conta de emergência local; se `password_hash` estiver vazio, cria `admin` com senha aleatória em `initial_password_file` (`0600`). |
 | `network.auth.initial_password_file` | string | `""` | Caminho da senha inicial (`dashboard-password` ao lado do certificado por padrão). |
 | `network.auth.secret_key_path` | string | `""` | Chave AES (`0600`) que cifra os segredos TOTP no banco (`auth-secret.key` por padrão). |
 | `network.auth.session_idle_minutes` / `session_max_hours` | int | `30` / `8` | Tempo máximo de inatividade (minutos) e duração absoluta da sessão (horas). |
-| `network.auth.max_attempts` / `lockout_minutes` | int | `5` / `15` | Tentativas falhas de senha ou TOTP antes de bloquear o endereço de origem. |
+| `network.auth.max_attempts` / `lockout_minutes` | int | `5` / `15` | Tentativas falhas de senha ou TOTP, somando todos os endereços, antes de travar a conta por esse tempo. A exceção é a conta de emergência, em que a trava vale só para o endereço de onde vieram as tentativas. |
+| `network.auth.max_attempts_per_address` | int | `20` | Conferências de senha que cada endereço pode pedir por minuto, com qualquer nome de usuário. Acima disso o servidor responde `HTTP 429` sem calcular a senha. O login certo não conta. `0` desliga. Atrás de um proxy reverso, todos os usuários têm o endereço do proxy. |
 | `network.auth.min_password_length` | int | `12` | Comprimento mínimo exigido na definição e troca de senhas. |
 | `network.auth.analyst_can_run_destructive` | bool | `false` | Se `true`, libera ao perfil `analista` disparar cenário de teste e reinício de agente. |
 | `network.auth.oidc.*` | mapa | `enabled: false` | Integração OIDC com PKCE: `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri`, `scopes`, `groups_claim`, `role_map` (`admin`/`analista`/`auditor`), `default_role` e `ca_cert`. |

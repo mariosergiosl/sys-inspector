@@ -224,7 +224,7 @@ A tabela abaixo reúne os tamanhos medidos e os tetos aplicados diretamente pelo
 | Componente | Onde fica | Consumo típico / Teto em código | Controle operacional |
 | --- | --- | --- | --- |
 | **Objeto CO-RE + código do agente** | Agente (`/usr/lib/sys-inspector`, `/usr/lib/python*`) | `< 15 MB` | Fixo pelo pacote RPM ou imagem de contêiner. |
-| **Fila local SQLite (*outbox*)** | Agente (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` a `200 MB` com o servidor respondendo; até `1 GB` com o servidor fora do ar | `storage.max_snapshots: 100` para as capturas entregues; `storage.max_pending_mb: 1024` e `storage.min_free_mb: 512` para as que ainda esperam. |
+| **Fila local SQLite (*outbox*)** | Agente (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` a `200 MB` com o servidor respondendo; até `1 GB` com o servidor fora do ar | A captura sai quando o servidor confirma que a gravou. `storage.max_pending_mb: 1024` e `storage.min_free_mb: 512` limitam as que ainda esperam a entrega ou a confirmação; `storage.max_snapshots: 100` limita o agente sem servidor. |
 | **Aquisição dirigida (`acquired/`)** | Agente (`/var/lib/sys-inspector/acquired/`) | `0 MB` por padrão (desligada); teto de `4 MiB` por captura quando ligada | `forensics.acquisition.capture_max_bytes: 4194304`, `copy_max_bytes: 262144`. |
 | **ARFs OpenSCAP locais (`scap/`)** | Agente (`/var/lib/sys-inspector/scap/`) | `7 MB` a `23 MB` por rodada (ARF `.xz`, medido em SLE 15) × `keep_arf: 3` = `~21` a `70 MB` | `daemon.scap.keep_arf: 3` (`0` não retém ARF no host). |
 | **Bases de vulnerabilidades (`vuln/`)** | Servidor (`/var/lib/sys-inspector/vuln/`) | `~50 MB` a `300 MB` compactado em `.idx.json.gz` (depende do número de distribuições); descompressão em streaming com teto `2 GiB` (SLE 15 SP6 ~240 MB bruto) | Atualizado sob demanda com `--vuln-baixar` / `--vuln-importar`. |
@@ -329,15 +329,15 @@ A tabela abaixo resume as **13 distribuições Linux em que o agente rodou no la
 | 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server` (RPM, repositório `15.3`) | BCC (`python3-bcc`, kernel sem BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
 | 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server` (RPM, repositório `SLE_15_SP6`) | CO-RE (fallback BCC) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
 | 4 | **SUSE Linux Enterprise Server** | `15 SP7` | `base`, `agent`, `server` (RPM, repo `15.7`) | CO-RE (fallback BCC) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
-| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, repo `SLES_16.0`; pacote `agent` do OBS instalado e medido em 2026-12-14) | CO-RE (`44/44` sondas) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
-| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, repo `SLES_16.1`; pacotes `agent` e `server` do OBS instalados e agente medido em 2026-12-14) | CO-RE (`44/44` sondas, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, repo `SLES_16.0`; pacote `agent` do OBS instalado e medido em 2026-12-14) | CO-RE (medição histórica de 2026-12-14: `44/44` sondas da versão 2.0.0) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, repo `SLES_16.1`; pacotes `agent` e `server` do OBS instalados e agente medido em 2026-12-14) | CO-RE (medição histórica de 2026-12-14: `44/44` sondas da versão 2.0.0, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
 | 7 | **Debian** | `13.8` (Trixie) | `base`, `agent` (DEB `Debian_13`; instalar `curl gpg` antes no Debian mínimo) | CO-RE (`dpkg --verify`) | AppArmor | Debian OVAL (`www.debian.org`) |
 | 8 | **Ubuntu LTS** | `24.04.3` (Noble) | `base`, `agent` (DEB `xUbuntu_24.04`) | CO-RE (`dpkg --verify`) | AppArmor | Ubuntu OVAL (`security-metadata.canonical.com`) |
 | 9 | **Rocky Linux** | `9.9` | `base`, `agent` (RPM `RockyLinux_9`; requer `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (`rhel-9`) |
 | 10 | **Oracle Linux** | `9.5` (UEK7) | `base`, `agent` (RPM `RockyLinux_9`; requer `--enablerepo=ol9_codeready_builder`) | CO-RE (dispensa `kernel-uek-devel`) | SELinux | Oracle Linux OVAL (`linux.oracle.com`) |
-| 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requer `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (família RHEL) |
-| 12 | **Fedora** | `45` | `base`, `agent` (RPM `Fedora_45`) | CO-RE | SELinux | Sem OVAL clássico (inventário e SBOM ativos) |
-| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM `AmazonLinux_2023`) | CO-RE | SELinux | Sem OVAL clássico (inventário e SBOM ativos) |
+| 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requer `--enablerepo=crb`) | CO-RE | SELinux | CSAF VEX da Red Hat, reduzido ao RHEL 10 (`security.access.redhat.com`) |
+| 12 | **Fedora** | `45` | `base`, `agent` (RPM `Fedora_45`) | CO-RE | SELinux | Avisos do repositório de atualizações (`updateinfo.xml`) |
+| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM `AmazonLinux_2023`) | CO-RE | SELinux | Avisos do repositório da distribuição (`updateinfo.xml`) |
 
 ### 7.3 Cenário 3: Ambiente isolado sem acesso à internet (*Air-Gapped*)
 

@@ -404,6 +404,8 @@ To integrate a corporate identity provider (**Keycloak**, **Dex**, or **Microsof
 
 ### 4.3 Mutual Agent Authentication (mTLS)
 
+Recommended whenever the monitored hosts do not trust each other. The token is the same on every agent and the server cannot tie the `agent_uuid` to who sends it: whoever reads the token on one host can deliver captures and take commands under the name of another. With mTLS, the server checks the `agent_uuid` against the certificate of each agent.
+
 To migrate from a shared token to per-agent client certificates (`90` days validity, automatic renewal `30` days before expiration):
 
 1. On the server, set `server.agent_auth_mode: hibrido` (during migration) and `server.agent_port` (a dedicated port distinct from `network.bind_port`, so browsers are not prompted for client certificates).

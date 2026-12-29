@@ -404,6 +404,8 @@ Para integrar um provedor corporativo (**Keycloak**, **Dex** ou **Microsoft Entr
 
 ### 4.3 Autenticação mútua de agentes (mTLS)
 
+Recomendado sempre que um host monitorado não confia no outro. O token é o mesmo em todos os agentes e o servidor não tem como ligar o `agent_uuid` a quem envia: quem lê o token em um host pode entregar capturas e retirar comandos em nome de outro. Com mTLS, o servidor confere o `agent_uuid` com o certificado de cada agente.
+
 Para migrar do token compartilhado para certificados individuais por agente (`90` dias, renovação automática `30` dias antes de vencer):
 
 1. No servidor, defina `server.agent_auth_mode: hibrido` (durante a migração) e `server.agent_port` (porta dedicada distinta de `network.bind_port`, para não pedir certificado de cliente aos navegadores).

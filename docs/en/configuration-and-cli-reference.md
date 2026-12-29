@@ -90,9 +90,9 @@ Controls the local database (mandatory SQLite on agents) or central database (SQ
 | `storage.type` | string | `"sqlite"` | Common | `sqlite` (default) or `postgresql` (server only; agents refuse to start with `postgresql`). |
 | `storage.postgresql_dsn` | string | *(commented)* | Server | PostgreSQL DSN (`postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass`). Passwords never enter this file: use `passfile=` (`0600`), `PGPASSWORD` or `~/.pgpass`. |
 | `storage.sqlite_path` | string | `"/var/lib/sys-inspector/sys_inspector.db"` | Common | SQLite database path. Its parent directory also stores local state (`.agent_id`) even when the server uses PostgreSQL. |
-| `storage.max_snapshots` | int | `100` | Agent | Number of captures kept with content in the local database. With a server configured, only delivered captures lose their content; without a server, the oldest ones do. |
-| `storage.max_pending_mb` | int | `1024` | Agent | Disk limit for captures not delivered yet (server down or slow). Past it, the oldest one loses its content, and its signed custody record goes to the server as a declared loss. |
-| `storage.min_free_mb` | int | `512` | Agent | With less than this free on the disk, the undelivered queue keeps no more than `max_snapshots` captures. |
+| `storage.max_snapshots` | int | `100` | Agent | Number of captures kept with content in the local database of an agent without a server; the oldest ones lose their content. With a server configured, a capture leaves when the server confirms it was stored, and this value only applies with little free disk space (`storage.min_free_mb`). |
+| `storage.max_pending_mb` | int | `1024` | Agent | Disk limit for captures waiting for delivery or for the confirmation of the server (down, slow or unable to store). Past it, the ones already delivered leave first and then the others, always from the oldest: it loses its content, and its signed custody record goes to the server as a declared loss. |
+| `storage.min_free_mb` | int | `512` | Agent | With less than this free on the disk, the local queue keeps no more than `max_snapshots` captures. |
 
 ---
 
@@ -194,13 +194,16 @@ Controls web listener settings, mandatory authentication, brute-force lockout an
 | --- | --- | --- | --- |
 | `network.bind_address` | string | `"0.0.0.0"` | Bind IP address for the HTTPS dashboard and API. |
 | `network.bind_port` | int | `8080` | HTTPS dashboard port (`8080` in package; `8443` in container/Vagrant). |
+| `network.max_connections` | int | `512` | Simultaneous connections of each port; above it, the connection is refused at once. `0`: no limit. |
+| `network.max_connections_per_address` | int | `64` | Simultaneous connections from the same address on each port. With many agents behind the same NAT or proxy, raise it. `0`: no limit. |
 | `network.public_url` | string | *(commented)* | External base URL used in alert links (for example Telegram). |
 | `network.ssl_cert` / `network.ssl_key` | string | `/etc/sys-inspector/server_*.pem` | Fallback TLS pair when `server.ssl_cert`/`server.ssl_key` are unset. |
 | `network.auth.username` / `password_hash` | string | `"admin"` / `""` | Local emergency account; if `password_hash` is empty, creates `admin` with a random password in `initial_password_file` (`0600`). |
 | `network.auth.initial_password_file` | string | `""` | Path for the initial random password (`dashboard-password` beside the certificate by default). |
 | `network.auth.secret_key_path` | string | `""` | Mode `0600` AES key encrypting TOTP secrets in the database (`auth-secret.key` by default). |
 | `network.auth.session_idle_minutes` / `session_max_hours` | int | `30` / `8` | Idle session timeout (minutes) and absolute session lifetime (hours). |
-| `network.auth.max_attempts` / `lockout_minutes` | int | `5` / `15` | Failed password or TOTP attempts before locking out the source address. |
+| `network.auth.max_attempts` / `lockout_minutes` | int | `5` / `15` | Failed password or TOTP attempts, adding up all addresses, before the account is locked for that time. The exception is the emergency account, where the lock applies only to the address the attempts came from. |
+| `network.auth.max_attempts_per_address` | int | `20` | Password checks each address may ask for per minute, with any user name. Above it, the server answers `HTTP 429` without computing the password. A correct login does not count. `0` turns it off. Behind a reverse proxy, every user has the address of the proxy. |
 | `network.auth.min_password_length` | int | `12` | Minimum password length enforced on creation and rotation. |
 | `network.auth.analyst_can_run_destructive` | bool | `false` | When `true`, allows `analista` role to trigger test scenarios and agent restarts. |
 | `network.auth.oidc.*` | map | `enabled: false` | OIDC with PKCE: `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri`, `scopes`, `groups_claim`, `role_map` (`admin`/`analista`/`auditor`), `default_role` and `ca_cert`. |
