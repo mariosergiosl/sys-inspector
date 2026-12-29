@@ -8,6 +8,7 @@
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
+import email
 import hashlib
 import hmac
 import json
@@ -524,7 +525,10 @@ def test_email_por_starttls_sem_a_captura(tmp_path, segredo, certificado):
     assert fila.estado("m")["sent"] == 1, fila.estado("m")
     corpo = visto[-2][1] if visto[-1][1].startswith(b"quit") or visto[-1][1].startswith(b"QUIT") else visto[-1][1]
     assert b"Subject: [Sys-Inspector] High: 1 finding(s) on h1" in corpo and b"\r\nBcc:" not in corpo
-    assert b"T1070.004" in corpo and b"capture=" in corpo and b"segredo" not in corpo
+    # The body is read as a mail reader does: with a long line it goes in quoted-printable,
+    # and "capture=" shows as "=3D", or cut in two, in the text of the connection.
+    texto = email.message_from_bytes(corpo).get_payload(decode=True)
+    assert b"T1070.004" in texto and b"capture=7" in texto and b"segredo" not in corpo + texto
     assert all(cifrado for cifrado, linha in visto if linha.upper().startswith((b"AUTH", b"MAIL", b"DATA")))
 
 
