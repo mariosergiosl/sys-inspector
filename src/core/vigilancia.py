@@ -437,12 +437,23 @@ def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **ext
 # ------------------------------------------------------------------------------
 # ESCALADA
 # ------------------------------------------------------------------------------
+# Rules whose event only root can cause: they name the capture when others wait with them.
+REGRAS_DE_ROOT = ("modulo_de_kernel", "kexec")
+# Captures of a whole chain: this many times max_chain, plus the first one of each rule.
+FATOR_DO_GERAL = 2
+
+
 class Escalada(object):
     """
     Escalation limits: each trigger asks for a full capture; each NEW
     finding of it asks for the next. Locks: minimum interval between escalation
-    captures, maximum number of escalations in the same chain and maximum duration of a
-    chain. Hitting the ceiling ends the chain and is recorded.
+    captures, maximum number of captures of a chain and maximum duration of a chain.
+
+    [F-585] The maximum (max_chain) is per rule, and the chain as a whole has
+    FATOR_DO_GERAL times it. The first capture of each rule does not depend on the
+    whole: programs run from /tmp by a common user no longer leave the load of a kernel
+    module without its capture, as with the single count of 2.0.3. Rules that wait
+    together are served by one capture, which names them all.
 
     [F-582] A trigger refused by the ceiling, or ignored during the test scenario, is
     counted by rule. The log gets one line when that starts and one with the totals
@@ -470,13 +481,31 @@ class Escalada(object):
         # [AUD-074] The trigger arrives through the probe reading thread and the main
         # loop consumes it: the escalation state only changes under the lock.
         self._trava = threading.RLock()
-        self.pendente = None
+        self._pendentes = collections.OrderedDict()     # {rule: first trigger}
         self._ultima = 0.0
-        self._cadeia = 0
+        self._cadeia = 0                 # captures of the chain, of any rule
+        self._por_regra = {}             # {rule: captures of the chain}
         self._inicio_cadeia = 0.0
         self.teto_atingido = None        # {quando, cadeia, max_cadeia, recusados: {rule: n}}
         self._no_cenario = None          # {rule: n} while the scenario runs
         self._avisos = []
+
+    @property
+    def pendente(self):
+        """The trigger that names the next capture: one that only root causes, else the first."""
+        for regra in REGRAS_DE_ROOT:
+            if regra in self._pendentes:
+                return self._pendentes[regra]
+        return next(iter(self._pendentes.values()), None)
+
+    @property
+    def max_geral(self):
+        return self.max_cadeia * FATOR_DO_GERAL
+
+    def _cabe(self, regra):
+        """True when the chain still has a capture for the rule. Under the lock."""
+        feitas = self._por_regra.get(regra, 0)
+        return not feitas or (feitas < self.max_cadeia and self._cadeia < self.max_geral)
 
     def _contar(self, contagem, gatilho):
         regra = str(gatilho.get("regra") or "?")
@@ -491,6 +520,7 @@ class Escalada(object):
     def _terminar_cadeia(self):
         self._fechar_teto()
         self._cadeia = 0
+        self._por_regra = {}
         self._inicio_cadeia = 0.0
 
     def _vencer_cadeia(self, agora):
@@ -538,16 +568,19 @@ class Escalada(object):
                 del self.sugestoes[:-20]
                 return False
             self._vencer_cadeia(agora)
-            if self._cadeia >= self.max_cadeia:
+            regra = str(gatilho.get("regra") or "?")
+            if regra in self._pendentes:
+                return True
+            if not self._cabe(regra):
                 if self.teto_atingido is None:
                     self.teto_atingido = {"quando": agora, "cadeia": self._cadeia,
                                           "max_cadeia": self.max_cadeia, "recusados": {}}
-                    self._avisos.append({"aviso": "teto", "max_cadeia": self.max_cadeia,
-                                         "descricao": gatilho.get("descricao")})
+                if regra not in self.teto_atingido["recusados"]:
+                    self._avisos.append({"aviso": "teto", "max_cadeia": self.max_cadeia, "max_geral": self.max_geral,
+                                         "regra": regra, "descricao": gatilho.get("descricao")})
                 self._contar(self.teto_atingido["recusados"], gatilho)
                 return False
-            if self.pendente is None:
-                self.pendente = gatilho
+            self._pendentes[regra] = gatilho
             return True
 
     def aplicar(self, ajustes):
@@ -571,7 +604,8 @@ class Escalada(object):
             if "capture_duration" in ajustes:
                 self.duracao = _inteiro(ajustes["capture_duration"], 30, 5, 600)
             # The ceiling refuses nothing any more: turned off, only suggesting, or raised.
-            if not self.ligada or self.modo == "suggest" or self._cadeia < self.max_cadeia:
+            recusados = (self.teto_atingido or {}).get("recusados") or {}
+            if not self.ligada or self.modo == "suggest" or any(self._cabe(regra) for regra in recusados):
                 self._fechar_teto()
 
     def recolher_sugestoes(self):
@@ -586,34 +620,39 @@ class Escalada(object):
             self.sugestoes[:0] = list(sugestoes or [])
             del self.sugestoes[:-20]
 
-    def tem_pendente(self):
-        """There is an escalation waiting (read under the lock)."""
+    def tem_pendente(self, regra=None):
+        """There is an escalation waiting, of any rule or of this one (read under the lock)."""
         with self._trava:
-            return self.pendente is not None
+            return regra in self._pendentes if regra else bool(self._pendentes)
 
     def pronta(self):
         """Trigger to serve now, respecting the minimum interval, or None."""
         with self._trava:
-            if self.pendente is None:
+            if not self._pendentes:
                 return None
             if self._ultima and self._agora() - self._ultima < self.intervalo_minimo:
                 return None
             return self.pendente
 
     def iniciar(self):
-        """The escalation capture started: consumes the pending one, advances the chain."""
+        """The escalation capture started: consumes the pending ones, advances the chain."""
         with self._trava:
             gatilho = self.pendente
-            self.pendente = None
+            outros = [g for g in self._pendentes.values() if g is not gatilho]
+            for regra in self._pendentes:
+                self._por_regra[regra] = self._por_regra.get(regra, 0) + 1
+            self._pendentes.clear()
             agora = self._agora()
             if not self._cadeia:
                 self._inicio_cadeia = agora
             self._cadeia += 1
             self._ultima = agora
-            cadeia = self._cadeia
+            regra = str((gatilho or {}).get("regra") or "?")
+            cadeia, total = self._por_regra.get(regra, 1), self._cadeia
         from src.core.heartbeat import RECEITAS
         receita = RECEITAS.get(self.receita) or RECEITAS["agora"]
-        return {"gatilho": gatilho, "cadeia": cadeia, "max_cadeia": self.max_cadeia,
+        return {"gatilho": gatilho, "outros_gatilhos": outros, "cadeia": cadeia, "max_cadeia": self.max_cadeia,
+                "total_da_cadeia": total, "max_geral": self.max_geral,
                 "intervalo_minimo": self.intervalo_minimo,
                 "duracao": receita["duracao"] or self.duracao,
                 "receita": self.receita, "capturas": receita["capturas"]}

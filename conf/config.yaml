@@ -377,7 +377,8 @@ daemon:
   # Escalation (hibrido and continuo): a trigger rule hit starts a full capture
   # at once, and each NEW finding (Medium or above) of an escalation capture
   # asks for the next one. Limits: min_interval seconds between escalation
-  # captures, max_chain captures in one chain, chain_window seconds for a chain,
+  # captures, max_chain captures of the same rule in one chain (the whole chain has twice
+  # as many, and the first capture of each rule is always kept), chain_window seconds for a chain,
   # capture_duration seconds for each escalation capture. The server alert of an
   # escalation capture says which rule started it.
   escalation:

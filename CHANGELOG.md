@@ -314,6 +314,15 @@ Before upgrading:
 
 ### Fixed
 
+- **One rule could use every capture of an escalation chain.** Three
+  escalations by programs run from `/tmp` left the load of a kernel module
+  without a capture for up to an hour. `daemon.escalation.max_chain` is now
+  the limit of each rule; the whole chain has twice as many, and the first
+  capture of each rule is always kept. **For who already set it:** with the
+  same value there may be more captures in a chain (up to 6 instead of 3
+  with the default, plus the first one of a rule that had none); to stay
+  near the previous total, use half of the value. Rules that wait together
+  are answered by one capture, which names them all.
 - **Records between captures pushed out by one user.** The agent kept the
   first 5,000 and only counted the others: programs run from `/tmp` in a
   loop hid a kernel module loaded afterwards. The room is now shared by rule

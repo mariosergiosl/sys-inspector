@@ -7803,6 +7803,8 @@ INGLES = {
         '%d record(s) between captures left out of the timeline, above the server ceiling',
     '%d linha(s) de log do host fora da linha do tempo, acima do teto do servidor':
         '%d host log line(s) left out of the timeline, above the server ceiling',
+    'Capturas por regra em cada cadeia (o total da cadeia e o dobro)':
+        'Captures per rule in each chain (the whole chain has twice as many)',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11330,6 +11332,8 @@ PORTUGUES = {
         'N\xe3o calculado: a montagem remota %s n\xe3o respondeu.',
     'outros usuarios':
         'outros usu\xe1rios',
+    'Capturas por regra em cada cadeia (o total da cadeia e o dobro)':
+        'Capturas por regra em cada cadeia (o total da cadeia \xe9 o dobro)',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

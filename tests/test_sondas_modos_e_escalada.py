@@ -228,13 +228,67 @@ def test_escalada_respeita_intervalo_e_teto_da_cadeia():
     assert e.pedir({"regra": "a"}) and e.pronta()["regra"] == "a"
     info = e.iniciar()
     assert info["cadeia"] == 1 and e.pronta() is None
-    assert e.pedir({"regra": "achado_novo"})
+    assert e.pedir({"regra": "a"})
     assert e.pronta() is None  # before the minimum interval
     relogio[0] += 61
-    assert e.pronta()["regra"] == "achado_novo"
+    assert e.pronta()["regra"] == "a"
     assert e.iniciar()["cadeia"] == 2
-    assert e.pedir({"regra": "outro"}) is False  # cap: 2 per chain
+    assert e.pedir({"regra": "a"}) is False  # cap: 2 per rule in the chain
     assert e.teto_atingido["cadeia"] == 2
+
+
+@pytest.mark.parametrize("regra", V.REGRAS_DE_ROOT)
+def test_regras_de_usuario_comum_nao_gastam_a_captura_do_modulo_e_do_kexec(regra):
+    """[F-585] FAILS on db906de: after the ceiling, the module load was refused."""
+    relogio = [1000.0]
+    e = _escalada(relogio)
+    comuns = ["executavel_inseguro", "root_sem_trocador", "memoria_alheia", "conta_alterada", "achado_novo"]
+    feitas = 0
+    for _volta in range(5):
+        for comum in comuns:
+            if e.pedir({"regra": comum}):
+                e.iniciar()
+                feitas += 1
+    assert feitas == e._cadeia == 5 and e.teto_atingido  # first of each rule; the whole (2 x 2) is spent
+    assert e.pedir({"regra": regra}) and e.pronta() is None
+    relogio[0] += 61
+    assert e.pronta()["regra"] == regra
+    info = e.iniciar()
+    assert (info["cadeia"], info["max_cadeia"], info["total_da_cadeia"], info["max_geral"]) == (1, 2, 6, 4)
+    assert e.pedir({"regra": regra}) is False
+
+
+def test_uma_regra_sozinha_tem_o_max_chain_e_nao_o_geral():
+    e = _escalada([1000.0], max_chain=3)
+    assert [e.pedir({"regra": "a"}) and e.iniciar()["cadeia"] for _i in range(5)] == [1, 2, 3, False, False]
+    assert e.pedir({"regra": "b"})
+
+
+def test_regras_que_esperam_juntas_saem_na_mesma_captura():
+    """[F-585] FAILS on db906de: only the first trigger was cited."""
+    from src.controllers.server_controller import origem_da_escalada
+    from src.exporters.html_report import render_escalada
+    e = _escalada([1000.0])
+    e.pedir({"regra": "executavel_inseguro", "descricao": V.REGRAS["executavel_inseguro"],
+             "registro": {"pid": 7, "comm": "v", "arquivo": "/tmp/v"}})
+    e.pedir({"regra": "executavel_inseguro", "descricao": "repetido"})
+    e.pedir({"regra": "modulo_de_kernel", "descricao": V.REGRAS["modulo_de_kernel"],
+             "registro": {"pid": 9, "comm": "insmod"}})
+    info = e.iniciar()
+    assert info["gatilho"]["regra"] == "modulo_de_kernel"
+    assert [g["regra"] for g in info["outros_gatilhos"]] == ["executavel_inseguro"]
+    assert e._por_regra == {"executavel_inseguro": 1, "modulo_de_kernel": 1} and e.pendente is None
+    html = render_escalada(dict(info, achados_novos=0))
+    assert "PID 9, insmod" in html and "PID 7, v /tmp/v" in html and "repetido" not in html
+    assert "regra modulo_de_kernel, executavel_inseguro, 1 de 2" in origem_da_escalada({"escalation": info})
+
+
+@pytest.mark.parametrize("outros", ["x", 5, {"a": 1}, [None, "x", {"regra": "<b>", "descricao": "<b>"}]])
+def test_outros_gatilhos_de_um_agente_que_mente(outros):
+    from src.controllers.server_controller import origem_da_escalada
+    from src.exporters.html_report import render_escalada
+    esc = {"gatilho": {"regra": "kexec"}, "outros_gatilhos": outros}
+    assert "<b><b>" not in render_escalada(esc) and "kexec" in origem_da_escalada({"escalation": esc})
 
 
 def test_cadeia_recomeca_sem_achado_novo_e_depois_da_janela():
@@ -242,12 +296,13 @@ def test_cadeia_recomeca_sem_achado_novo_e_depois_da_janela():
     e = _escalada(relogio, max_chain=1)
     e.pedir({"regra": "a"})
     e.iniciar()
-    assert e.pedir({"regra": "b"}) is False
+    assert e.pedir({"regra": "a"}) is False
     e.encerrar_cadeia()
-    assert e.pedir({"regra": "b"}) is True
+    assert e.pedir({"regra": "a"}) is True
     e.iniciar()
+    assert e.pedir({"regra": "a"}) is False
     relogio[0] += 601                                # passou a janela da cadeia
-    assert e.pedir({"regra": "c"}) is True
+    assert e.pedir({"regra": "a"}) is True
 
 
 def test_escalada_desligada_e_limites_saneados():
@@ -302,7 +357,8 @@ def _no_teto(caplog, relogio=None):
     """Agent with the chain at the ceiling and 500 refused triggers of two rules."""
     d = _agente(relogio or [1000.0])
     d.escalada.max_cadeia = 1
-    d.escalada.pedir({"regra": "a"})
+    for regra in ("a", "kexec", "executavel_inseguro"):
+        d.escalada.pedir({"regra": regra})
     d.escalada.iniciar()
     caplog.set_level(logging.DEBUG, logger="teste")
     for i in range(500):
@@ -313,7 +369,7 @@ def _no_teto(caplog, relogio=None):
 def test_laco_de_gatilhos_depois_do_teto_da_um_aviso_e_o_total(caplog):
     """FAILS on b781e62: one line in the log per trigger."""
     d = _no_teto(caplog)
-    assert len(_linhas(caplog)) == 1 and not d._acorda.is_set()
+    assert len(_linhas(caplog)) == 2 and not d._acorda.is_set()      # one per rule
     assert d.escalada.teto_atingido["recusados"] == {"executavel_inseguro": 499, "kexec": 1}
     d.escalada.encerrar_cadeia()
     d._avisar_da_escalada()
@@ -403,7 +459,7 @@ def test_teto_fica_registrado_na_captura():
     relogio = [1000.0]
     d = _agente(relogio)
     d.escalada.max_cadeia = 1
-    d.escalada.pedir({"regra": "a"})
+    d.escalada.pedir({"regra": "achado_novo"})
     info = d.escalada.iniciar()
     dados = {"escalation": dict(info)}
     d._reescalar(dados, [{"title": "x", "target": "t", "severity": "Critical"}], info)

@@ -142,7 +142,7 @@ Controlam a auto-escalada de capturas a partir de gatilhos de segurança e a exe
 | --- | --- | --- | --- |
 | `daemon.escalation.enabled` | bool | `true` | Dispara captura completa imediata quando uma regra de gatilho ou limiar de batimento é atingido. |
 | `daemon.escalation.min_interval` | int | `120` | Tempo mínimo de resfriamento em segundos entre capturas por escalada. |
-| `daemon.escalation.max_chain` | int | `3` | Máximo de capturas encadeadas dentro de `chain_window`. |
+| `daemon.escalation.max_chain` | int | `3` | Máximo de capturas da mesma regra dentro de `chain_window`. A cadeia inteira tem o dobro, e a primeira captura de cada regra é sempre garantida. Até a 2.0.3 era o total da cadeia: um host com `max_chain: 3` pode ter agora até 6 capturas numa cadeia, mais a primeira de uma regra que não teve nenhuma. |
 | `daemon.escalation.chain_window` | int | `3600` | Janela em segundos da cadeia de escalada. |
 | `daemon.escalation.capture_duration` | int | `30` | Duração em segundos de cada captura iniciada por escalada. |
 | `daemon.escalation.rules` | lista | 6 regras | Regras ativas: `modulo_de_kernel`, `root_sem_trocador`, `memoria_alheia`, `executavel_inseguro`, `conta_alterada`, `kexec`. |

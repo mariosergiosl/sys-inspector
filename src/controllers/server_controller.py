@@ -229,12 +229,18 @@ def destino_do_log(caminho):
     return "/log?agent=" + agente if id_valido(agente) else "/log"
 
 
+def outros_gatilhos(esc):
+    """[F-585] The other rules an escalation capture answered; the block came from the agent."""
+    outros = esc.get("outros_gatilhos")
+    return [g for g in outros if isinstance(g, dict)][:10] if isinstance(outros, list) else []
+
+
 def origem_da_escalada(dados):
     """[F-241] Short sentence of the origin when the capture came from escalation."""
     esc = (dados or {}).get("escalation") or {}
     if not esc:
         return ""
-    regra = ((esc.get("gatilho") or {}).get("regra")) or "?"
+    regra = ", ".join(str(g.get("regra") or "?") for g in [esc.get("gatilho") or {}] + outros_gatilhos(esc))
     return "captura de escalada (regra %s, %s de %s)" % (
         regra, esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))
 

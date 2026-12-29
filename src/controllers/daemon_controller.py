@@ -396,7 +396,8 @@ class DaemonController:
                         info = self.escalada.iniciar()
                         self.logger.warning("[ESCALATION] Captura de escalada %d/%d: %s",
                                             info["cadeia"], info["max_cadeia"],
-                                            (info.get("gatilho") or {}).get("descricao"))
+                                            "; ".join(str(g.get("descricao")) for g in
+                                                      [info.get("gatilho") or {}] + info["outros_gatilhos"]))
                     # The escalation in progress goes through an attribute: the call stays the
                     # same as always.
                     self._escalada_em_curso = info
@@ -733,7 +734,7 @@ class DaemonController:
             self.escalada.ignorar_no_cenario(gatilho)
             self._avisar_da_escalada()
             return
-        ja_pendente = self.escalada.tem_pendente()
+        ja_pendente = self.escalada.tem_pendente(str(gatilho.get("regra") or "?"))
         if self.escalada.pedir(gatilho):
             # One warning per requested escalation; triggers that arrive with one already
             # pending only go to the debug level (seen on .161: a
@@ -755,9 +756,10 @@ class DaemonController:
         ate = getattr(self, "_cenario_ate", 0) or 0
         for aviso in escalada.recolher_avisos(cenario_de_pe=time.time() < ate, parando=parando):
             if aviso["aviso"] == "teto":
-                self.logger.warning("[ESCALATION] Teto da cadeia atingido (%d); gatilhos registrados sem nova captura "
-                                    "ate o fim da cadeia, com o total no fim. Primeiro: %s",
-                                    aviso["max_cadeia"], aviso["descricao"])
+                self.logger.warning("[ESCALATION] Teto da cadeia atingido para a regra %s (%d por regra, %d no total); "
+                                    "gatilhos registrados sem nova captura ate o fim da cadeia, com o total no fim. "
+                                    "Primeiro: %s", aviso["regra"], aviso["max_cadeia"], aviso["max_geral"],
+                                    aviso["descricao"])
             elif aviso["aviso"] == "cenario":
                 self.logger.info("[ESCALATION] Gatilhos ignorados durante o cenario de teste, com o total no fim. "
                                  "Primeiro: %s", aviso["descricao"])

@@ -2967,6 +2967,19 @@ def _gatilho_no_idioma(gatilho):
     return traduzir_frase(texto)
 
 
+def _gatilhos_da_escalada(esc):
+    """[F-585] Every rule the capture answered, each one with its process."""
+    outros = esc.get("outros_gatilhos")
+    frases = []
+    for gat in [esc.get("gatilho") or {}] + (outros[:10] if isinstance(outros, list) else []):
+        if not isinstance(gat, dict):
+            continue
+        reg = gat.get("registro") or {}
+        frases.append(_gatilho_no_idioma(gat) + (" (PID %s, %s %s)" % (
+            reg.get("pid"), reg.get("comm") or "", reg.get("arquivo") or "") if reg else ""))
+    return "; ".join(frases)
+
+
 def render_escalada(esc):
     """
     [F-241] Band of a capture fired by a trigger: which rule, which event,
@@ -2974,19 +2987,13 @@ def render_escalada(esc):
     """
     if not isinstance(esc, dict) or not esc:
         return ""
-    gat = esc.get("gatilho") or {}
-    reg = gat.get("registro") or {}
-    alvo = ""
-    if reg:
-        alvo = " (PID %s, %s %s)" % (reg.get("pid"), reg.get("comm") or "",
-                                     reg.get("arquivo") or "")
     teto = (" " + t("Teto da cadeia atingido: o achado novo desta captura nao disparou outra.")
             if esc.get("teto_atingido") else "")
     return ("<div class='aviso-escalada' style='border-left:4px solid #ff8c42;"
             "padding:6px 10px;margin:6px 0;font-size:12px'><b>%s</b>, %s%s</div>"
             % (_esc(t("Captura de escalada %s de %s") % (esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))),
                _esc(t("%s s, disparada por: %s%s. Achados novos nesta captura: %s.") % (
-                   esc.get("duracao", "?"), _gatilho_no_idioma(gat), alvo,
+                   esc.get("duracao", "?"), _gatilhos_da_escalada(esc), "",
                    esc.get("achados_novos", "?"))), _esc(teto)))
 
 
@@ -4002,7 +4009,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         frase_esc = ("<p class='ex-alerta'>%s %s/%s: %s</p>"
                      % (_esc(t("Captura disparada por escalada")),
                         _esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
-                        _esc(_gatilho_no_idioma(esc.get("gatilho")))))
+                        _esc(_gatilhos_da_escalada(esc))))
     else:
         frase_esc = ""
     cenario = frase_esc

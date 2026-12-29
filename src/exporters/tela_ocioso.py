@@ -26,7 +26,7 @@ ROTULO_DO_AJUSTE = {
     "enabled": "Escalada ligada",
     "mode": "Modo",
     "min_interval": "Intervalo minimo entre capturas de escalada (s)",
-    "max_chain": "Capturas por cadeia",
+    "max_chain": "Capturas por regra em cada cadeia (o total da cadeia e o dobro)",
     "capture_duration": "Duracao de cada captura de escalada (s)",
     "recipe": "Receita",
     "load_per_cpu": "Limiar de carga (media de 5 min por CPU)",
