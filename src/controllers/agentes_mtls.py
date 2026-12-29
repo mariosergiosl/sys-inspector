@@ -63,6 +63,26 @@ def autorizado_pelo_certificado(h, controller):
     return True
 
 
+def token_de_quem_tem_certificado(h, controller, agent_uuid):
+    """
+    True when the request came with the shared token in the name of an agent that has a
+    valid certificate: until 2026-12-29 the hybrid mode accepted it, and whoever had the
+    token could speak for an agent already migrated.
+    """
+    if getattr(h, "agente_do_certificado", None) or getattr(controller, "modo_dos_agentes", "token") == "token":
+        return False
+    certificados = getattr(controller, "certificados", None)
+    if certificados is None or not certificados.tem_valido(agent_uuid):
+        return False
+    controller.logger.warning("[MTLS] Shared token refused for %s: the agent has a valid certificate. If the host "
+                              "lost it, revoke it or issue a registration token bound to this uuid", agent_uuid)
+    if _registrar_recusa("token " + agent_uuid):
+        controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "", "token do agente",
+                                     agent_uuid, None, tipo="administracao", resultado="recusado",
+                                     detalhe="token compartilhado; o agente tem certificado valido")
+    return True
+
+
 _RECUSAS = {}
 JANELA_DAS_RECUSAS = 600
 

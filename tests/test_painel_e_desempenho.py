@@ -198,6 +198,8 @@ def test_same_profile_and_stale_screen_change_nothing(tmp_path):
 def test_profile_buttons_carry_the_action_and_the_shown_profile(tmp_path):
     a, _acessos = _nucleo(tmp_path)
     a.criar_local("raiz", SENHA, aut.ADMIN)
+    for i in range(6):
+        a.entrar("raiz", "errada", endereco="192.0.2.%d" % (i % 2))
     capturado = []
     h = types.SimpleNamespace(_pagina=lambda titulo, corpo, voltar="": corpo)
     monkeypatch_html = painel_acesso._html
@@ -209,6 +211,8 @@ def test_profile_buttons_carry_the_action_and_the_shown_profile(tmp_path):
     corpo = capturado[0]
     assert "tornar analista" in corpo and "tornar auditor" in corpo
     assert "name='atual' value='admin'" in corpo
+    assert "travada para 2 endereco(s)" in corpo
+    assert "locked for 2 address(es)" in _em_ingles(lambda: i18n.traduzir_html(corpo))
 
 
 # ------------------------------------------------------------------------------

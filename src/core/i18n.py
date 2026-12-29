@@ -2416,6 +2416,14 @@ INGLES = {
     "Muitas tentativas deste endereco. Espere um minuto e tente de novo.":
         "Too many attempts from this address. Wait one minute and try again.",
     "limite de tentativas do endereco": "limit of attempts of the address",
+    "muitas senhas erradas para este usuario: respostas atrasadas":
+        "many wrong passwords for this user: answers delayed",
+    "token compartilhado; o agente tem certificado valido": "shared token; the agent has a valid certificate",
+    "travada para %d endereco(s)": "locked for %d address(es)",
+    "o servidor tem a chave e nao conseguiu decifrar a captura (pacote corrompido ou adulterado, ou chave publica "
+    "do agente diferente da do servidor)":
+        "the server has the key and could not decrypt the capture (package corrupted or tampered with, or public key "
+        "of the agent different from the one of the server)",
     "%d sem gravar, com as tentativas esgotadas": "%d not stored, all attempts used",
     "%d gravadas, com etapa pendente e as tentativas esgotadas":
         "%d stored, with a step pending and all attempts used",
@@ -8197,6 +8205,16 @@ PORTUGUES = {
         'Muitas tentativas deste endere\xe7o. Espere um minuto e tente de novo.',
     "limite de tentativas do endereco":
         'limite de tentativas do endere\xe7o',
+    "muitas senhas erradas para este usuario: respostas atrasadas":
+        'muitas senhas erradas para este usu\xe1rio: respostas atrasadas',
+    "token compartilhado; o agente tem certificado valido":
+        'token compartilhado; o agente tem certificado v\xe1lido',
+    "travada para %d endereco(s)":
+        'travada para %d endere\xe7o(s)',
+    "o servidor tem a chave e nao conseguiu decifrar a captura (pacote corrompido ou adulterado, ou chave publica "
+    "do agente diferente da do servidor)":
+        'o servidor tem a chave e n\xe3o conseguiu decifrar a captura (pacote corrompido ou adulterado, ou chave '
+        'p\xfablica do agente diferente da do servidor)',
     "a entrega trouxe campos com tipo invalido, que foram ignorados":
         'a entrega trouxe campos com tipo inv\xe1lido, que foram ignorados',
     "Versao do servidor.":

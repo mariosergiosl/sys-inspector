@@ -540,7 +540,8 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
     elif conteudo is None and falha_decifragem:
         estado_conteudo = "falha ao decifrar"
         problemas.append("o servidor tem a chave e nao conseguiu decifrar a "
-                         "captura (pacote corrompido ou adulterado)")
+                         "captura (pacote corrompido ou adulterado, ou chave publica "
+                         "do agente diferente da do servidor)")
     elif conteudo is None:
         estado_conteudo = "nao conferido (sem a chave do analista)"
     elif verify_payload(conteudo, registro):

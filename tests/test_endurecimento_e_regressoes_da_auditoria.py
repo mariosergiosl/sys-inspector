@@ -159,7 +159,9 @@ def test_falha_de_decifragem_nao_vira_sem_chave():
     reg = {"digest": "d1", "previous_digest": C.GENESIS}
     falha = C.conferir_na_ingestao(reg, None, None, falha_decifragem=True)
     assert falha["conteudo"] == "falha ao decifrar"
-    assert any("nao conseguiu decifrar" in p for p in falha["problemas"])
+    # FAILS on 4a01a49: the sentence named only corruption and tampering.
+    assert any("nao conseguiu decifrar" in p and "chave publica do agente diferente" in p
+               for p in falha["problemas"])
     sem = C.conferir_na_ingestao(reg, None, None)
     assert sem["conteudo"].startswith("nao conferido") and not sem["problemas"]
 

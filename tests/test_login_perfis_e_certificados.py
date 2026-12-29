@@ -97,13 +97,100 @@ def test_admin_importado_do_network_auth_antigo(tmp_path):
 # ------------------------------------------------------------------------------
 # Login, lockout and second factor
 # ------------------------------------------------------------------------------
-def test_senha_errada_trava_a_conta(tmp_path):
+def test_senha_errada_trava_a_conta_so_para_o_endereco(tmp_path):
+    """FAILS on 4a01a49: whoever knew the name kept the person out from every address."""
+    a, _ = _nucleo(tmp_path)
+    uid = a.criar_local("ana", SENHA, aut.ANALISTA)
+    for _ in range(3):
+        assert a.entrar("ana", "errada", endereco="192.0.2.1")[0] is None
+    assert a.entrar("ana", SENHA, endereco="192.0.2.1") == (None, "travado")
+    assert a.enderecos_travados() == {uid: 1}
+    assert a.entrar("ana", SENHA, endereco="192.0.2.2")[0] is not None
+    assert a.entrar("ana", SENHA, endereco="192.0.2.1") == (None, "travado"), "the login elsewhere frees nothing"
+    assert a.entrar("ana", SENHA, endereco="192.0.2.1", agora=time.time() + 16 * 60)[0] is not None
+    assert a.enderecos_travados() == {}
+
+
+def test_trava_deixada_pela_versao_anterior_nao_vale(tmp_path):
+    """An account locked by the old rule, for every address, opens after the update."""
+    a, _ = _nucleo(tmp_path)
+    uid = a.criar_local("ana", SENHA, aut.ANALISTA)
+    with closing(sqldb.conectar(a.destino)) as conn:
+        conn.execute("UPDATE painel_usuarios SET travado_ate = ? WHERE id = ?", (time.time() + 900, uid))
+        conn.commit()
+    assert a.entrar("ana", SENHA)[0] is not None
+
+
+def test_erros_antigos_nao_somam_e_nao_ficam_na_tabela(tmp_path):
+    a, _ = _nucleo(tmp_path)
+    uid = a.criar_local("ana", SENHA, aut.ANALISTA)
+    agora = time.time()
+    for i in range(4):          # one wrong password every 16 minutes never locks
+        assert a.entrar("ana", "errada", endereco="192.0.2.1", agora=agora + i * 16 * 60)[1] == "credencial"
+    assert a.entrar("ana", "errada", endereco="192.0.2.1", agora=agora + 49 * 60)[1] == "credencial"
+    a.entrar("ana", "errada", endereco="192.0.2.3", agora=agora - 3600)
+    a.abrir_sessao(a.usuario(uid), "192.0.2.9", "")
+    with closing(sqldb.conectar(a.destino)) as conn:
+        assert [l[0] for l in conn.execute("SELECT endereco FROM painel_tentativas").fetchall()] == ["192.0.2.1"]
+
+
+@pytest.mark.parametrize("nome", ["ana", "nao-existe"])
+def test_muitos_enderecos_no_mesmo_nome_atrasam_a_resposta(tmp_path, monkeypatch, nome):
+    """The lock is by address: many of them trying one name make it slower, for a name that exists or not."""
+    a, acessos = _nucleo(tmp_path)          # 3 attempts: the wait starts at 12
+    a.criar_local("ana", SENHA, aut.ANALISTA)
+    _contar_hashes(monkeypatch)
+    esperas = []
+    monkeypatch.setattr(aut.time, "sleep", esperas.append)
+    for i in range(60):
+        assert a.entrar(nome, "errada", endereco="192.0.2.%d" % i)[1] == "credencial"
+    assert esperas == [1.0] * 12 + [2.0] * 12 + [4.0] * 12 + [5.0] * 12
+    linhas = [r for r in acessos.recentes(limite=200) if "respostas atrasadas" in str(r)]
+    assert len(linhas) == 1, "one line in the access record when the wait starts"
+    # The correct password waits too, and gets in; another name does not wait.
+    if nome == "ana":
+        assert a.entrar("ana", "certa", endereco="198.51.100.1")[0] is not None
+        assert esperas[-1] == 5.0
+    quantas = len(esperas)
+    a.entrar("outro", "errada", endereco="198.51.100.2")
+    assert len(esperas) == quantas
+    agora = aut.time.monotonic()
+    monkeypatch.setattr(aut.time, "monotonic", lambda: agora + 901)
+    a.entrar(nome, "errada", endereco="198.51.100.3")
+    assert len(esperas) == quantas, "the errors leave after the lock time"
+
+
+def test_a_espera_acontece_fora_da_trava(tmp_path, monkeypatch):
+    """The other logins do not queue behind the one that waits."""
     a, _ = _nucleo(tmp_path)
     a.criar_local("ana", SENHA, aut.ANALISTA)
+    monkeypatch.setattr(a.por_nome, "espera", lambda nome: 1.0)
+    preso = []
+    monkeypatch.setattr(aut.time, "sleep", lambda s: preso.append(a._trava.locked()))
+    assert a.entrar("ana", SENHA)[0] is not None and preso == [False]
+
+
+def test_erros_por_nome_tem_teto_de_memoria(monkeypatch):
+    monkeypatch.setattr(aut.ErrosPorNome, "NOMES", 5)
+    e = aut.ErrosPorNome(2, 900)
+    for _ in range(100):
+        e.errou("alvo")
+    for i in range(50):
+        e.errou("nome%d" % i)
+    assert len(e._erros) == 5 and len(e._erros["alvo"]) == 8 and e.espera("alvo") == 5.0
+
+
+def test_senha_nova_do_administrador_tira_a_trava_e_a_espera(tmp_path):
+    a, _ = _nucleo(tmp_path)
+    uid = a.criar_local("ana", SENHA, aut.ANALISTA)
+    a.criar_local("raiz", SENHA, aut.ADMIN)
+    for _ in range(12):
+        a.por_nome.errou("ana")
     for _ in range(3):
-        assert a.entrar("ana", "errada")[0] is None
-    assert a.entrar("ana", SENHA) == (None, "travado")
-    assert a.entrar("ana", SENHA, agora=time.time() + 16 * 60)[0] is not None
+        a.entrar("ana", "errada", endereco="192.0.2.1", agora=time.time())
+        a.por_nome._erros["ana"] = a.por_nome._erros["ana"][-1:]     # without waiting in the test
+    nova = a.redefinir_senha(uid, "raiz")
+    assert a.por_nome._erros == {} and a.entrar("ana", nova, endereco="192.0.2.1")[0] is not None
 
 
 def _contar_hashes(monkeypatch):
@@ -381,6 +468,30 @@ def test_ponto_6_certificado_trocado_so_vale_na_janela(tmp_path):
     assert cert.autorizar(id1, UUID) == (False, "certificado revogado")
 
 
+def _certificado(cert, tmp_path, validade=0):
+    """Registers one more certificate of UUID, valid for validade seconds (0: the normal 90 days)."""
+    from src.core import mtls
+    pasta = tmp_path / ("ca%d" % len(os.listdir(str(tmp_path))))
+    pasta.mkdir()
+    _, ca_pem, ca_key = _ca(pasta)
+    _pem, meta = mtls.assinar_pedido(mtls.gerar_pedido(UUID)[0], ca_pem, ca_key, UUID)
+    if validade:
+        meta = dict(meta, ate=time.time() + validade)
+    cert.registrar(meta)
+    return meta
+
+
+def test_certificado_valido_para_a_recusa_do_token(tmp_path):
+    from src.core import mtls
+    cert = mtls.Certificados(str(tmp_path / "c.db"))
+    assert not cert.tem_valido(UUID)
+    meta = _certificado(cert, tmp_path, validade=600)
+    assert cert.tem_valido(UUID) and not cert.tem_valido("outro")
+    assert not cert.tem_valido(UUID, agora=time.time() + 601), "an expired one gives the token back"
+    cert.revogar(meta["serial"], "admin")
+    assert not cert.tem_valido(UUID), "a revoked one too"
+
+
 def test_ponto_7_token_de_registro_nao_passa_do_limite_em_paralelo(tmp_path):
     from src.core import mtls
     cert = mtls.Certificados(str(tmp_path / "c.db"))
@@ -575,6 +686,53 @@ def _login(httpd, nome):
     r, _ = _pedido(httpd, "POST", "/login", "usuario=%s&senha=%s&volta=/conta" % (nome, SENHA))
     assert r.status == 303, r.status
     return r.getheader("Set-Cookie").split(";")[0]
+
+
+@pytest.mark.parametrize("rota", ["PATH_INGEST", "PATH_SLOT", "PATH_COMMAND_RESULT", "PATH_AGENT_KEY"])
+def test_token_compartilhado_nao_fala_por_quem_tem_certificado(painel, tmp_path, rota):
+    """FAILS on 4a01a49: in hybrid mode the shared token spoke for an agent already with a certificate."""
+    from src.controllers import agentes_mtls, server_controller as srv
+    from src.core import mtls
+    rota = getattr(srv, rota)
+    ctl = painel.controller
+    ctl.certificados = mtls.Certificados(str(tmp_path / "c.db"))
+    ctl.modo_dos_agentes, ctl.ingest_token, ctl.token_anterior = "hibrido", "abc", ("", 0)
+    # Whoever passes the check stops at the next one, before the queue.
+    ctl.config = {"server": {"allowed_agents": ["so-este"]}}
+    agentes_mtls._RECUSAS.clear()
+
+    def _pede():
+        r, corpo = _pedido(painel, "POST", rota, json.dumps({"agent_uuid": UUID}),
+                           cab={"Authorization": "Bearer abc"})
+        return r.status, json.loads(corpo)["status"]
+    assert _pede() == (403, "agent_not_allowed"), "host without a certificate: the token still works"
+    meta = _certificado(ctl.certificados, tmp_path)
+    assert _pede() == (403, "certificate_required") and _pede() == (403, "certificate_required")
+    linhas = [r for r in ctl.acessos.recentes(limite=50) if "tem certificado valido" in str(r)]
+    assert len(linhas) == 1
+    ctl.modo_dos_agentes = "token"
+    assert _pede() == (403, "agent_not_allowed")
+    ctl.modo_dos_agentes = "hibrido"
+    ctl.certificados.revogar(meta["serial"], "admin")
+    assert _pede() == (403, "agent_not_allowed")
+
+
+def test_agente_diz_por_que_o_token_foi_recusado(caplog):
+    import io
+    import urllib.error
+    from src.core import outbox
+    ag = outbox.Outbox.__new__(outbox.Outbox)
+    ag._failures, ag._next_attempt = 0, 0.0
+    with caplog.at_level(logging.WARNING):
+        ag._register_failure(urllib.error.HTTPError("https://x", 403, "Forbidden", {},
+                                                    io.BytesIO(b'{"status": "certificate_required"}')))
+    assert "registration token bound to this uuid" in caplog.text
+    caplog.clear()
+    ag._failures = 0
+    with caplog.at_level(logging.WARNING):
+        ag._register_failure(urllib.error.HTTPError("https://x", 403, "Forbidden", {}, io.BytesIO(b"{}")))
+        ag._register_failure(ValueError("x"))
+    assert "First delivery failure" in caplog.text and "registration token" not in caplog.text
 
 
 def test_painel_sem_sessao_vai_para_o_login(painel):

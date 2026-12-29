@@ -623,6 +623,7 @@ def tela_usuarios(h, controller, principal, aviso=""):
     """GET /admin/usuarios."""
     autz = controller.autenticacao
     sessoes = autz.sessoes_ativas()
+    travados = autz.enderecos_travados()
     linhas = []
     for u in autz.usuarios():
         acoes = [_form("perfil", [("id", u["id"]), ("perfil", p), ("atual", u["perfil"])],
@@ -647,7 +648,7 @@ def tela_usuarios(h, controller, principal, aviso=""):
             "<td>%d</td><td>%s</td></tr>"
             % (_esc(u["nome"]), _esc(ROTULO_DO_PERFIL.get(u["perfil"], u["perfil"])),
                _esc(u["origem"]), "desativada" if u["desativado"] else
-               ("travada" if float(u["travado_ate"] or 0) > time.time() else "ativa"),
+               ("travada para %d endereco(s)" % travados[u["id"]] if travados.get(u["id"]) else "ativa"),
                "sim" if u["totp_ligado"] else "nao",
                _esc(_hora(u["ultimo_login"])), sessoes.get(u["id"], 0), " ".join(acoes)))
     campo = ("style='margin:0 8px 0 4px;padding:4px;background:#111;color:#eee;"

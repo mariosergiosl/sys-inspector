@@ -407,6 +407,18 @@ class Certificados(object):
                                  "situacao = ? LIMIT 1", (str(agent_uuid), ATIVO)).fetchone()
         return linha is not None
 
+    def tem_valido(self, agent_uuid, agora=None):
+        """
+        Whether the server would accept a certificate of this agent now: not revoked, within
+        validity and, when replaced, within the transition window.
+        """
+        agora = time.time() if agora is None else agora
+        with closing(self._conn()) as conn:
+            linha = conn.execute("SELECT 1 FROM agent_certificates WHERE agent_uuid = ? AND ate > ? AND "
+                                 "(situacao = ? OR (situacao = ? AND trocado_em >= ?)) LIMIT 1",
+                                 (str(agent_uuid), agora, ATIVO, TROCADO, agora - self.transicao)).fetchone()
+        return linha is not None
+
     def do_agente(self, agent_uuid=None):
         """Certificates (all or of one agent), newest first."""
         nomes = ("id", "agent_uuid", "serial", "impressao", "de", "ate", "situacao", "emitido",

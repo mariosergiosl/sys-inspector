@@ -4747,6 +4747,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                           agent_uuid)
                 self._reply({"status": "agent_mismatch"}, status=403)
                 return
+            if agentes_mtls.token_de_quem_tem_certificado(self, controller, agent_uuid):
+                self._reply({"status": "certificate_required"}, status=403)
+                return
             if not agente_permitido(controller.config, agent_uuid):
                 controller.logger.warning(
                     "[SECURITY] Agent not in server.allowed_agents: %s",

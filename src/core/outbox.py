@@ -209,6 +209,18 @@ class Outbox(object):
     def _should_wait(self):
         return time.time() < self._next_attempt
 
+    @staticmethod
+    def _motivo_da_recusa(exc):
+        """What to do, when the server refused the shared token of a host with a certificate."""
+        try:
+            if exc.code == 403 and b"certificate_required" in exc.read(200):
+                return (". This host has a valid certificate on the server and did not present it: ask the "
+                        "administrator to revoke it or to issue a registration token bound to this uuid. The "
+                        "captures stay in the queue")
+        except (AttributeError, OSError, ValueError):
+            pass
+        return ""
+
     def _register_failure(self, exc=None):
         """
         Counts the failure and schedules the next attempt.
@@ -219,8 +231,8 @@ class Outbox(object):
         the count, so as not to flood the log of an agent without a server.
         """
         if exc is not None and self._failures == 0:
-            LOG.warning("[OUTBOX] First delivery failure: %s: %s",
-                        type(exc).__name__, str(exc)[:300])
+            LOG.warning("[OUTBOX] First delivery failure: %s: %s%s",
+                        type(exc).__name__, str(exc)[:300], self._motivo_da_recusa(exc))
         self._failures += 1
         delay = min(BACKOFF_BASE * (2 ** (self._failures - 1)), BACKOFF_MAX)
         self._next_attempt = time.time() + delay
