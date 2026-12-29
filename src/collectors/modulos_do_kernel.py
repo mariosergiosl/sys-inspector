@@ -28,8 +28,10 @@ from src.core.findings import (Finding, SEV_MEDIUM, SEV_LOW, SRC_HEURISTIC, CONF
                                CONF_PROBABLE, CUSTODY_METADATA)
 
 ESTADO = "modulos"
-# With more than this the finding is one, with the list: a kernel built on the host has no package at all.
+# Ceiling of modules with a finding of their own; the rest goes in one finding, with the list.
 MAX_ACHADOS_FORA = 20
+# More than this without a file, or different from it, is a package removed or updated after the boot.
+MAX_DO_MESMO_CASO = 5
 MAX_NOMES = 40
 
 
@@ -190,21 +192,51 @@ _CONFIRMAR = ("Confirmar a procedencia do modulo com quem administra o host. Se 
               "arquivo e a memoria do kernel antes de descarregar o modulo ou reiniciar.")
 
 
+def _separar(situacao):
+    """
+    (modules with a finding of their own, modules of the grouped finding).
+
+    Many modules in the same situation have one cause: the package of the running kernel was
+    removed or replaced, or the kernel was built on the host. Each situation is judged on its
+    own, so a module outside packages does not disappear among the ones of another cause.
+    """
+    proprios, grupo, sobra = [], [], MAX_ACHADOS_FORA
+    for qual, teto in (("fora", MAX_ACHADOS_FORA), ("sem_arquivo", MAX_DO_MESMO_CASO),
+                       ("difere", MAX_DO_MESMO_CASO)):
+        nomes = sorted(n for n, s in situacao.items() if s == qual)
+        if len(nomes) > min(teto, sobra) or (len(nomes) > 1 and len(nomes) == len(situacao)):
+            grupo += nomes
+        else:
+            proprios += nomes
+            sobra -= len(nomes)
+    return proprios, grupo
+
+
 def achados_fora_de_pacote(situacao, em_disco, sha256=lambda _arquivo: None):
     """Findings of the modules no package accounts for: one each, or one for all when they are many."""
-    fora = sorted(n for n, s in situacao.items() if s in ("fora", "sem_arquivo", "difere"))
-    if not fora:
-        return []
+    proprios, grupo = _separar(situacao)
     comum = {"severity": SEV_MEDIUM, "source": SRC_HEURISTIC, "category": "rootkit", "technique": "T1547.006",
-             "custody": {"level": CUSTODY_METADATA}, "recommendation": _CONFIRMAR}
-    if len(fora) > MAX_ACHADOS_FORA or (len(fora) > 1 and len(fora) == len(situacao)):
-        return [Finding(
-            title="Modulos de kernel fora de pacote: %d" % len(fora), target="kernel",
-            description=("%d dos %d modulos carregados nao vem de arquivo de um pacote instalado. Com tantos, o mais "
-                         "comum e um kernel compilado neste host." % (len(fora), len(situacao))),
-            evidence={"modules": _lista(fora)}, confidence=CONF_PROBABLE, **comum)]
+             "custody": {"level": CUSTODY_METADATA}}
     achados = []
-    for nome in fora:
+    if grupo:
+        por_caso = dict((q, [n for n in grupo if situacao[n] == q]) for q in ("sem_arquivo", "difere", "fora"))
+        evidencia = dict((chave, _lista(por_caso[q])) for q, chave in (
+            ("sem_arquivo", "without_file"), ("difere", "differ_from_file"), ("fora", "outside_packages"))
+            if por_caso[q])
+        achados.append(Finding(
+            title="Modulos de kernel fora de pacote: %d" % len(grupo), target="kernel",
+            description=("%d dos %d modulos carregados nao conferem com arquivo de um pacote instalado. Sem arquivo em "
+                         "/lib/modules: %d; causa provavel, o pacote do kernel em uso foi removido e o host ainda nao "
+                         "reiniciou. Diferentes do arquivo em disco: %d; causa provavel, o pacote foi atualizado e o "
+                         "host ainda nao reiniciou. Com arquivo que nenhum pacote possui: %d; causa provavel, um "
+                         "kernel compilado neste host." % (
+                             len(grupo), len(situacao), len(por_caso["sem_arquivo"]), len(por_caso["difere"]),
+                             len(por_caso["fora"]))),
+            evidence=evidencia, confidence=CONF_PROBABLE,
+            recommendation=("Conferir no historico do gerenciador de pacotes se o kernel foi removido ou atualizado "
+                            "depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os "
+                            "modulos da lista como de origem desconhecida."), **comum))
+    for nome in proprios:
         ficha = em_disco.get(nome) or {}
         arquivo = ficha.get("arquivo")
         evidencia = {"module": nome, "owned_by_package": False}
@@ -221,5 +253,6 @@ def achados_fora_de_pacote(situacao, em_disco, sha256=lambda _arquivo: None):
                              "codigo de origem desconhecida dentro do kernel." % arquivo)
         achados.append(Finding(title="Modulo de kernel fora de pacote: %s" % nome, target="kmod:%s" % nome,
                                description=descricao, evidence=evidencia,
+                               recommendation=_CONFIRMAR,
                                confidence=CONF_PROBABLE if situacao[nome] == "difere" else CONF_CONFIRMED, **comum))
     return achados

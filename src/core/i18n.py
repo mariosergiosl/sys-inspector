@@ -7767,8 +7767,6 @@ INGLES = {
         'Kernel module outside any package: %s',
     'Modulos de kernel fora de pacote: %d':
         'Kernel modules outside any package: %d',
-    '%d dos %d modulos carregados nao vem de arquivo de um pacote instalado. Com tantos, o mais comum e um kernel compilado neste host.':
-        '%d of the %d loaded modules do not come from a file of an installed package. With so many, the most common case is a kernel built on this host.',
     'O modulo esta carregado e nao ha arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
         'The module is loaded and there is no file with its name in /lib/modules: it was loaded from another place, or the file was deleted afterwards. A module outside packages is legitimate when the host uses that driver (DKMS, VirtualBox additions, a third-party driver). Without that explanation, it is code of unknown origin inside the kernel.',
     'O arquivo do modulo, %s, nao pertence a pacote nenhum instalado. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
@@ -7785,6 +7783,10 @@ INGLES = {
         '%s [%s]; appeared between the captures of %s and %s',
     'sem resposta de: %s':
         'no answer from: %s',
+    '%d dos %d modulos carregados nao conferem com arquivo de um pacote instalado. Sem arquivo em /lib/modules: %d; causa provavel, o pacote do kernel em uso foi removido e o host ainda nao reiniciou. Diferentes do arquivo em disco: %d; causa provavel, o pacote foi atualizado e o host ainda nao reiniciou. Com arquivo que nenhum pacote possui: %d; causa provavel, um kernel compilado neste host.':
+        '%d of the %d loaded modules do not match a file of an installed package. Without a file in /lib/modules: %d; probable cause, the package of the running kernel was removed and the host has not restarted yet. Different from the file on disk: %d; probable cause, the package was updated and the host has not restarted yet. With a file no package owns: %d; probable cause, a kernel built on this host.',
+    'Conferir no historico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os modulos da lista como de origem desconhecida.':
+        'Check in the history of the package manager whether the kernel was removed or updated after the boot, or whether it was built on this host. If none of that happened, treat the modules of the list as of unknown origin.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11286,8 +11288,6 @@ PORTUGUES = {
         'M\xf3dulo de kernel fora de pacote: %s',
     'Modulos de kernel fora de pacote: %d':
         'M\xf3dulos de kernel fora de pacote: %d',
-    '%d dos %d modulos carregados nao vem de arquivo de um pacote instalado. Com tantos, o mais comum e um kernel compilado neste host.':
-        '%d dos %d m\xf3dulos carregados n\xe3o v\xeam de arquivo de um pacote instalado. Com tantos, o mais comum \xe9 um kernel compilado neste host.',
     'O modulo esta carregado e nao ha arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
         'O m\xf3dulo est\xe1 carregado e n\xe3o h\xe1 arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. M\xf3dulo fora de pacote \xe9 leg\xedtimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explica\xe7\xe3o, \xe9 c\xf3digo de origem desconhecida dentro do kernel.',
     'O arquivo do modulo, %s, nao pertence a pacote nenhum instalado. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
@@ -11300,6 +11300,10 @@ PORTUGUES = {
         '%s [%s]; data compat\xedvel com o boot (%s, +%ds)',
     '%s [%s]; hora de carga nao conhecida':
         '%s [%s]; hora de carga n\xe3o conhecida',
+    '%d dos %d modulos carregados nao conferem com arquivo de um pacote instalado. Sem arquivo em /lib/modules: %d; causa provavel, o pacote do kernel em uso foi removido e o host ainda nao reiniciou. Diferentes do arquivo em disco: %d; causa provavel, o pacote foi atualizado e o host ainda nao reiniciou. Com arquivo que nenhum pacote possui: %d; causa provavel, um kernel compilado neste host.':
+        '%d dos %d m\xf3dulos carregados n\xe3o conferem com arquivo de um pacote instalado. Sem arquivo em /lib/modules: %d; causa prov\xe1vel, o pacote do kernel em uso foi removido e o host ainda n\xe3o reiniciou. Diferentes do arquivo em disco: %d; causa prov\xe1vel, o pacote foi atualizado e o host ainda n\xe3o reiniciou. Com arquivo que nenhum pacote possui: %d; causa prov\xe1vel, um kernel compilado neste host.',
+    'Conferir no historico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os modulos da lista como de origem desconhecida.':
+        'Conferir no hist\xf3rico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os m\xf3dulos da lista como de origem desconhecida.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

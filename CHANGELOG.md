@@ -324,7 +324,9 @@ Before upgrading:
 - **Kernel module outside any package.** It was checked only for a module with
   a late date. Every loaded module is checked now, with a finding of its own,
   against the file it was loaded from, also when that file is no longer there
-  or is not the one in memory.
+  or is not the one in memory. Many modules in the same situation make one
+  finding, with the count and the probable cause of each: package of the
+  running kernel removed, package updated, or a kernel built on the host.
 - **Package manager asked once per setuid file.** 500 setuid files left in
   `/tmp` by a common user added 11 to 32 seconds to every capture. The files
   are now asked 50 at a time, with the same answer each one gets alone, also

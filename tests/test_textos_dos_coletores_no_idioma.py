@@ -115,7 +115,7 @@ def _amostra(molde):
 def test_os_textos_foram_encontrados():
     """The search itself works: without texts, the other tests would pass empty."""
     assert len(TEXTOS) >= 85
-    assert any(t.endswith("o mais comum e um kernel compilado neste host.") for _a, t in TEXTOS)
+    assert any(t.endswith("causa provavel, um kernel compilado neste host.") for _a, t in TEXTOS)
     assert any(t.startswith("Local accounts read") for _a, t in TEXTOS)
     assert any(t.startswith("Flagged by:") for _a, t in TEXTOS)
     assert any(t.startswith("Capturar a memoria do processo") for _a, t in TEXTOS)

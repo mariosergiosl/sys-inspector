@@ -609,13 +609,13 @@ def _boot_id(raiz=""):
 
 
 def _modinfo_de_todos(nomes):
-    """Output of one modinfo for all the modules; None when it gave none."""
+    """Output of one modinfo for all the modules, "" when it found none; None when it did not run."""
     try:
         r = subprocess.run(["modinfo"] + list(nomes), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
     # A module it does not find gives another return code, and the others are still answered.
-    return r.stdout.decode("utf-8", "replace") or None
+    return r.stdout.decode("utf-8", "replace")
 
 
 def _donos(arquivos):
@@ -634,16 +634,18 @@ def _donos(arquivos):
 def _fora_de_pacote(sysfs, raiz, conhecidos, falhas):
     """S2: (findings, modules a package owns). It does not depend on any date."""
     nomes = sorted(sysfs)
-    pasta = "/lib/modules/%s" % os.uname()[2]
-    texto = _modinfo_de_todos(nomes) if nomes else None
-    if nomes and (texto is None or not os.path.isdir(pasta)):
-        falhas.append("sem resposta de: modinfo (%s)" % pasta)
+    texto = _modinfo_de_todos(nomes) if nomes else ""
+    if texto is None:
+        falhas.append("sem resposta de: modinfo (/lib/modules/%s)" % os.uname()[2])
         return [], conhecidos
     em_disco = modulos_do_kernel.fichas(texto)
     # A file put in the tree without depmod is not found by modinfo.
-    perdidos = [c for c in (_caminho_do_ko(n) for n in nomes if n not in em_disco) if c]
+    perdidos = dict((n, _caminho_do_ko(n)) for n in nomes if n not in em_disco)
+    perdidos = dict((n, c) for n, c in perdidos.items() if c)
     if perdidos:
-        em_disco.update(modulos_do_kernel.fichas(_modinfo_de_todos(perdidos)))
+        # The file exists even if modinfo says nothing about it: its package is still asked.
+        em_disco.update((n, {"arquivo": c, "srcversion": "", "signer": ""}) for n, c in perdidos.items())
+        em_disco.update(modulos_do_kernel.fichas(_modinfo_de_todos(sorted(perdidos.values()))))
     base = os.path.join(raiz, "sys/module")
     na_memoria = dict((n, (_ler(os.path.join("/", base, n, "srcversion")) or "").strip()) for n in nomes)
     situacao, conhecidos = modulos_do_kernel.procedencia(nomes, na_memoria, em_disco, conhecidos, _donos)

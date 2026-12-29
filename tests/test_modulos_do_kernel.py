@@ -187,24 +187,73 @@ def test_fora_de_pacote_e_acusado_sem_a_data():
         "sha256": "ab12", "signer": "sem assinatura"}
 
 
+def _achados(situacao):
+    achados = K.achados_fora_de_pacote(situacao, {})
+    grupo = [a for a in achados if a.target == "kernel"]
+    return grupo[0] if grupo else None, sorted(a.target[5:] for a in achados if a.target != "kernel")
+
+
+def _de(qual, quantos, letra="m"):
+    return dict(("%s%d" % (letra, i), qual) for i in range(quantos))
+
+
 def test_kernel_compilado_no_host_e_um_achado_so():
-    assert [a.title for a in K.achados_fora_de_pacote({"a": "fora", "b": "fora"}, {})] == [
-        "Modulos de kernel fora de pacote: 2"]
-    muitos = dict(("m%d" % i, "sem_arquivo") for i in range(K.MAX_ACHADOS_FORA + 1))
-    assert len(K.achados_fora_de_pacote(dict(muitos, xfs="pacote"), {})) == 1
-    assert K.achados_fora_de_pacote({"xfs": "pacote"}, {}) == []
+    grupo, proprios = _achados(_de("fora", 60))
+    assert grupo.title.endswith(": 60") and "nenhum pacote possui: 60;" in grupo.description and proprios == []
+    assert _achados({"a": "fora", "b": "fora"})[1] == [] and _achados({"xfs": "pacote"}) == (None, [])
 
 
-@pytest.mark.parametrize("texto,pasta,donos,falha", [
-    (None, True, {}, "modinfo"), (MODINFO, False, {}, "modinfo"), (MODINFO, True, False, "rpm/dpkg")])
-def test_o_que_nao_foi_conferido_e_dito_e_nao_acusa(monkeypatch, texto, pasta, donos, falha):
+@pytest.mark.parametrize("qual,chave,texto", [
+    ("sem_arquivo", "without_file", "Sem arquivo em /lib/modules: 57; causa provavel, o pacote do kernel em uso foi "
+     "removido"), ("difere", "differ_from_file", "em disco: 57; causa provavel, o pacote foi atualizado")])
+def test_kernel_removido_ou_atualizado_sem_reboot(qual, chave, texto):
+    """FAILS on d97a8c9: the finding blamed a kernel built on the host."""
+    grupo, proprios = _achados(dict(_de(qual, 57), **_de("pacote", 3, "p")))
+    assert texto in grupo.description and "nenhum pacote possui: 0;" in grupo.description
+    assert list(grupo.evidence) == [chave] and proprios == []
+
+
+@pytest.mark.parametrize("qual", ["sem_arquivo", "difere"])
+def test_modulo_fora_de_pacote_nao_some_no_grupo(qual):
+    """FAILS on d97a8c9: with more than 20, every module went into the same list."""
+    grupo, proprios = _achados(dict(_de(qual, 57), vboxsf="fora"))
+    assert grupo.title.endswith(": 57") and proprios == ["vboxsf"] and "vboxsf" not in str(grupo.evidence)
+    # One loaded from /tmp while the rest was updated: another situation, a finding of its own.
+    outro = {"sem_arquivo": "difere", "difere": "sem_arquivo"}[qual]
+    assert _achados(dict(_de(qual, 57), de_tmp=outro, vboxsf="fora"))[1] == ["de_tmp", "vboxsf"]
+
+
+def test_teto_de_achados_proprios():
+    todos = dict(_de("fora", 18, "f"), **dict(_de("sem_arquivo", 4, "s"), **_de("pacote", 9, "p")))
+    grupo, proprios = _achados(todos)
+    assert len(proprios) == 18 and sorted(grupo.evidence) == ["without_file"]
+    assert len(_achados(dict(_de("fora", 21), p="pacote"))[1]) == 0
+
+
+def _conferir(monkeypatch, texto, donos, caminhos=None):
     monkeypatch.setattr(rootkit, "_modinfo_de_todos", lambda _n: texto)
-    monkeypatch.setattr(rootkit.os.path, "isdir", lambda _p: pasta)
+    monkeypatch.setattr(rootkit, "_caminho_do_ko", lambda n: (caminhos or {}).get(n))
     monkeypatch.setattr(rootkit, "_donos", lambda arquivos: dict((a, donos) for a in arquivos))
     falhas = []
-    achados, _c = rootkit._fora_de_pacote({"xfs": {}, "vbox_guest": {}}, "", {}, falhas)
+    return rootkit._fora_de_pacote({"xfs": {}, "vbox_guest": {}}, "", {}, falhas)[0], falhas
+
+
+@pytest.mark.parametrize("texto,donos,falha", [(None, {}, "modinfo"), (MODINFO, False, "rpm/dpkg")])
+def test_o_que_nao_foi_conferido_e_dito_e_nao_acusa(monkeypatch, texto, donos, falha):
+    achados, falhas = _conferir(monkeypatch, texto, donos)
     assert achados == [] and len(falhas) == 1 and falhas[0].startswith("sem resposta de: " + falha)
     assert i18n._valor_no_idioma(falhas[0], "en", 0).startswith("no answer from: ")
+
+
+def test_pasta_do_kernel_em_uso_removida(monkeypatch):
+    """modinfo runs and finds nothing: it is an answer, and the finding gives the probable cause."""
+    achados, falhas = _conferir(monkeypatch, "", "p")
+    assert [a.title for a in achados] == ["Modulos de kernel fora de pacote: 2"] and falhas == []
+
+
+def test_arquivo_que_o_modinfo_nao_descreve_ainda_tem_pacote(monkeypatch):
+    arquivos = {"xfs": "/lib/x.ko", "vbox_guest": "/lib/v.ko"}
+    assert _conferir(monkeypatch, "", "kernel", arquivos) == ([], [])
 
 
 def test_dono_do_pacote_sem_resposta_e_diferente_de_nenhum(monkeypatch):
@@ -235,7 +284,7 @@ def test_textos_nas_duas_linguas(host):
     achados.append(host.captura(["xfs", "t", "u"], BOOT + 1150, entre=_evento((4, "insmod"), (5, "kmod")))["t"])
     situacao = {"vbox_guest": "fora", "xfs": "difere", "de_tmp": "sem_arquivo", "ok": "pacote"}
     achados += K.achados_fora_de_pacote(situacao, K.fichas(MODINFO))
-    achados += K.achados_fora_de_pacote({"a": "fora", "b": "fora"}, {})
+    achados += K.achados_fora_de_pacote(_de("sem_arquivo", 9), {})
     for achado in achados:
         for texto in (achado.title, achado.description, achado.recommendation):
             ingles, portugues = (i18n.traduzir_frase(texto, lingua) for lingua in ("en", "pt-BR"))
