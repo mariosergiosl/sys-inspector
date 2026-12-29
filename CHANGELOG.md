@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This version closes gaps in what the probes observe, keeps captures from
+being lost between the agent and the server, and adds the Settings,
+Custody and Exports screens, the collection plan and the agent signing
+key in the TPM 2.0.
+
+Before upgrading:
+
+- Update the server before the agents.
+- Timeline events older than 365 days are deleted minutes after the
+  upgrade, except in forensic retention mode. To keep them, set
+  `retention.events_max_age_days` to 0, or to a longer period, first.
+- With more than 64 agents behind one address, raise
+  `network.max_connections_per_address` first.
+- Look at the failed count of the Queue screen and correct the cause: the
+  first start tries those entries again.
+- With `agent_auth_mode: hibrido`, a host that has a valid certificate can
+  no longer use the shared token.
+
 ### Added
 
 - **Choice of the systemd exemption in the escalation.**
@@ -116,7 +134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   goes from 44 to 68 probes: vector operations (readv, preadv, writev,
   pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
   fchmodat2, and seven fexit alternatives that replace a probe where the
-  kernel allows. Up to 60 run at once. Measured on 12 distributions, from
+  kernel allows. Up to 61 run at once. Measured on 12 distributions, from
   kernel 5.3 to 7.3.
 - **Program with the name of a kernel thread, and program that runs only
   from memory.** Two findings: a process shown as [kworker/u8:3] that has
