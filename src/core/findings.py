@@ -52,7 +52,7 @@ SRC_HEURISTIC = "heuristic"       # generic local rules
 # ------------------------------------------------------------------------------
 INCOMPLETO = "incompleto"      # finished, but some folder could not be listed
 MOTIVO_NAO_LIDAS = "pasta(s) nao lida(s): %s"
-MOTIVO_ACIMA_DO_TETO = "mais de %d pastas nao lidas, entre elas: %s"
+MOTIVO_ACIMA_DO_TETO = "mais de %s pastas nao lidas, entre elas: %s"
 TETO_NAO_LIDAS = 100           # folders named in the outcome of one collector
 
 
@@ -67,19 +67,29 @@ def do_coletor(achados, coletor):
     return achados
 
 
-def desfecho_da_leitura(nao_lidas):
+def desfecho_da_leitura(nao_lidas, limites=()):
     """
     [F-565] Outcome of a collector that finished: complete, or naming the folders it could not list.
 
     The folders go in a list of their own ("nao_lidas"), because the reason is a text cut
     at 200 characters. Above TETO_NAO_LIDAS there is no list, and the reason says so: the
     comparison of captures then takes the whole collector as not checked.
+
+    PARAMETER limites: [(template, parts)] of each limit of time or of quantity that cut the
+    collector (F-570). What was left out is then not only in the folders, so there is no
+    list of them either, and the reason names every limit before the folders.
     """
-    if not nao_lidas:
+    if not nao_lidas and not limites:
         return {"situacao": "concluido"}
-    if len(nao_lidas) > TETO_NAO_LIDAS:
-        motivo = MOTIVO_ACIMA_DO_TETO % (TETO_NAO_LIDAS, ", ".join(nao_lidas[:3]))
-        return {"situacao": INCOMPLETO, "motivo": motivo[:200]}
+    if limites or len(nao_lidas) > TETO_NAO_LIDAS:
+        motivos = [(molde, [str(p) for p in partes]) for molde, partes in limites]
+        if len(nao_lidas) > TETO_NAO_LIDAS:
+            motivos.append((MOTIVO_ACIMA_DO_TETO, [str(TETO_NAO_LIDAS), ", ".join(nao_lidas[:3])[:100]]))
+        elif nao_lidas:
+            motivos.append((MOTIVO_NAO_LIDAS, [", ".join(nao_lidas)[:100]]))
+        molde = "; ".join(m for m, _p in motivos)
+        partes = [p for _m, ps in motivos for p in ps]
+        return {"situacao": INCOMPLETO, "motivo": molde % tuple(partes), "motivo_molde": molde, "motivo_partes": partes}
     return {"situacao": INCOMPLETO, "motivo": (MOTIVO_NAO_LIDAS % ", ".join(nao_lidas))[:200],
             "nao_lidas": list(nao_lidas)}
 

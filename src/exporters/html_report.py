@@ -29,7 +29,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
 from src.core import marca
 from src.core import risk
 from src.core.i18n import t, lang_html, traduzir_frase
-from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, no_idioma
+from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, motivo_do_coletor, no_idioma
 from src.core import badges as badges_reg
 from src.core.attack import describe, technique_url, used_techniques
 
@@ -3097,11 +3097,7 @@ def render_desfecho_coletores(desfecho):
                 "margin:4px 0'><summary>%s, nenhuma falha.</summary><div>%s</div></details>"
                 % (_esc(texto), _esc(", ".join(d.get("coletor", "?") for d in ok))))
     itens = "".join(
-        "<li>%s: %s%s</li>" % (_esc(d.get("coletor", "?")),
-                               _esc(d.get("situacao", "?")),
-                               (" (%s)" % _esc(no_idioma(d, "motivo")))
-                               if d.get("motivo") else "")
-        for d in ruins)
+        "<li>%s</li>" % _esc(motivo_do_coletor(d)) for d in ruins)
     return ("<div style='border-left:3px solid #ffd166;padding:4px 10px;"
             "margin:6px 0;font-size:12px'>%s; <b>%d nao concluido(s)</b>: a "
             "ausencia de achado deles NAO significa nada encontrado.<ul "

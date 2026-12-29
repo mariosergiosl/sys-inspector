@@ -65,6 +65,8 @@ class Contexto(object):
         self.inspecao = (janela or {}).get("inspecao")
         # [F-565] Folders the module now running could not list; they go in its outcome.
         self.pastas_nao_lidas = []
+        # [F-570] Limits that cut its reading or its findings: [(template, parts)], also in the outcome.
+        self.limites = []
 
     def tem(self, requisito):
         """True when the capture has the requirement declared by the module."""
@@ -146,12 +148,13 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
                 item.update(situacao="nao executado", motivo="falta: %s" % ", ".join(falta))
             else:
                 from src.detections._comum import NaoExecutado
-                contexto.pastas_nao_lidas = []
+                contexto.pastas_nao_lidas, contexto.limites = [], []
                 try:
                     novos = do_coletor(modulo.detectar(contexto),
                                        "deteccao %s v%s" % (item["nome"], item.get("versao")))
                     achados.extend(novos)
-                    item.update(desfecho_da_leitura(contexto.pastas_nao_lidas), achados=len(novos))
+                    item.update(desfecho_da_leitura(contexto.pastas_nao_lidas, contexto.limites),
+                                achados=len(novos))
                 except NaoExecutado as exc:
                     item.update(situacao="nao executado", motivo=str(exc)[:200])
                 except Exception as exc:
@@ -162,7 +165,6 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
         if desfecho is not None:
             registro = {"coletor": "deteccao %s v%s" % (item["nome"], item.get("versao")),
                         "situacao": item["situacao"]}
-            if item.get("motivo"):
-                registro["motivo"] = item["motivo"]
+            registro.update((c, item[c]) for c in ("motivo", "motivo_molde", "motivo_partes", "nao_lidas") if item.get(c))
             desfecho.append(registro)
     return achados, inventario

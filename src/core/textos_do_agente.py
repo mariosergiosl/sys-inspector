@@ -41,13 +41,19 @@ def gravar(destino, campo, molde, *partes):
     return destino[campo]
 
 
+def _molde_no_idioma(molde, idioma):
+    """Template in the language; reasons joined by "; " are looked up one by one."""
+    texto = t(molde, idioma)
+    return texto if texto != molde else "; ".join(t(m, idioma) for m in molde.split("; "))
+
+
 def montar(molde, partes, idioma=None):
     """Template in the language with the parts, which are data and stay as they came. None if it does not fit."""
     if not isinstance(molde, str) or not isinstance(partes, (list, tuple)) \
             or molde.count("%s") != len(partes) or "%" in molde.replace("%s", ""):
         return None
     try:
-        return t(molde, idioma) % tuple(str(p) for p in partes)
+        return _molde_no_idioma(molde, idioma) % tuple(str(p) for p in partes)
     except (TypeError, ValueError):
         return None
 

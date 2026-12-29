@@ -888,6 +888,18 @@ FRASES_EM_INGLES = {
         'Este arquivo tem o bit setuid ou setgid, e o gerenciador de pacotes do host n\u00e3o respondeu em '
         'duas capturas: n\u00e3o se sabe se ele pertence a um pacote. Quem o executa recebe a identidade do dono '
         'ou do grupo dele: pergunte ao gerenciador de pacotes \u00e0 m\u00e3o e descubra por que n\u00e3o responde.',
+    'This file carries the setuid or setgid bit, and the package manager of the host did not answer in two '
+    'captures, so it is not known whether a package owns it. Whoever runs it gets the identity of its owner or '
+    'group: ask the package manager by hand, and find out why it does not answer.'
+    ' The last scan did not reach this file: the scan that last saw it was on %s.':
+        'Este arquivo tem o bit setuid ou setgid, e o gerenciador de pacotes do host n\u00e3o respondeu em '
+        'duas capturas: n\u00e3o se sabe se ele pertence a um pacote. Quem o executa recebe a identidade do dono '
+        'ou do grupo dele: pergunte ao gerenciador de pacotes \u00e0 m\u00e3o e descubra por que n\u00e3o responde.'
+        ' A \xfaltima varredura n\xe3o chegou a este arquivo: a que o viu por \xfaltimo foi em %s.',
+    'This file carries the setuid or setgid bit and belongs to no installed package. Whoever runs it gets the identity of its owner or group, so a setuid copy of a shell or of an interpreter outside the packages is a ready way back to root. Software installed by hand (in /opt, for example) may need it; then it is known to the administrator.'
+    ' The last scan did not reach this file: the scan that last saw it was on %s.':
+        'Este arquivo tem o bit setuid ou setgid e n\xe3o pertence a nenhum pacote instalado. Quem o executa ganha a identidade do dono ou do grupo dele, ent\xe3o uma c\xf3pia setuid de um shell ou de um interpretador fora dos pacotes \xe9 um caminho pronto de volta ao root. Software instalado \xe0 m\xe3o (em /opt, por exemplo) pode precisar dele; ent\xe3o o administrador o conhece.'
+        ' A \xfaltima varredura n\xe3o chegou a este arquivo: a que o viu por \xfaltimo foi em %s.',
     '%s file outside any package: %s':
         'Arquivo %s fora de qualquer pacote: %s',
     'Reverse shell: %s with standard input and output on a socket':
@@ -7475,6 +7487,7 @@ INGLES = {
     'modo': 'mode',
     'varredura': 'scan',
     'varredura_completa': 'complete scan',
+    'visto_em': 'last seen on',
     'total_com_bit': 'total with the bit',
     'uid_efetivo': 'effective uid',
     "arquivo": "file",
@@ -7676,8 +7689,14 @@ INGLES = {
         'collector(s) with an incomplete reading: %s',
     'incompleto':
         'incomplete',
-    'mais de %d pastas nao lidas, entre elas: %s':
-        'more than %d folders not read, among them: %s',
+    'mais de %s pastas nao lidas, entre elas: %s':
+        'more than %s folders not read, among them: %s',
+    'a varredura parou no limite de %s segundos':
+        'the scan stopped at the limit of %s seconds',
+    '%s arquivos fora de pacote, guardados so os primeiros %s':
+        '%s files outside packages, only the first %s kept',
+    '%s achados, no relatorio so os primeiros %s':
+        '%s findings, only the first %s in the report',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11113,8 +11132,12 @@ PORTUGUES = {
         'detec\xe7\xe3o %s v%d.%d',
     'coletor(es) nao executado(s): %s':
         'coletor(es) n\xe3o executado(s): %s',
-    'mais de %d pastas nao lidas, entre elas: %s':
-        'mais de %d pastas n\xe3o lidas, entre elas: %s',
+    'mais de %s pastas nao lidas, entre elas: %s':
+        'mais de %s pastas n\xe3o lidas, entre elas: %s',
+    '%s arquivos fora de pacote, guardados so os primeiros %s':
+        '%s arquivos fora de pacote, guardados s\xf3 os primeiros %s',
+    '%s achados, no relatorio so os primeiros %s':
+        '%s achados, no relat\xf3rio s\xf3 os primeiros %s',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

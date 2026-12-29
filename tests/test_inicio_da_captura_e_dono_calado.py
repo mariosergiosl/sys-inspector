@@ -148,6 +148,7 @@ def um_setuid(tmp_path, monkeypatch):
     alvo = tmp_path / "raiz" / "usr" / "lib" / "openssh"
     alvo.mkdir(parents=True)
     (alvo / "ssh-keysign").write_text(u"x")
+    (alvo / "ssh-keysign").chmod(0o4755)
     item = {"arquivo": "/usr/lib/openssh/ssh-keysign", "modo": "0o4755", "uid": 0, "gid": 0, "setuid": True,
             "mtime": 1.0}
     monkeypatch.setattr(M, "varrer", lambda *a, **k: ([dict(item)], True))

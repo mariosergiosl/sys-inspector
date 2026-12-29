@@ -26,6 +26,12 @@
 #      asked waits for the next capture; still without an answer, it is reported
 #      saying so. A file with no owner is asked a second time in the next capture.
 #
+# WHAT THE SCAN DID NOT REACH [F-570]: a scan that stopped at the time limit, or that
+#      could not list a folder, says nothing about the rest. A file already known there
+#      stays, with the date of the scan that last saw it, while it exists with the bit.
+#      The outcome of the collector is incomplete, in every capture that uses that state,
+#      until a scan ends; the same when a ceiling of quantity leaves a file out.
+#
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
@@ -58,6 +64,11 @@ TETO_S = 45.0
 INTERVALO_S = 24 * 3600
 NOVA_TENTATIVA_S = 600    # a partial scan (cold disk cache) is retried sooner
 MAX_ACHADOS = 50
+MAX_GUARDADOS = 500       # files kept in the state between scans
+
+MOTIVO_TEMPO = "a varredura parou no limite de %s segundos"
+MOTIVO_GUARDADOS = "%s arquivos fora de pacote, guardados so os primeiros %s"
+MOTIVO_ACHADOS = "%s achados, no relatorio so os primeiros %s"
 
 
 SEM_DONO, SEM_RESPOSTA = "sem_dono", "sem_resposta"
@@ -86,6 +97,64 @@ def _perguntar_de_novo(fora):
             item = dict(item, consultas=2, consulta=SEM_RESPOSTA if dono else SEM_DONO)
         ficam.append(item)
     return ficam, mudou
+
+
+def _estado_do_arquivo(contexto, arquivo):
+    """
+    Mode, owner and date of a file that still has the bit; {} when nobody can tell, None
+    when it is gone, lost the bit or is no longer a regular file.
+    """
+    try:
+        st = os.lstat(caminho(contexto, arquivo))
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError:
+        return {}
+    return _dados(st) if _tem_bit(st) else None
+
+
+def _tem_bit(st):
+    return stat.S_ISREG(st.st_mode) and bool(st.st_mode & (stat.S_ISUID | stat.S_ISGID))
+
+
+def _dados(st):
+    return {"modo": oct(st.st_mode & 0o7777), "uid": st.st_uid, "gid": st.st_gid,
+            "setuid": bool(st.st_mode & stat.S_ISUID), "mtime": st.st_mtime}
+
+
+def _nao_alcancados(contexto, estado, arquivos, completa):
+    """
+    [F-570] Files of the previous state that this scan did not reach and still have the bit.
+
+    A complete scan reached everything but the folders it could not list.
+    """
+    vistos = set(a["arquivo"] for a in arquivos)
+    pastas = tuple(p.rstrip("/") + "/" for p in contexto.pastas_nao_lidas)
+    ficam = []
+    for item in estado.get("fora") or []:
+        if item["arquivo"] in vistos or (completa and not item["arquivo"].startswith(pastas)):
+            continue
+        dados = _estado_do_arquivo(contexto, item["arquivo"])
+        if dados is None:
+            continue
+        item = dict(item, **dados)
+        item.setdefault("visto_em", estado.get("visto_em"))
+        if item.get("consulta") != SEM_RESPOSTA:
+            item["consultas"] = 1       # asked again in the next capture: a package may own it now
+        ficam.append(item)
+    return ficam
+
+
+def _limites(estado, total):
+    """Limits that cut the scan or the findings of this capture, for the outcome."""
+    limites = []
+    if estado.get("completa") is False:
+        limites.append((MOTIVO_TEMPO, ["%g" % float(estado.get("teto_s") or TETO_S)]))
+    if (estado.get("total_fora") or 0) > MAX_GUARDADOS:
+        limites.append((MOTIVO_GUARDADOS, [estado["total_fora"], MAX_GUARDADOS]))
+    if total > MAX_ACHADOS:
+        limites.append((MOTIVO_ACHADOS, [total, MAX_ACHADOS]))
+    return limites
 
 
 def varrer(contexto, teto=TETO_S, relogio=time.time):
@@ -134,11 +203,8 @@ def varrer(contexto, teto=TETO_S, relogio=time.time):
                     st = os.lstat(cheio)
                 except OSError:
                     continue
-                if not stat.S_ISREG(st.st_mode) or not (st.st_mode & (stat.S_ISUID | stat.S_ISGID)):
-                    continue
-                achados.append({"arquivo": rel_atual.rstrip("/") + "/" + nome, "modo": oct(st.st_mode & 0o7777),
-                                "uid": st.st_uid, "gid": st.st_gid, "setuid": bool(st.st_mode & stat.S_ISUID),
-                                "mtime": st.st_mtime})
+                if _tem_bit(st):
+                    achados.append(dict(_dados(st), arquivo=rel_atual.rstrip("/") + "/" + nome))
     return achados, completa
 
 
@@ -148,14 +214,18 @@ def detectar(contexto):
     cfg = ((contexto.config or {}).get("detections") or {})
     intervalo = float(cfg.get("setid_scan_interval_s") or INTERVALO_S)
     if "quando" not in estado or agora - float(estado.get("quando") or 0) >= intervalo:
-        arquivos, completa = varrer(contexto, float(cfg.get("setid_scan_timeout_s") or TETO_S))
+        teto, inicio = float(cfg.get("setid_scan_timeout_s") or TETO_S), time.time()
+        arquivos, completa = varrer(contexto, teto)
+        durou = round(time.time() - inicio, 1)
         fora = []
         for arq in arquivos:
             dono = _dono_de_pacote(arq["arquivo"])
             if not dono or dono == SEM_RESPOSTA:
-                fora.append(dict(arq, consultas=1, consulta=SEM_RESPOSTA if dono else SEM_DONO))
+                fora.append(dict(arq, consultas=1, consulta=SEM_RESPOSTA if dono else SEM_DONO, visto_em=agora))
+        fora += _nao_alcancados(contexto, estado, arquivos, completa)
         quando = agora if completa else agora - intervalo + NOVA_TENTATIVA_S
-        estado = {"quando": quando, "visto_em": agora, "completa": completa, "total_com_bit": len(arquivos), "fora": fora[:500],
+        estado = {"quando": quando, "visto_em": agora, "completa": completa, "teto_s": teto, "durou_s": durou,
+                  "total_com_bit": len(arquivos), "total_fora": len(fora), "fora": fora[:MAX_GUARDADOS],
                   "nao_lidas": contexto.pastas_nao_lidas[:TETO_NAO_LIDAS + 1]}
         gravar_estado(contexto, "setid_fora_de_pacote", estado)
     else:
@@ -164,21 +234,28 @@ def detectar(contexto):
             estado["fora"] = fora
             gravar_estado(contexto, "setid_fora_de_pacote", estado)
     contexto.pastas_nao_lidas = list(estado.get("nao_lidas") or [])
+    # Out: no answer about the package yet (asked again in the next capture), and what
+    # was removed or lost the bit since the scan.
+    itens = [i for i in estado.get("fora") or []
+             if (i.get("consulta") != SEM_RESPOSTA or i.get("consultas", 1) >= 2)
+             and _estado_do_arquivo(contexto, i["arquivo"]) is not None]
+    contexto.limites = _limites(estado, len(itens))
     achados = []
-    for item in (estado.get("fora") or [])[:MAX_ACHADOS]:
+    for item in itens[:MAX_ACHADOS]:
         calado = item.get("consulta") == SEM_RESPOSTA
-        if calado and item.get("consultas", 1) < 2:
-            continue      # asked again in the next capture
-        if not os.path.exists(caminho(contexto, item["arquivo"])):
-            continue      # removed since the scan
+        descricao = DESCRICAO_CALADO if calado else DESCRICAO
+        evidencia = dict((k, v) for k, v in item.items() if k != "visto_em")
+        if (item.get("visto_em") or 0) < (estado.get("visto_em") or 0) and item.get("visto_em"):
+            evidencia["visto_em"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(item["visto_em"]))
+            descricao += MANTIDO % evidencia["visto_em"]
         grave = item["arquivo"].startswith(INSEGURAS)
         tipo = "Setuid" if item.get("setuid") else "Setgid"
         achados.append(Finding(
             title=("%s file whose package could not be checked: %s" if calado
                    else "%s file outside any package: %s") % (tipo, item["arquivo"]),
             severity=SEV_HIGH if grave else SEV_MEDIUM, source=SRC_INTEGRITY, category="file",
-            target=item["arquivo"], description=DESCRICAO_CALADO if calado else DESCRICAO,
-            evidence=dict(item, varredura=estado.get("visto_em"), varredura_completa=estado.get("completa"),
+            target=item["arquivo"], description=descricao,
+            evidence=dict(evidencia, varredura=estado.get("visto_em"), varredura_completa=estado.get("completa"),
                           total_com_bit=estado.get("total_com_bit")),
             technique="T1548.001", confidence=CONF_HEURISTIC if calado else CONF_CONFIRMED, recommendation=RECOMENDACAO,
             referral=make_referral("Copia e hash de cada arquivo com o bit, antes de qualquer correcao",
@@ -196,6 +273,8 @@ DESCRICAO = (
     "identity of its owner or group, so a setuid copy of a shell or of an interpreter outside the packages is "
     "a ready way back to root. Software installed by hand (in /opt, for example) may need it; then it is "
     "known to the administrator.")
+MANTIDO = (
+    " The last scan did not reach this file: the scan that last saw it was on %s.")
 RECOMENDACAO = (
     "Confirm who installed the file and why it needs the bit (ls -l, the file hash, the package manager); "
     "without a reason, remove the bit with chmod u-s,g-s.")
