@@ -310,6 +310,13 @@ Before upgrading:
   reason, and a finding that is still there is not new after that. When only
   some folders could not be read, this holds only for the findings inside
   them. Each finding in the capture now names its collector.
+- **Setuid scan that stops at the time limit.** The outcome said it had
+  finished, and the partial result took the place of the previous one: a
+  file found the day before left the report while still on the host. A file
+  the scan did not reach now stays while it exists with the bit, with the
+  date of the scan that last saw it, and the outcome says incomplete, with
+  the reason, until a scan ends. The limits of 500 files kept and 50
+  findings are also in the outcome.
 - **False warning of a wrong type.** Opening a report wrote in the log of the
   server that a process had fields of the wrong type when the agent had only
   not been able to read its namespaces.
