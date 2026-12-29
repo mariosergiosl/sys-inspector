@@ -58,7 +58,9 @@ def test_cron_segue_com_as_outras_pastas(monkeypatch, tmp_path, negar):
     monkeypatch.setattr(P, "_apply_provenance", lambda achado, _c: achado)
     negar(fechada)
     achados, parciais = _persistencia(monkeypatch, "_collect_cron")
-    assert [f.target for f in achados if f.severity == "Critical"] == [str(aberta / "a00001")]
+    # Only what the test wrote: the host may have tasks of its own.
+    assert [f.target for f in achados if f.severity == "Critical" and f.target.startswith(str(tmp_path))] == [
+        str(aberta / "a00001")]
     meu = [d for d in parciais if d["coletor"] == "persistence: cron"]
     assert [d["situacao"] for d in meu] == ["incompleto"] and str(fechada) in meu[0]["motivo"]
 

@@ -455,13 +455,27 @@ def _encerra(proc):
         pass
 
 
-def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
+# [F-571] Ceilings of the search for immutable files, far above what a common host has:
+# 15 thousand files took 0.1 to 1 second, measured on 2026-12-29 on nine hosts. Until then
+# they were 50 thousand files, 2.5 seconds and 20 findings, and nothing said when one cut.
+IMUTAVEIS_ACHADOS = 200
+IMUTAVEIS_ARQUIVOS = 1000000
+IMUTAVEIS_SEGUNDOS = 20.0
+MOTIVO_IMUTAVEIS_TEMPO = "a busca de arquivos imutaveis parou no limite de %s segundos"
+MOTIVO_IMUTAVEIS_ARQUIVOS = "a busca de arquivos imutaveis parou no limite de %s arquivos"
+MOTIVO_IMUTAVEIS_ACHADOS = "a busca de arquivos imutaveis parou no limite de %s achados"
+MOTIVO_SEM_LSATTR = "arquivos imutaveis nao conferidos: o host nao tem o %s"
+MOTIVO_LSATTR_CALADO = "%s arquivo(s) sem resposta do lsattr"
+
+
+def _immutable_files_in(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, budget_s=IMUTAVEIS_SEGUNDOS,
+                        limites=None):
     """
     Immutable files now. The result used to be reused for 30 s (AUD-018B), so the end
     of a capture repeated the list of its start, or of the capture before it, and a file
     marked in between was missed (F-541). One statx per file made the reuse needless.
     """
-    return _varrer_imutaveis(dirs, cap, max_scan, budget_s)
+    return _varrer_imutaveis(dirs, cap, max_scan, budget_s, limites)
 
 
 _FS_REMOTOS = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "glusterfs",
@@ -529,7 +543,8 @@ def _sem_atributo(caminho):
             and not atributos & _STATX_IMUTAVEL_OU_ANEXAR)
 
 
-def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
+def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, budget_s=IMUTAVEIS_SEGUNDOS,
+                      limites=None):
     """
     Immutable (i) or append-only (a) files INSIDE the writable folders.
 
@@ -548,13 +563,20 @@ def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
     (planted seconds before) was left for the end of the scan and the time budget ran
     out before reaching it, on one host, while on another with a lean /tmp it was
     detected. Sorting by recency, the artifact comes first on both.
+
+    FOLDERS OF ROOT BEFORE THE OTHERS [F-571]: only root can set the attribute, and a common
+    user who keeps creating files would otherwise use up the ceilings first.
+
+    PARAMETER limites: list that receives (template, parts) of each ceiling that cut the search.
     """
+    limites = [] if limites is None else limites
     if not shutil.which("lsattr"):
+        limites.append((MOTIVO_SEM_LSATTR, ["lsattr"]))
         return []
 
     deadline = time.time() + budget_s
     achados = []
-    escaneados = [0]
+    escaneados, calados = [0], [0]
 
     def _checar(caminho):
         """
@@ -576,6 +598,7 @@ def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
             out, _ = proc.communicate(timeout=1)
         except Exception:
             _encerra(proc)
+            calados[0] += 1
             return
         for line in (out or "").splitlines():
             partes = line.split(None, 1)
@@ -585,58 +608,70 @@ def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
             if 'i' in attrs or 'a' in attrs:
                 achados.append("%s (%s)" % (achado, attrs))
 
-    def _mtime(entrada):
+    def _ordem(entrada):
+        """Folders of root first, then the most recently changed."""
         try:
-            return entrada.stat(follow_symlinks=False).st_mtime
+            st = entrada.stat(follow_symlinks=False)
+            return (0 if getattr(st, "st_uid", 0) == 0 else 1, -st.st_mtime)
         except OSError:
-            return 0
+            return (2, 0)
+
+    def _limite():
+        """The ceiling that stops the search now, or None."""
+        if len(achados) >= cap:
+            return (MOTIVO_IMUTAVEIS_ACHADOS, [cap])
+        if escaneados[0] >= max_scan:
+            return (MOTIVO_IMUTAVEIS_ARQUIVOS, [max_scan])
+        if time.time() > deadline:
+            return (MOTIVO_IMUTAVEIS_TEMPO, ["%g" % budget_s])
+        return None
 
     def _varrer(raiz):
         """
-        Recursive walk. Subfolders are visited by RECENCY (the
-        freshly planted artifact first), so detection does not depend on how many
-        old files fill /tmp. Files are checked one by one.
+        Subfolders are visited by _ordem (the freshly planted artifact first), so
+        detection does not depend on how many old files fill /tmp. Files are checked one
+        by one. Returns the ceiling that stopped it, or None.
 
         Only REGULAR files count: immutability does not apply to a socket or
         FIFO, and lsattr on a socket BLOCKS until the timeout.
         """
-        if time.time() > deadline or escaneados[0] >= max_scan:
-            return True
-        try:
-            entradas = list(os.scandir(raiz))
-        except OSError:
-            return False
-
-        subdirs = []
-        for e in entradas:
+        pilha = [raiz]
+        while pilha:
             try:
-                if e.is_symlink():
-                    continue
-                if e.is_dir(follow_symlinks=False):
-                    subdirs.append(e)
-                    continue
-                if not e.is_file(follow_symlinks=False):
-                    continue
+                entradas = os.scandir(pilha.pop())
             except OSError:
                 continue
-            if not _sem_atributo(e.path):
-                _checar(e.path)
-            escaneados[0] += 1
-            if len(achados) >= cap or time.time() > deadline \
-                    or escaneados[0] >= max_scan:
-                return True
-
-        subdirs.sort(key=_mtime, reverse=True)
-        for sd in subdirs:
-            if _varrer(sd.path):
-                return True
-        return False
+            subdirs = []
+            for e in entradas:
+                try:
+                    if e.is_symlink():
+                        continue
+                    if e.is_dir(follow_symlinks=False):
+                        subdirs.append(e)
+                        continue
+                    if not e.is_file(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                corte = _limite()
+                if corte:
+                    return corte
+                if not _sem_atributo(e.path):
+                    _checar(e.path)
+                escaneados[0] += 1
+            subdirs.sort(key=_ordem)
+            pilha.extend(sd.path for sd in reversed(subdirs))
+        return None
 
     for d in dirs:
         if not os.path.isdir(d):
             continue
-        if _varrer(d):
+        corte = _varrer(d)
+        if corte:
+            limites.append(corte)
             break
+    if calados[0]:
+        limites.append((MOTIVO_LSATTR_CALADO, [calados[0]]))
 
     return achados[:cap]
 

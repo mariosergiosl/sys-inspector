@@ -7697,6 +7697,26 @@ INGLES = {
         '%s files outside packages, only the first %s kept',
     '%s achados, no relatorio so os primeiros %s':
         '%s findings, only the first %s in the report',
+    'arquivo(s) lido(s) so em parte: %s':
+        'file(s) read only in part: %s',
+    'contas de /etc/passwd lidas so ate %s bytes':
+        'accounts of /etc/passwd read only up to %s bytes',
+    'a busca de arquivos imutaveis parou no limite de %s segundos':
+        'the search for immutable files stopped at the limit of %s seconds',
+    'a busca de arquivos imutaveis parou no limite de %s arquivos':
+        'the search for immutable files stopped at the limit of %s files',
+    'a busca de arquivos imutaveis parou no limite de %s achados':
+        'the search for immutable files stopped at the limit of %s findings',
+    'arquivos imutaveis nao conferidos: o host nao tem o %s':
+        'immutable files not checked: the host does not have %s',
+    '%s arquivo(s) sem resposta do lsattr':
+        '%s file(s) without an answer from lsattr',
+    'Tamanho do texto analisado, em caracteres; o trecho mostrado e o comeco dele.':
+        'Size of the analyzed text, in characters; the excerpt shown is the start of it.',
+    'A linha do achado, com o numero dela, quando ela vem depois do trecho mostrado.':
+        'The line of the finding, with its number, when it comes after the excerpt shown.',
+    'Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.':
+        'How many rules of the file have this effect; the list shows the first ones.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11138,6 +11158,24 @@ PORTUGUES = {
         '%s arquivos fora de pacote, guardados s\xf3 os primeiros %s',
     '%s achados, no relatorio so os primeiros %s':
         '%s achados, no relat\xf3rio s\xf3 os primeiros %s',
+    'arquivo(s) lido(s) so em parte: %s':
+        'arquivo(s) lido(s) s\xf3 em parte: %s',
+    'contas de /etc/passwd lidas so ate %s bytes':
+        'contas de /etc/passwd lidas s\xf3 at\xe9 %s bytes',
+    'a busca de arquivos imutaveis parou no limite de %s segundos':
+        'a busca de arquivos imut\xe1veis parou no limite de %s segundos',
+    'a busca de arquivos imutaveis parou no limite de %s arquivos':
+        'a busca de arquivos imut\xe1veis parou no limite de %s arquivos',
+    'a busca de arquivos imutaveis parou no limite de %s achados':
+        'a busca de arquivos imut\xe1veis parou no limite de %s achados',
+    'arquivos imutaveis nao conferidos: o host nao tem o %s':
+        'arquivos imut\xe1veis n\xe3o conferidos: o host n\xe3o tem o %s',
+    'Tamanho do texto analisado, em caracteres; o trecho mostrado e o comeco dele.':
+        'Tamanho do texto analisado, em caracteres; o trecho mostrado \xe9 o come\xe7o dele.',
+    'A linha do achado, com o numero dela, quando ela vem depois do trecho mostrado.':
+        'A linha do achado, com o n\xfamero dela, quando ela vem depois do trecho mostrado.',
+    'Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.':
+        'Quantas regras do arquivo t\xeam esse efeito; a lista mostra as primeiras.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

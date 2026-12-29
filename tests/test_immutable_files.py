@@ -252,3 +252,73 @@ def test_marked_file_of_the_filesystem_is_seen(tmp_path):
         assert str(alvo) in pt._varrer_imutaveis([str(tmp_path)])[0]
     finally:
         subprocess.call(["chattr", "-i", str(alvo)])
+
+
+# ------------------------------------------------------------------------------
+# [F-571] CEILINGS OF THE SEARCH
+# ------------------------------------------------------------------------------
+def _muitos(lab, quantos):
+    """A folder full of files of a common user, and the marked file at the end."""
+    lab["arvore"]["/tmp"] = [_FakeEntry("/tmp/f%d" % n) for n in range(quantos)] + [_FakeEntry("/tmp/marcado")]
+    lab["attrs"]["/tmp/marcado"] = "----i---------e----"
+
+
+def test_arquivo_marcado_depois_dos_50_mil_e_achado(lab, monkeypatch):
+    """The search stopped at 50 thousand files and ended as complete."""
+    monkeypatch.setattr(pt, "_sem_atributo", lambda caminho: not caminho.endswith("marcado"))
+    _muitos(lab, 50001)
+    limites = []
+    assert pt._immutable_files_in(["/tmp"], limites=limites) == ["/tmp/marcado (----i---------e----)"]
+    assert limites == []
+
+
+def test_mais_de_20_achados(lab):
+    lab["arvore"]["/tmp"] = [_FakeEntry("/tmp/m%02d" % n) for n in range(30)]
+    lab["attrs"].update(("/tmp/m%02d" % n, "----i---------e----") for n in range(30))
+    limites = []
+    assert len(pt._immutable_files_in(["/tmp"], limites=limites)) == 30 and limites == []
+
+
+@pytest.mark.parametrize("tetos,trecho", [
+    ({"max_scan": 5}, "parou no limite de 5 arquivos"), ({"budget_s": -1}, "parou no limite de -1 segundos"),
+    ({"cap": 1}, "parou no limite de 1 achados")])
+def test_teto_da_busca_aparece_no_desfecho(lab, monkeypatch, tetos, trecho):
+    from src.collectors import persistence
+    _muitos(lab, 10)
+    lab["arvore"]["/tmp"].insert(0, _FakeEntry("/tmp/outro"))
+    lab["attrs"]["/tmp/outro"] = "----i---------e----"
+    busca = pt._varrer_imutaveis
+    monkeypatch.setattr(pt, "_varrer_imutaveis", lambda dirs, cap, maximo, prazo, limites: busca(
+        dirs, tetos.get("cap", cap), tetos.get("max_scan", maximo), tetos.get("budget_s", prazo), limites))
+    for nome in dir(persistence):
+        if nome.startswith("_collect_") and nome != "_collect_immutable_files":
+            monkeypatch.setattr(persistence, nome, lambda: [])
+    desfecho = []
+    persistence.collect_persistence(desfecho)
+    meu = [d for d in desfecho if d["coletor"] == "persistence: immutable files"][0]
+    assert meu["situacao"] == "incompleto" and trecho in meu["motivo"] and "nao_lidas" not in meu
+
+
+def test_pasta_do_root_vem_antes_da_do_usuario_mais_recente(lab, monkeypatch):
+    """A common user who keeps creating files does not use up the ceiling before the folder of root."""
+    usuario, root = _FakeEntry("/tmp/usuario", "dir", mtime=9999), _FakeEntry("/tmp/root", "dir", mtime=1)
+    for entrada, uid in ((usuario, 1000), (root, 0)):
+        st = entrada.stat()
+        st.st_uid = uid
+        entrada.stat = lambda follow_symlinks=True, st=st: st
+    lab["arvore"].update({"/tmp": [usuario, root], "/tmp/root": [_FakeEntry("/tmp/root/marcado")],
+                          "/tmp/usuario": [_FakeEntry("/tmp/usuario/f%d" % n) for n in range(100)]})
+    lab["attrs"]["/tmp/root/marcado"] = "----i---------e----"
+    assert pt._varrer_imutaveis(["/tmp"], max_scan=20) == ["/tmp/root/marcado (----i---------e----)"]
+
+
+def test_sem_lsattr_ou_sem_resposta_nao_e_concluido(lab, monkeypatch):
+    lab["arvore"]["/tmp"] = [_FakeEntry("/tmp/x")]
+    monkeypatch.setattr(pt.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(OSError("sem processo")))
+    limites = []
+    assert pt._varrer_imutaveis(["/tmp"], limites=limites) == []
+    assert [m % tuple(p) for m, p in limites] == ["1 arquivo(s) sem resposta do lsattr"]
+    monkeypatch.setattr(pt.shutil, "which", lambda _n: None)
+    limites = []
+    pt._varrer_imutaveis(["/tmp"], limites=limites)
+    assert "o host nao tem o lsattr" in limites[0][0] % tuple(limites[0][1])

@@ -1721,6 +1721,9 @@ def _report_help(titulo, corpo_html, largura=340):
 _EVIDENCE_HELP = {
     "reference": "O alvo efetivo que o mecanismo dispara: o que de fato roda.",
     "content": "A linha literal encontrada no arquivo: a prova crua.",
+    "content_total": "Tamanho do texto analisado, em caracteres; o trecho mostrado e o comeco dele.",
+    "matched_line": "A linha do achado, com o numero dela, quando ela vem depois do trecho mostrado.",
+    "rule_count": "Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.",
     "meta": "Metadados do arquivo (dono, permissao, datas mtime/ctime/atime): "
             "permite datar o artefato e ver quem podia escrever.",
     "provenance": "Veio de pacote? verificado? Separa o que pertence ao sistema "

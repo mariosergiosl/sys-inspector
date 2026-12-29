@@ -30,7 +30,7 @@ def test_varredura_de_imutaveis_olha_o_disco_a_cada_pedido(monkeypatch):
     pt = _pt()
     listas = [[], ["/tmp/x (i)"]]
     monkeypatch.setattr(pt, "_varrer_imutaveis",
-                        lambda d, c, m, b: listas.pop(0))
+                        lambda *_resto: listas.pop(0))
     assert pt._immutable_files_in(["/tmp"]) == []
     assert pt._immutable_files_in(["/tmp"]) == ["/tmp/x (i)"]
 

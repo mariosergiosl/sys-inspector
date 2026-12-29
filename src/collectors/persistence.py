@@ -24,6 +24,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import os
 import re
 import glob
@@ -51,20 +52,94 @@ UNSAFE_PREFIXES = ("/tmp", "/dev/shm", "/var/tmp", "/run/shm", "/home")
 # Window to consider a change "recent" (24h), a sign of new activity.
 RECENT_WINDOW_SEC = 24 * 3600
 
-# Read limit for a configuration file, so the payload does not swell.
-MAX_READ_BYTES = 8192
+# [F-571] What is read to be analyzed is not what goes in the evidence. Until 2026-12-29
+# both were 8 KB: a sudoers rule after 8 KB of comments was not seen, and the collector
+# ended as complete. Measured on nine hosts that day: the biggest file has 257 KB (udev),
+# and reading whole every file of this module takes at most 5 ms.
+MAX_ANALISE = 2 * 1024 * 1024      # characters of each file analyzed
+MAX_CONTAS = 64 * 1024 * 1024      # of /etc/passwd: about 800 thousand accounts
+MAX_READ_BYTES = 8192              # characters of the file kept in the evidence
+MAX_LINHA = 500                    # characters of a line kept in the evidence
+MAX_COMENTARIOS = 100              # key comments kept in the evidence (key_count has the total)
+MOTIVO_CONTAS = "contas de /etc/passwd lidas so ate %s bytes"
 
 
 # ------------------------------------------------------------------------------
 # HELPERS
 # ------------------------------------------------------------------------------
-def _read_text(path, limit=MAX_READ_BYTES):
-    """Reads a text file safely and truncated; '' on error."""
+def _read_text(path, limit=MAX_ANALISE):
+    """
+    Text of a file, '' on error. A file longer than the limit is noted in
+    _ARQUIVOS_CORTADOS, which goes in the outcome of the collector.
+    """
     try:
         with open(path, "r", errors="replace") as handle:
-            return handle.read(limit)
+            texto = handle.read(limit + 1)
     except Exception:
         return ""
+    if len(texto) > limit:
+        _nota_corte(path)
+    return texto[:limit]
+
+
+# [F-571] Files read only up to the ceiling, and limits that cut the collector now running.
+_ARQUIVOS_CORTADOS = []
+_LIMITES = []
+
+
+def _nota_corte(path):
+    LOG.warning("File analyzed only in part: %s", path)
+    if path not in _ARQUIVOS_CORTADOS:
+        _ARQUIVOS_CORTADOS.append(path)
+
+
+def _linha_do_achado(texto, achado, confere=None):
+    """
+    (position, "number: line") of the line where the finding is, or (-1, None).
+
+    PARAMETER confere: function of the line that says it is the one that runs, and not a
+    mention in a comment; without a line it accepts, the first one with the text counts.
+    """
+    primeira, pos = (-1, None), texto.find(achado) if achado else -1
+    while pos >= 0:
+        inicio = texto.rfind("\n", 0, pos) + 1
+        fim = texto.find("\n", pos)
+        fim = len(texto) if fim < 0 else fim
+        linha = texto[inicio:fim]
+        if primeira[1] is None or (confere and confere(linha)):
+            corte = max(0, pos - inicio - MAX_LINHA // 2)
+            esta = (pos, "%d: %s" % (texto.count("\n", 0, pos) + 1, linha[corte:corte + MAX_LINHA].strip()))
+            if confere is None or confere(linha):
+                return esta
+            primeira = esta
+        pos = texto.find(achado, fim)
+    return primeira
+
+
+def _trecho(texto, achado=None, confere=None):
+    """
+    Evidence of a text: its first MAX_READ_BYTES characters, the total when it is longer,
+    and the line of the finding when it comes after that.
+    """
+    evidencia = {"content": texto[:MAX_READ_BYTES]}
+    if len(texto) > MAX_READ_BYTES:
+        evidencia["content_total"] = len(texto)
+        pos, linha = _linha_do_achado(texto, achado, confere)
+        if linha and pos + len(achado) > MAX_READ_BYTES:
+            evidencia["matched_line"] = linha
+    return evidencia
+
+
+def _regras_na_evidencia(regras, achado=None):
+    """The first 20 rules, each one cut, and the one of the finding even when it comes after."""
+    escolhidas = regras[:20]
+    if achado and not any(achado in r for r in escolhidas):
+        escolhidas = escolhidas + [r for r in regras[20:] if achado in r][:1]
+    saida = []
+    for r in escolhidas:
+        corte = max(0, r.find(achado) - MAX_LINHA // 2) if achado else 0
+        saida.append(r[corte:corte + MAX_LINHA])
+    return saida
 
 
 # [F-565] Folders the collector now running could not list. collect_persistence empties it
@@ -94,14 +169,20 @@ def _glob(pasta, padrao):
     return sorted(glob.glob(os.path.join(pasta, padrao)))
 
 
-def _read_user_text(path, limit=MAX_READ_BYTES):
+def _read_user_text(path, limit=MAX_ANALISE):
     """
     [REV-016] Text of a file inside a user folder, read as root: no symbolic link
     followed, no FIFO opened, regular files only. None when it cannot be read
     that way (the same reader as the accounts and keys detection).
     """
     from src.detections.contas_e_chaves import ler_arquivo_comum
-    return ler_arquivo_comum(path, limit)
+    texto = ler_arquivo_comum(path, limit)
+    try:
+        if texto is not None and os.lstat(path).st_size > limit:
+            _nota_corte(path)
+    except OSError:
+        pass
+    return texto
 
 
 def _user_link_finding(user, path, technique):
@@ -187,7 +268,7 @@ def _has_unsafe_path(text, prefixes=UNSAFE_PREFIXES):
         pattern = r"(?<![\w/.-])%s/[^\s\"';|)]*" % re.escape(prefix)
         match = re.search(pattern, text)
         if match:
-            return match.group(0)
+            return match.group(0)[:4096]
     return None
 
 
@@ -233,7 +314,7 @@ def _nome(token):
 def _primeiro_comando_inseguro(script):
     """First unsafe path EXECUTED by a shell script, or None."""
     for trecho in re.split(r";|&&|\|\||\||\n", script or ""):
-        palavras = trecho.strip().split()
+        palavras = collections.deque(trecho.split())
         while palavras and (palavras[0] in _PALAVRAS_SHELL
                             or _RE_ATRIBUICAO.match(palavras[0])
                             or _nome(palavras[0]) in _REPASSADORES
@@ -243,8 +324,9 @@ def _primeiro_comando_inseguro(script):
             # of "timeout 5" is not the executed one either (AUD-063).
             # [AUD-065] An option at the end of the part, without argument: nothing to skip.
             if palavras[0] in _OPCOES_COM_ARGUMENTO and len(palavras) > 1:
-                palavras.pop(0)
-            palavras.pop(0)
+                palavras.popleft()
+            palavras.popleft()
+        palavras = list(palavras)
         if not palavras:
             continue
         achado = _inseguro(palavras[0])
@@ -266,6 +348,35 @@ def _primeiro_comando_inseguro(script):
     return None
 
 
+# [F-571] shlex joins each word character by character: a quoted word of 1 MB took minutes.
+# A long line goes through these expressions instead, with the same result (tested).
+_LINHA_LONGA = 16384
+_RE_PALAVRA = re.compile(r"""(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+""", re.S)
+_RE_ASPAS = re.compile(r"""\\(.)|"((?:[^"\\]|\\.)*)"|'([^']*)'""", re.S)
+_RE_ESCAPE_EM_ASPAS = re.compile(r'\\(["\\])')
+
+
+def _sem_aspas(m):
+    if m.group(1) is not None:
+        return m.group(1)
+    if m.group(2) is not None:
+        return _RE_ESCAPE_EM_ASPAS.sub(r"\1", m.group(2))
+    return m.group(3)
+
+
+def _palavras_longas(valor):
+    """The words of a line as shlex.split gives them, in linear time; ValueError when a quote is open."""
+    palavras, fim = [], 0
+    for m in _RE_PALAVRA.finditer(valor):
+        if valor[fim:m.start()].strip():
+            raise ValueError("No closing quotation")
+        palavras.append(_RE_ASPAS.sub(_sem_aspas, m.group(0)))
+        fim = m.end()
+    if valor[fim:].strip():
+        raise ValueError("No closing quotation")
+    return palavras
+
+
 def unit_executa_de_caminho_inseguro(conteudo):
     """
     Unsafe path that a systemd unit actually executes, or None.
@@ -277,20 +388,21 @@ def unit_executa_de_caminho_inseguro(conteudo):
     for valor in _RE_EXEC.findall(texto):
         valor = valor.strip().lstrip("-@:+!")
         try:
-            tokens = shlex.split(valor)
+            tokens = shlex.split(valor) if len(valor) < _LINHA_LONGA else _palavras_longas(valor)
         except ValueError:
             tokens = valor.split()
         # An invoker that only forwards the command (/usr/bin/env, nice, setsid):
         # what actually runs is the first argument after the options.
+        tokens = collections.deque(tokens)       # taken from the start in linear time
         while tokens and _nome(tokens[0]) in _REPASSADORES:
-            tokens = tokens[1:]
+            tokens.popleft()
             while tokens and (tokens[0].startswith("-")
                               or _RE_ATRIBUICAO.match(tokens[0])
                               or re.match(r"^\d+[smhd]?$", tokens[0])):
                 # env -u NAME /tmp/x: the option and its argument (AUD-063).
-                if tokens[0] in _OPCOES_COM_ARGUMENTO:
-                    tokens = tokens[1:]
-                tokens = tokens[1:]
+                if tokens.popleft() in _OPCOES_COM_ARGUMENTO and tokens:
+                    tokens.popleft()
+        tokens = list(tokens)
         if not tokens:
             continue
         exe = tokens[0]
@@ -327,6 +439,10 @@ ARQUIVOS_SHELL_USUARIO = (".bashrc", ".bash_profile", ".bash_login",
                           ".profile", ".zshrc", ".zprofile", ".bash_logout")
 ARQUIVOS_SHELL_SISTEMA = ("/etc/bashrc", "/etc/zshrc", "/etc/zprofile",
                           "/etc/zsh/zshrc", "/etc/csh.cshrc")
+
+
+def _nao_e_comentario(linha):
+    return not linha.lstrip().startswith("#")
 
 
 def _linhas_efetivas(texto):
@@ -390,7 +506,7 @@ def _collect_sudoers():
                 description=("A privilege rule lets a user run, as root, a "
                              "program stored in a world-writable directory: "
                              "whoever writes there becomes root."),
-                evidence={"reference": unsafe, "rules": regras[:20],
+                evidence={"reference": unsafe, "rules": _regras_na_evidencia(regras, unsafe),
                           "meta": meta},
                 technique="T1548.003"), path))
         if livres:
@@ -402,7 +518,7 @@ def _collect_sudoers():
                              "any command. Common for service and lab accounts, "
                              "and also the shortest path to privilege for "
                              "anyone holding those accounts."),
-                evidence={"rules": livres[:20], "meta": meta},
+                evidence={"rules": _regras_na_evidencia(livres), "rule_count": len(livres), "meta": meta},
                 technique="T1548.003"), path))
         if severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(_apply_provenance(Finding(
@@ -469,8 +585,7 @@ def _collect_user_shell_init():
                 category="persistence", target=path,
                 description=("A shell startup file runs content from a "
                              "world-writable directory at every login."),
-                evidence={"reference": unsafe, "content": content,
-                          "meta": meta},
+                evidence=dict(_trecho(content, unsafe, _nao_e_comentario), reference=unsafe, meta=meta),
                 technique="T1546.004")
             findings.append(_apply_provenance(finding, path) if not usuario
                             else finding)
@@ -556,10 +671,10 @@ def _apply_provenance(finding, path):
 def _lido_inteiro(texto):
     """
     [AUD-250] Whether _read_text reached the end of the file. It stops at
-    MAX_READ_BYTES characters, so a shorter text is the whole file. The size in
+    MAX_ANALISE characters, so a shorter text is the whole file. The size in
     bytes does not prove it: each invalid byte grows to three when encoded back.
     """
-    return bool(texto) and len(texto) < MAX_READ_BYTES
+    return bool(texto) and len(texto) < MAX_ANALISE
 
 
 def _unidade_do_netplan(path, conteudo):
@@ -648,7 +763,7 @@ def _collect_immutable_files():
     from src.collectors.process_tree import _immutable_files_in
 
     findings = []
-    for entrada in _immutable_files_in(IMMUTABLE_WATCH_DIRS):
+    for entrada in _immutable_files_in(IMMUTABLE_WATCH_DIRS, limites=_LIMITES):
         caminho = entrada.rsplit(" (", 1)[0]
         atributos = entrada.rsplit(" (", 1)[-1].rstrip(")")
         meta = _stat_info(caminho)
@@ -698,7 +813,7 @@ def _collect_ld_preload():
         description=("/etc/ld.so.preload forces a shared library into every "
                      "dynamically linked process. It is uncommon on clean "
                      "systems and is a classic userland rootkit technique."),
-        evidence={"content": content, "meta": meta},
+        evidence=dict(_trecho(content), meta=meta),
         technique="T1574.006",
         confidence=CONF_PROBABLE,
         recommendation=("Verify each listed library against the owning package; "
@@ -753,7 +868,8 @@ def _collect_systemd_units():
                     description=("A systemd service runs a binary from a "
                                  "world-writable or user-controlled directory, "
                                  "which is how malware commonly survives reboot."),
-                    evidence={"reference": unsafe, "content": content, "meta": meta},
+                    evidence=dict(_trecho(content, unsafe, unit_executa_de_caminho_inseguro), reference=unsafe,
+                                  meta=meta),
                     technique="T1543.002",
                     recommendation="Inspect the referenced binary and the unit origin.",
                 )
@@ -766,7 +882,7 @@ def _collect_systemd_units():
                     category="persistence",
                     target=path,
                     description="Local systemd unit flagged by: %s." % ", ".join(reasons),
-                    evidence={"content": content, "meta": meta},
+                    evidence=dict(_trecho(content), meta=meta),
                     technique="T1543.002",
                 ))
 
@@ -785,7 +901,6 @@ def _collect_systemd_units():
 
 # Queue of at(1): openSUSE and SLES; Fedora, Oracle and Amazon Linux; Debian and Ubuntu.
 PASTAS_DO_AT = ("/var/spool/atjobs", "/var/spool/at", "/var/spool/cron/atjobs")
-_MAX_TAREFA_DO_AT = 65536
 _VALOR_DO_AT = r"""(?:\\.|"\n"|[^\\"$`;|&<>()\s])*"""
 _RE_AMBIENTE_DO_AT = re.compile(r"^([A-Za-z_]\w*)=(%s); export \1\n" % _VALOR_DO_AT, re.M)
 _RE_PASTA_DO_AT = re.compile(r"^cd %s \|\| \{\n\s*echo 'Execution directory inaccessible' >&2\n"
@@ -833,7 +948,7 @@ def _collect_cron():
                 continue
             meta = _stat_info(path)
             if target in PASTAS_DO_AT:
-                content = _read_text(path, _MAX_TAREFA_DO_AT)
+                content = _read_text(path)
                 if (os.path.basename(path) == ".SEQ" and not meta.get("world_writable")
                         and re.match(r"[0-9a-f]{0,8}\n?\Z", content)):
                     continue        # the job counter of at(1), not a job
@@ -855,7 +970,7 @@ def _collect_cron():
                     description=("A cron/at entry executes a binary from a "
                                  "user-writable directory, a common way to "
                                  "re-establish access on a schedule."),
-                    evidence={"reference": unsafe, "content": content, "meta": meta},
+                    evidence=dict(_trecho(content, unsafe, _nao_e_comentario), reference=unsafe, meta=meta),
                     technique="T1053.003",
                     recommendation="Verify the scheduled command and who installed it.",
                 )
@@ -868,7 +983,7 @@ def _collect_cron():
                     category="persistence",
                     target=path,
                     description="Cron/at entry flagged by: %s." % ", ".join(reasons),
-                    evidence={"content": content, "meta": meta},
+                    evidence=dict(_trecho(content), meta=meta),
                     technique="T1053.003",
                 ))
 
@@ -912,7 +1027,7 @@ def _collect_startup_scripts():
                 target=path,
                 description=("A boot or login script executes content from a "
                              "user-writable directory."),
-                evidence={"reference": unsafe, "content": content, "meta": meta},
+                evidence=dict(_trecho(content, unsafe, _nao_e_comentario), reference=unsafe, meta=meta),
                 technique="T1037",
             ))
         elif severity in (SEV_MEDIUM, SEV_HIGH):
@@ -956,7 +1071,7 @@ def _collect_kernel_modules():
                 description=("Kernel module autoload config flagged by: %s. A "
                              "malicious module loaded at boot yields kernel-level "
                              "persistence." % ", ".join(reasons)),
-                evidence={"content": _read_text(path), "meta": meta},
+                evidence=dict(_trecho(_read_text(path)), meta=meta),
                 technique="T1547.006",
             ))
     return findings
@@ -983,8 +1098,8 @@ def _collect_udev_rules():
                     target=path,
                     description=("A udev rule runs a program on device events, "
                                  "which can be abused as a persistence trigger."),
-                    evidence={"reference": unsafe or "RUN directive",
-                              "content": content, "meta": meta},
+                    evidence=dict(_trecho(content, unsafe or "RUN", _nao_e_comentario),
+                                  reference=unsafe or "RUN directive", meta=meta),
                     technique="T1547",
                 ))
     return findings
@@ -1014,7 +1129,7 @@ def _collect_pam_modules():
                 description=("A PAM stack loads a module from a user-writable "
                              "location, which can capture credentials or grant "
                              "unauthorized access."),
-                evidence={"reference": unsafe, "content": content, "meta": meta},
+                evidence=dict(_trecho(content, unsafe, _nao_e_comentario), reference=unsafe, meta=meta),
                 technique="T1556.003",
             ))
         elif severity in (SEV_MEDIUM, SEV_HIGH):
@@ -1037,7 +1152,9 @@ def _iter_user_homes():
     Avoids depending on the pwd module to keep the read auditable.
     """
     entries = []
-    content = _read_text("/etc/passwd", limit=65536)
+    content = _read_text("/etc/passwd", limit=MAX_CONTAS)
+    if len(content) >= MAX_CONTAS:
+        _LIMITES.append((MOTIVO_CONTAS, [MAX_CONTAS]))
     for line in content.splitlines():
         parts = line.split(":")
         if len(parts) >= 7:
@@ -1077,7 +1194,7 @@ def _collect_authorized_keys():
             comments = []
             for key in keys:
                 fields = key.split()
-                comments.append(fields[-1] if len(fields) >= 3 else "(no comment)")
+                comments.append(fields[-1][:MAX_LINHA] if len(fields) >= 3 else "(no comment)")
 
             if severity in (SEV_MEDIUM, SEV_HIGH):
                 title = "authorized_keys do SSH modificado recentemente"
@@ -1099,7 +1216,7 @@ def _collect_authorized_keys():
                 target=path,
                 description=description,
                 evidence={"user": user, "key_count": len(keys),
-                          "key_comments": comments, "meta": meta},
+                          "key_comments": comments[:MAX_COMENTARIOS], "meta": meta},
                 technique="T1098.004",
                 recommendation="Match each key against your inventory of authorized operators.",
             ))
@@ -1171,12 +1288,12 @@ def collect_persistence(desfecho=None):
 
     findings = []
     for name, func in collectors:
-        del _PASTAS_NAO_LIDAS[:]
+        del _PASTAS_NAO_LIDAS[:], _ARQUIVOS_CORTADOS[:], _LIMITES[:]
         try:
             findings.extend(do_coletor(func(), "persistence: %s" % name))
             if desfecho is not None:
                 desfecho.append(dict({"coletor": "persistence: %s" % name},
-                                     **desfecho_da_leitura(_PASTAS_NAO_LIDAS)))
+                                     **desfecho_da_leitura(_PASTAS_NAO_LIDAS, _LIMITES, _ARQUIVOS_CORTADOS)))
         except Exception as exc:
             LOG.error("Persistence collector '%s' failed: %s", name, exc)
             if desfecho is not None:
