@@ -113,7 +113,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time, with no new probe. The detection set is now 2026.12.8, with 18
   modules (this one and the five below).
 - **Reads and writes that do not go through vfs_read.** The CO-RE object
-  goes from 44 to 67 probes: vector operations (readv, preadv, writev,
+  goes from 44 to 68 probes: vector operations (readv, preadv, writev,
   pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
   fchmodat2, and seven fexit alternatives that replace a probe where the
   kernel allows. Up to 60 run at once. Measured on 12 distributions, from
@@ -215,6 +215,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   password computation, with any user name. Above
   `network.auth.max_attempts_per_address` (20 per minute) the server
   answers 429 without it, with one line in the access record.
+- **Login lock of the whole account.** Five wrong passwords locked the
+  account for every address, so whoever knew a user name could keep that
+  person out. The lock is now of the account for the address the wrong
+  passwords came from. When many addresses try the same name, every
+  answer of that name waits, 5 seconds at most, and nobody is kept out.
+- **Shared token in the name of a host with a certificate.** With
+  `agent_auth_mode: hibrido`, the token still spoke for a host already
+  migrated to a certificate. It is now refused for that host. A host that
+  lost its certificate needs the old one revoked, or an enrollment token
+  bound to its uuid; the agent log says so and the captures stay queued.
+- **Live process given as ended.** The exit probe fires at the end of every
+  thread, and a process whose secondary thread ended was marked as ended.
+  Only the end of its last thread counts now, in both engines, with the exit
+  code of the process also when the main thread ends first.
+- **DNS query to an IPv6 server.** It was not recorded: the kernel sends it
+  through another function. Both engines now observe it.
+- **Custody message of a capture that does not decrypt.** It named only a
+  package corrupted or tampered with; it now also names the public key of the
+  agent different from the one of the server.
 - **Delivery with fields of the wrong type.** A `host` that was a list
   left the capture stored without custody check, alerts and events. The
   whole envelope is checked before the capture is stored; a field of

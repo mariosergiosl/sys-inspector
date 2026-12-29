@@ -20,9 +20,10 @@ After `v2.1`, the open core receives security updates, fixes and compatibility w
 
 ### Commercial modules (3.0)
 
-- [ ] **High availability and multi-tenancy**
+- [ ] **High availability**
+- [ ] **Host fields and groups**
 - [ ] **Native Kubernetes support**
 - [ ] **Local LLM-assisted triage and turnkey appliance**
-- [ ] **Bidirectional SIEM/SOAR and ticketing connectors**
+- [ ] **Complete data output for SIEM, SOAR and ticketing tools, with an integration guide**
 
 The core remains open under `AGPL-3.0-only` and focused on Linux. Enterprise modules may be offered under a commercial license.

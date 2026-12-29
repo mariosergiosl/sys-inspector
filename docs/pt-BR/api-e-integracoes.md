@@ -192,7 +192,7 @@ O módulo `src/core/notify.py` envia notificações imediatas para Telegram ou w
 
 ## 6. Limites e evolução planejada (próximas versões (Open Core))
 
-Na `v2.1.0`, todas as integrações externas seguem padrões abertos em modo **unidirecional ou somente leitura** (API REST de leitura, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM e Prometheus). Conectores bidirecionais e proprietários (integração ativa com MISP via API, abertura automática de chamados em sistemas de ticketing e orquestração SOAR bidirecional) estão planejados como módulos opcionais a partir da **próximas versões (Open Core)**.
+Na `v2.1.0`, todas as integrações externas seguem padrões abertos em modo **unidirecional ou somente leitura** (API REST de leitura, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM e Prometheus). Uma saída completa de dados para ferramentas de SIEM, SOAR e chamados, com guia de integração, está planejada como módulo opcional nas **próximas versões (Open Core)**.
 
 ---
 

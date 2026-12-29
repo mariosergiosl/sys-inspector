@@ -415,6 +415,8 @@ Para migrar do token compartilhado para certificados individuais por agente (`90
 
 **Renovação:** o certificado anterior só passa a contar o prazo de transição (`server.agent_cert_transition_hours`, `24` horas) no primeiro uso do novo. Se a resposta da renovação se perder, o agente continua com o anterior e pede de novo. Renovação recusada aparece no registro do agente como `Certificate renewal refused by the server`.
 
+**Token durante a migração:** em `hibrido`, o host sem certificado continua entrando com o token compartilhado. Depois que ele tem certificado válido, o servidor recusa o token em nome dele (`HTTP 403`, `certificate_required`), e quem tem o token não fala por um host já migrado. O host reinstalado, ou que perdeu o certificado, avisa no registro do agente e guarda as capturas na fila: revogue o certificado antigo ou emita um token de registro amarrado ao UUID dele.
+
 **Revogação:** revogar um certificado em `/admin/certificados` revoga também os outros certificados do mesmo agente ainda dentro da validade, e a tela mostra quantos foram.
 
 **CA dos agentes:** se só um dos arquivos `agent_ca_cert.pem` e `agent_ca_key.pem` existir, o servidor não inicia e diz qual falta. Restaure-o da cópia de segurança: outra CA invalidaria os certificados de todos os agentes.

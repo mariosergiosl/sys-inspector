@@ -35,7 +35,7 @@ The table below guides navigation between this infrastructure reference and the 
 | Document | Relationship to this guide |
 | --- | --- |
 | [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | Details trust boundaries, TLS, mTLS, RBAC/TOTP/OIDC, nominal access trail, and STRIDE model justifying the network isolation and permissions described here. |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Describes the 67 eBPF probes (CO-RE and BCC), detection modules (`src/detections/`), targeted acquisition (`4 MiB`/capture), and cryptographic chain. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Describes the 68 eBPF probes (CO-RE and BCC), detection modules (`src/detections/`), targeted acquisition (`4 MiB`/capture), and cryptographic chain. |
 | [Standards, Frameworks, and Vulnerabilities Coverage Matrix](standards-compliance.md) | Explains how the server uses the OVAL, EPSS, KEV, CTID, NIST OLIR, MITRE D3FEND, and OpenSCAP/ARF databases whose addresses and directories are mapped in this document. |
 | [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) | Maps how SRE (Gray Team), DevSecOps (Green Team), SOC, Blue Team, DFIR, and Auditors consume the platform and split operational duties. |
 | [Public Architecture Decision Catalog (ADR)](architecture-decisions.md) | Records the decisions bounding passive scope (`D-024`), mandatory HTTPS (`D-033`), server-only downloads (`D-041`), no databases bundled in packages (`D-042`), and CO-RE as default engine (`D-051`). |
@@ -304,7 +304,7 @@ python3 tools/simulate_agents.py --host server.example --port 8080 --token-file 
 
 ## 7. Illustrated topologies by deployment scenario
 
-The three scenarios below illustrate the physical and logical layout of servers, workstations, databases, network boundaries, and configuration managers for the most common deployment sizes, incorporating the Linux distributions validated with the eBPF CO-RE engine (`67` probes with no compiler or kernel headers on monitored hosts).
+The three scenarios below illustrate the physical and logical layout of servers, workstations, databases, network boundaries, and configuration managers for the most common deployment sizes, incorporating the Linux distributions validated with the eBPF CO-RE engine (`68` probes with no compiler or kernel headers on monitored hosts).
 
 ### 7.1 Scenario 1: Lab and small scale (up to 20 hosts)
 

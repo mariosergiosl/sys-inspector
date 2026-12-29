@@ -415,6 +415,8 @@ To migrate from a shared token to per-agent client certificates (`90` days valid
 
 **Renewal:** the transition window of the previous certificate (`server.agent_cert_transition_hours`, `24` hours) starts at the first use of the new one. If the renewal answer is lost, the agent keeps the previous certificate and asks again. A refused renewal appears in the agent log as `Certificate renewal refused by the server`.
 
+**Token during the migration:** in `hibrido`, a host without a certificate still gets in with the shared token. Once it has a valid certificate, the server refuses the token in its name (`HTTP 403`, `certificate_required`), so whoever has the token does not speak for a host already migrated. A host reinstalled, or that lost its certificate, says so in the agent log and keeps its captures in the queue: revoke the old certificate, or issue an enrollment token bound to its UUID.
+
 **Revocation:** revoking a certificate in `/admin/certificados` also revokes the other certificates of the same agent that are still within validity, and the screen shows how many.
 
 **Agent CA:** if only one of the files `agent_ca_cert.pem` and `agent_ca_key.pem` exists, the server does not start and says which one is missing. Restore it from the backup: another CA would invalidate the certificates of every agent.

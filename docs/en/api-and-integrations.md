@@ -192,7 +192,7 @@ The `src/core/notify.py` module sends immediate notifications to Telegram or HTT
 
 ## 6. Limits and planned evolution (upcoming releases (Open Core))
 
-In `v2.1.0`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). Bidirectional and proprietary connectors (active MISP API integration, automated ticket creation in ticketing systems, and bidirectional SOAR orchestration) are planned as optional modules starting in **upcoming releases (Open Core)**.
+In `v2.1.0`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). A complete data output for SIEM, SOAR, and ticketing tools, with an integration guide, is planned as an optional module in **upcoming releases (Open Core)**.
 
 ---
 

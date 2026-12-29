@@ -81,9 +81,11 @@ network:
     secret_key_path: ""
     session_idle_minutes: 30
     session_max_hours: 8
-    # Wrong passwords and wrong second-factor codes count the same. The local
-    # emergency account is never locked as a whole: the lock applies to the
-    # address the attempts came from, so nobody can lock it from outside.
+    # Wrong passwords and wrong second-factor codes count the same. The lock is
+    # of the account for the address the attempts came from, so nobody can keep
+    # a person out from another address. When the errors of all addresses reach
+    # 4 x max_attempts within lockout_minutes, every login of that user name
+    # waits before the answer, 5 seconds at most.
     max_attempts: 5
     lockout_minutes: 15
     # Password checks each address may cause per minute, before the server
@@ -537,7 +539,8 @@ server:
   auth_token_previous_file: ""
   auth_token_previous_until: ""
   # agent_auth_mode: token (shared token only), hibrido (certificate or
-  # token, to migrate) or mtls (certificate only). hibrido and mtls need
+  # token, to migrate; the token is refused for an agent that already has a
+  # valid certificate) or mtls (certificate only). hibrido and mtls need
   # agent_port: the agent API moves to its own port, so the dashboard port
   # never asks the browser for a client certificate. The agent CA is created
   # on first start next to the server certificate (agent_ca_cert.pem and
