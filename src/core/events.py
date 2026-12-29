@@ -537,6 +537,33 @@ def _merece_linha_do_tempo(proc):
     return any(executavel.startswith(d) for d in CAMINHOS_NOTAVEIS)
 
 
+# Ceiling of the server for the records and for the log lines of one capture: what an agent
+# with the default configuration can send (MAX_REGISTROS). The agent may lie, so the server
+# has its own, and says how many were left out.
+MAX_POR_CAPTURA = 5000
+
+
+def _lista(valor):
+    """The dicts of a list that came from the agent."""
+    return [item for item in valor if isinstance(item, dict)] if isinstance(valor, list) else []
+
+
+def _ate_o_teto(itens, prioridade):
+    """(items within the ceiling, in the original order, how many were left out); lower priority goes first."""
+    if len(itens) <= MAX_POR_CAPTURA:
+        return itens, 0
+    ficam = sorted(range(len(itens)), key=lambda i: (prioridade(itens[i]), i))[:MAX_POR_CAPTURA]
+    return [itens[i] for i in sorted(ficam)], len(itens) - MAX_POR_CAPTURA
+
+
+def _urgencia_do_log(entrada):
+    """auditd first, then journald by its priority (0 emergency, 7 debug)."""
+    if entrada.get("fonte") == "auditd":
+        return -1
+    prioridade = entrada.get("prioridade")
+    return prioridade if isinstance(prioridade, int) else 6
+
+
 def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
     """An entry of the logs_do_host block as a timeline event."""
     # Masks again on the server: an old agent sends the message unmasked.
@@ -659,9 +686,15 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     # [C-155] Records from outside the window: each one with the instant the
     # kernel saw it. What triggered escalation comes out as Medium.
     bloco = payload.get("eventos_entre_capturas") or {}
-    for reg in (bloco.get("registros") or [])[:2000]:
-        if not isinstance(reg, dict) or not reg.get("ts"):
-            continue
+    regs, fora = _ate_o_teto([r for r in _lista(bloco.get("registros")) if r.get("ts")],
+                             lambda r: not r.get("gatilho"))
+    if fora:
+        eventos.append(make_event(
+            ts_captura, EV_CAPTURE, agent_uuid,
+            subject="%d registro(s) entre capturas fora da linha do tempo, acima do teto do servidor" % fora,
+            detail={"omitted": fora, "with_trigger": sum(1 for r in _lista(bloco.get("registros")) if r.get("gatilho"))},
+            severity="Medium", clock_offset=clock_offset, capture_id=capture_id))
+    for reg in regs:
         eventos.append(make_event(
             reg.get("ts"), EV_KERNEL, agent_uuid,
             subject=("%s: %s %s %s" % (reg.get("descricao") or reg.get("tipo"),
@@ -675,12 +708,18 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
 
     # journald and auditd records of the capture interval, each one with its
     # own instant.
-    for entrada in ((payload.get("logs_do_host") or {}).get("entradas") or [])[:2000]:
-        if isinstance(entrada, dict) and entrada.get("ts"):
-            try:
-                eventos.append(_evento_de_log(entrada, agent_uuid, clock_offset, capture_id))
-            except (TypeError, ValueError):
-                continue
+    entradas, fora = _ate_o_teto([e for e in _lista((payload.get("logs_do_host") or {}).get("entradas"))
+                                  if e.get("ts")], _urgencia_do_log)
+    if fora:
+        eventos.append(make_event(
+            ts_captura, EV_CAPTURE, agent_uuid,
+            subject="%d linha(s) de log do host fora da linha do tempo, acima do teto do servidor" % fora,
+            detail={"omitted": fora}, severity="Medium", clock_offset=clock_offset, capture_id=capture_id))
+    for entrada in entradas:
+        try:
+            eventos.append(_evento_de_log(entrada, agent_uuid, clock_offset, capture_id))
+        except (TypeError, ValueError):
+            continue
 
     for f in (payload.get("findings") or []):
         if not isinstance(f, dict):

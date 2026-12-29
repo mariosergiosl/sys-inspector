@@ -23,7 +23,6 @@ import socket
 import struct
 import traceback
 import threading
-import itertools
 
 # Internal Modules
 from src.utils.config_loader import load_config
@@ -217,11 +216,8 @@ class SysInspectorEngine:
                         self._check_heuristics(no)
                         return
                 else:
-                    for reg in itertools.islice(reversed(self.vigilancia._registros), 50):
-                        if reg.get("pid") == pid and reg.get("tipo") == "E":
-                            if not reg.get("args"):
-                                reg["args"] = texto
-                            return
+                    if self.vigilancia.completar_args(pid, texto):
+                        return
                 if len(self._args_pendentes) > 1024:
                     self._args_pendentes.clear()
                 self._args_pendentes[pid] = texto
@@ -293,7 +289,6 @@ class SysInspectorEngine:
                                       comm, filename, **extra)
         regra = self.vigilancia.registrar(registro)
         if regra:
-            registro["gatilho"] = regra
             if self.ao_gatilho is not None:
                 try:
                     self.ao_gatilho({"regra": regra, "descricao": REGRAS.get(regra, regra),

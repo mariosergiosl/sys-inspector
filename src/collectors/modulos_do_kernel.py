@@ -60,8 +60,19 @@ def eventos_de_carga(processos, entre_capturas, agora):
     for pid, no in (processos or {}).items():
         if isinstance(no, dict) and no.get("kernel_module_loads"):
             nome = os.path.basename(((no.get("exe_path") or no.get("cmd") or "").split() or [""])[0])
-            eventos.append({"ts": agora, "pid": no.get("pid", pid), "comm": nome})
+            eventos.append({"ts": agora, "pid": no.get("pid", pid), "comm": nome, "na_janela": True})
     return eventos
+
+
+def _programas(eventos):
+    """"program (PID n, instant)" of each load, in order; in the window the probe gives no instant."""
+    vistos = []
+    for e in sorted(eventos, key=lambda e: e["ts"]):
+        quando = "" if e.get("na_janela") or not e["ts"] else ", " + _data(e["ts"])
+        texto = "%s (PID %s%s)" % (e["comm"] or "?", e["pid"], quando)
+        if texto not in vistos:
+            vistos.append(texto)
+    return vistos
 
 
 def cargas_tardias(estado, nomes, agora, boot_id, longe_do_boot, eventos=()):
@@ -80,7 +91,7 @@ def cargas_tardias(estado, nomes, agora, boot_id, longe_do_boot, eventos=()):
     provas = dict((n, p) for n, p in (estado.get("tardios") or {}).items() if n in nomes) if mesmo else {}
     if mesmo and estado.get("longe_do_boot"):
         novos = nomes - set(estado.get("nomes") or [])
-        programas = sorted(set("%s (PID %s)" % (e["comm"] or "?", e["pid"]) for e in eventos))
+        programas = _programas(eventos)
         for nome in novos:
             provas[nome] = {"ausente_em": estado.get("visto") or 0, "presente_em": agora,
                             "programas": programas, "candidatos": sorted(novos)}

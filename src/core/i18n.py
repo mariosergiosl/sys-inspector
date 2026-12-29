@@ -7795,6 +7795,14 @@ INGLES = {
         'Not calculated: the file (%s) changed during the read.',
     'Nao calculado: a montagem remota %s nao respondeu.':
         'Not calculated: the remote mount %s did not answer.',
+    'outros usuarios':
+        'other users',
+    'outros: %d':
+        'others: %d',
+    '%d registro(s) entre capturas fora da linha do tempo, acima do teto do servidor':
+        '%d record(s) between captures left out of the timeline, above the server ceiling',
+    '%d linha(s) de log do host fora da linha do tempo, acima do teto do servidor':
+        '%d host log line(s) left out of the timeline, above the server ceiling',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11320,6 +11328,8 @@ PORTUGUES = {
         'N\xe3o calculado: o arquivo (%s) mudou durante a leitura.',
     'Nao calculado: a montagem remota %s nao respondeu.':
         'N\xe3o calculado: a montagem remota %s n\xe3o respondeu.',
+    'outros usuarios':
+        'outros usu\xe1rios',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

@@ -80,8 +80,8 @@ def test_modulo_ausente_antes_e_presente_agora(host):
 def test_um_modulo_novo_e_evento_e_ligacao_provavel(host):
     host.captura(["xfs"], BOOT + 1000)
     achado = host.captura(["xfs", "tarde"], BOOT + 1030, entre=_evento((42, "modprobe")))["tarde"]
-    assert "modprobe (PID 42)" in achado.description and "provavel, nao confirmada" in achado.description
-    assert achado.evidence["module_loads_seen"] == ["modprobe (PID 42)"]
+    assert "modprobe (PID 42, " in achado.description and "provavel, nao confirmada" in achado.description
+    assert achado.evidence["module_loads_seen"] == ["modprobe (PID 42, %s)" % K._data(BOOT + 1010)]
 
 
 def test_varios_modulos_novos_sao_candidatos(host):

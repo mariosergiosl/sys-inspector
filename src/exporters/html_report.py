@@ -3003,6 +3003,7 @@ def _contador_de_findings(acima_de_info, so_info):
 
 
 MAX_REGISTROS_NA_TELA = 200
+MAX_DESCARTES_NA_TELA = 10
 
 
 def _celula_pid_fora_da_janela(pid, pids_da_arvore):
@@ -3022,6 +3023,23 @@ def _celula_pid_fora_da_janela(pid, pids_da_arvore):
     return ("<span style='color:#a0a0a0' title='%s'>%s</span>"
             % (_esc(t("O processo terminou antes da captura e nao esta na arvore")),
                _esc(t("PID %s (encerrado)") % pid)))
+
+
+def _descartados_por(linhas):
+    """[F-584] ": rule, UID n: how many", largest first; the rest is summed."""
+    linhas = [d for d in linhas if isinstance(d, dict)] if isinstance(linhas, list) else []
+    if not linhas:
+        return ""
+    from src.core.vigilancia import NOME_DO_TIPO, OUTROS_USUARIOS, REGRAS
+
+    def frase(linha):
+        nome = REGRAS.get(linha.get("regra")) or NOME_DO_TIPO.get(linha.get("tipo")) or "?"
+        uid = linha.get("uid")
+        dono = t("outros usuarios") if uid == OUTROS_USUARIOS else "UID %s" % uid
+        return "%s, %s: %d" % (traduzir_frase(nome), dono, numero_finito(linha.get("quantos")) or 0)
+    resto = sum(int(numero_finito(d.get("quantos")) or 0) for d in linhas[MAX_DESCARTES_NA_TELA:])
+    return " (%s%s)" % ("; ".join(frase(d) for d in linhas[:MAX_DESCARTES_NA_TELA]),
+                        "; " + t("outros: %d") % resto if resto else "")
 
 
 def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
@@ -3066,7 +3084,8 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     if resto > 0:
         notas.append(t("%d registro(s) alem dos %d exibidos") % (resto, MAX_REGISTROS_NA_TELA))
     if descartados:
-        notas.append(t("%d registro(s) acima do teto do agente, contados e nao guardados") % descartados)
+        notas.append(t("%d registro(s) acima do teto do agente, contados e nao guardados") % descartados
+                     + _descartados_por(bloco.get("descartados_por")))
     somados = bloco.get("somados_por_processo") or {}
     if somados:
         notas.append(t("I/O e arquivos de %d processo(s) somados") % len(somados))

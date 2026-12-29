@@ -71,6 +71,11 @@ NOME_DO_TIPO = {
 # Ceiling of records kept between two captures. Above it, what was discarded
 # is counted: the loss is stated, never silent.
 MAX_REGISTROS = 5000
+# [F-584] The room is shared by rule and, inside each one, by user: when it is full, the
+# record that leaves is of the rule and of the user that hold the most. Above this many
+# common users in a rule, the others share one place (user namespaces have thousands).
+MAX_USUARIOS_POR_REGRA = 64
+OUTROS_USUARIOS = -1
 MAX_ARQUIVOS_POR_PROCESSO = 50
 # [AUD-076] Ceiling of processes in the continuous mode sum; above it, counted.
 MAX_PROCESSOS_SOMADOS = 2000
@@ -236,6 +241,11 @@ class Vigilancia(object):
     """
     Records kept between two captures, with a ceiling and a count of what went past
     the ceiling. One instance per agent; recolher() delivers and resets.
+
+    [F-584] A record with a trigger never leaves for one without it, and a rule or a
+    user with few records keeps them all, however many another one produces. Until
+    2.0.3 the first ones to arrive took the whole room: a common user running programs
+    from /tmp hid the module loaded afterwards.
     """
 
     def __init__(self, maximo=MAX_REGISTROS, regras=None, agora=time.time):
@@ -243,21 +253,59 @@ class Vigilancia(object):
         self.regras = set(regras) if regras is not None else None
         self.escalada = None         # [F-528] the Escalada whose systemd exemption applies
         self._agora = agora
-        self._registros = collections.deque()
+        # {(has trigger, rule or event type): {uid: [(order, record)]}}
+        self._registros = {}
+        self._quantos = 0
+        self._ordem = 0
+        self._ultimas_execucoes = collections.deque(maxlen=50)
         self._temporarios_do_servidor = 0
         self._descartados = 0
+        self._descartados_por = {}
         self._somados = {}
         self._somados_descartados = 0
         self._desde = agora()
 
     def registrar(self, registro):
         """Keeps the record and returns the rule it fires, or None."""
-        if len(self._registros) >= self.maximo:
-            self._descartados += 1
-        else:
-            self._registros.append(registro)
-        return regra_disparada(registro, self.regras,
-                               getattr(self.escalada, "isencao_systemd", ISENCAO_PADRAO))
+        regra = regra_disparada(registro, self.regras,
+                                getattr(self.escalada, "isencao_systemd", ISENCAO_PADRAO))
+        if regra is not None:
+            registro["gatilho"] = regra
+        grupo = (regra is not None, regra or registro.get("tipo"))
+        usuarios = self._registros.setdefault(grupo, {})
+        uid = registro.get("uid")
+        if uid != 0 and uid not in usuarios and len(usuarios) >= MAX_USUARIOS_POR_REGRA:
+            uid = OUTROS_USUARIOS
+        lista = usuarios.setdefault(uid, [])
+        self._ordem += 1
+        if registro.get("tipo") == "E":
+            self._ultimas_execucoes.append(registro)
+        lista.append((self._ordem, registro))
+        self._quantos += 1
+        if self._quantos > self.maximo:
+            self._descartar_um()
+        return regra
+
+    def completar_args(self, pid, texto):
+        """[C-168] Arguments that arrived after the execve: True when its record is a recent one."""
+        for registro in reversed(self._ultimas_execucoes):
+            if registro.get("pid") == pid:
+                registro.setdefault("args", texto)
+                return True
+        return False
+
+    def _descartar_um(self):
+        """The room is full: the newest record of whoever holds the most leaves, and is counted."""
+        sem_gatilho = [g for g, u in self._registros.items() if not g[0] and any(u.values())]
+        grupo = max(sem_gatilho or self._registros,
+                    key=lambda g: sum(len(lista) for lista in self._registros[g].values()))
+        usuarios = self._registros[grupo]
+        uid = max(usuarios, key=lambda u: len(usuarios[u]))
+        usuarios[uid].pop()
+        self._quantos -= 1
+        self._descartados += 1
+        chave = grupo + (uid,)
+        self._descartados_por[chave] = self._descartados_por.get(chave, 0) + 1
 
     def somar(self, pid, comm, tipo, valor=0, arquivo=""):
         """Continuous mode: I/O, network and opened files summed per process."""
@@ -284,9 +332,15 @@ class Vigilancia(object):
     def recolher(self, modo):
         """Block that goes in the next capture; resets the accumulated data."""
         agora = self._agora()
+        guardados = sorted((par for usuarios in self._registros.values() for lista in usuarios.values()
+                            for par in lista), key=lambda par: par[0])
         bloco = {"modo": modo, "desde": self._desde, "ate": agora,
-                 "registros": list(self._registros),
+                 "registros": [registro for _ordem, registro in guardados],
                  "descartados": self._descartados}
+        if self._descartados_por:
+            bloco["descartados_por"] = [
+                {"regra": nome if gatilho else "", "tipo": "" if gatilho else nome, "uid": uid, "quantos": n}
+                for (gatilho, nome, uid), n in sorted(self._descartados_por.items(), key=lambda i: -i[1])]
         if self._somados:
             bloco["somados_por_processo"] = dict(
                 (str(k), v) for k, v in self._somados.items())
@@ -295,8 +349,11 @@ class Vigilancia(object):
         if self._temporarios_do_servidor:
             bloco["temporarios_do_servidor"] = self._temporarios_do_servidor
         self._temporarios_do_servidor = 0
-        self._registros.clear()
+        self._registros = {}
+        self._ultimas_execucoes.clear()
+        self._quantos = 0
         self._descartados = 0
+        self._descartados_por = {}
         self._somados = {}
         self._somados_descartados = 0
         self._desde = agora
