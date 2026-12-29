@@ -219,6 +219,20 @@ Before upgrading:
 
 ### Security
 
+- **Text with many spaces stopped the server.** Any user of a host sets the
+  command line of a process, and 2,000 spaces in a row in it held the server
+  for 12 seconds when the report was opened: the translation of the screen
+  took cubic time, and the panel and the delivery of every agent waited. It
+  now takes linear time, with the same result. The other expressions that
+  read text of the host were measured, on the server and on the agent, and
+  six more were corrected.
+- **Command after an empty `ExecStart=` not checked.** In a systemd unit, an
+  empty `ExecStart=` clears the list and the next line has the command. The
+  agent read the two lines as one, and a program in `/tmp` started that way
+  gave no finding.
+- **Line break at the end of an identifier.** The address that opens a report
+  accepted it, and the security headers of that redirect went into the body.
+  Every validation of an input now goes up to the end of the text.
 - **Connections with an incomplete body.** With no password and no token,
   about a thousand connections that announced a body and did not send it
   took every file descriptor of the server, and no agent could deliver.
@@ -282,6 +296,22 @@ Before upgrading:
 
 ### Fixed
 
+- **Folder without permission.** One cron folder that could not be listed
+  stopped the whole collection of scheduled tasks. The collector now goes on
+  with the others. The collectors of systemd units, udev, PAM, sudo, startup
+  scripts, kernel modules and user folders, and the setuid scan, skipped such
+  a folder and said they were complete: the capture now says `incompleto` and
+  names it, and the comparison with a reference machine does not take what was
+  in it as removed.
+- **Finding given as gone when it was not checked.** When the collector of a
+  finding failed, or did not read every folder, the timeline and the
+  comparison of captures said the finding was gone, and the next capture
+  showed it as new. Both screens now say it could not be checked, with the
+  reason, and a finding that is still there is not new after that. Each
+  finding in the capture now names its collector.
+- **False warning of a wrong type.** Opening a report wrote in the log of the
+  server that a process had fields of the wrong type when the agent had only
+  not been able to read its namespaces.
 - **Timeline of all hosts slow with many events.** The calendar read
   every event of the month: 66 seconds with 8.8 million of them. The
   server now keeps a count by host and 15 minutes, written with the
