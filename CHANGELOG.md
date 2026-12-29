@@ -148,7 +148,7 @@ Before upgrading:
   the report show their average response time during the capture.
 - **Setuid or setgid file outside any package (rule AM-001-L3).** Once a
   day per host, the agent walks the program and temporary folders
-  (not other file systems, not container layers, at most 45 seconds;
+  (not other file systems, not container layers, at most 120 seconds;
   a partial scan is retried in 10 minutes) and reports each file with
   the bit that no package owns: High in a folder common users can
   write, Medium elsewhere. The list stays in every capture until the
@@ -233,6 +233,17 @@ Before upgrading:
 - **Line break at the end of an identifier.** The address that opens a report
   accepted it, and the security headers of that redirect went into the body.
   Every validation of an input now goes up to the end of the text.
+- **What came after a silent limit was not analyzed.** The persistence
+  collectors read the first 8 KB of each file: a sudoers rule, a unit or a
+  cron line after 8 KB of comments gave no finding, and the collector ended
+  as complete. They now analyze the whole file, up to 2 MB, and the evidence
+  keeps the short excerpt plus the line of the finding. The same was true of
+  the last accounts of a large `/etc/passwd`, of keys after 1 MB, of
+  immutable files after the first 50 thousand, of `LD_PRELOAD` after 64 KB of
+  environment, and of the limits of the YARA, renamed utility, packet socket,
+  reverse shell, open connection and growing memory checks. The limits are
+  now far above a common host, what belongs to root is read first, and a
+  limit that still cuts is in the outcome of the collector.
 - **Connections with an incomplete body.** With no password and no token,
   about a thousand connections that announced a body and did not send it
   took every file descriptor of the server, and no agent could deliver.
@@ -316,7 +327,16 @@ Before upgrading:
   the scan did not reach now stays while it exists with the bit, with the
   date of the scan that last saw it, and the outcome says incomplete, with
   the reason, until a scan ends. The limits of 500 files kept and 50
-  findings are also in the outcome.
+  findings are also in the outcome, and the files with the powers of root
+  are the ones kept: before, a common user with many files could leave
+  them out.
+- **Hidden processes reported as checked.** When the listing of `/proc`
+  failed, the search for hidden processes looked at nothing and ended as
+  complete. It is now a failed collector, with the reason.
+- **Tasks of `at` in the comparison with the reference.** The folders
+  `/var/spool/atjobs` and `/var/spool/cron/atjobs` were not compared, nor
+  the eleventh listening port of a program. A reference taken by an older
+  agent, which did not read them, gives no new task or port.
 - **False warning of a wrong type.** Opening a report wrote in the log of the
   server that a process had fields of the wrong type when the agent had only
   not been able to read its namespaces.

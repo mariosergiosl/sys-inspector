@@ -177,9 +177,9 @@ Definem recursos opcionais de coleta no agente, inventário de pacotes, logs loc
 | `forensics.acquisition.dir` | string | `"/var/lib/sys-inspector/acquired"` | Diretório local das cópias preservadas (pasta `0700`, arquivos `0400`). |
 | `forensics.yara.rules_dir` | string | *(opcional)* | Diretório local de regras `.yar`/`.yara` entregues pelo gerenciador de configuração para `yara_arquivos.py`. |
 | `forensics.yara.enabled` | bool | `false` | Liga a detecção por regras YARA. A pasta sozinha não basta. |
-| `forensics.yara.max_files` / `max_mb` / `timeout_s` | int | `50` / `20` / `10` | Tetos por captura: número de executáveis, tamanho lido de cada um (MB) e tempo de cada conferência (segundos). |
+| `forensics.yara.max_files` / `max_mb` / `timeout_s` | int | `500` / `100` / `10` | Tetos por captura: número de executáveis, tamanho lido de cada um (MB) e tempo de cada conferência (segundos). Os executáveis do root vêm primeiro, todas as conferências juntas param em 120 segundos, e o que um teto deixa de fora aparece no desfecho do coletor. |
 | `forensics.case_id` / `operator` | string | `""` | Identificação do caso e do responsável, gravada no registro de custódia de cada captura. |
-| `detections.setid_scan_interval_s` / `setid_scan_timeout_s` | float | `86400` / `45` | Intervalo entre duas varreduras de arquivos `setuid`/`setgid` fora de pacote e tempo máximo de cada uma, em segundos. |
+| `detections.setid_scan_interval_s` / `setid_scan_timeout_s` | float | `86400` / `120` | Intervalo entre duas varreduras de arquivos `setuid`/`setgid` fora de pacote e tempo máximo de cada uma, em segundos. |
 
 ---
 

@@ -177,9 +177,9 @@ Configure optional agent collectors, package inventory, host logs and targeted e
 | `forensics.acquisition.dir` | string | `"/var/lib/sys-inspector/acquired"` | Local directory for preserved copies (directory `0700`, files `0400`). |
 | `forensics.yara.rules_dir` | string | *(optional)* | Local directory of `.yar`/`.yara` rules delivered by configuration management for `yara_arquivos.py`. |
 | `forensics.yara.enabled` | bool | `false` | Turns on the detection by YARA rules. The folder alone is not enough. |
-| `forensics.yara.max_files` / `max_mb` / `timeout_s` | int | `50` / `20` / `10` | Ceilings per capture: number of executables, size read of each one (MB) and time of each check (seconds). |
+| `forensics.yara.max_files` / `max_mb` / `timeout_s` | int | `500` / `100` / `10` | Ceilings per capture: number of executables, size read of each one (MB) and time of each check (seconds). The executables of root come first, all the checks together stop at 120 seconds, and what a ceiling leaves out is in the outcome of the collector. |
 | `forensics.case_id` / `operator` | string | `""` | Identification of the case and of the person in charge, written in the custody record of each capture. |
-| `detections.setid_scan_interval_s` / `setid_scan_timeout_s` | float | `86400` / `45` | Time between two scans for `setuid`/`setgid` files outside packages and maximum time of each one, in seconds. |
+| `detections.setid_scan_interval_s` / `setid_scan_timeout_s` | float | `86400` / `120` | Time between two scans for `setuid`/`setgid` files outside packages and maximum time of each one, in seconds. |
 
 ---
 
