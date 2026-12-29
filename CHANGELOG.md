@@ -320,6 +320,13 @@ Before upgrading:
   rule when the chain ends; the same applies to the test scenario. With the
   escalation off, or only suggesting, the log no longer says that the
   ceiling was reached.
+- **The whole executable was read again for each process.** The MD5 of a
+  large program run by many processes delayed the capture and could make the
+  agent lose events. A file is now read once while it does not change, with
+  a limit per file, and per user and range of size in each capture. When the
+  MD5 is not calculated, the report gives the reason and the size of the
+  file. The program of a container gets its MD5 too, and an executable on a
+  remote mount that does not answer no longer holds the capture.
 - **Kernel modules said to be loaded after the boot.** The date of the folder
   in `/sys/module` was taken as the load time. The kernel dates the folder
   again when it drops its cache, and `root` can set any date: a host got one

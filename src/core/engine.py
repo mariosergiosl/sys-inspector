@@ -40,7 +40,7 @@ from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
-from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline
+from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura
 # from src.collectors.system_inventory import collect_full_inventory
 
 
@@ -977,3 +977,4 @@ class SysInspectorEngine:
             self._collect_network_counters()
             self._collect_io_counters()
             self.tree.aggregate_stats()
+            encerrar_captura()

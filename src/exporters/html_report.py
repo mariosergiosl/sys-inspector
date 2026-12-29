@@ -28,6 +28,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
 from src.core import marca
 from src.core import risk
+from src.core.entrada_do_agente import numero_finito
 from src.core.i18n import t, lang_html, traduzir_frase
 from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, motivo_do_coletor, no_idioma
 from src.core import badges as badges_reg
@@ -849,11 +850,28 @@ def _render_probe_signals(node):
             f"<table class='ctx-tbl'>{body}</table>{resto}</div>")
 
 
+def _texto_do_md5(node):
+    """[F-583] The MD5, or why it was not calculated, with the size of the file."""
+    motivo = getattr(node, "md5_motivo", None) or {}
+    tamanho = format_bytes(numero_finito(motivo.get("tamanho")) or 0)
+    if motivo.get("motivo") == "arquivo":
+        return t("Nao calculado: arquivo de %s, acima do limite de %s por arquivo.") % (
+            tamanho, format_bytes(numero_finito(motivo.get("limite")) or 0))
+    if motivo.get("motivo") == "captura":
+        return t("Nao calculado: arquivo de %s; o limite de leitura desta captura para este usuario ja tinha sido "
+                 "usado. Se o programa continuar em execucao, a proxima captura tenta de novo.") % tamanho
+    if motivo.get("motivo") == "mudou":
+        return t("Nao calculado: o arquivo (%s) mudou durante a leitura.") % tamanho
+    if motivo.get("motivo") == "montagem":
+        return t("Nao calculado: a montagem remota %s nao respondeu.") % motivo.get("montagem")
+    return node.md5
+
+
 def _get_details_html(node, mounts, tree=None):
     """Builds the hidden detail row content."""
     html = "<div class='det-grid'><div><table class='ctx-tbl'>"
     html += f"<tr><td class='ctx-lbl'>Full Command:</td><td class='ctx-val'>{_esc(node.cmd)}</td></tr>"
-    html += f"<tr><td class='ctx-lbl'>MD5:</td><td class='ctx-val'>{_esc(node.md5)}</td></tr>"
+    html += f"<tr><td class='ctx-lbl'>MD5:</td><td class='ctx-val'>{_esc(_texto_do_md5(node))}</td></tr>"
     # [REV-002] Fields the server rejected because the capture carried another type.
     invalidos = getattr(node, "invalid_fields", None)
     if invalidos:

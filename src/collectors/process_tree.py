@@ -18,8 +18,6 @@ import os
 import pwd
 import grp
 import ctypes
-import hashlib
-import stat
 import struct
 import glob
 import re
@@ -29,6 +27,7 @@ import subprocess
 import shutil
 from datetime import datetime, timedelta
 
+from src.collectors.md5_do_executavel import MD5DosExecutaveis, NAO_CALCULADO
 from src.core import badges as badges_reg
 from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_script_de_instalacao,
                                 programa_em_pasta_temporaria)
@@ -159,50 +158,48 @@ except (OSError, ValueError, KeyError, AttributeError):
 # ------------------------------------------------------------------------------
 # HELPER FUNCTIONS
 # ------------------------------------------------------------------------------
+# [F-583] Names of users and groups kept while a capture runs, None outside it: with the
+# accounts in a directory service, each question may go to the network. A number without a
+# name is asked again after 1 s, because the account may be created during the capture.
+_NOMES = {"vistos": None}
+_EXECUTAVEIS = MD5DosExecutaveis()
+
+
+def _nome_guardado(tipo, numero, perguntar):
+    vistos = _NOMES["vistos"]
+    if vistos is not None:
+        nome, quando = vistos.get((tipo, numero), (None, 0))
+        if quando is None or time.monotonic() - quando < 1.0:
+            return nome
+    try:
+        nome, quando = perguntar(numero)[0], None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        nome, quando = str(numero), time.monotonic()
+    if vistos is not None:
+        vistos[(tipo, numero)] = (nome, quando)
+    return nome
+
+
 def get_username(uid):
     """Resolves UID to Username."""
-    try:
-        if uid == 4294967295 or uid == -1: return "unset"
-        return pwd.getpwuid(uid).pw_name
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return str(uid)
+    if uid == 4294967295 or uid == -1: return "unset"
+    return _nome_guardado("u", uid, pwd.getpwuid)
 
 
-def md5_e_stat(filepath):
-    """
-    MD5 and fstat of a regular file, read from ONE descriptor.
-
-    [REV-020] O_NONBLOCK and the type check on the opened descriptor: a FIFO put
-    at the path does not hang the capture, and the size and times describe the
-    same object the hash came from. Returns (md5, stat) or (None, None).
-    """
-    try:
-        fd = os.open(filepath, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
-    except OSError:
-        return None, None
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            return None, None
-        # MD5 identifies the file (forensic convention), it protects nothing.
-        hasher = hashlib.md5()  # nosec B324
-        with os.fdopen(fd, "rb") as f:
-            fd = None
-            for chunk in iter(lambda: f.read(65536), b""):
-                hasher.update(chunk)
-        return hasher.hexdigest(), st
-    except OSError:
-        return None, None
-    finally:
-        if fd is not None:
-            os.close(fd)
+def get_groupname(gid):
+    """Resolves GID to the group name, or the number."""
+    return _nome_guardado("g", gid, grp.getgrgid)
 
 
-def calculate_md5(filepath):
-    """Calculates MD5 hash of a file."""
-    if not os.path.exists(filepath): return "N/A"
-    md5, _st = md5_e_stat(filepath)
-    return md5 or "ACCESS_DENIED"
+def comecar_captura():
+    """New window: the limit of the MD5 starts again and the names are asked again."""
+    _EXECUTAVEIS.nova_captura()
+    _NOMES["vistos"] = {}
+
+
+def encerrar_captura():
+    """The names are not kept from one capture to the next."""
+    _NOMES["vistos"] = None
 
 
 def _eh_sessao_ssh(cmd):
@@ -494,6 +491,12 @@ def _montagens_remotas(validade=30.0, caminho="/proc/self/mountinfo"):
     agora = time.monotonic()
     if agora - _CACHE_MONTAGENS["quando"] < validade:
         return _CACHE_MONTAGENS["pontos"]
+    pontos = _ler_montagens_remotas(caminho)
+    _CACHE_MONTAGENS.update(quando=agora, pontos=pontos)
+    return pontos
+
+
+def _ler_montagens_remotas(caminho):
     pontos = []
     try:
         with open(caminho) as arq:
@@ -505,16 +508,20 @@ def _montagens_remotas(validade=30.0, caminho="/proc/self/mountinfo"):
     except OSError:
         pass
     pontos.sort(key=len, reverse=True)
-    _CACHE_MONTAGENS.update(quando=agora, pontos=tuple(pontos))
-    return _CACHE_MONTAGENS["pontos"]
+    return tuple(pontos)
+
+
+def _ponto_remoto(caminho, pontos=None):
+    """The network or FUSE mount the path sits under, or None."""
+    for ponto in (_montagens_remotas() if pontos is None else pontos):
+        if ponto != "/" and (caminho == ponto or caminho.startswith(ponto + "/")):
+            return ponto
+    return None
 
 
 def _em_montagem_remota(caminho, pontos=None):
     """The path sits under a network or FUSE mount."""
-    for ponto in (_montagens_remotas() if pontos is None else pontos):
-        if ponto != "/" and (caminho == ponto or caminho.startswith(ponto + "/")):
-            return True
-    return False
+    return _ponto_remoto(caminho, pontos) is not None
 
 
 # statx(2): number of the call by architecture, and the two attributes looked for.
@@ -821,6 +828,7 @@ class ProcessNode:
         self.anomaly_score = 0
         self.context_tags = []
         self.md5 = "Calculating..."
+        self.md5_motivo = {}            # [F-583] why it was not calculated, and the size
 
         # Provenance of the executable (/proc/PID/exe): resolved path, whether it was
         # deleted from disk while still running, whether it runs only in memory
@@ -947,13 +955,7 @@ class ProcessNode:
                 try:
                     st = os.stat(f)
                     mode = oct(st.st_mode & 0o777)[2:]
-                    u_name = get_username(st.st_uid)
-                    try:
-                        g_name = grp.getgrgid(st.st_gid).gr_name
-                    except (KeyError, OverflowError):
-                        g_name = str(st.st_gid)
-
-                    self.file_metadata[f] = f"{u_name}:{g_name} {mode}"
+                    self.file_metadata[f] = f"{get_username(st.st_uid)}:{get_groupname(st.st_gid)} {mode}"
                 except (OSError, ValueError, TypeError):
                     self.file_metadata[f] = ""  # Failed to stat (e.g. permission denied)
 
@@ -1024,7 +1026,7 @@ class ProcessNode:
         try:
             link = os.readlink(f"/proc/{self.pid}/exe")
         except Exception:
-            self.md5 = "N/A"
+            self.md5, self.md5_motivo = "N/A", {}
             return
 
         exe = link
@@ -1062,36 +1064,31 @@ class ProcessNode:
             if "UNSAFE" not in self.context_tags:
                 self.context_tags.append("UNSAFE")
 
-        try:
-            if self.exe_deleted or self.exe_memfd:
-                # The running binary is only reachable through /proc/PID/exe. Until
-                # 2026-11-23, with the file replaced on top (mv or rpm), the
-                # path existed again and the MD5 and MAC times were those of the
-                # NEW file, attributed to the process running the old one
-                # (AUD-018B). The hash comes from the running image; the metadata of the
-                # path does not describe that object and is left out.
-                hash_vivo = calculate_md5("/proc/%d/exe" % self.pid)
-                self.md5 = (hash_vivo if hash_vivo not in ("N/A", "ACCESS_DENIED")
-                            else "N/A (not on disk)")
-            elif os.path.exists(exe):
-                # [REV-020] Read through /proc/PID/exe, the image the process runs,
-                # and not through the path: between readlink and open the owner of
-                # a file in /tmp could swap it for a FIFO (capture hung) or a link
-                # to a root-only file (its hash attributed to the process).
-                md5, st = md5_e_stat("/proc/%d/exe" % self.pid)
-                if md5 is None:
-                    self.md5 = "ACCESS_DENIED"
-                    return
-                self.md5 = md5
-                self.exe_size = st.st_size
-                self.exe_mtime = st.st_mtime
-                self.exe_ctime = st.st_ctime
-                self.exe_atime = st.st_atime
-            else:
-                # Binary missing from disk (deleted or only in memory).
-                self.md5 = "N/A (not on disk)"
-        except Exception:
-            self.md5 = "N/A"
+        # [REV-020] [AUD-018B] Always through /proc/PID/exe, the image the process runs, and
+        # never through the path: the file there may be another one, swapped by its owner or
+        # by an update, and may not exist in this mount namespace (container).
+        sem_arquivo = self.exe_deleted or self.exe_memfd
+        md5, st, self.md5_motivo = _EXECUTAVEIS.calcular(
+            "/proc/%d/exe" % self.pid, self.uid, sem_arquivo or exe.startswith(UNSAFE_EXEC_PREFIXES),
+            self._ponto_remoto_do_executavel(exe))
+        if self.md5_motivo:
+            self.md5 = NAO_CALCULADO
+        elif md5 is None:
+            self.md5 = "N/A (not on disk)" if sem_arquivo else "ACCESS_DENIED"
+        else:
+            self.md5 = md5
+        if st is not None and not sem_arquivo:
+            self.exe_size = st.st_size
+            self.exe_mtime = st.st_mtime
+            self.exe_ctime = st.st_ctime
+            self.exe_atime = st.st_atime
+
+    def _ponto_remoto_do_executavel(self, exe):
+        """Network or FUSE mount of the executable, in the mounts the process sees; None when local."""
+        if self.exe_memfd:
+            return None
+        return _ponto_remoto(exe, _ler_montagens_remotas("/proc/%d/mountinfo" % self.pid)
+                             if "mnt" in (self.ns_diff or ()) else None)
 
 
 def _atualiza_alerta_da_arvore(node):
@@ -1230,6 +1227,7 @@ class ProcessTree:
 
     def scan_proc_fs(self):
         print("[*] Scanning /proc...")
+        comecar_captura()
         my_pid = os.getpid()
         count = 0
 

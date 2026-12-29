@@ -152,19 +152,18 @@ def test_regular_authorized_keys_still_read(tmp_path, monkeypatch):
 # REV-020: executable hash
 # ------------------------------------------------------------------------------
 def test_hash_and_size_come_from_one_descriptor(tmp_path):
-    from src.collectors.process_tree import md5_e_stat
+    from src.collectors.md5_do_executavel import MD5DosExecutaveis
     alvo = tmp_path / "bin"
     alvo.write_bytes(b"abc")
-    md5, st = md5_e_stat(str(alvo))
-    assert md5 == hashlib.md5(b"abc").hexdigest() and st.st_size == 3
+    md5, st, motivo = MD5DosExecutaveis().calcular(str(alvo))
+    assert motivo == {} and md5 == hashlib.md5(b"abc").hexdigest() and st.st_size == 3
 
 
 def test_fifo_does_not_hang_the_hash(tmp_path):
-    from src.collectors.process_tree import md5_e_stat, calculate_md5
+    from src.collectors.md5_do_executavel import MD5DosExecutaveis
     fifo = str(tmp_path / "fifo")
     os.mkfifo(fifo)
-    assert md5_e_stat(fifo) == (None, None)
-    assert calculate_md5(fifo) == "ACCESS_DENIED"
+    assert MD5DosExecutaveis().calcular(fifo) == (None, None, {})
 
 
 def test_running_process_hash_is_the_running_image():

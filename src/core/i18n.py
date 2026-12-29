@@ -7787,6 +7787,14 @@ INGLES = {
         '%d of the %d loaded modules do not match a file of an installed package. Without a file in /lib/modules: %d; probable cause, the package of the running kernel was removed and the host has not restarted yet. Different from the file on disk: %d; probable cause, the package was updated and the host has not restarted yet. With a file no package owns: %d; probable cause, a kernel built on this host.',
     'Conferir no historico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os modulos da lista como de origem desconhecida.':
         'Check in the history of the package manager whether the kernel was removed or updated after the boot, or whether it was built on this host. If none of that happened, treat the modules of the list as of unknown origin.',
+    'Nao calculado: arquivo de %s, acima do limite de %s por arquivo.':
+        'Not calculated: file of %s, above the limit of %s per file.',
+    'Nao calculado: arquivo de %s; o limite de leitura desta captura para este usuario ja tinha sido usado. Se o programa continuar em execucao, a proxima captura tenta de novo.':
+        'Not calculated: file of %s; the read limit of this capture for this user had already been used. If the program keeps running, the next capture tries again.',
+    'Nao calculado: o arquivo (%s) mudou durante a leitura.':
+        'Not calculated: the file (%s) changed during the read.',
+    'Nao calculado: a montagem remota %s nao respondeu.':
+        'Not calculated: the remote mount %s did not answer.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11304,6 +11312,14 @@ PORTUGUES = {
         '%d dos %d m\xf3dulos carregados n\xe3o conferem com arquivo de um pacote instalado. Sem arquivo em /lib/modules: %d; causa prov\xe1vel, o pacote do kernel em uso foi removido e o host ainda n\xe3o reiniciou. Diferentes do arquivo em disco: %d; causa prov\xe1vel, o pacote foi atualizado e o host ainda n\xe3o reiniciou. Com arquivo que nenhum pacote possui: %d; causa prov\xe1vel, um kernel compilado neste host.',
     'Conferir no historico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os modulos da lista como de origem desconhecida.':
         'Conferir no hist\xf3rico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os m\xf3dulos da lista como de origem desconhecida.',
+    'Nao calculado: arquivo de %s, acima do limite de %s por arquivo.':
+        'N\xe3o calculado: arquivo de %s, acima do limite de %s por arquivo.',
+    'Nao calculado: arquivo de %s; o limite de leitura desta captura para este usuario ja tinha sido usado. Se o programa continuar em execucao, a proxima captura tenta de novo.':
+        'N\xe3o calculado: arquivo de %s; o limite de leitura desta captura para este usu\xe1rio j\xe1 tinha sido usado. Se o programa continuar em execu\xe7\xe3o, a pr\xf3xima captura tenta de novo.',
+    'Nao calculado: o arquivo (%s) mudou durante a leitura.':
+        'N\xe3o calculado: o arquivo (%s) mudou durante a leitura.',
+    'Nao calculado: a montagem remota %s nao respondeu.':
+        'N\xe3o calculado: a montagem remota %s n\xe3o respondeu.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
