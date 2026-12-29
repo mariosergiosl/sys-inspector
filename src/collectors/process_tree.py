@@ -756,15 +756,22 @@ class ProcessNode:
         self.rss = 0
         self.cpu_usage_pct = 0.0
         self.cpu_start_ticks = 0
+        # [F-578] The same as start_epoch, or 0: what a server before 2.1.0 reads.
         self.start_time = 0
 
         # [v0.70] Time Metrics
         self.duration_str = ""
         self.start_ts_abs = ""
         # [C-155] Start instant measured by the kernel (boot time plus the starttime of
-        # /proc/<pid>/stat), as epoch seconds; None when not read. start_time is the ctime
-        # of /proc/<pid>, which is when the directory was first looked up, not the start.
+        # /proc/<pid>/stat), as epoch seconds; None when not read.
         self.start_epoch = None
+        # [F-578] The starttime of /proc/<pid>/stat as the kernel gives it (clock ticks since
+        # the boot). With the PID and the boot it says which process this is: it does not
+        # change with the clock of the host, nor with the date of the folder /proc/<pid>,
+        # which the kernel sets again when it drops its cache. None when not read.
+        self.start_ticks = None
+        # When the tool saw the process for the first time in this capture.
+        self.first_seen = 0
 
         # Extended Context
         self.gpu_usage = False
@@ -1102,6 +1109,16 @@ def _atualiza_alerta_da_arvore(node):
         node.tree_has_alert = True
 
 
+def ticks_de_inicio(pid, proc="/proc"):
+    """starttime of /proc/<pid>/stat in clock ticks since the boot; None when it cannot be read."""
+    try:
+        with open("%s/%d/stat" % (proc, int(pid)), "r") as arq:
+            # The name of the program may have spaces and parentheses: the fields come after the last one.
+            return int(arq.read().rpartition(")")[2].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 class ProcessTree:
     """Manages the hierarchy of processes."""
     def __init__(self):
@@ -1138,6 +1155,15 @@ class ProcessTree:
         self.prev_udp_out = 0
         self.first_scan = True
 
+    def _guarda_inicio(self, node, ticks):
+        """Start of the process from the ticks of the kernel; without them it stays not known."""
+        if ticks is None:
+            return
+        inicio = self.boot_time + timedelta(seconds=ticks / CLK_TCK)
+        node.start_ticks = ticks
+        node.start_epoch = round(time.mktime(inicio.timetuple()) + inicio.microsecond / 1e6, 3)
+        node.start_time = node.start_epoch
+
     def add_or_update(self, pid, ppid, cmd, uid, prio, loginuid=None, state="R", duration_str="",
                       start_ts_abs="", troca_identidade=True):
         """
@@ -1151,8 +1177,8 @@ class ProcessTree:
 
         if pid not in self.nodes:
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
-            try: node.start_time = os.path.getctime(f"/proc/{pid}")
-            except Exception: node.start_time = time.time()
+            node.first_seen = round(time.time(), 3)
+            self._guarda_inicio(node, ticks_de_inicio(pid))
             node.state = state
             node.duration_str = duration_str
             node.start_ts_abs = start_ts_abs
@@ -1272,7 +1298,7 @@ class ProcessTree:
             prio_val = 120  # Default
             duration_str = ""
             start_ts_abs = ""
-            start_epoch = None
+            starttime_jiffies = None
 
             try:
                 with open(os.path.join(path, 'stat'), 'r') as f:
@@ -1292,8 +1318,6 @@ class ProcessTree:
 
                             abs_start = self.boot_time + timedelta(seconds=starttime_sec)
                             start_ts_abs = abs_start.strftime("%a, %d %b %Y at %H:%M")
-                            start_epoch = round(time.mktime(abs_start.timetuple())
-                                                + abs_start.microsecond / 1e6, 3)
 
             except Exception: pass
 
@@ -1322,8 +1346,8 @@ class ProcessTree:
             except Exception: pass
 
             self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
-            if start_epoch is not None and pid in self.nodes:
-                self.nodes[pid].start_epoch = start_epoch
+            if pid in self.nodes:
+                self._guarda_inicio(self.nodes[pid], starttime_jiffies)
 
             if 'VmRSS' in info:
                 node = self.nodes.get(pid)

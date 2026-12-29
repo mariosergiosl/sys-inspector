@@ -259,7 +259,7 @@ def test_arquivo_em_pasta_irma_da_raiz_fica_com_o_caminho_da_conta(tmp_path):
 # --- connections already open in the correlation ---------------------------------
 def test_correlacao_usa_conexao_ja_aberta():
     def proc(cmd, inicio):
-        return {"pid": 7, "cmd": cmd, "start_time": inicio, "connections": [],
+        return {"pid": 7, "cmd": cmd, "start_epoch": inicio, "connections": [],
                 "established": ["203.0.113.9:443"], "anomaly_score": 8}
     evs = []
     for i in range(3):

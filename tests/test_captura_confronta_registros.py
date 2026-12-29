@@ -101,5 +101,5 @@ def test_agente_grava_o_inicio_medido_e_chama_o_confronto():
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     arvore = io.open(os.path.join(raiz, "src", "collectors", "process_tree.py"), encoding="utf-8").read()
     daemon = io.open(os.path.join(raiz, "src", "controllers", "daemon_controller.py"), encoding="utf-8").read()
-    assert "self.start_epoch = None" in arvore and "self.nodes[pid].start_epoch = start_epoch" in arvore
+    assert "self.start_epoch = None" in arvore and "self._guarda_inicio(self.nodes[pid], starttime_jiffies)" in arvore
     assert "reconciliar(full_data)" in daemon

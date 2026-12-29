@@ -7747,6 +7747,14 @@ INGLES = {
         '%s files with the bit on the host, only %s analyzed, those of root first',
     '%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite':
         '%s folders of common users not read: the queue of folders reached its limit',
+    'Mesmo processo: mesmo PID e mesmo inicio registrado pelo kernel, no mesmo boot.':
+        'Same process: same PID and same start recorded by the kernel, in the same boot.',
+    '%d processo(s) comparado(s) so pelo PID e pelo programa, porque uma das capturas nao tem o inicio registrado pelo kernel (captura anterior a 2.1.0, ou processo que terminou antes da leitura): um PID reutilizado pelo mesmo programa nao aparece como processo novo.':
+        '%d process(es) compared only by PID and program, because one of the captures does not have the start recorded by the kernel (a capture before 2.1.0, or a process that ended before it was read): a PID reused by the same program does not show as a new process.',
+    'O host reiniciou entre as duas capturas: nenhum processo de antes pode ser o mesmo de depois.':
+        'The host restarted between the two captures: no process from before can be the same as one from after.',
+    'inicio nao conhecido: a data e a de quando o processo foi visto':
+        'start not known: the date is the one when the process was seen',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11230,6 +11238,12 @@ PORTUGUES = {
         '%s arquivos com o bit sem conferir o pacote: j\xe1 havia %s fora de pacote',
     '%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite':
         '%s pastas de usu\xe1rio comum sem ler: a fila de pastas chegou ao limite',
+    'Mesmo processo: mesmo PID e mesmo inicio registrado pelo kernel, no mesmo boot.':
+        'Mesmo processo: mesmo PID e mesmo in\xedcio registrado pelo kernel, no mesmo boot.',
+    '%d processo(s) comparado(s) so pelo PID e pelo programa, porque uma das capturas nao tem o inicio registrado pelo kernel (captura anterior a 2.1.0, ou processo que terminou antes da leitura): um PID reutilizado pelo mesmo programa nao aparece como processo novo.':
+        '%d processo(s) comparado(s) s\xf3 pelo PID e pelo programa, porque uma das capturas n\xe3o tem o in\xedcio registrado pelo kernel (captura anterior \xe0 2.1.0, ou processo que terminou antes da leitura): um PID reutilizado pelo mesmo programa n\xe3o aparece como processo novo.',
+    'inicio nao conhecido: a data e a de quando o processo foi visto':
+        'in\xedcio n\xe3o conhecido: a data \xe9 a de quando o processo foi visto',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

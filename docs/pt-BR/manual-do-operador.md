@@ -145,6 +145,8 @@ Exibe o resumo da captura frente a **RFC 3227**, **ISO/IEC 27037** e **NIST SP 8
 
 O **Relatório Executivo** resume a situação do host em linguagem direta para gestão, destacando apenas os achados que exigem ação, o que cada ação pode destruir de evidência volátil, se o host pede aquisição externa de memória e o estado da integridade da captura, com layout pronto para impressão em fundo branco. A tela **Comparação** confronta duas capturas do mesmo host, com os processos que apareceram, sumiram ou mudaram de executável, dono, processo pai ou linha de comando e os achados novos e os que deixaram de aparecer; cada linha abre o processo ou o achado na captura em que ele existe.
 
+Um processo é o mesmo nas duas capturas quando o PID, o início registrado pelo kernel e o boot são os mesmos. Uma captura feita antes da 2.1.0 não tem esse início: decidem o PID e o programa, e a tela diz quantos processos foram comparados assim. Na Linha do Tempo, um processo sem esse início leva a data em que foi visto, e o evento diz que o início não é conhecido.
+
 Quando o coletor de um achado falhou, não rodou ou não conseguiu ler tudo, a Comparação e a Linha do tempo dizem que ele não pôde ser conferido, com o motivo, em vez de dá-lo como sumido ou novo. Se só algumas pastas não puderam ser lidas, isso vale apenas para o achado que está dentro de uma delas; os outros continuam como novos ou sumidos. O achado que espera uma leitura completa fica só na memória do servidor: se o servidor reiniciar nesse intervalo, o desaparecimento desse achado não vira evento na linha do tempo. A comparação de duas capturas completas, uma de antes e outra de depois, continua mostrando que ele sumiu.
 
 ![Relatório Executivo v2.1.0](../Capturas/v2.1.0/pt-BR/13_executivo.png)

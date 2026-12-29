@@ -28,7 +28,7 @@ U = "96eb45ff-2020-42de-9149-86294956e818"
 
 def _proc(pid, cmd, ppid=1, uid=0, **extra):
     dados = {"pid": pid, "ppid": ppid, "cmd": cmd, "uid": uid, "username": "root" if uid == 0 else "ana",
-             "start_time": pid * 10, "exe_path": "/usr/bin/x", "duration_str": "2m", "anomaly_score": 0}
+             "start_ticks": pid * 10, "exe_path": "/usr/bin/x", "duration_str": "2m", "anomaly_score": 0}
     dados.update(extra)
     return dados
 

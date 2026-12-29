@@ -25,7 +25,7 @@ from src.core import risk
 from src.core.i18n import t, traduzir_frase
 from src.core.textos_do_agente import motivo_do_coletor, no_idioma
 from src.core.snapshot_diff import (ROTULO_CAMINHO, ROTULO_CRITICO, ROTULO_ORFAO, ROTULO_REDE, ROTULO_ROOT, thread_do_kernel,
-                                    classify, summarize_risk)
+                                    classify, summarize_risk, texto_do_criterio)
 
 MAX_LINHAS = 300
 _CINZA = "#8a8a8a"
@@ -237,6 +237,9 @@ def renderizar(agent_uuid, antes, depois, resultado, seletor, fmt, selo):
                 "na verdade, deixou de existir. Use inverter para ler na ordem do tempo.")))
         par += ("<p style='color:#a0a0a0;font-size:12px'>%s</p>"
                 % _esc(t("Intervalo entre as duas: %s.") % _intervalo(espaco)))
+
+    if resultado.get("identity"):
+        par += "<p style='color:#a0a0a0;font-size:12px'>%s</p>" % _esc(traduzir_frase(texto_do_criterio(resultado["identity"])))
 
     def _processo(captura, outra=None):
         return lambda p: _linha_de_processo(p, agent_uuid, captura["id"], captura["pais"], selo, outra)

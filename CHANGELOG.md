@@ -314,6 +314,15 @@ Before upgrading:
 
 ### Fixed
 
+- **Live process shown as gone and new.** The start of a process came from
+  the date of its folder in `/proc`, which the kernel sets again when it
+  drops its cache: the comparison then showed the same process as one that
+  vanished and another that appeared, and the timeline repeated it with
+  another date. A process is now the PID, the start the kernel recorded and
+  the boot. The timeline uses that start; without it, the event says that
+  the start is not known. Against a capture made before this version, the
+  PID and the program decide, and the screen says so. After the upgrade, a
+  process already in the timeline shows once more, with the right date.
 - **Folder without permission.** One cron folder that could not be listed
   stopped the whole collection of scheduled tasks. The collector now goes on
   with the others. The collectors of systemd units, udev, PAM, sudo, startup

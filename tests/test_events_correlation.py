@@ -116,7 +116,7 @@ def test_events_are_derived_without_collecting_anything_new():
     """
     payload = {"timestamp": 5000,
                "processes": {"1": {"pid": 1, "cmd": "/tmp/x",
-                                   "start_time": 4990, "anomaly_score": 90,
+                                   "start_epoch": 4990, "anomaly_score": 90,
                                    "connections": ["10.0.0.1:4444"]}},
                "findings": [{"title": "achado", "severity": "High"}]}
 
@@ -137,7 +137,7 @@ def test_a_process_keeps_its_own_instant():
     """
     payload = {"timestamp": 5000,
                "processes": {"1": {"pid": 1, "cmd": "/tmp/x",
-                                   "start_time": 4990}}}
+                                   "start_epoch": 4990}}}
     inicio = [e for e in events_from_capture(payload, "a")
               if e["type"] == EV_PROCESS_START][0]
     assert inicio["ts"] == 4990
@@ -206,7 +206,7 @@ def test_persistence_event_enables_the_temporal_rule():
     """
     payload = {"timestamp": 1004,
                "processes": {"1": {"pid": 1, "cmd": "/tmp/shell",
-                                   "start_time": 1000, "anomaly_score": 90}},
+                                   "start_epoch": 1000, "anomaly_score": 90}},
                "findings": [
                    {"title": "cron", "severity": "Critical",
                     "source": "persistence", "target": "/etc/cron.d/evil",
@@ -601,7 +601,7 @@ def test_a_banal_system_process_stays_out_of_the_timeline():
     """
     payload = {"timestamp": 5000,
                "processes": {"1": {"pid": 1, "cmd": "/usr/bin/sleep 1",
-                                   "start_time": 4990, "anomaly_score": 0}}}
+                                   "start_epoch": 4990, "anomaly_score": 0}}}
     inicios = [e for e in events_from_capture(payload, "a")
                if e["type"] == EV_PROCESS_START]
     assert inicios == []

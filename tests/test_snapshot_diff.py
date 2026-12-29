@@ -18,7 +18,7 @@ def _proc(pid, name="bash", cmdline=None, start=100, **extra):
     # would
     # let the test pass while the actual screen stayed empty, which is what happened on deployed hosts.
     base = {"pid": pid, "ppid": 1, "cmd": cmdline or name,
-            "start_time": start, "uid": 0, "exe_path": "/bin/" + name,
+            "start_ticks": start, "uid": 0, "exe_path": "/bin/" + name,
             "username": "root", "anomaly_score": 0}
     base.update(extra)
     return base

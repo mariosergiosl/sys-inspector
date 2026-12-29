@@ -294,6 +294,8 @@ def _linha_de_inferencia(detalhe):
         texto += " (%s)" % ", ".join(_esc(m) for m in detalhe["mudancas"])
     if isinstance(detalhe.get("nao_conferido"), dict):
         texto += ". " + t("O coletor nao terminou a leitura: %s") % motivo_do_coletor(detalhe["nao_conferido"])
+    if detalhe.get("criterio") and "nao_conferido" not in detalhe and detalhe.get("pid") is not None:
+        texto += ". " + traduzir_frase(str(detalhe["criterio"])).rstrip(".")
     return ("<div style='color:#ce9178;font-size:10px'>&#8644; %s. %s</div>"
             % (_esc(texto), _esc(t("Inferido pela comparacao das duas capturas, nao medido."))))
 
@@ -6623,6 +6625,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 contexto += ("<div style='color:#949494;font-size:10px'>"
                              "&#8627; <code>%s</code></div>"
                              % _esc(str(detalhe["target"])[:160]))
+            if detalhe.get("start_unknown"):
+                contexto += ("<div style='color:#ce9178;font-size:10px'>%s</div>"
+                             % _esc(t("inicio nao conhecido: a data e a de quando o processo foi visto")))
             contexto += _linha_de_inferencia(detalhe)
 
             # PIVOT TO THE TREE. An event points to a process; the tree shows

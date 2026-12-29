@@ -20,7 +20,7 @@ def _cap(ts, procs, achados=()):
 
 
 def _p(pid, cmd, inicio, **extra):
-    p = {"pid": pid, "ppid": 1, "cmd": cmd, "start_time": inicio, "exe_path": "/usr/bin/" + cmd.split()[0],
+    p = {"pid": pid, "ppid": 1, "cmd": cmd, "start_ticks": inicio, "exe_path": "/usr/bin/" + cmd.split()[0],
          "uid": 1000, "username": "ana"}
     p.update(extra)
     return p

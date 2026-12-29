@@ -151,7 +151,11 @@ def event_fingerprint(evento):
     moments are DIFFERENT events; it is precisely this repetition in time that
     correlation uses to tell a one-off action from active persistence.
     """
-    base = "|".join([str(evento.get("ts")), evento.get("type", ""),
+    detalhe = evento.get("detail")
+    # [F-578] The start of a process repeats in every capture while it lives. Its identity is the
+    # one of the kernel: an adjusted clock or a restarted agent moves the instant, not the process.
+    quando = (detalhe.get("start_id") if isinstance(detalhe, dict) else None) or str(evento.get("ts"))
+    base = "|".join([quando, evento.get("type", ""),
                      evento.get("agent_uuid", ""), evento.get("subject", "")])
     return hashlib.sha256(base.encode("utf-8")).hexdigest()[:32]
 
@@ -566,6 +570,21 @@ def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
         capture_id=capture_id)
 
 
+def _inicio_do_processo(proc, boot, ts_captura):
+    """
+    (instant of the event, identity of the process) for the timeline.
+
+    Without the start of the kernel the instant is the one at which the process was seen. A
+    capture before 2.1.0 still has the start written as text, to the minute, from the same
+    source: it does not date the event, but keeps one event per process instead of one per
+    capture.
+    """
+    ticks, texto = proc.get("start_ticks"), proc.get("start_ts_abs")
+    marca = "ticks:%s" % ticks if ticks is not None else "text:%s" % texto if texto else ""
+    identidade = "%s|%s|%s" % (boot, proc.get("pid"), marca) if marca else ""
+    return float(proc.get("start_epoch") or proc.get("first_seen") or ts_captura), identidade
+
+
 def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     """
     Derives events from an already existing capture.
@@ -574,8 +593,10 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     stored as state. That is why the model can be introduced without touching the
     agent, and why old captures also feed the timeline.
 
-    A process start has its own instant (start_time) and therefore becomes an
-    event with a measured time. A finding has no instant of its own, so it inherits the
+    A process start has its own instant (start_epoch, from the kernel) and therefore
+    becomes an event with a measured time. Without it (a capture before 2.1.0, or a
+    process that ended before it was read) the event stays at the instant the process
+    was seen and says that the start is not known (F-578). A finding has no instant of its own, so it inherits the
     capture one: it is the moment it started being observed, and not when the artifact
     appeared, a distinction the panel must preserve so as not to assert too much.
     """
@@ -584,24 +605,28 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         return eventos
 
     ts_captura = float(payload.get("timestamp") or time.time())
+    from src.core.snapshot_diff import boot_da_captura
+    boot = boot_da_captura(payload)
 
     for proc in (payload.get("processes") or {}).values():
         if not isinstance(proc, dict):
             continue
-        inicio = proc.get("start_time") or 0
-        if not inicio:
-            continue
         if not _merece_linha_do_tempo(proc):
             continue
+        inicio, identidade = _inicio_do_processo(proc, boot, ts_captura)
+        detalhe = {"pid": proc.get("pid"), "ppid": proc.get("ppid"),
+                   "user": proc.get("username"),
+                   "score": proc.get("anomaly_score") or 0,
+                   # The signals in full travel with the event: the timeline
+                   # shows the reason without reopening the capture.
+                   "signals": risk_summary(proc.get("anomaly_score"))}
+        if identidade:
+            detalhe["start_id"] = identidade
+        if not proc.get("start_epoch"):
+            detalhe["start_unknown"] = True
         eventos.append(make_event(
             inicio, EV_PROCESS_START, agent_uuid,
-            subject=(proc.get("cmd") or "")[:300],
-            detail={"pid": proc.get("pid"), "ppid": proc.get("ppid"),
-                    "user": proc.get("username"),
-                    "score": proc.get("anomaly_score") or 0,
-                    # The signals in full travel with the event: the timeline
-                    # shows the reason without reopening the capture.
-                    "signals": risk_summary(proc.get("anomaly_score"))},
+            subject=(proc.get("cmd") or "")[:300], detail=detalhe,
             # Severity comes from the LEVEL of the present signals. The previous cut
             # (score >= 70) read a bit field as a magnitude and marked as
             # High every defunct process (128), while a deleted binary
@@ -713,7 +738,7 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
 # [C-156] TIMELINE INFERRED FROM THE SERIES OF CAPTURES
 # ------------------------------------------------------------------------------
 # Enough of a process to compare it with the next capture (src/core/snapshot_diff.py).
-_CAMPOS_DA_SERIE = ("pid", "ppid", "cmd", "start_time", "exe_path", "uid", "username", "anomaly_score",
+_CAMPOS_DA_SERIE = ("pid", "ppid", "cmd", "start_ticks", "exe_path", "uid", "username", "anomaly_score",
                     "detection_reasons", "start_ts_abs", "duration_str")
 # Ceiling of each kind per capture: a reboot ends every process at once.
 MAX_INFERIDOS = 200
@@ -732,7 +757,9 @@ def compactar_para_serie(payload):
     campos = ("fingerprint", "source", "title", "severity", "target", "technique", "coletor")
     achados = [dict((c, f.get(c)) for c in campos) for f in (payload.get("findings") or []) if isinstance(f, dict)]
     desfecho = [d for d in (payload.get("collector_outcome") or []) if isinstance(d, dict)]
-    return {"timestamp": payload.get("timestamp"), "processes": processos, "findings": achados,
+    from src.core.snapshot_diff import boot_da_captura
+    return {"timestamp": payload.get("timestamp"), "boot_id": boot_da_captura(payload),
+            "processes": processos, "findings": achados,
             "collector_outcome": desfecho}
 
 
@@ -746,7 +773,7 @@ def events_inferred_from_series(anterior, atual, agent_uuid, capture_id=None, cl
     removed to cover tracks: it is reported as gone, not as fixed). Each event is
     dated at the later capture and carries the interval in the detail.
     """
-    from src.core.snapshot_diff import diff_snapshots
+    from src.core.snapshot_diff import diff_snapshots, texto_do_criterio
     if not anterior or not atual or not anterior.get("processes") or not atual.get("processes"):
         return []
     try:
@@ -758,6 +785,8 @@ def events_inferred_from_series(anterior, atual, agent_uuid, capture_id=None, cl
         return []
     diff = diff_snapshots(anterior, atual)
     base = {"inferencia": "serie", "entre": [ts_antes, ts_depois], "captura_anterior": capture_id_anterior}
+    if diff["identity"]["boot"] or diff["identity"]["pelo_programa"]:
+        base["criterio"] = texto_do_criterio(diff["identity"])
     eventos = []
 
     def _ev(o_que, subject, extra, severidade=""):
