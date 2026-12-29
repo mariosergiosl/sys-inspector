@@ -818,7 +818,7 @@ def volta_da_acao(headers, padrao, aviso):
                         if k != "aviso"]
             if consulta:
                 destino += "?" + urlparse.urlencode(consulta)
-    if not re.match(r"^/[A-Za-z0-9_./?=&%-]*$", destino):
+    if not re.match(r"^/[A-Za-z0-9_./?=&%-]*\Z", destino):
         destino = padrao
     if aviso in AVISOS_DA_ACAO:
         destino += ("&" if "?" in destino else "?") + "aviso=" + aviso
@@ -1077,7 +1077,7 @@ def botao_exportar(caminho):
     consulta = urlparse.parse_qs(partes.query)
     destino = {"host": uuid_do_caminho(caminho) or "",
                "capture": (consulta.get("capture") or consulta.get("b") or [""])[0]}
-    destino = dict((k, v) for k, v in destino.items() if v and re.match(r"^[0-9A-Za-z-]+$", v))
+    destino = dict((k, v) for k, v in destino.items() if v and re.match(r"^[0-9A-Za-z-]+\Z", v))
     return " <a class='btn' href='/exportacao%s'>&#128228; %s</a>" % (
         _esc("?" + urlparse.urlencode(sorted(destino.items()))) if destino else "", _esc(t("Exportar")))
 
@@ -1851,7 +1851,7 @@ def controles_da_captura(controller, findings):
 FORMATOS_SBOM = ("cyclonedx", "spdx")
 
 
-_PERFIL_SCAP = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
+_PERFIL_SCAP = re.compile(r"^[A-Za-z0-9_.-]{1,120}\Z")
 
 
 def perfil_scap_pedido(caminho, config):
@@ -2161,7 +2161,7 @@ def nome_do_script_scap(host, ts, agent_uuid, rodada, tipo):
 
 def uuid_do_caminho(caminho):
     """Agent UUID when the screen is of a single host (/<tela>/<uuid>[/...])."""
-    m = re.match(r"^/[A-Za-z0-9_-]+/([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})(?:[/?]|$)",
+    m = re.match(r"^/[A-Za-z0-9_-]+/([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})(?:[/?]|\Z)",
                  caminho or "")
     return m.group(1) if m else ""
 
@@ -5008,8 +5008,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "<hr style='border:none;border-top:1px solid #2a2a2a;margin:26px 0'>"
                 % (total, cabecalho, linhas))
 
-    _RE_MES = re.compile(r"^(\d{4})-(\d{2})$")
-    _RE_DIA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+    _RE_MES = re.compile(r"^(\d{4})-(\d{2})\Z")
+    _RE_DIA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\Z")
 
     def _params_calendario(self, args):
         """
@@ -5500,7 +5500,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         tipo = (args.get("tipo") or ["bash"])[0]
         rodada = (args.get("rodada") or [""])[0]
         # [AUD-140] Only ASCII digits: isdigit() accepts digits from other alphabets.
-        if not re.match(r"^[0-9]{1,12}$", rodada):
+        if not re.match(r"^[0-9]{1,12}\Z", rodada):
             self._responde_erro(400, "Rodada invalida.")
             return
         item = controller.scap.correcao(agent_uuid, int(rodada), tipo)

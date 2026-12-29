@@ -140,12 +140,12 @@ def conferir_host(host, permitidos):
     settings_screen.allowed_hosts, when the file has that list.
     """
     host = str(host or "").strip().lower().rstrip(".")
-    if not host or not re.match(r"^[a-z0-9._:\[\]-]{1,253}$", host):
+    if not host or not re.match(r"^[a-z0-9._:\[\]-]{1,253}\Z", host):
         raise ErroDeConfig(t("Endereco invalido."))
     if permitidos and not _host_na_lista(host, permitidos):
         raise ErroDeConfig(t("Endereco fora da lista settings_screen.allowed_hosts do arquivo do servidor."))
     try:
-        enderecos = [host.strip("[]")] if ":" in host or re.match(r"^[0-9.]+$", host) else sorted(
+        enderecos = [host.strip("[]")] if ":" in host or re.match(r"^[0-9.]+\Z", host) else sorted(
             set(r[4][0] for r in socket.getaddrinfo(host, None)))
     except OSError:
         enderecos = []       # a name that does not resolve now is accepted: the queue tries again
@@ -182,7 +182,7 @@ def _url(texto, permitidos, esquemas):
 
 def _inteiro(campos, nome, minimo, maximo):
     texto = str(campos.get(nome) or "").strip()
-    if not re.match(r"^[0-9]{1,9}$", texto) or not minimo <= int(texto) <= maximo:
+    if not re.match(r"^[0-9]{1,9}\Z", texto) or not minimo <= int(texto) <= maximo:
         raise ErroDeConfig("%s: %s" % (nome, t("use um numero inteiro de %d a %d.") % (minimo, maximo)))
     return int(texto)
 

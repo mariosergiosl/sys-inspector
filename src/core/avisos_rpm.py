@@ -40,7 +40,7 @@ TETO_ABERTO = 100 * 1024 * 1024 * 1024
 TETO_DE_ARQUIVOS = 1000000
 VEX = "https://security.access.redhat.com/data/csaf/v2/vex/"
 _CVE = re.compile(r"CVE-\d{4}-\d{4,}")
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 def _falha(texto, *args):
@@ -169,8 +169,8 @@ _CHAVE = re.compile(br'"(\w+)"\s*:\s*[\[{]')
 _PRODUTO_10 = re.compile(br'"((?:[A-Za-z0-9]+-10\.|red_hat_enterprise_linux_10:)[^"]{1,300})"')
 # Main stream of a minor version (10.0.Z, 10.2.GA). The extended ones, paid apart
 # (10.0.Z.E2S), carry fixes older versions of the package that most hosts do not receive.
-_CANAL = re.compile(r"^[A-Za-z0-9]+-10\.(\d+)(?:\.\d+)?\.(?:Z|GA|MAIN)(?:\.MAIN(?:\.EUS)?)?$")
-_NEVRA = re.compile(r"^(.+)-(\d+):([^-:]+)-([^-:]+)\.(\w+)$")
+_CANAL = re.compile(r"^[A-Za-z0-9]+-10\.(\d+)(?:\.\d+)?\.(?:Z|GA|MAIN)(?:\.MAIN(?:\.EUS)?)?\Z")
+_NEVRA = re.compile(r"^(.+)-(\d+):([^-:]+)-([^-:]+)\.(\w+)\Z")
 # [AUD-270] Only a score from 0 to 10 and an ASCII vector: anything else is a file without a score.
 _NOTA = re.compile(br'"baseScore"\s*:\s*(10(?:\.0)?|\d(?:\.\d)?)\s*,[^{}]*?'
                    br'"vectorString"\s*:\s*"(CVSS:3[\x21\x23-\x7e]{0,200})"')
@@ -393,7 +393,7 @@ def endereco(produto):
         return VEX + "archive_latest.txt"
     if produto == "amzn-2023":
         return "https://cdn.amazonlinux.com/al2023/core/mirrors/latest/x86_64/mirror.list"
-    if re.match(r"^fedora-\d{2}$", produto):
+    if re.match(r"^fedora-\d{2}\Z", produto):
         return ("https://dl.fedoraproject.org/pub/fedora/linux/updates/%s/Everything/x86_64/repodata/repomd.xml"
                 % produto[7:])
     return None
@@ -416,7 +416,7 @@ def baixar(produto, destino, caminho, abrir_url, guardado=None):
 
     if produto == "rhel-10":
         nome = pequeno(inicio).strip()
-        if not re.match(r"^csaf_vex_[\w.-]+\.tar\.zst$", nome):
+        if not re.match(r"^csaf_vex_[\w.-]+\.tar\.zst\Z", nome):
             raise _falha("nome inesperado do acervo da Red Hat")
         soma = (pequeno(VEX + nome + ".sha256").split() or [""])[0]
         if not _SHA256.match(soma):
@@ -432,7 +432,7 @@ def baixar(produto, destino, caminho, abrir_url, guardado=None):
     repomd = inicio
     if produto == "amzn-2023":
         base = (pequeno(inicio).split() or [""])[0]
-        if not re.match(r"^https://cdn\.amazonlinux\.com/[\w./-]+/$", base) or ".." in base:
+        if not re.match(r"^https://cdn\.amazonlinux\.com/[\w./-]+/\Z", base) or ".." in base:
             raise _falha("endereco inesperado do repositorio da Amazon")
         repomd = base + "repodata/repomd.xml"
     local, soma = _updateinfo_do_repomd(pequeno(repomd))
@@ -464,7 +464,7 @@ def _updateinfo_do_repomd(texto):
         caminho, valor = local.get("href") or "", (soma.text or "").strip()
         ordem = [i for i, fim in enumerate((".gz", ".xz", ".bz2", ".zst")) if caminho.endswith(fim)]
         if (ordem and soma.get("type") == "sha256" and _SHA256.match(valor)
-                and re.match(r"^repodata/[\w.-]+$", caminho)):
+                and re.match(r"^repodata/[\w.-]+\Z", caminho)):
             achados.append((ordem[0], caminho, valor))
     if not achados:
         raise _falha("repomd.xml sem updateinfo legivel")

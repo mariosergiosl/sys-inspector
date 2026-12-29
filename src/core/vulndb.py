@@ -1219,7 +1219,7 @@ def atribuicao(tipo, produto=None):
     if tipo == "oval" and produto:
         for prefixo, texto in FORNECEDOR_DO_OVAL:
             if str(produto).startswith(prefixo) and (prefixo != "ol"
-                                                     or re.match(r"^ol\d+$", str(produto))):
+                                                     or re.match(r"^ol\d+\Z", str(produto))):
                 return texto
     return ATRIBUICAO[tipo]
 
@@ -1276,7 +1276,7 @@ def url_do_oval(produto):
         n = produto[5:]
         return ("https://security.access.redhat.com/data/oval/v2/RHEL%s/rhel-%s.oval.xml.bz2"
                 % (n, n))
-    if re.match(r"^ol\d+$", produto):
+    if re.match(r"^ol\d+\Z", produto):
         return "https://linux.oracle.com/security/oval/com.oracle.elsa-%s.xml.bz2" % produto
     if produto.startswith("debian-") and produto[7:] in CODINOMES_DEBIAN:
         return ("https://www.debian.org/security/oval/oval-definitions-%s.xml.bz2"
@@ -1300,7 +1300,7 @@ def produto_oval(os_release):
     """
     ident = (os_release or {}).get("id", "")
     versao = (os_release or {}).get("version_id", "")
-    if not re.match(r"^\d+(\.\d+)?$", versao):
+    if not re.match(r"^\d+(\.\d+)?\Z", versao):
         return None
     if ident == "opensuse-leap":
         return "opensuse.leap." + versao
@@ -1313,7 +1313,7 @@ def produto_oval(os_release):
         # https://security.access.redhat.com/data/oval/v2/ listed RHEL5 to
         # RHEL9, and RHEL10/ answered 404. RHEL 10 comes from the CSAF VEX (F-476).
         return "rhel-" + principal if principal in RHEL_COM_OVAL + ("10",) else None
-    if ident == "fedora" and re.match(r"^\d{2}$", versao):
+    if ident == "fedora" and re.match(r"^\d{2}\Z", versao):
         return "fedora-" + versao
     if ident == "amzn" and versao == "2023":
         return "amzn-2023"
@@ -1321,7 +1321,7 @@ def produto_oval(os_release):
         return "ol" + principal
     if ident == "debian":
         return "debian-" + principal
-    if ident == "ubuntu" and re.match(r"^\d{2}\.\d{2}$", versao):
+    if ident == "ubuntu" and re.match(r"^\d{2}\.\d{2}\Z", versao):
         return "ubuntu-" + versao
     # [F-476] Files listed on 2026-12-22 in https://ftp.suse.com/pub/projects/security/oval/.
     if ident == "sle-micro" and principal in ("5", "6"):

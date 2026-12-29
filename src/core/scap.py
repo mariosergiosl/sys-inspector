@@ -61,7 +61,7 @@ TIMEOUT_PADRAO = 1800
 TETO_CORRECAO = 512 * 1024
 TIPOS_DE_CORRECAO = ("bash", "ansible")
 EXTENSAO = {"bash": "sh", "ansible": "yml"}
-_PERFIL_VALIDO = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
+_PERFIL_VALIDO = re.compile(r"^[A-Za-z0-9_.-]{1,120}\Z")
 _REMOTO = re.compile(r"Skipping '(https?://[^']+)'")
 
 SITUACAO_CONCLUIDO = "concluido"
@@ -587,7 +587,7 @@ CRUZAMENTOS = (
 
 def _cruzamento_de_servico(regra):
     """service_<x>_disabled and package_<x>_removed: <x> itself running."""
-    m = re.match(r"(?:service_([A-Za-z0-9_.-]+)_disabled|package_([A-Za-z0-9_.+-]+)_removed)$",
+    m = re.match(r"(?:service_([A-Za-z0-9_.-]+)_disabled|package_([A-Za-z0-9_.+-]+)_removed)\Z",
                  regra)
     if not m:
         return None

@@ -15,7 +15,7 @@ import re
 CAMPOS = ("ambiente", "criticidade", "dono")
 CRITICIDADES = ("baixa", "media", "alta", "critica")
 TAMANHO_MAXIMO = 40
-_RE_TEXTO = re.compile(r"^[A-Za-z0-9 ._@-]+$")
+_RE_TEXTO = re.compile(r"^[A-Za-z0-9 ._@-]+\Z")
 
 
 def _texto(valor):

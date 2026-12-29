@@ -780,7 +780,7 @@ def tela_acessos(h, controller, principal):
         texto = _esc(l.get("detalhe") or "")
         if l.get("capture_id"):
             alvo = str(l.get("agent_uuid") or "")
-            if re.match(r"^[A-Za-z0-9_.-]{1,64}$", alvo):
+            if re.match(r"^[A-Za-z0-9_.-]{1,64}\Z", alvo):
                 texto += (" <a href='/agent/%s?capture=%d'>captura %d</a>"
                           % (_esc(alvo), int(l["capture_id"]), int(l["capture_id"])))
             else:

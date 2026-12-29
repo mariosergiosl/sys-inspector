@@ -84,7 +84,7 @@ def summarize_metrics(processes):
 
 
 # Target of a finding that points to a process: "pid:1234".
-_ALVO_PID = re.compile(r'^pid:(\d+)$')
+_ALVO_PID = re.compile(r'^pid:(\d+)\Z')
 
 
 def _pid_declarado(finding):

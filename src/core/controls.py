@@ -269,7 +269,7 @@ def ler_d3fend(caminho):
     respostas = dados.get("tecnicas") if "tecnicas" in dados else dados
     por_tecnica = {}
     for tid, resposta in (respostas or {}).items():
-        if not re.match(r"^T\d{4}(\.\d{3})?$", str(tid)):
+        if not re.match(r"^T\d{4}(\.\d{3})?\Z", str(tid)):
             continue
         try:
             ligacoes = resposta["off_to_def"]["results"]["bindings"]

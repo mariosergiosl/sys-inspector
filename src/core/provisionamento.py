@@ -268,7 +268,7 @@ def _host_valido(host):
         ipaddress.ip_address(host)
         return True
     except ValueError:
-        return bool(re.match(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$",
+        return bool(re.match(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\Z",
                              host or ""))
 
 
@@ -291,7 +291,7 @@ def _porta_valida(porta):
 
 
 def _identificador(nome):
-    if not re.match(r"^[a-z_][a-z0-9_]{0,62}$", nome or ""):
+    if not re.match(r"^[a-z_][a-z0-9_]{0,62}\Z", nome or ""):
         raise ValueError("nome de banco ou usuario invalido: %r" % nome)
     return nome
 
@@ -762,7 +762,7 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
                      "para trocar servidor, token e chave")
         return SAIDA_RECUSA
     # [AUD-130] The expected fingerprint is checked BEFORE the token leaves the host.
-    if args.fetch_pubkey and not re.match(r"^[0-9a-fA-F]{64}$", args.pubkey_sha256 or ""):
+    if args.fetch_pubkey and not re.match(r"^[0-9a-fA-F]{64}\Z", args.pubkey_sha256 or ""):
         passos.falha("--fetch-pubkey exige --pubkey-sha256 com 64 digitos hexadecimais "
                      "(impressao conferida fora da rede)")
         return SAIDA_RECUSA

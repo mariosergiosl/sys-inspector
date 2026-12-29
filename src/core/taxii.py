@@ -37,7 +37,7 @@ LIMITE = 100
 LIMITE_MAXIMO = 1000
 DIAS = 90
 _FILTROS = ("id", "type", "version", "spec_version")
-_CARIMBO = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$", re.IGNORECASE)
+_CARIMBO = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)\Z", re.IGNORECASE)
 
 
 def carimbo(instante):

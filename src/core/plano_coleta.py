@@ -108,7 +108,7 @@ def da_rajada(plano, indice):
 
 def proxima_hora(hora_minuto, agora):
     """Epoch of the next HH:MM in the server time."""
-    m = re.match(r"^([01]?\d|2[0-3]):([0-5]\d)$", str(hora_minuto or ""))
+    m = re.match(r"^([01]?\d|2[0-3]):([0-5]\d)\Z", str(hora_minuto or ""))
     if not m:
         raise PlanoRecusado("Hora invalida: use HH:MM.")
     t = time.localtime(agora)

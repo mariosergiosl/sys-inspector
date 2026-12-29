@@ -31,7 +31,7 @@ from src.reports.modelo import ler_filtros
 
 ROTA = "/relatorios"
 PERMISSAO_EXTRA = {"acessos": aut.VER_ACESSOS}
-_UUID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_UUID = re.compile(r"^[A-Za-z0-9_.-]{1,64}\Z")
 _ROTULO_FILTRO = {"agente": "host", "ambiente": "ambiente", "criticidade": "criticidade",
                   "dono": "dono", "desde": "desde", "ate": "ate", "perfil": "perfil OpenSCAP"}
 

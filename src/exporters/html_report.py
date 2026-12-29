@@ -1899,7 +1899,7 @@ def _evidence_key_html(key):
 # _ALVO_PID of src/collectors/manager.py on purpose: there it serves the
 # correlation, here it serves drawing the report, and the report needs to draw the
 # shortcut even when the correlation did not run.
-_ALVO_PID_RELATORIO = re.compile(r'^pid:(\d+)$')
+_ALVO_PID_RELATORIO = re.compile(r'^pid:(\d+)\Z')
 
 
 def _pid_nomeado_pelo_achado(finding):
