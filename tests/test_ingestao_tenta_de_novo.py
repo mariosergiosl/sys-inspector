@@ -12,18 +12,36 @@
 # ==============================================================================
 
 import logging
+import os
 import sqlite3
 import time
 
 import pytest
 
-from src.core import custody, ingest
+from src.core import custody, ingest, sqldb
 from src.core.database import DatabaseManager
 from src.core.entrada_do_agente import sanear_envelope
 from src.core.ingest import (IngestQueue, MAXIMO_DE_TENTATIVAS, ST_DONE, ST_EXHAUSTED, ST_FAILED,
                              drenar, espera_da_tentativa, process_batch)
 
 AG = "7daf4613-bb13-46b2-b208-69b651fc1079"
+DSN = os.environ.get("SI_PG_DSN", "")
+MOTORES = ["sqlite", pytest.param("postgresql", marks=pytest.mark.skipif(
+    not DSN or sqldb.psycopg2 is None, reason="SI_PG_DSN nao definido ou psycopg2 ausente"))]
+
+
+@pytest.fixture(params=MOTORES)
+def destino(request, tmp_path):
+    """Database of the case: a file, and also a disposable PostgreSQL schema when SI_PG_DSN points to one."""
+    if request.param == "sqlite":
+        return str(tmp_path / "s.db")
+    conn = sqldb.conectar(DSN)
+    try:
+        conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    finally:
+        conn.close()
+    return DSN
 
 
 class _Relogio(object):
@@ -41,8 +59,8 @@ def relogio(monkeypatch):
 
 
 @pytest.fixture
-def par(tmp_path):
-    db = DatabaseManager(db_path=str(tmp_path / "s.db"), max_snapshots=0, estado_dir=str(tmp_path))
+def par(tmp_path, destino):
+    db = DatabaseManager(db_path=destino, max_snapshots=0, estado_dir=str(tmp_path))
     return IngestQueue(db.db_path), db
 
 
@@ -58,9 +76,10 @@ def _envelopes(n):
 
 
 def _sql(db, sql, params=()):
-    conn = sqlite3.connect(db.db_path)
+    conn = sqldb.conectar(db.db_path)
     try:
-        r = conn.execute(sql, params).fetchall()
+        cur = conn.execute(sql, params)
+        r = [tuple(x) for x in cur.fetchall()] if sql.lstrip().upper().startswith("SELECT") else []
         conn.commit()
         return r
     finally:

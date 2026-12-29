@@ -30,6 +30,24 @@ from src.core.outbox import Outbox
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENTE = "host-a"
+DSN = os.environ.get("SI_PG_DSN", "")
+MOTORES = ["sqlite", pytest.param("postgresql", marks=pytest.mark.skipif(
+    not DSN or sqldb.psycopg2 is None, reason="SI_PG_DSN nao definido ou psycopg2 ausente"))]
+
+
+@pytest.fixture(params=MOTORES)
+def destino(request, tmp_path):
+    """Database of the case: a file, and also a disposable PostgreSQL schema when SI_PG_DSN points to one."""
+    if request.param == "sqlite":
+        return str(tmp_path / "s.db")
+    conn = sqldb.conectar(DSN)
+    try:
+        conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    finally:
+        conn.close()
+    return DSN
+
 
 # Writes captures and ends without closing the database: the -wal stays.
 MORRE_SEM_FECHAR = """
@@ -133,8 +151,8 @@ def test_restauracao_compara_o_numero_de_capturas_com_o_da_copia(copia, tmp_path
 
 # ---------------------------------------------------------------- certificates
 
-def _certs(tmp_path):
-    return mtls.Certificados(str(tmp_path / "s.db"), transicao_horas=24)
+def _certs(destino):
+    return mtls.Certificados(destino, transicao_horas=24)
 
 
 def _meta(n, agente=AGENTE):
@@ -146,8 +164,8 @@ def _ident(n, agente=AGENTE):
     return {"agent_uuid": agente, "serial": n, "impressao": "f" + n}
 
 
-def test_resposta_perdida_na_renovacao_nao_tira_o_agente_do_ar(tmp_path):
-    c, agora = _certs(tmp_path), time.time()
+def test_resposta_perdida_na_renovacao_nao_tira_o_agente_do_ar(destino):
+    c, agora = _certs(destino), time.time()
     c.registrar(_meta("1"))
     c.registrar(_meta("2"))         # the answer with this one never reached the agent
     assert c.situacao("1") == mtls.ATIVO                       # it can ask again
@@ -159,8 +177,8 @@ def test_resposta_perdida_na_renovacao_nao_tira_o_agente_do_ar(tmp_path):
     assert not c.autorizar(_ident("1"), agora=agora + 26 * 3600)[0]
 
 
-def test_revogar_atinge_todos_os_certificados_aceitos_do_agente(tmp_path):
-    c = _certs(tmp_path)
+def test_revogar_atinge_todos_os_certificados_aceitos_do_agente(destino):
+    c = _certs(destino)
     c.registrar(_meta("1"))
     c.registrar(_meta("2"))
     assert c.autorizar(_ident("2"))[0] and c.autorizar(_ident("1"))[0]
