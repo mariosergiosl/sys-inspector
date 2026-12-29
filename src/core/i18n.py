@@ -7672,6 +7672,14 @@ INGLES = {
         'detection %s v%d.%d',
     'coletor(es) nao executado(s): %s':
         'collector(s) not run: %s',
+    'coletor(es) com leitura incompleta: %s':
+        'collector(s) with an incomplete reading: %s',
+    'incompleto':
+        'incomplete',
+    'pasta(s) nao lida(s): %s':
+        'folder(s) not read: %s',
+    '%s: incompleto (pasta(s) nao lida(s): %s)':
+        '%s: incomplete (folder(s) not read: %s)',
     'coletor(es) sem conclusao: %s':
         'collector(s) that did not finish: %s',
     'Leva aos processos (PID %s) apontados pelos achados desta tecnica':
@@ -11089,6 +11097,10 @@ PORTUGUES = {
         'detec\xe7\xe3o %s v%d.%d',
     'coletor(es) nao executado(s): %s':
         'coletor(es) n\xe3o executado(s): %s',
+    'pasta(s) nao lida(s): %s':
+        'pasta(s) n\xe3o lida(s): %s',
+    '%s: incompleto (pasta(s) nao lida(s): %s)':
+        '%s: incompleto (pasta(s) n\xe3o lida(s): %s)',
     'coletor(es) sem conclusao: %s':
         'coletor(es) sem conclus\xe3o: %s',
     'Leva aos processos (PID %s) apontados pelos achados desta tecnica':

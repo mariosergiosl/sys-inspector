@@ -35,7 +35,7 @@ import logging
 from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
                                SEV_HIGH, SEV_CRITICAL, SRC_PERSISTENCE,
                                CONF_CONFIRMED, CONF_PROBABLE, CONF_HEURISTIC,
-                               CUSTODY_NONE, CUSTODY_METADATA, make_referral)
+                               CUSTODY_NONE, CUSTODY_METADATA, make_referral, desfecho_da_leitura)
 from src.collectors.integrity import describe_provenance, clear_cache
 
 LOG = logging.getLogger("Persistence")
@@ -65,6 +65,33 @@ def _read_text(path, limit=MAX_READ_BYTES):
             return handle.read(limit)
     except Exception:
         return ""
+
+
+# [F-565] Folders the collector now running could not list. collect_persistence empties it
+# before each collector and puts what is left in the outcome.
+_PASTAS_NAO_LIDAS = []
+
+
+def _listar(pasta):
+    """
+    Names in the folder, sorted. A folder that exists and cannot be listed is noted in
+    _PASTAS_NAO_LIDAS and gives an empty list, so the collector goes on with the others.
+    """
+    try:
+        return sorted(os.listdir(pasta))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as exc:
+        LOG.warning("Folder not read: %s (%s)", pasta, exc)
+        if pasta not in _PASTAS_NAO_LIDAS:
+            _PASTAS_NAO_LIDAS.append(pasta)
+        return []
+
+
+def _glob(pasta, padrao):
+    """glob.glob of one folder; it is silent about a folder it cannot list, and _listar is not."""
+    _listar(pasta)
+    return sorted(glob.glob(os.path.join(pasta, padrao)))
 
 
 def _read_user_text(path, limit=MAX_READ_BYTES):
@@ -334,7 +361,7 @@ def _collect_sudoers():
     suspicious attributes. The inventory counts the files read.
     """
     findings = []
-    caminhos = ["/etc/sudoers"] + sorted(glob.glob("/etc/sudoers.d/*"))
+    caminhos = ["/etc/sudoers"] + _glob("/etc/sudoers.d", "*")
     caminhos += ["/etc/doas.conf", "/usr/local/etc/doas.conf"]
     lidos = 0
     ilegiveis = []
@@ -411,6 +438,7 @@ def _collect_user_shell_init():
     for usuario, home, _shell in _iter_user_homes():
         if not home or home == "/" or not os.path.isdir(home):
             continue
+        _listar(home)
         for nome in ARQUIVOS_SHELL_USUARIO:
             candidatos.append((usuario, os.path.join(home, nome)))
     lidos = 0
@@ -690,9 +718,7 @@ def _collect_systemd_units():
     total = 0
 
     for directory in unit_dirs:
-        if not os.path.isdir(directory):
-            continue
-        for path in glob.glob(os.path.join(directory, "*.service")):
+        for path in _glob(directory, "*.service"):
             meta = _stat_info(path)
             target_link = meta.get("link_target") or ""
 
@@ -799,10 +825,8 @@ def _collect_cron():
     for target in targets:
         if os.path.isfile(target):
             paths = [target]
-        elif os.path.isdir(target):
-            paths = [os.path.join(target, n) for n in sorted(os.listdir(target))]
         else:
-            continue
+            paths = [os.path.join(target, n) for n in _listar(target)]
 
         for path in paths:
             if not os.path.isfile(path):
@@ -869,7 +893,7 @@ def _collect_startup_scripts():
     findings = []
     candidates = ["/etc/rc.local", "/etc/rc.d/rc.local", "/etc/bash.bashrc",
                   "/etc/profile", "/etc/environment"]
-    candidates.extend(sorted(glob.glob("/etc/profile.d/*.sh")))
+    candidates.extend(_glob("/etc/profile.d", "*.sh"))
 
     for path in candidates:
         if not os.path.isfile(path):
@@ -913,8 +937,7 @@ def _collect_kernel_modules():
     findings = []
     conf_paths = []
     for directory in ("/etc/modules-load.d", "/etc/modprobe.d"):
-        if os.path.isdir(directory):
-            conf_paths.extend(sorted(glob.glob(os.path.join(directory, "*"))))
+        conf_paths.extend(_glob(directory, "*"))
     if os.path.isfile("/etc/modules"):
         conf_paths.append("/etc/modules")
 
@@ -946,9 +969,7 @@ def _collect_udev_rules():
     """
     findings = []
     for directory in ("/etc/udev/rules.d", "/run/udev/rules.d"):
-        if not os.path.isdir(directory):
-            continue
-        for path in sorted(glob.glob(os.path.join(directory, "*.rules"))):
+        for path in _glob(directory, "*.rules"):
             meta = _stat_info(path)
             content = _read_text(path)
             unsafe = _has_unsafe_path(content)
@@ -975,11 +996,7 @@ def _collect_pam_modules():
     credentials or installs an access backdoor.
     """
     findings = []
-    directory = "/etc/pam.d"
-    if not os.path.isdir(directory):
-        return findings
-
-    for path in sorted(glob.glob(os.path.join(directory, "*"))):
+    for path in _glob("/etc/pam.d", "*"):
         if not os.path.isfile(path):
             continue
         meta = _stat_info(path)
@@ -1037,6 +1054,7 @@ def _collect_authorized_keys():
     for user, home, _shell in _iter_user_homes():
         if not home or not os.path.isdir(home):
             continue
+        _listar(os.path.join(home, ".ssh"))
         for name in ("authorized_keys", "authorized_keys2"):
             path = os.path.join(home, ".ssh", name)
             if os.path.islink(path):
@@ -1153,11 +1171,12 @@ def collect_persistence(desfecho=None):
 
     findings = []
     for name, func in collectors:
+        del _PASTAS_NAO_LIDAS[:]
         try:
             findings.extend(func())
             if desfecho is not None:
-                desfecho.append({"coletor": "persistence: %s" % name,
-                                 "situacao": "concluido"})
+                desfecho.append(dict({"coletor": "persistence: %s" % name},
+                                     **desfecho_da_leitura(_PASTAS_NAO_LIDAS)))
         except Exception as exc:
             LOG.error("Persistence collector '%s' failed: %s", name, exc)
             if desfecho is not None:

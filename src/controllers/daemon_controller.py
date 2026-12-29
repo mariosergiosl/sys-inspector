@@ -30,7 +30,7 @@ from src.collectors import conexoes_abertas
 from src.collectors.medidas_da_janela import MedidasDaJanela
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
-from src.core.findings import summarize_by_severity
+from src.core.findings import summarize_by_severity, desfecho_da_leitura
 from src.core.database import CAPTURE_FULL, CAPTURE_CHAOS, CAPTURE_ESCALATION
 from src.version import __version__
 from src.core.crypto import load_public_key, encrypt_data
@@ -1554,6 +1554,9 @@ class DaemonController:
         try:
             from src.collectors.estado_do_host import coletar_estado
             full_data['estado_do_host'] = coletar_estado()
+            nao_lidas = sorted(set(sum((full_data['estado_do_host'].get("nao_lidas") or {}).values(), [])))
+            if nao_lidas:
+                desfecho.append(dict({"coletor": "host state"}, **desfecho_da_leitura(nao_lidas)))
         except Exception as exc:
             full_data['estado_do_host'] = {"erro": str(exc)[:200]}
         # [C-155] The capture confronts the kernel records kept outside the window.

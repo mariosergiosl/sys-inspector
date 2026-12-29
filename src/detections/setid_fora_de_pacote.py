@@ -88,9 +88,19 @@ def _perguntar_de_novo(fora):
 
 
 def varrer(contexto, teto=TETO_S, relogio=time.time):
-    """(files with setuid or setgid, complete) under PASTAS, without crossing file systems."""
+    """
+    (files with setuid or setgid, complete) under PASTAS, without crossing file systems.
+    A folder that cannot be listed goes to contexto.pastas_nao_lidas (F-565).
+    """
     inicio = relogio()
     achados, completa = [], True
+
+    def _nao_lida(exc):
+        if isinstance(exc, FileNotFoundError):
+            return      # removed during the scan
+        rel = "/" + os.path.relpath(exc.filename or raiz, raiz).replace(os.sep, "/")
+        if rel not in contexto.pastas_nao_lidas:
+            contexto.pastas_nao_lidas.append(rel)
     raiz = caminho(contexto)
     for pasta in PASTAS:
         base = caminho(contexto, pasta)
@@ -100,7 +110,7 @@ def varrer(contexto, teto=TETO_S, relogio=time.time):
             dispositivo = os.lstat(base).st_dev
         except OSError:
             continue
-        for atual, dirs, arquivos in os.walk(base):
+        for atual, dirs, arquivos in os.walk(base, onerror=_nao_lida):
             if relogio() - inicio > teto:
                 return achados, False
             rel = os.path.relpath(atual, raiz)
@@ -144,13 +154,15 @@ def detectar(contexto):
             if not dono or dono == SEM_RESPOSTA:
                 fora.append(dict(arq, consultas=1, consulta=SEM_RESPOSTA if dono else SEM_DONO))
         quando = agora if completa else agora - intervalo + NOVA_TENTATIVA_S
-        estado = {"quando": quando, "visto_em": agora, "completa": completa, "total_com_bit": len(arquivos), "fora": fora[:500]}
+        estado = {"quando": quando, "visto_em": agora, "completa": completa, "total_com_bit": len(arquivos), "fora": fora[:500],
+                  "nao_lidas": contexto.pastas_nao_lidas[:20]}
         gravar_estado(contexto, "setid_fora_de_pacote", estado)
     else:
         fora, mudou = _perguntar_de_novo(estado.get("fora") or [])
         if mudou:
             estado["fora"] = fora
             gravar_estado(contexto, "setid_fora_de_pacote", estado)
+    contexto.pastas_nao_lidas = list(estado.get("nao_lidas") or [])
     achados = []
     for item in (estado.get("fora") or [])[:MAX_ACHADOS]:
         calado = item.get("consulta") == SEM_RESPOSTA

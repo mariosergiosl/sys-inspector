@@ -32,7 +32,7 @@ def _cron(monkeypatch, tmp_path, texto, nome=".placeholder"):
     os.utime(str(arquivo), (antigo, antigo))
     isdir, listdir = os.path.isdir, os.listdir
     monkeypatch.setattr(P.os.path, "isdir", lambda p: p == "/etc/cron.d")
-    monkeypatch.setattr(P.os, "listdir", lambda p: [str(arquivo)])
+    monkeypatch.setattr(P.os, "listdir", lambda p: [str(arquivo)] if p == "/etc/cron.d" else [])
     monkeypatch.setattr(P.os.path, "isfile", lambda p: p == str(arquivo))
     try:
         return [f for f in P._collect_cron() if f.target == str(arquivo)]
@@ -124,7 +124,7 @@ def test_unidade_que_o_netplan_reescreve(monkeypatch, path, texto, dono, gravida
     from src.collectors import integrity
     monkeypatch.setattr(integrity, "package_owner", lambda p: dono)
     monkeypatch.setattr(P.os.path, "isdir", lambda p: p == os.path.dirname(path))
-    monkeypatch.setattr(P.glob, "glob", lambda p: [path])
+    monkeypatch.setattr(P.glob, "glob", lambda p: [path] if os.path.dirname(p) == os.path.dirname(path) else [])
     monkeypatch.setattr(P, "_stat_info", lambda p: {"path": p, "mtime": time.time() - 60})
     monkeypatch.setattr(P, "_read_text", lambda p: texto[:P.MAX_READ_BYTES])
     achados = [f.severity for f in P._collect_systemd_units() if f.target == path]

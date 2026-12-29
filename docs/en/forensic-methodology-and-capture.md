@@ -257,7 +257,7 @@ Operates strictly read-only on `/proc/<pid>/maps` and `/proc/<pid>/exe`, without
 
 ### 3.8 Per-Collector Outcomes and Finding Correlation
 
-Each collector records its result in the `desfecho` list using one of three states ([decision D-038, active verification and per-collector outcomes](architecture-decisions.md#13-d-038-active-custody-verification-and-per-collector-outcome)): `concluido`, `falhou` (with reason truncated to 200 characters), or `nao executado` (for example, when the capture has no process tree).
+Each collector records its result in the `desfecho` list using one of four states ([decision D-038, active verification and per-collector outcomes](architecture-decisions.md#13-d-038-active-custody-verification-and-per-collector-outcome)): `concluido`, `incompleto` (it finished, but some folder could not be listed; the reason names each one), `falhou` (with reason truncated to 200 characters), or `nao executado` (for example, when the capture has no process tree). A folder without permission does not stop the collector, which goes on with the others.
 
 During final assembly, `correlate_findings_with_processes()` links findings to captured processes through three paths: PID declared in `target` (`pid:NNNN`) or `evidence["pid"]`, path referenced in `evidence["reference"]` matching `exe_path` or `cmd`, and exact match between `target` and `exe_path`.
 
@@ -270,7 +270,7 @@ On the server, `src/core/correlation.py` combines normalized events (ordered by 
 
 ### 3.9 Pluggable Detection Modules (`src/detections/`, set `2026.12.8`)
 
-Following the principle of modular detection decoupled from the core engine ([decision D-024](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)), `src/detections/__init__.py` discovers and runs independent modules adhering to an explicit contract (`META` with `nome`, `versao`, `descricao`, `custo` in `("captura", "ocioso")`, `precisa`, `motor_minimo`, and `emite`, plus `detectar(contexto)`). Each module carries its own version, is recorded in `collector_outcome` (`concluido`, `nao executado`, `recusado`, or `falhou`), and never brings down other modules on error. The table below catalogs the **18 modules** in set `VERSAO_DOS_MECANISMOS = "2026.12.8"`.
+Following the principle of modular detection decoupled from the core engine ([decision D-024](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)), `src/detections/__init__.py` discovers and runs independent modules adhering to an explicit contract (`META` with `nome`, `versao`, `descricao`, `custo` in `("captura", "ocioso")`, `precisa`, `motor_minimo`, and `emite`, plus `detectar(contexto)`). Each module carries its own version, is recorded in `collector_outcome` (`concluido`, `incompleto`, `nao executado`, `recusado`, or `falhou`), and never brings down other modules on error. The table below catalogs the **18 modules** in set `VERSAO_DOS_MECANISMOS = "2026.12.8"`.
 
 | Module (`src/detections/`) | Cost | Emitted ATT&CK techniques | What it detects |
 | --- | :---: | --- | --- |

@@ -37,6 +37,8 @@ import logging
 import os
 import re
 
+from src.core.findings import desfecho_da_leitura
+
 # Version of the mechanism SET, next to the engine version in the report.
 VERSAO_DOS_MECANISMOS = "2026.12.8"
 
@@ -61,6 +63,8 @@ class Contexto(object):
         # Measures of the whole window (src/collectors/medidas_da_janela.py).
         self.discos = (janela or {}).get("discos") or []
         self.inspecao = (janela or {}).get("inspecao")
+        # [F-565] Folders the module now running could not list; they go in its outcome.
+        self.pastas_nao_lidas = []
 
     def tem(self, requisito):
         """True when the capture has the requirement declared by the module."""
@@ -142,10 +146,11 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
                 item.update(situacao="nao executado", motivo="falta: %s" % ", ".join(falta))
             else:
                 from src.detections._comum import NaoExecutado
+                contexto.pastas_nao_lidas = []
                 try:
                     novos = list(modulo.detectar(contexto) or [])
                     achados.extend(novos)
-                    item.update(situacao="concluido", achados=len(novos))
+                    item.update(desfecho_da_leitura(contexto.pastas_nao_lidas), achados=len(novos))
                 except NaoExecutado as exc:
                     item.update(situacao="nao executado", motivo=str(exc)[:200])
                 except Exception as exc:

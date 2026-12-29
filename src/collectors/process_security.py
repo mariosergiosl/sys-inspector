@@ -19,7 +19,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import glob
 import logging
 import os
 import re
@@ -251,6 +250,16 @@ DIRS_DE_UNIT_LOCAL = ("/etc/systemd/system", "/run/systemd/system")
 _SERVICO = re.compile(r"/system\.slice/(?:[^/]+\.slice/)*([A-Za-z0-9:_.@\\-]+\.service)$")
 
 
+def _tem_ajuste_local(pasta):
+    """True when the drop-in folder has a .conf, or cannot be listed: unread is not the same as absent (F-565)."""
+    try:
+        return any(n.endswith(".conf") for n in os.listdir(pasta))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
 def _servico_de_pacote(proc):
     """
     Unit of a packaged system service whose own program holds the capabilities,
@@ -276,7 +285,7 @@ def _servico_de_pacote(proc):
             local = os.path.join(pasta, nome)
             # An enabled instance is a link in /etc to the package file.
             if (os.path.lexists(local) and not os.path.realpath(local).startswith(
-                    DIRS_DE_UNIT_DE_PACOTE)) or glob.glob(glob.escape(local) + ".d/*.conf"):
+                    DIRS_DE_UNIT_DE_PACOTE)) or _tem_ajuste_local(local + ".d"):
                 return ""
     arquivo = next((os.path.join(d, n) for n in nomes for d in DIRS_DE_UNIT_DE_PACOTE
                     if os.path.isfile(os.path.join(d, n))), "")

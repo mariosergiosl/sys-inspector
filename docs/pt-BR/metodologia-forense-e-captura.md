@@ -257,7 +257,7 @@ Opera em modo estritamente somente leitura sobre `/proc/<pid>/maps` e `/proc/<pi
 
 ### 3.8 Desfecho por coletor e correlação de achados
 
-Cada coletor registra seu resultado na lista `desfecho` com um de três estados ([decisão D-038, conferência ativa e desfecho por coletor](decisoes-de-arquitetura.md#13-d-038-conferência-ativa-de-custódia-e-desfecho-por-coletor)): `concluido`, `falhou` (com motivo truncado em 200 caracteres) ou `nao executado` (por exemplo, quando a captura não contém árvore de processos).
+Cada coletor registra seu resultado na lista `desfecho` com um de quatro estados ([decisão D-038, conferência ativa e desfecho por coletor](decisoes-de-arquitetura.md#13-d-038-conferência-ativa-de-custódia-e-desfecho-por-coletor)): `concluido`, `incompleto` (terminou, mas alguma pasta não pôde ser listada; o motivo diz cada uma), `falhou` (com motivo truncado em 200 caracteres) ou `nao executado` (por exemplo, quando a captura não contém árvore de processos). Pasta sem permissão não interrompe o coletor, que segue com as outras.
 
 Na composição final, `correlate_findings_with_processes()` associa achados aos processos capturados por três vias: PID declarado em `target` (`pid:NNNN`) ou `evidence["pid"]`, caminho citado em `evidence["reference"]` correspondendo a `exe_path` ou `cmd`, e igualdade exata entre `target` e `exe_path`.
 
@@ -270,7 +270,7 @@ No servidor, `src/core/correlation.py` combina eventos normalizados (ordenados p
 
 ### 3.9 Módulos de detecção plugáveis (`src/detections/`, conjunto `2026.12.8`)
 
-Seguindo o princípio de detecção modular desacoplada do motor central ([decisão D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)), o pacote `src/detections/__init__.py` descobre e executa módulos independentes com contrato explícito (`META` com `nome`, `versao`, `descricao`, `custo` em `("captura", "ocioso")`, `precisa`, `motor_minimo` e `emite`, mais `detectar(contexto)`). Cada módulo tem versão própria, é registrado em `collector_outcome` (como `concluido`, `nao executado`, `recusado` ou `falhou`) e nunca derruba os demais em caso de erro. A tabela abaixo cataloga os **18 módulos ativos** no conjunto `VERSAO_DOS_MECANISMOS = "2026.12.8"`.
+Seguindo o princípio de detecção modular desacoplada do motor central ([decisão D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)), o pacote `src/detections/__init__.py` descobre e executa módulos independentes com contrato explícito (`META` com `nome`, `versao`, `descricao`, `custo` em `("captura", "ocioso")`, `precisa`, `motor_minimo` e `emite`, mais `detectar(contexto)`). Cada módulo tem versão própria, é registrado em `collector_outcome` (como `concluido`, `incompleto`, `nao executado`, `recusado` ou `falhou`) e nunca derruba os demais em caso de erro. A tabela abaixo cataloga os **18 módulos ativos** no conjunto `VERSAO_DOS_MECANISMOS = "2026.12.8"`.
 
 | Módulo (`src/detections/`) | Custo | Técnicas ATT&CK emitidas | O que detecta |
 | --- | :---: | --- | --- |

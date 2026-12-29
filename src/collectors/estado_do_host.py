@@ -32,9 +32,21 @@ def _caminho(raiz, rel):
     return os.path.join(raiz, rel)
 
 
-def servicos_habilitados(raiz="/"):
+def _anota_ilegivel(raiz, rel, nao_lidas):
+    """[F-565] Notes in nao_lidas a folder that exists and cannot be listed: glob says nothing about it."""
+    try:
+        os.listdir(_caminho(raiz, rel))
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    except OSError:
+        if nao_lidas is not None and "/" + rel not in nao_lidas:
+            nao_lidas.append("/" + rel)
+
+
+def servicos_habilitados(raiz="/", nao_lidas=None):
     """Names of the units linked in a *.wants or *.requires folder of /etc/systemd/system."""
     nomes = set()
+    _anota_ilegivel(raiz, "etc/systemd/system", nao_lidas)
     for pasta in glob.glob(_caminho(raiz, "etc/systemd/system/*.wants")) + \
             glob.glob(_caminho(raiz, "etc/systemd/system/*.requires")):
         try:
@@ -42,6 +54,7 @@ def servicos_habilitados(raiz="/"):
                 if "." in nome:
                     nomes.add(nome)
         except OSError:
+            _anota_ilegivel(raiz, "etc/systemd/system/" + os.path.basename(pasta), nao_lidas)
             continue
     return sorted(nomes)[:MAX_ITENS]
 
@@ -80,11 +93,13 @@ def _sha256(caminho):
     return h.hexdigest()
 
 
-def tarefas(raiz="/"):
+def tarefas(raiz="/", nao_lidas=None):
     """Cron and at files with their SHA-256 (content is not copied: it may hold secrets)."""
     saida = []
     raiz_abs = os.path.abspath(raiz)
     for padrao in ARQUIVOS_DE_TAREFA:
+        if padrao.endswith("/*"):
+            _anota_ilegivel(raiz, padrao[:-2], nao_lidas)
         for caminho in sorted(glob.glob(_caminho(raiz, padrao))):
             if not os.path.isfile(caminho) or os.path.islink(caminho):
                 continue
@@ -98,5 +113,15 @@ def tarefas(raiz="/"):
 
 
 def coletar_estado(raiz="/"):
-    """Block "estado_do_host" of the capture; each part None when unreadable."""
-    return {"servicos_habilitados": servicos_habilitados(raiz), "contas": contas(raiz), "tarefas": tarefas(raiz)}
+    """
+    Block "estado_do_host" of the capture; each part None when unreadable. "nao_lidas"
+    names, per part, the folders that could not be listed: the comparison does not take
+    what was in them as removed.
+    """
+    servicos, agendadas = [], []
+    bloco = {"servicos_habilitados": servicos_habilitados(raiz, servicos), "contas": contas(raiz),
+             "tarefas": tarefas(raiz, agendadas)}
+    nao_lidas = dict((k, v) for k, v in (("servicos_habilitados", servicos), ("tarefas", agendadas)) if v)
+    if nao_lidas:
+        bloco["nao_lidas"] = nao_lidas
+    return bloco

@@ -48,6 +48,20 @@ SRC_HEURISTIC = "heuristic"       # generic local rules
 
 
 # ------------------------------------------------------------------------------
+# OUTCOME OF A COLLECTOR
+# ------------------------------------------------------------------------------
+INCOMPLETO = "incompleto"      # finished, but some folder could not be listed
+MOTIVO_NAO_LIDAS = "pasta(s) nao lida(s): %s"
+
+
+def desfecho_da_leitura(nao_lidas):
+    """[F-565] Outcome of a collector that finished: complete, or naming the folders it could not list."""
+    if not nao_lidas:
+        return {"situacao": "concluido"}
+    return {"situacao": INCOMPLETO, "motivo": (MOTIVO_NAO_LIDAS % ", ".join(nao_lidas))[:200]}
+
+
+# ------------------------------------------------------------------------------
 # CONFIDENCE (how sure the finding is; forensic honesty, D-022)
 # ------------------------------------------------------------------------------
 # Separates fact from indication from hypothesis, so the report does not present a heuristic as

@@ -117,7 +117,10 @@ def marca_do_banco(tipo):
     if tipo == "rpm":
         for base in BANCOS_RPM:
             if os.path.isdir(base):
-                alvos += [os.path.join(base, n) for n in sorted(os.listdir(base))]
+                try:
+                    alvos += [os.path.join(base, n) for n in sorted(os.listdir(base))]
+                except OSError:
+                    alvos.append(base)      # cannot be listed: its own date still changes
                 break
     elif tipo == "dpkg":
         alvos = [BANCO_DPKG]

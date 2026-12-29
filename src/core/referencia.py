@@ -66,7 +66,9 @@ def _portas(payload):
 
 
 def _estado(payload, parte):
-    return ((payload or {}).get("estado_do_host") or {}).get(parte)
+    """The part of the host state, or None when it was not read or was read only in part (F-565)."""
+    bloco = (payload or {}).get("estado_do_host") or {}
+    return None if (bloco.get("nao_lidas") or {}).get(parte) else bloco.get(parte)
 
 
 def _servicos(payload):

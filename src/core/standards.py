@@ -24,6 +24,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.findings import INCOMPLETO  # noqa: E402
 from src.core.i18n import t, traduzir_frase  # noqa: E402
 
 ATENDIDO = "atendido"
@@ -227,9 +228,12 @@ def _medir_coletores(data):
     # [UX-043] Only failure and refusal are a problem; "not run" is an optional
     # collector turned off or lacking what it needed, and becomes attention.
     falhas = [d.get("coletor") for d in desfecho
-              if d.get("situacao") not in ("concluido", "nao executado")]
+              if d.get("situacao") not in ("concluido", "nao executado", INCOMPLETO)]
     if falhas:
         return PROBLEMA, "coletor(es) sem conclusao: %s" % "; ".join(str(f) for f in falhas)
+    parciais = [d.get("coletor") for d in desfecho if d.get("situacao") == INCOMPLETO]
+    if parciais:
+        return ATENCAO, "coletor(es) com leitura incompleta: %s" % "; ".join(str(f) for f in parciais)
     fora = [d.get("coletor") for d in desfecho if d.get("situacao") == "nao executado"]
     if fora:
         return ATENCAO, "coletor(es) nao executado(s): %s" % "; ".join(str(f) for f in fora)
