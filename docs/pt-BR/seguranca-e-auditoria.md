@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.5` |
-| Data | 2026-12-24 |
+| Versão do documento | `2.6` |
+| Data | 2026-12-29 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -26,6 +26,7 @@
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.4 | 2026-12-23 | Mario Luz | Limites de tempo das conexões na seção 5.3 e seção 5.4, alteração de configuração pelo painel. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.5 | 2026-12-24 | Mario Luz | Prazo dos eventos da Linha do tempo na linha de temporalidade e eliminação. |
+| 2.6 | 2026-12-29 | Mario Luz | Limite do token compartilhado e recomendação de mTLS; prazo do corpo das requisições, limites de conexões e de tentativas de login; renovação e revogação de certificados. |
 
 ## Documentos relacionados
 
@@ -221,7 +222,7 @@ Conforme a decisão de arquitetura sobre transporte único ([D-033](decisoes-de-
 - **Versão mínima de TLS (RFC 8996):** a função `tls_minimo_12()` (`src/core/tls.py`) impõe `TLSv1.2` como piso nos dois lados (servidor e agente), usando `context.minimum_version = ssl.TLSVersion.TLSv1_2` em Python 3.7+ e `ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1` em Python 3.6.
 - **Ordem de resolução de certificado no servidor:** `caminhos_tls()` (`src/controllers/server_controller.py`) lê `server.ssl_cert`/`server.ssl_key`, depois `network.ssl_cert`/`network.ssl_key` e, na ausência de ambos, assume `/etc/sys-inspector/server_cert.pem` e `/etc/sys-inspector/server_key.pem`.
 - **Autoassinatura de primeiro arranque e rotação (`--regen-tls-cert`):** se um dos arquivos não existir, `ensure_self_signed_cert()` (`src/core/tls.py`) gera automaticamente um par RSA-2048 assinado com SHA-256, validade máxima de **`398` dias** (aderente à política de navegadores modernos), `BasicConstraints(ca=False, critical=True)`, usos de chave de servidor e extensão `SubjectAlternativeName` (SAN) emitida para o FQDN do host, incluindo nome curto, FQDN, `localhost`, `127.0.0.1`, `::1`, endereços do host e entradas adicionais declaradas em `server.tls_san`. Se ambos os arquivos já existirem (PKI corporativa), são preservados sem alteração. O comando `--regen-tls-cert` gera um par novo preservando o par anterior com sufixo de data.
-- **Autenticação mútua de agentes por certificado de cliente (`mTLS`, `src/core/mtls.py`):** além do modo `token`, o servidor suporta os modos `hibrido` e `mtls`, mantendo uma CA interna de agentes (`Sys-Inspector Agent CA`, validade de 1.825 dias, chave `0600`). O agente gera sua própria chave privada (que nunca sai do host), envia um CSR (*Certificate Signing Request*) com token de registro de uso contado atomicamente no banco e recebe certificado exclusivo de cliente (`90` dias por padrão) com `SAN URI urn:sys-inspector:agent:<uuid>`. A API mTLS opera em porta dedicada (`server.agent_port`), separada do painel web para não exigir certificado de cliente aos navegadores. Após rotação, o certificado anterior vale apenas pela janela de transição configurada.
+- **Autenticação mútua de agentes por certificado de cliente (`mTLS`, `src/core/mtls.py`):** além do modo `token`, o servidor suporta os modos `hibrido` e `mtls`, mantendo uma CA interna de agentes (`Sys-Inspector Agent CA`, validade de 1.825 dias, chave `0600`). O agente gera sua própria chave privada (que nunca sai do host), envia um CSR (*Certificate Signing Request*) com token de registro de uso contado atomicamente no banco e recebe certificado exclusivo de cliente (`90` dias por padrão) com `SAN URI urn:sys-inspector:agent:<uuid>`. A API mTLS opera em porta dedicada (`server.agent_port`), separada do painel web para não exigir certificado de cliente aos navegadores. O certificado anterior passa a valer só pela janela de transição configurada quando o novo é usado pela primeira vez. A revogação atinge todos os certificados do agente ainda dentro da validade. Com só um dos dois arquivos da CA, o servidor não inicia.
 - **Falha fechada:** se `_wrap_tls()` falhar por qualquer motivo (permissão, chave corrompida, certificado incompatível), `ServerController.run()` registra erro `CRITICAL`, fecha o socket e encerra o processo com exceção `RuntimeError`. O servidor jamais degrada para HTTP.
 - **Verificação de certificado no agente (`daemon.verify_tls`):** ligada por padrão (`true`). Desligar (`false`) destina-se apenas a certificados autoassinados em laboratório e mantém a cifragem TLS, mas registra um aviso explícito `[OUTBOX] TLS sem verificacao de certificado` a cada inicialização, deixando claro que a opção protege contra escuta passiva e não contra interceptador ativo.
 

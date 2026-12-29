@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.6` |
-| Data | 2026-12-24 |
+| Versão do documento | `2.7` |
+| Data | 2026-12-29 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -26,6 +26,7 @@
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.5 | 2026-12-23 | Mario Luz | Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.6 | 2026-12-24 | Mario Luz | Prazo de 365 dias dos eventos da Linha do tempo e o espaço que eles ocupam. |
+| 2.7 | 2026-12-29 | Mario Luz | Fontes de vulnerabilidades do AlmaLinux 10, Fedora e Amazon Linux 2023; limites de conexões do servidor; medição das 44 sondas marcada com a data. |
 
 ## Documentos relacionados
 

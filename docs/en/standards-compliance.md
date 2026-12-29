@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.4` |
-| Date | 2026-12-23 |
+| Document version | `2.5` |
+| Date | 2026-12-29 |
 | Status | Published (`v2.1.0`) |
 
 ## Version history
@@ -25,6 +25,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.4 | 2026-12-23 | Mario Luz | Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.5 | 2026-12-29 | Mario Luz | Corrected the citations of the code. |
 
 ## Related documents
 

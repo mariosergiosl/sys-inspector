@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.6` |
-| Data | 2026-12-24 |
+| Versão do documento | `2.7` |
+| Data | 2026-12-29 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -30,6 +30,7 @@
 | 2.4 | 2026-12-23 | Mario Luz | Seção 3.10: conferência com os registros do kernel, eventos inferidos e filas do `at`; contagem dos módulos de detecção; correção sobre o transporte do pedido RFC 3161. |
 | 2.5 | 2026-12-23 | Mario Luz | Conexões abertas antes da captura e um achado por programa em pasta temporária. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.6 | 2026-12-24 | Mario Luz | Seção 6.3: prazo dos eventos da Linha do tempo. |
+| 2.7 | 2026-12-29 | Mario Luz | Seção 2.1: chamadas feitas por programas de 32 bits. |
 
 ---
 
@@ -91,6 +92,8 @@ A observação em tempo de execução opera atrás de uma interface unificada de
 ### 2.1 Catálogo técnico das 67 sondas eBPF
 
 Tanto o objeto CO-RE (`src/probes/core/base_trace.bpf.c`) quanto o código BCC de reserva (`src/probes/base_trace.c`) observam os mesmos pontos do kernel Linux. O objeto CO-RE tem **67 sondas**: **32 de chamada de sistema** (`syscall__*`), **22 de função interna do kernel** (`si_kp_*` e `si_kr_*`), **6 tracepoints** e **7 alternativas `fexit`** (`si_fx_*`) de sondas de função. Cada alternativa entra no lugar da sonda correspondente quando o kernel permite, então até **60** ficam ativas ao mesmo tempo; o BCC tem as mesmas 60, sem as alternativas. Uma chamada que o kernel não tem (`fchmodat2` antes do 6.6, `openat2` antes do 5.6) fica de fora e é registrada como ausente.
+
+**Programas de 32 bits.** Em `x86_64`, a chamada feita por um programa de 32 bits, ou por um de 64 bits que use `int $0x80`, entra no kernel por outra função (`__ia32_sys_*` ou `__ia32_compat_sys_*`). Os dois motores prendem também essas entradas, com 34 programas (`si_32_*`) que leem os argumentos de 32 bits e geram os mesmos eventos. Eles não entram na contagem das 67 sondas, porque observam as mesmas chamadas. Ficam de fora: programas da ABI x32, desligada na maioria das distribuições; as entradas de 32 bits de kernels anteriores ao 4.17, que têm outro nome; e programas de 32 bits em outras arquiteturas.
 
 A coluna **Código do evento** informa o identificador interno de 1 byte (`char type_id`), **definido pelo próprio Sys-Inspector** em `src/probes/base_trace.c` e decodificado por `NOME_DO_TIPO` em `src/core/vigilancia.py` (não se trata de uma codificação externa do kernel Linux). O uso de um único caractere ASCII mantém a struct compacta na pilha eBPF (limite de 512 bytes) e governa a função `si_pode_enviar()` / mapa `si_nivel` no kernel. As primeiras sondas receberam iniciais mnemônicas (`E` execução, `O` abertura, `R` leitura, `W` escrita, `N` rede, `X` encerramento, `M` módulo, `L` escuta, `A` aceite, `P` ptrace, `B` bpf, `U` unlink, `K` kexec, `D` descarte); sondas adicionadas posteriormente receberam letras ASCII livres distintas (`S`, `G`, `Z`, `C`, `T`, `H`, `J`, `V`, `Q`, `Y`) exclusivamente para garantir unicidade sem colisão de código:
 
@@ -640,7 +643,7 @@ Documentar vetores de evasão conhecidos delimita com precisão o alcance de uma
 
 | Superfície | Vetor de evasão conhecido | Impacto na análise |
 | --- | --- | --- |
-| `src/probes/core/base_trace.bpf.c` / `base_trace.c` | `mmap(PROT_EXEC)`, TLS fora da porta TCP `443` e DNS fora de `UDP/53` (como TCP, DoT ou DoH). | Eventos dessa classe não disparam sonda dedicada (enquanto `execveat`, `process_vm_writev` e `kexec_file_load` já integram as 67 sondas); podem ainda ser percebidos indiretamente por coletores estáticos (`memory_forensics.py`, `rootkit.py`). |
+| `src/probes/core/base_trace.bpf.c` / `base_trace.c` | Programa da ABI x32, `mmap(PROT_EXEC)`, TLS fora da porta TCP `443` e DNS fora de `UDP/53` (como TCP, DoT ou DoH). | Eventos dessa classe não disparam sonda dedicada (enquanto `execveat`, `process_vm_writev` e `kexec_file_load` já integram as 67 sondas); podem ainda ser percebidos indiretamente por coletores estáticos (`memory_forensics.py`, `rootkit.py`). |
 | `src/collectors/memory_forensics.py` | Regiões anônimas que transitam de `rw-p` para `r-xp` (sem permanecerem simultaneamente `w` e `x`) e bibliotecas sem extensão `.so`. | Escapam da verificação estática de `rwxp`; a transição via `mprotect(PROT_EXEC)` continua observável pela sonda `syscall__mprotect` se ocorrer durante monitoramento. |
 | `src/collectors/persistence.py` | Drop-ins systemd (`*.service.d/*.conf`), `.timer`, `.socket`, generators, user units, diretivas `install`/`remove` em `modprobe.d` e `PROGRAM=` em udev. | Mecanismos de persistência restritos a esses caminhos não são enumerados nesta versão. |
 | `src/collectors/rootkit.py` e `hidden.py` | Rootkits sem LKM (exclusivamente via programas eBPF ou hooks `ftrace` de terceiros) ou rootkit de kernel que intercepta simultaneamente `/proc` e `kill(pid, 0)`. | A ausência de achado em `rootkit.py` ou `hidden.py` não descarta comprometimento de kernel capaz de mentir para todas as interfaces consultadas. |

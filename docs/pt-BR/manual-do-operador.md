@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 12: Manual do Operador e Playbooks de Cenários de Ataque |
-| Versão do documento | `2.5` |
+| Versão do documento | `2.6` |
 | Versão do produto | `2.1.0` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-24 |
+| Data | 2026-12-29 |
 | Público | Operadores de SOC, analistas de resposta a incidentes (DFIR), administradores Linux e equipes de segurança |
 
 ## Controle de versões
@@ -21,6 +21,7 @@
 | 2.3 | 2026-12-22 | Mario Luz | Seção 5.1: por que cada módulo do cenário aciona um EDR ou um antivírus e o aviso de combinar a execução com a equipe de segurança. |
 | 2.4 | 2026-12-23 | Mario Luz | Telas Custódia de todos os hosts, Configurações e Máquina de referência; recusa de chave; contagem dos módulos de detecção. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.5 | 2026-12-24 | Mario Luz | Endereço das telas de um host que faltavam; o registro de acessos fica em `/admin/acessos`, não em `/log`. Seção 5: etapas novas do `--atomic`, uma por técnica que o agente detecta num processo. |
+| 2.6 | 2026-12-29 | Mario Luz | Seção 2.4: capturas `FAILED` e `EXHAUSTED` na fila. |
 
 ## Documentos relacionados
 
@@ -86,7 +87,7 @@ Os dois calendários compartilham escala de cores e faixa horária de 24 horas d
 
 ### 2.4 Fila (`/queue`), Comandos (`/log`) e Capacidades (`/capabilities`)
 
-A fila mostra a ingestão priorizada no servidor e eventuais descartes por pressão de carga. A tela **Comandos** registra toda ação enviada aos agentes em fila fechada e auditável (`enqueued`, `on agent`, `done` ou `failed`), com cronômetro ao vivo. A tela **Capacidades** informa o motor eBPF ativo no host (`CO-RE` ou `BCC`), versão do kernel, presença de `/sys/kernel/btf/vmlinux`, versão da `libbpf` e coletores habilitados, permitindo distinguir imediatamente "nada encontrado" de "não medido por falta de recurso no host".
+A fila mostra a ingestão priorizada no servidor e eventuais descartes por pressão de carga. Uma captura que o servidor não conseguiu gravar fica em `FAILED` e é tentada de novo, com espera crescente, por cerca de um dia. Esgotadas as tentativas, passa a `EXHAUSTED`: o conteúdo continua guardado, a tela **Saúde** mostra a contagem, um alerta é enviado, e ela volta à fila quando o servidor reinicia ou o agente a reenvia. Corrija antes a causa, que está no registro do servidor (`journalctl -u sys-inspector-server`): disco cheio, permissão, banco. A tela **Comandos** registra toda ação enviada aos agentes em fila fechada e auditável (`enqueued`, `on agent`, `done` ou `failed`), com cronômetro ao vivo. A tela **Capacidades** informa o motor eBPF ativo no host (`CO-RE` ou `BCC`), versão do kernel, presença de `/sys/kernel/btf/vmlinux`, versão da `libbpf` e coletores habilitados, permitindo distinguir imediatamente "nada encontrado" de "não medido por falta de recurso no host".
 
 **Plano de coleta (`/planos`).** Agenda capturas de um ou mais hosts, marcados um a um ou por etiqueta: agora, por um tempo (a cada 20 segundos por 2 horas, por exemplo), ou uma vez por dia, por alguns dias. O botão **Calcular** mostra as capturas, o espaço e a carga antes de criar. O plano sempre tem fim, pode ser cancelado e registra quem pediu. O servidor manda os pedidos em rajadas de até 3 minutos: se o agente ou o servidor reinicia, perde-se no máximo a rajada em curso e as que venceriam durante a parada. O que não saiu na hora aparece como captura perdida e não é refeito depois. O agente pula a captura quando a carga do host passa do teto. Com intervalo menor que 1 minuto, o host captura quase o tempo todo; se a captura demora mais que o intervalo, o agente observa por menos tempo (no mínimo 5 segundos) e a tela diz quanto cada captura leva naquele host.
 

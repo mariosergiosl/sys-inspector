@@ -5,10 +5,10 @@
 | Field | Value |
 | --- | --- |
 | Document | Doc 13: Complete Configuration (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) and CLI Reference |
-| Document version | `2.5` |
+| Document version | `2.6` |
 | Product version | `2.1.0` (`src/version.py`) |
 | Author | Mario Luz |
-| Date | 2026-12-24 |
+| Date | 2026-12-29 |
 | Audience | Linux administrators, platform engineers, DFIR analysts and automation operators |
 
 ## Version history
@@ -21,6 +21,7 @@
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.4 | 2026-12-23 | Mario Luz | `settings_screen` keys and `--refuse-agent-key` command. Synchronized to `v2.1.0`: version numbers, container images and release files updated. Key `daemon.escalation.systemd_exemption`. |
 | 2.5 | 2026-12-24 | Mario Luz | Added the keys that the program reads and were missing (`notify`, `detections`, `exports`, YARA, OpenSCAP, delivery and agent key). Removed `security.crypto_backend` and the `features` section, which had no effect. Key `retention.events_max_age_days`. |
+| 2.6 | 2026-12-29 | Mario Luz | Limits of connections and of login attempts per address; the restore refuses a database in use. |
 
 ## Related documents
 
@@ -326,7 +327,7 @@ Commands for reporting automation, disaster recovery and long-term custody archi
 | `sys-inspector --mode server --report-index` | Indexes vulnerability counts for captures not yet indexed. |
 | `sys-inspector --mode server --backup DIR` | Writes a `.tar.gz` backup (`0600`) with a `SHA-256` manifest. |
 | `sys-inspector --mode server --backup-check FILE` | Verifies every `SHA-256` inside a backup without writing to disk. |
-| `sys-inspector --mode server --restore FILE [--restore-root DIR] [--force]` | Restores a backup (stop server first); `--restore-root` tests into an alternate directory; `--force` backs up existing files with a date suffix. |
+| `sys-inspector --mode server --restore FILE [--restore-root DIR] [--force]` | Restores a backup (stop the server first: a database in use is refused); `--restore-root` tests into an alternate directory; `--force` backs up existing files with a date suffix. |
 | `sys-inspector --mode server --archive-cold DIR --archive-older-than DAYS [--archive-agent UUID]` | Moves older encrypted payloads into `.tar.gz` (`0600`) while keeping tombstones and custody chain in the database. |
 | `sys-inspector --mode server --archive-check FILE` | Verifies a cold archive against the database and chain of custody. |
 | `sys-inspector --mode server --archive-restore FILE` | Restores verified cold-archive payloads back into the operational database. |

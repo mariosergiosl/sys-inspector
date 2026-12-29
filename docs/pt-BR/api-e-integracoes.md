@@ -173,7 +173,7 @@ Além da API REST e do Syslog CEF, o Sys-Inspector `v2.1.0` exporta artefatos pa
 O módulo `src/core/metricas.py` expõe métricas operacionais no formato de texto do **Prometheus** (compatível também com OpenTelemetry Collector) na rota `GET /metrics` do servidor HTTPS. Entre os indicadores publicados estão:
 
 - Estado dos agentes (ativos, inativos, alertas por severidade).
-- Saúde da fila de ingestão, capturas processadas e rejeitadas.
+- Saúde da fila de ingestão, capturas processadas e rejeitadas; na métrica da fila, `state` vale `pending`, `done`, `failed` ou `exhausted`.
 - Saúde da fila do SIEM (`siem_events_dropped_total`).
 - Contadores da fila assíncrona de carimbo de tempo RFC 3161 (quando `custody.tsa.enabled: true`).
 

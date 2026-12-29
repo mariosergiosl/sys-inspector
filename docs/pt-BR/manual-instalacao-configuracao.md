@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.6` |
-| Data | 2026-12-24 |
+| Versão do documento | `2.7` |
+| Data | 2026-12-29 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -24,6 +24,7 @@
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161, com roteiros da FreeTSA e da DigiCert, e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.6 | 2026-12-24 | Mario Luz | Seção 8.1: prazo dos eventos da Linha do tempo. |
+| 2.7 | 2026-12-29 | Mario Luz | Seção 4.3: mTLS recomendado, renovação, revogação e CA dos agentes. Seção 8: restauração com banco em uso recusada e arquivo frio gravado no disco antes do banco. |
 
 ## Documentos relacionados
 
@@ -412,6 +413,12 @@ Para migrar do token compartilhado para certificados individuais por agente (`90
 2. Emita um token de registro de uso único na tela `/admin/certificados` e deposite-o no agente no caminho `daemon.enroll_token_file` (`0600`). Recomenda-se amarrar o token ao UUID do agente: o token sem amarração é aceito para qualquer UUID novo enquanto for válido, e um agente que já tem certificado ativo só é registrado de novo com token amarrado ao próprio UUID.
 3. Após todos os agentes registrarem seus certificados (`SAN URI urn:sys-inspector:agent:<uuid>`), altere `server.agent_auth_mode` para `mtls`.
 
+**Renovação:** o certificado anterior só passa a contar o prazo de transição (`server.agent_cert_transition_hours`, `24` horas) no primeiro uso do novo. Se a resposta da renovação se perder, o agente continua com o anterior e pede de novo. Renovação recusada aparece no registro do agente como `Certificate renewal refused by the server`.
+
+**Revogação:** revogar um certificado em `/admin/certificados` revoga também os outros certificados do mesmo agente ainda dentro da validade, e a tela mostra quantos foram.
+
+**CA dos agentes:** se só um dos arquivos `agent_ca_cert.pem` e `agent_ca_key.pem` existir, o servidor não inicia e diz qual falta. Restaure-o da cópia de segurança: outra CA invalidaria os certificados de todos os agentes.
+
 ---
 
 ## 5. Gestão de chaves de assinatura de agentes e carimbo RFC 3161
@@ -647,9 +654,11 @@ sudo systemctl stop sys-inspector-server
 sudo sys-inspector --mode server --restore /var/backups/sys-inspector/sys-inspector-backup-*.tar.gz --force
 ```
 
+A restauração recusa um banco em uso, pelo servidor ou por outro processo. Antes de pôr o banco da cópia no lugar, ela confere a integridade e o número de capturas, e guarda o banco anterior com os arquivos `-wal`, `-shm` e `-journal`, todos com o mesmo sufixo `.antes-restauracao-<data>`. O banco guardado abre com tudo o que tinha.
+
 ### 8.3 Arquivamento frio (`src/core/arquivo_frio.py`)
 
-Move o conteúdo cifrado de capturas antigas do banco operacional para `.tar.gz` (`0600`), mantendo no banco a lápide com o registro de custódia completo e o `archive_sha256`:
+Move o conteúdo cifrado de capturas antigas do banco operacional para `.tar.gz` (`0600`), mantendo no banco a lápide com o registro de custódia completo e o `archive_sha256`. O banco só muda depois de o arquivo ser relido, conferido e gravado no disco (`fsync` do arquivo e da pasta). Uma captura de cada vez fica na memória:
 
 ```bash
 # Arquivar capturas com mais de 90 dias

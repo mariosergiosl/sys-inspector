@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.6` |
-| Date | 2026-12-24 |
+| Document version | `2.7` |
+| Date | 2026-12-29 |
 | Status | Published (`v2.1.0`) |
 
 ## Revision History
@@ -30,6 +30,7 @@
 | 2.4 | 2026-12-23 | Mario Luz | Section 3.10: check against the kernel records, inferred events and `at` queues; count of the detection modules; correction about the transport of the RFC 3161 request. |
 | 2.5 | 2026-12-23 | Mario Luz | Connections open before the capture and one finding per program in a temporary folder. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
 | 2.6 | 2026-12-24 | Mario Luz | Section 6.3: period of the Timeline events. |
+| 2.7 | 2026-12-29 | Mario Luz | Section 2.1: calls made by 32-bit programs. |
 
 ---
 
@@ -91,6 +92,8 @@ Runtime observation operates behind a unified probe-engine interface (`src/probe
 ### 2.1 Technical Catalog of the 67 eBPF Probes
 
 Both the CO-RE object (`src/probes/core/base_trace.bpf.c`) and the fallback BCC code (`src/probes/base_trace.c`) observe the same points of the Linux kernel. The CO-RE object has **67 probes**: **32 syscall hooks** (`syscall__*`), **22 internal kernel function hooks** (`si_kp_*` and `si_kr_*`), **6 tracepoints**, and **7 `fexit` alternatives** (`si_fx_*`) of function hooks. Each alternative takes the place of its hook when the kernel allows it, so up to **60** are active at once; BCC has the same 60, without the alternatives. A call the kernel does not have (`fchmodat2` before 6.6, `openat2` before 5.6) is left out and recorded as absent.
+
+**32-bit programs.** On `x86_64`, a call made by a 32-bit program, or by a 64-bit one that uses `int $0x80`, enters the kernel through another function (`__ia32_sys_*` or `__ia32_compat_sys_*`). Both engines also attach to these entries, with 34 programs (`si_32_*`) that read the 32-bit arguments and produce the same events. They are not in the count of 67 probes, because they observe the same calls. Left out: programs of the x32 ABI, turned off in most distributions; the 32-bit entries of kernels before 4.17, which have another name; and 32-bit programs on other architectures.
 
 The **Event code** column reports the internal 1-byte identifier (`char type_id`), **defined by Sys-Inspector itself** in `src/probes/base_trace.c` and decoded by `NOME_DO_TIPO` in `src/core/vigilancia.py` (it is not an external Linux kernel code). Using a single ASCII character keeps the struct compact on the eBPF stack (512-byte limit) and drives the `si_pode_enviar()` function and `si_nivel` map in the kernel. The initial probes received mnemonic initials (`E` exec, `O` open, `R` read, `W` write, `N` network, `X` exit, `M` module, `L` listen, `A` accept, `P` ptrace, `B` bpf, `U` unlink, `K` kexec, `D` drop); later probes received distinct free ASCII letters (`S`, `G`, `Z`, `C`, `T`, `H`, `J`, `V`, `Q`, `Y`) purely to ensure uniqueness without code collision:
 
@@ -640,7 +643,7 @@ Documenting known evasion vectors accurately bounds the meaning of a clean captu
 
 | Surface | Known evasion vector | Impact on analysis |
 | --- | --- | --- |
-| `src/probes/core/base_trace.bpf.c` / `base_trace.c` | `mmap(PROT_EXEC)`, TLS outside TCP port `443`, and DNS outside `UDP/53` (such as TCP, DoT, or DoH). | Events of this class do not trigger a dedicated probe (whereas `execveat`, `process_vm_writev`, and `kexec_file_load` are already among the 67 probes); they may still be surfaced indirectly by static collectors (`memory_forensics.py`, `rootkit.py`). |
+| `src/probes/core/base_trace.bpf.c` / `base_trace.c` | Programs of the x32 ABI, `mmap(PROT_EXEC)`, TLS outside TCP port `443`, and DNS outside `UDP/53` (such as TCP, DoT, or DoH). | Events of this class do not trigger a dedicated probe (whereas `execveat`, `process_vm_writev`, and `kexec_file_load` are already among the 67 probes); they may still be surfaced indirectly by static collectors (`memory_forensics.py`, `rootkit.py`). |
 | `src/collectors/memory_forensics.py` | Anonymous regions transitioning from `rw-p` to `r-xp` (without being simultaneously `w` and `x`) and libraries without a `.so` extension. | Bypass static `rwxp` inspection; transition via `mprotect(PROT_EXEC)` remains observable by `syscall__mprotect` if it occurs during monitoring. |
 | `src/collectors/persistence.py` | Systemd drop-ins (`*.service.d/*.conf`), `.timer`, `.socket`, generators, user units, `install`/`remove` directives in `modprobe.d`, and `PROGRAM=` in udev. | Persistence mechanisms restricted to these paths are not enumerated in this version. |
 | `src/collectors/rootkit.py` and `hidden.py` | Non-LKM rootkits (exclusively via third-party eBPF programs or `ftrace` hooks) or a kernel rootkit intercepting both `/proc` and `kill(pid, 0)` simultaneously. | Absence of findings in `rootkit.py` or `hidden.py` does not rule out kernel compromise capable of lying to every queried interface. |

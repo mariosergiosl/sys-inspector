@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 13: Referência Completa de Configuração (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) e CLI |
-| Versão do documento | `2.5` |
+| Versão do documento | `2.6` |
 | Versão do produto | `2.1.0` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-24 |
+| Data | 2026-12-29 |
 | Público | Administradores Linux, engenheiros de plataforma, analistas DFIR e operadores de automação |
 
 ## Controle de versões
@@ -21,6 +21,7 @@
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.4 | 2026-12-23 | Mario Luz | Chaves `settings_screen` e comando `--refuse-agent-key`. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. Chave `daemon.escalation.systemd_exemption`. |
 | 2.5 | 2026-12-24 | Mario Luz | Incluídas as chaves que o programa lê e faltavam (`notify`, `detections`, `exports`, YARA, OpenSCAP, entrega e chave do agente). Retiradas `security.crypto_backend` e o bloco `features`, que não tinham efeito. Chave `retention.events_max_age_days`. |
+| 2.6 | 2026-12-29 | Mario Luz | Limites de conexões e de tentativas de login por endereço; restauração recusa banco em uso. |
 
 ## Documentos relacionados
 
@@ -326,7 +327,7 @@ Comandos de operação contínua, auditoria e ciclo de vida das evidências.
 | `sys-inspector --mode server --report-index` | Indexa contagens de vulnerabilidades de capturas ainda não indexadas. |
 | `sys-inspector --mode server --backup PASTA` | Gera backup `.tar.gz` (`0600`) com manifesto `SHA-256`. |
 | `sys-inspector --mode server --backup-check ARQUIVO` | Confere todos os hashes `SHA-256` de um backup sem gravar nada em disco. |
-| `sys-inspector --mode server --restore ARQUIVO [--restore-root PASTA] [--force]` | Restaura backup (parar o servidor antes); `--restore-root` testa em pasta alternativa; `--force` substitui guardando cópia com data. |
+| `sys-inspector --mode server --restore ARQUIVO [--restore-root PASTA] [--force]` | Restaura backup (parar o servidor antes: banco em uso é recusado); `--restore-root` testa em pasta alternativa; `--force` substitui guardando cópia com data. |
 | `sys-inspector --mode server --archive-cold PASTA --archive-older-than DIAS [--archive-agent UUID]` | Move payloads cifrados antigos para `.tar.gz` (`0600`) preservando lápide e cadeia de custódia no banco. |
 | `sys-inspector --mode server --archive-check ARQUIVO` | Verifica integridade de um arquivo frio contra o banco e a cadeia de custódia. |
 | `sys-inspector --mode server --archive-restore ARQUIVO` | Restaura o conteúdo de um arquivo frio validado de volta ao banco operacional. |

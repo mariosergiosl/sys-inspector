@@ -219,6 +219,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left the capture stored without custody check, alerts and events. The
   whole envelope is checked before the capture is stored; a field of
   the wrong type is left out and the custody screen says so.
+- **32-bit programs outside the probes.** A program of 32 bits, or one of 64
+  bits that uses `int $0x80`, enters the kernel through other functions, and
+  neither engine saw it: it created a file in memory, set the setuid bit,
+  emptied a log or ran another program with no event. Both engines now
+  attach to those entries and read the 32-bit arguments. Programs of the x32
+  ABI and the 32-bit entries of kernels before 4.17 stay out.
+- **Revocation left a certificate accepted.** Right after a renewal, revoking
+  the current certificate of an agent left the previous one valid for up to
+  24 hours. Revocation now reaches every certificate of the agent still
+  within validity, and the screen says how many.
 - **Limit of the shared token, documented.** Whoever has the token of
   one host can deliver and take commands under the name of another. The
   manuals say it and recommend mTLS when hosts do not trust each other.
@@ -375,6 +385,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scenario module triggers an EDR or antivirus and asks to agree on the
   run with the security team. The quick table credited
   `/etc/ld.so.preload` to `--rootkit`; it comes from `--lote2`.
+- **Restore mixed with the previous database.** With the server ended without
+  closing the database, its `-wal` file stayed beside the restored one and
+  SQLite applied it: the result was the newer captures back or a corrupted
+  database. The `-wal`, `-shm` and `-journal` files are now kept together
+  with the previous database, a database in use is refused, and the number of
+  captures is compared with that of the copy.
+- **Agent out after a lost renewal answer.** The server counted the previous
+  certificate as replaced before the agent had the new one, and the agent was
+  refused 24 hours later. The replacement now counts from the first use of
+  the new certificate, the agent replaces key and certificate together, and
+  a refused renewal has its own message in the log.
+- **Agent CA replaced when one of its files was missing.** The server created
+  another CA, which invalidated the certificate of every agent. It now does
+  not start and says which file is missing.
+- **Cold archive.** The database changed before the archive was safe on the
+  disk, and all the captures were in memory at once (244 MB for 120 MB). The
+  file and its folder are now written to the disk first, and one capture at a
+  time is in memory.
 - **Capture lost when the server could not store it.** Also in 2.0.3 and
   older. A write that failed once (disk full, database locked) left the
   entry as failed for ever, the resend of the agent was answered as a

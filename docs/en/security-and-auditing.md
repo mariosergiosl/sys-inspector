@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.5` |
-| Date | 2026-12-24 |
+| Document version | `2.6` |
+| Date | 2026-12-29 |
 | Status | Published (`v2.1.0`) |
 
 ## Revision History
@@ -26,6 +26,7 @@
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.4 | 2026-12-23 | Mario Luz | Connection time limits in section 5.3 and section 5.4, changing the configuration on the dashboard. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
 | 2.5 | 2026-12-24 | Mario Luz | Period of the Timeline events in the row of retention limits and deletion. |
+| 2.6 | 2026-12-29 | Mario Luz | Limit of the shared token and mTLS as the recommendation; deadline of the request body, limits of connections and login attempts; renewal and revocation of certificates. |
 
 ## Related Documents
 
@@ -221,7 +222,7 @@ Per the single-transport architectural decision ([D-033](architecture-decisions.
 - **Minimum TLS version (RFC 8996):** `tls_minimo_12()` (`src/core/tls.py`) enforces `TLSv1.2` as the floor on both sides (server and agent), using `context.minimum_version = ssl.TLSVersion.TLSv1_2` on Python 3.7+ and `ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1` on Python 3.6.
 - **Server certificate resolution order:** `caminhos_tls()` (`src/controllers/server_controller.py`) checks `server.ssl_cert`/`server.ssl_key`, then `network.ssl_cert`/`network.ssl_key`, and falls back to `/etc/sys-inspector/server_cert.pem` and `/etc/sys-inspector/server_key.pem`.
 - **First-boot self-signing and rotation (`--regen-tls-cert`):** if either file is missing, `ensure_self_signed_cert()` (`src/core/tls.py`) automatically generates an RSA-2048 pair signed with SHA-256, maximum validity of **`398` days** (aligned with modern browser policy), `BasicConstraints(ca=False, critical=True)`, server key usages, and a `SubjectAlternativeName` (SAN) extension issued for the host FQDN, including short name, FQDN, `localhost`, `127.0.0.1`, `::1`, host addresses, and extra entries declared in `server.tls_san`. If both files already exist (corporate PKI), they are preserved untouched. Running `--regen-tls-cert` generates a new pair while preserving the previous pair with a date suffix.
-- **Mutual agent authentication via client certificate (`mTLS`, `src/core/mtls.py`):** beyond `token` mode, the server supports `hibrido` and `mtls` modes, operating an internal agent CA (`Sys-Inspector Agent CA`, `1,825`-day validity, `0600` key). The agent generates its own private key (which never leaves the host), submits a CSR (*Certificate Signing Request*) with an enrollment token atomically counted in the database, and receives a client-only certificate (`90` days by default) carrying `SAN URI urn:sys-inspector:agent:<uuid>`. The mTLS API listens on a dedicated port (`server.agent_port`), separate from the web dashboard so browsers are never prompted for client certificates. After rotation, the previous certificate remains valid only for the configured transition window.
+- **Mutual agent authentication via client certificate (`mTLS`, `src/core/mtls.py`):** beyond `token` mode, the server supports `hibrido` and `mtls` modes, operating an internal agent CA (`Sys-Inspector Agent CA`, `1,825`-day validity, `0600` key). The agent generates its own private key (which never leaves the host), submits a CSR (*Certificate Signing Request*) with an enrollment token atomically counted in the database, and receives a client-only certificate (`90` days by default) carrying `SAN URI urn:sys-inspector:agent:<uuid>`. The mTLS API listens on a dedicated port (`server.agent_port`), separate from the web dashboard so browsers are never prompted for client certificates. The previous certificate becomes valid only for the configured transition window once the new one is used for the first time. Revocation reaches every certificate of the agent still within validity. With only one of the two CA files, the server does not start.
 - **Fail-closed:** if `_wrap_tls()` fails for any reason (permissions, corrupted key, mismatched certificate), `ServerController.run()` logs a `CRITICAL` error, closes the socket, and terminates with `RuntimeError`. The server never downgrades to HTTP.
 - **Agent certificate verification (`daemon.verify_tls`):** enabled by default (`true`). Disabling it (`false`) is intended only for self-signed lab certificates and preserves TLS encryption, while logging an explicit warning `[OUTBOX] TLS sem verificacao de certificado` on every startup, making clear that the option protects against passive eavesdropping rather than active interception.
 

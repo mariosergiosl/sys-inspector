@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.6` |
-| Date | 2026-12-24 |
+| Document version | `2.7` |
+| Date | 2026-12-29 |
 | Status | Published (`v2.1.0`) |
 
 ## Revision History
@@ -24,6 +24,7 @@
 | 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.5 | 2026-12-23 | Mario Luz | Section 5.4, Settings screen; RFC 3161 timestamp step by step, with FreeTSA and DigiCert walkthroughs, and correction: the TSA address may also be `http`; refusal of an agent key. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
 | 2.6 | 2026-12-24 | Mario Luz | Section 8.1: period of the Timeline events. |
+| 2.7 | 2026-12-29 | Mario Luz | Section 4.3: mTLS recommended, renewal, revocation and agent CA. Section 8: restore refuses a database in use, and the cold archive reaches the disk before the database changes. |
 
 ## Related Documents
 
@@ -412,6 +413,12 @@ To migrate from a shared token to per-agent client certificates (`90` days valid
 2. Issue a one-time enrollment token from `/admin/certificados` and place it on the agent at `daemon.enroll_token_file` (`0600`). Binding the token to the agent UUID is recommended: an unbound token is accepted for any new UUID while it is valid, and an agent that already has an active certificate is only re-enrolled with a token bound to its own UUID.
 3. Once all agents have enrolled their certificates (`SAN URI urn:sys-inspector:agent:<uuid>`), switch `server.agent_auth_mode` to `mtls`.
 
+**Renewal:** the transition window of the previous certificate (`server.agent_cert_transition_hours`, `24` hours) starts at the first use of the new one. If the renewal answer is lost, the agent keeps the previous certificate and asks again. A refused renewal appears in the agent log as `Certificate renewal refused by the server`.
+
+**Revocation:** revoking a certificate in `/admin/certificados` also revokes the other certificates of the same agent that are still within validity, and the screen shows how many.
+
+**Agent CA:** if only one of the files `agent_ca_cert.pem` and `agent_ca_key.pem` exists, the server does not start and says which one is missing. Restore it from the backup: another CA would invalidate the certificates of every agent.
+
 ---
 
 ## 5. Agent Signing Key Management and RFC 3161 Timestamping
@@ -647,9 +654,11 @@ sudo systemctl stop sys-inspector-server
 sudo sys-inspector --mode server --restore /var/backups/sys-inspector/sys-inspector-backup-*.tar.gz --force
 ```
 
+The restore refuses a database in use, by the server or by another process. Before the database of the copy takes its place, it checks the integrity and the number of captures, and keeps the previous database with its `-wal`, `-shm` and `-journal` files, all with the same suffix `.antes-restauracao-<date>`. The kept database opens with everything it had.
+
 ### 8.3 Cold Archiving (`src/core/arquivo_frio.py`)
 
-Moves encrypted payloads of older captures out of the active database into a `.tar.gz` archive (`0600`), retaining the tombstone in the database with the complete custody record and `archive_sha256`:
+Moves encrypted payloads of older captures out of the active database into a `.tar.gz` archive (`0600`), retaining the tombstone in the database with the complete custody record and `archive_sha256`. The database only changes after the archive is read back, checked and written to the disk (`fsync` of the file and of the folder). One capture at a time is in memory:
 
 ```bash
 # Archive captures older than 90 days

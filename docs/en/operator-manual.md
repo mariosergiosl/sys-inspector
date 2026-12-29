@@ -5,10 +5,10 @@
 | Field | Value |
 | --- | --- |
 | Document | Doc 12: Operator Manual and Attack Scenario Playbooks |
-| Document version | `2.5` |
+| Document version | `2.6` |
 | Product version | `2.1.0` (`src/version.py`) |
 | Author | Mario Luz |
-| Date | 2026-12-24 |
+| Date | 2026-12-29 |
 | Audience | SOC operators, incident response (DFIR) analysts, Linux administrators and security teams |
 
 ## Version history
@@ -21,6 +21,7 @@
 | 2.3 | 2026-12-22 | Mario Luz | Section 5.1: why each scenario module triggers an EDR or antivirus and the advice to agree on the run with the security team. |
 | 2.4 | 2026-12-23 | Mario Luz | Custody screen for all hosts, Settings and Reference machine; refusal of a key; count of the detection modules. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
 | 2.5 | 2026-12-24 | Mario Luz | Address of the screens of a host that were missing; the access record is at `/admin/acessos`, not at `/log`. Section 5: new steps of `--atomic`, one for each technique the agent detects on a process. |
+| 2.6 | 2026-12-29 | Mario Luz | Section 2.4: `FAILED` and `EXHAUSTED` captures in the queue. |
 
 ## Related documents
 
@@ -86,7 +87,7 @@ Both calendars share colors and a 24-hour strip inside each day. **Timeline** co
 
 ### 2.4 Queue (`/queue`), Commands (`/log`) and Capabilities (`/capabilities`)
 
-The queue shows prioritized server ingestion and any load-shedding drops. **Commands** records every action sent to agents in a closed, audited queue (`enqueued`, `on agent`, `done` or `failed`) with a live timer. **Capabilities** reports the active eBPF engine (`CO-RE` or `BCC`), kernel version, `/sys/kernel/btf/vmlinux` presence, `libbpf` version and enabled collectors, separating "nothing found" from "not measured due to missing host capability".
+The queue shows prioritized server ingestion and any load-shedding drops. A capture the server could not store stays `FAILED` and is tried again, with a growing wait, for about one day. When the attempts run out it becomes `EXHAUSTED`: the content is kept, the **Health** screen shows the count, an alert is sent, and it returns to the queue when the server restarts or the agent sends it again. First fix the cause, which is in the server log (`journalctl -u sys-inspector-server`): disk full, permission, database. **Commands** records every action sent to agents in a closed, audited queue (`enqueued`, `on agent`, `done` or `failed`) with a live timer. **Capabilities** reports the active eBPF engine (`CO-RE` or `BCC`), kernel version, `/sys/kernel/btf/vmlinux` presence, `libbpf` version and enabled collectors, separating "nothing found" from "not measured due to missing host capability".
 
 **Collection plan (`/planos`).** Schedules captures of one or more hosts, picked one by one or by label: now, for a while (every 20 seconds for 2 hours, for example), or once a day, for some days. The **Estimate** button shows the captures, the space and the load before creating it. A plan always has an end, can be cancelled and records who asked for it. The server sends the requests in bursts of up to 3 minutes: when the agent or the server restarts, at most the burst in progress and the ones due during the outage are lost. What was not captured on time shows as a lost capture and is not made later. The agent skips a capture when the host load is above the ceiling. With an interval under 1 minute, the host is capturing almost all the time; when a capture takes longer than the interval, the agent observes for less time (at least 5 seconds) and the screen says how long each capture takes on that host.
 
