@@ -98,6 +98,11 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
     pasta = str(tmp_path)
     open(pasta + "/alvo", "w").close()
     programa = _programa(pasta)
+    try:
+        subprocess.call([programa])
+    except OSError as exc:      # CONFIG_IA32_EMULATION_DEFAULT_DISABLED, as on SLES 16.1
+        pytest.skip("this kernel refuses 32-bit programs: %s" % exc)
+    os.remove(pasta + "/fifo")
     eventos, argumentos = collections.defaultdict(list), {}
     b = _motor(nome)
     b.carregar()
@@ -131,3 +136,20 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
     assert [e for e in vistos if e[0] == "P"][0][4] == 999999
     # Each call is recorded once: a kernel with two entries of the same name uses one.
     assert len([e for e in vistos if e[0] == "G"]) == 1
+
+
+def test_campos_do_kernel_vem_dos_tipos_e_nao_so_da_versao(tmp_path):
+    """
+    2026-12-29: the BCC engine did not compile on Rocky Linux 9.9, whose kernel 5.14 has
+    the __iov member of 6.4 ("no member named 'iov' in 'struct iov_iter'").
+    """
+    from src.probes import loader
+    btf = tmp_path / "vmlinux"
+    btf.write_bytes(b"\0iov_iter\0__iov\0ITER_UBUF\0")
+    assert loader.definicoes_do_kernel(str(btf)) == "#define SI_IOV_NOVO 1\n#define SI_SO_VETOR 0\n"
+    btf.write_bytes(b"\0iov_iter\0iov\0")
+    assert loader.definicoes_do_kernel(str(btf)) == "#define SI_IOV_NOVO 0\n#define SI_SO_VETOR 1\n"
+    assert loader.definicoes_do_kernel(str(tmp_path / "ausente")) == ""
+    fonte = loader.load_probe_source()
+    trecho = fonte[fonte.index("*ponteiro_do_msg_iter("):]
+    assert "LINUX_VERSION_CODE" not in trecho[:trecho.index("\n}")]

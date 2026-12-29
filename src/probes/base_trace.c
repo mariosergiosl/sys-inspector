@@ -396,14 +396,28 @@ static int populate_basic_info(struct event_data_t *data) {
 // 5.3.18): the SNI handler received no event. ITER_UBUF only exists from
 // 6.0 on; before it the user send is always an array, and SI_SO_VETOR
 // says to go straight to the first element.
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)
-    #define SI_SO_VETOR 1
-#else
-    #define SI_SO_VETOR 0
+//
+// [2026-12-29] The version number alone does not hold on Enterprise Linux 9: its
+// 5.14 has the rename of 6.4 and the ITER_UBUF of 6.0, and this file did not
+// compile there. loader.py looks at the types of the running kernel and defines
+// SI_IOV_NOVO and SI_SO_VETOR; the version decides only on a kernel without BTF.
+#ifndef SI_SO_VETOR
+    #if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)
+        #define SI_SO_VETOR 1
+    #else
+        #define SI_SO_VETOR 0
+    #endif
+#endif
+#ifndef SI_IOV_NOVO
+    #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,0)
+        #define SI_IOV_NOVO 1
+    #else
+        #define SI_IOV_NOVO 0
+    #endif
 #endif
 static void *ponteiro_do_msg_iter(struct msghdr *msg) {
     void *ponteiro = NULL;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,0)
+#if SI_IOV_NOVO
     SAFE_KREAD_N(&ponteiro, sizeof(ponteiro), &msg->msg_iter.__iov);
 #else
     SAFE_KREAD_N(&ponteiro, sizeof(ponteiro), &msg->msg_iter.iov);

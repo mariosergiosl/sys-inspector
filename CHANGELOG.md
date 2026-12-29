@@ -225,6 +225,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   emptied a log or ran another program with no event. Both engines now
   attach to those entries and read the 32-bit arguments. Programs of the x32
   ABI and the 32-bit entries of kernels before 4.17 stay out.
+- **BCC engine on Enterprise Linux 9.** The fallback engine did not compile on
+  the 5.14 kernel of Rocky Linux 9.9, which has a member renamed in 6.4. The
+  loader now looks at the types of the running kernel instead of the version.
 - **Revocation left a certificate accepted.** Right after a renewal, revoking
   the current certificate of an agent left the previous one valid for up to
   24 hours. Revocation now reaches every certificate of the agent still

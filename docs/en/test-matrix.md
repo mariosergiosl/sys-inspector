@@ -24,6 +24,9 @@ measured. A combination missing here, or listed as "not tested", is not claimed 
 | Amazon Linux 2023 | 6.1.190-237.446.amzn2023 | x86_64 | CO-RE (libbpf 1.6.1) | 2026-12-02 | passed | object built on 6.4, not rebuilt; 3 short-lived processes run during the capture seen with their arguments; 0 lost; 482 packages through `rpm`; capture delivered to the server |
 | Oracle Linux 9.5 (UEK7) | 5.15.0-302.167.6.el9uek | x86_64 | CO-RE (libbpf 1.4.0) | 2026-12-02 | passed | object built on 6.4, not rebuilt; 3 short-lived processes run during the capture seen with their arguments; 0 lost; 1139 packages through `rpm`; capture delivered to the server |
 | AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3 | x86_64 | CO-RE (libbpf 1.7.0) | 2026-12-02 | passed | object built on 6.4, not rebuilt; 3 short-lived processes run during the capture seen with their arguments; 0 lost; 315 packages through `rpm`; capture delivered to the server |
+| Leap 15.6, Ubuntu 24.04, Rocky Linux 9.9, Amazon Linux 2023, Oracle Linux 9.5 (UEK7), AlmaLinux 10.3 | 6.4, 6.8, 5.14, 6.1, 5.15, 6.12 | x86_64 | CO-RE and BCC | 2026-12-29 | passed | 14 calls made by a 32-bit program and the arguments of its `execve`, recorded by both engines |
+| Debian 13, Fedora 45 | 6.12, 7.3 | x86_64 | CO-RE | 2026-12-29 | passed | the same 32-bit program; BCC not measured: no kernel headers on Debian, and the BCC 0.36.1 of Fedora does not compile the headers of kernel 7.3 |
+| SLES 16.1 | 6.12 | x86_64 | CO-RE | 2026-12-29 | not applicable | the kernel refuses 32-bit programs by default (`CONFIG_IA32_EMULATION_DEFAULT_DISABLED=y`) |
 | any | | aarch64, s390x, ppc64le | | | not tested | |
 
 On the 7 distributions measured on 2026-12-02 the agent ran as root from a shell, not as a systemd service (when these runs were made, there was no package for them yet); no SELinux denial was logged on the four in enforcing mode. Integrity checking through `dpkg --verify` was proven on Debian 13 and Ubuntu 24.04 by changing a package file and restoring it. The per-agent certificate (enrollment, delivery with the certificate only, revocation) was proven from Debian 13 against the server on openSUSE Leap 15.6.
@@ -53,7 +56,7 @@ The agent container (`containers/agent/`) uses only the CO-RE engine. On 2026-12
 | --- | --- | --- | --- | --- |
 | openSUSE Leap 15.6 | SQLite | 2026-12-01 | passed | full test suite and lab with two agents |
 | openSUSE Leap 15.6 | SQLite | 2026-12-18 | passed | full test suite on Python 3.6: 3,293 passed, 28 skipped, 0 failed; server and agent packages 2.0.3 installed as an upgrade of the previous release, with the 5 GB database kept, dashboard login 200 and captures delivered after the upgrade |
-| openSUSE Leap 15.6 | SQLite | 2026-12-29 | passed | 2.1.0 code, full test suite on Python 3.6: 4,610 passed, 78 skipped, 0 failed |
+| openSUSE Leap 15.6 | SQLite | 2026-12-29 | passed | 2.1.0 code, full test suite on Python 3.6: 4,611 passed, 78 skipped, 0 failed |
 | openSUSE Leap 15.6 | PostgreSQL | 2026-12-29 | passed | 2.1.0 code, tests that use PostgreSQL: 413 passed |
 | openSUSE Leap 15.6 (container) | PostgreSQL 16.16 (openSUSE image) | 2026-11-30 | passed | six tables created in PostgreSQL, dashboard 401 without login, API 401 without token and 200 with it |
 | openSUSE Leap 15.6 (container) | PostgreSQL 16 (openSUSE image) | 2026-12-18 | passed | 2.0.3 image: certificate with the names of `SI_TLS_SAN`, entry bundle written with `--bundle-out` into a folder that did not exist (created 0700), option without value and port 70000 refused with exit code 2, name outside the certificate refused, agent container enrolled with the bundle, captures delivered before and after a server restart |

@@ -15,6 +15,23 @@
 
 import os
 
+BTF_DO_KERNEL = "/sys/kernel/btf/vmlinux"
+
+
+def definicoes_do_kernel(btf=BTF_DO_KERNEL):
+    """
+    #define lines about struct iov_iter, from the type names of the running kernel.
+    A vendor kernel brings changes of newer ones under an old number (Enterprise
+    Linux 9: 5.14 with the __iov of 6.4). "" without BTF: the version decides in the .c.
+    """
+    try:
+        with open(btf, "rb") as f:
+            tipos = f.read()
+    except (IOError, OSError):
+        return ""
+    return "#define SI_IOV_NOVO %d\n#define SI_SO_VETOR %d\n" % (
+        b"\0__iov\0" in tipos, b"\0ITER_UBUF\0" not in tipos)
+
 
 def load_probe_source(probe_name="base_trace.c"):
     """
@@ -55,4 +72,4 @@ def load_probe_source(probe_name="base_trace.c"):
                          % source_path)
     current_pid = os.getpid()
     return source_code.replace(marcador,
-                               "#define FILTER_PID %d" % current_pid)
+                               "%s#define FILTER_PID %d" % (definicoes_do_kernel(), current_pid))
