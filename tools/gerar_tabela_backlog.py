@@ -46,10 +46,11 @@ SAIDA = PASTA + "tabela-acompanhamento.md"
 
 # Recognized states, from done to not started. This order is also the display
 # order within each theme.
-ESTADOS = ["OK", "PARC", "DIREC", "ADIADO", "FORA", "--", "REGRA"]
+ESTADOS = ["OK", "PRONTO", "PARC", "DIREC", "ADIADO", "FORA", "--", "REGRA"]
 
 ROTULO = {
     "OK": "concluido",
+    "PRONTO": "pronto, a espera da publicacao",
     "PARC": "parcial",
     "DIREC": "so direcionar",
     "ADIADO": "adiado",
@@ -152,7 +153,7 @@ ROTULO_INTERNO = re.compile(
     r"argumento|proposta|ressalva|dire[cç][aã]o|a[cç][aã]o aqui|consequ|"
     r"padr[aã]o definido|antes de implementar|verificado|status)", re.I)
 
-ITEM = re.compile(r"^(\s*)-\s+\*\*\[(OK|PARC|DIREC|ADIADO|FORA|REGRA|--)\]\*\*\s+(.*)$")
+ITEM = re.compile(r"^(\s*)-\s+\*\*\[(OK|PRONTO|PARC|DIREC|ADIADO|FORA|REGRA|--)\]\*\*\s+(.*)$")
 ID_JA = re.compile(r"^`([A-Z]{1,3}-\d{3})`\s+")
 SECAO = re.compile(r"^##\s+(.*)$")
 SUBSECAO = re.compile(r"^###\s+(.*)$")
@@ -426,7 +427,7 @@ def gerar(itens, soltos, saida, origens):
         i["espera"] = [d for d in i["dep"]
                        if d in por_id and por_id[d]["estado"] in ("--", "PARC")]
 
-    fila = [i for i in itens if i["estado"] in ("--", "PARC", "ADIADO", "REGRA", "DIREC")]
+    fila = [i for i in itens if i["estado"] in ("--", "PRONTO", "PARC", "ADIADO", "REGRA", "DIREC")]
     feitos = [i for i in itens if i["estado"] in ("OK", "FORA")]
 
     out = ["# Tabela de acompanhamento\n\n",
