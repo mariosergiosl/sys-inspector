@@ -30,7 +30,8 @@ import os
 import platform
 import re
 
-from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS,
+from src.probes import retornos
+from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS,
                                 entradas_de_32_bits)
 
 # Compiled object: next to the code (development copy) or where the
@@ -290,6 +291,8 @@ class BackendCore(object):
         self.sem_limite = {}         # kretprobe replaced by its fexit
         self._fexit_recusados = set()  # functions whose fexit did not attach (AUD-310)
         self.tamanho_errado = 0
+        self.retornos_no_limite = []     # functions left with the kernel limit of simultaneous returns
+        self._retornos = []              # events of retornos.criar in use
 
     # ------------------------------------------------------------------
     # CARGA
@@ -305,6 +308,7 @@ class BackendCore(object):
                 ("bpf_object__find_map_by_name", vp, [vp, cp]),
                 ("bpf_program__attach", vp, [vp]),
                 ("bpf_program__attach_kprobe", vp, [vp, ctypes.c_bool, cp]),
+                ("bpf_program__attach_tracepoint", vp, [vp, cp, cp]),
                 ("bpf_program__set_autoload", ci, [vp, ctypes.c_bool]),
                 ("libbpf_find_vmlinux_btf_id", ci, [cp, ci]),
                 ("bpf_link__destroy", ci, [vp]),
@@ -341,6 +345,7 @@ class BackendCore(object):
             raise RuntimeError("libbpf.so.1 nao encontrada")
         self._prototipos()
         self._fexit_recusados = set()
+        retornos.limpar_abandonados()
         try:
             # [AUD-310] An fexit that loads and does not attach sends only its function back to the kprobe; before,
             # an optional probe stayed off and a mandatory one took every fexit away.
@@ -417,6 +422,9 @@ class BackendCore(object):
         if not p:
             self._log("[!] CO-RE: programa %s ausente no objeto" % prog)
             return False
+        funcao = SEM_LIMITE[prog][1] if prog.startswith("si_kr_") and prog in SEM_LIMITE else None
+        if funcao and self._anexar_retorno(p, funcao):
+            return True
         link = (self.lib.bpf_program__attach_kprobe(p, False, entrada.encode()) if entrada
                 else self.lib.bpf_program__attach(p))
         erro = self._erro(link)
@@ -425,7 +433,29 @@ class BackendCore(object):
                       % (entrada or prog, desc, os.strerror(-erro)))
             return False
         self._links.append(link)
+        if funcao:
+            self.retornos_no_limite.append(funcao)
         return True
+
+    def _anexar_retorno(self, programa, funcao):
+        """[F-697] Return probe with room for many simultaneous calls; False where the kernel refuses it."""
+        try:
+            nome = retornos.criar(funcao, RETORNOS_SIMULTANEOS)
+        except (IOError, OSError) as exc:
+            self._log("[!] CO-RE: %s fica com o limite de retornos do kernel: %s" % (funcao, exc))
+            return False
+        self._retornos.append(nome)
+        link = self.lib.bpf_program__attach_tracepoint(programa, retornos.GRUPO.encode(), nome.encode())
+        erro = self._erro(link)
+        if erro:
+            self._log("[!] CO-RE: %s fica com o limite de retornos do kernel: %s" % (funcao, os.strerror(-erro)))
+            return False
+        self._links.append(link)
+        return True
+
+    def medidas_perdidas(self):
+        """[F-697] {function: returns the kernel missed} since the probes were loaded."""
+        return retornos.perdidos() if self._retornos else {}
 
     # ------------------------------------------------------------------
     # NIVEL, JANELA E FILTRO
@@ -587,6 +617,13 @@ class BackendCore(object):
                 if not silencioso:
                     self._log("[!] CO-RE: falha ao desanexar: %s" % exc)
         self._links = []
+        for nome in self._retornos:
+            try:
+                retornos.remover(nome)
+            except (IOError, OSError) as exc:
+                if not silencioso:
+                    self._log("[!] CO-RE: falha ao remover %s: %s" % (nome, exc))
+        self._retornos, self.retornos_no_limite = [], []
         if self._obj:
             self.lib.bpf_object__close(self._obj)
         self._obj = None

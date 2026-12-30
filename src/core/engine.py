@@ -283,6 +283,18 @@ class SysInspectorEngine:
                         self._avisar_gatilho(registro_do_evento(
                             "S", 0, 0, chave[1], "", descricao=REGRAS["setuid_acima_da_cota"], cortados=novos))
 
+    def _medidas_perdidas(self):
+        """[F-697] {function or map: measures not counted} since the last capture."""
+        ler = getattr(getattr(self, "backend", None), "medidas_perdidas", None)
+        try:
+            totais = ler() if ler is not None else {}
+        except Exception as exc:
+            print("[!] eBPF: falha ao ler as medidas nao contadas: %s" % exc)
+            return {}
+        vistos, self._medidas_vistas = self.__dict__.get("_medidas_vistas") or {}, dict(totais)
+        novas = dict((nome, n - vistos.get(nome, 0) if n >= vistos.get(nome, 0) else n) for nome, n in totais.items())
+        return dict((nome, n) for nome, n in novas.items() if n)
+
     def _fora_da_janela(self, event, ev_type, filename):
         """
         [F-241, C-155] Event observed outside the capture window: it becomes a
@@ -355,6 +367,12 @@ class SysInspectorEngine:
                     {"tipo": CLASSES_DA_COTA.get(classe, "outros"), "uid": None if uid == COTA_DO_HOST else uid,
                      "quantos": n} for (classe, uid), n in sorted(cortes.items(), key=lambda i: -i[1])[:MAX_CORTES]]
                 bloco["cortados"] = sum(cortes.values())
+            medidas = self._medidas_perdidas()
+            if medidas:
+                bloco["medidas_perdidas"] = medidas
+            no_limite = getattr(getattr(self, "backend", None), "retornos_no_limite", None)
+            if no_limite:
+                bloco["retornos_no_limite"] = sorted(set(no_limite))
             if self._execucoes.sem_resposta:
                 bloco["execucoes_sem_resposta"], self._execucoes.sem_resposta = self._execucoes.sem_resposta, 0
             if self._execucoes.perdidos:

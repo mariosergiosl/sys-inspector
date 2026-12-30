@@ -3161,7 +3161,14 @@ def _perdas_das_sondas(bloco, perdidos):
         if resto > 0:
             partes.append(t("outros: %d") % resto)
         texto += t("%d evento(s) acima da cota por segundo, contados e nao listados") % int(bloco["cortados"])
-        texto += " (%s)." % "; ".join(partes)
+        texto += " (%s). " % "; ".join(partes)
+    medidas = [(nome, int(numero_finito(n) or 0)) for nome, n in sorted((bloco.get("medidas_perdidas") or {}).items())]
+    if sum(n for _nome, n in medidas) > 0:
+        texto += t("%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)") % sum(n for _n, n in medidas)
+        texto += " (%s). " % "; ".join("%s: %d" % (nome, n) for nome, n in medidas)
+    if bloco.get("retornos_no_limite"):
+        texto += t("Funcoes com o limite de chamadas simultaneas do kernel: %s") % ", ".join(
+            str(f) for f in bloco["retornos_no_limite"][:10]) + "."
     return " <b style='color:#ff8c42'>%s</b>" % _esc(texto.strip()) if texto else ""
 
 

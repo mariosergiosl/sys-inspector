@@ -4,8 +4,8 @@
  * FILE: src/probes/core/base_trace.bpf.c
  * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
  *              Provides 100% parity with src/probes/base_trace.c (37 probes,
- *              15 BPF maps) plus 24 later probes, kept in both engines
- *              (68 probes total; 7 are fexit alternatives, so up to 61 run at once):
+ *              15 BPF maps) plus 26 later probes, kept in both engines
+ *              (70 probes total; 7 are fexit alternatives, so up to 63 run at once):
  *                - 32 syscall probes (ksyscall)
  *                - 23 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)

@@ -8066,6 +8066,10 @@ INGLES = {
         'listening ports',
     'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
         'changes to root by a setuid program above the quota of the user, not examined',
+    '%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)':
+        '%d measure(s) of reads, writes, network or accepted connections not counted',
+    'Funcoes com o limite de chamadas simultaneas do kernel: %s':
+        'Functions with the kernel limit of simultaneous calls: %s',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11740,6 +11744,10 @@ PORTUGUES = {
         'ptrace e mem\xf3ria de outro processo',
     'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
         'trocas para root por programa setuid acima da cota do usu\xe1rio, n\xe3o examinadas',
+    '%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)':
+        '%d medida(s) de leitura, grava\xe7\xe3o, rede ou conex\xe3o aceita n\xe3o contada(s)',
+    'Funcoes com o limite de chamadas simultaneas do kernel: %s':
+        'Fun\xe7\xf5es com o limite de chamadas simult\xe2neas do kernel: %s',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

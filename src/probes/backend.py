@@ -33,6 +33,7 @@ import ctypes
 import os
 import re
 
+from src.probes import retornos
 from src.probes.loader import load_probe_source
 
 # Optional syscall probes: a symbol missing in one kernel must not take
@@ -131,7 +132,7 @@ FUNCOES_OPCIONAIS = (
 
 # [F-519] Simultaneous calls a return probe follows. The kernel default (10, or twice
 # the CPUs) lost 84% of the reads of 64 threads on a slow disk (kernel 6.4).
-RETORNOS_SIMULTANEOS = 4096
+RETORNOS_SIMULTANEOS = retornos.SIMULTANEOS
 
 FORMATO_DO_FIM_URING = "/sys/kernel/%s/events/io_uring/io_uring_complete/format"
 
@@ -194,6 +195,7 @@ class BackendBcc(object):
     def __init__(self, log=print):
         self.bpf = None
         self.opcionais = {}
+        self.retornos_no_limite = []     # functions left with the kernel limit of simultaneous returns
         self._log = log
         # The channels (perf buffers) are opened ONCE in the process lifetime:
         # BCC opens one descriptor per CPU on every open and does not close the
@@ -212,6 +214,7 @@ class BackendBcc(object):
         """
         try:
             BPF = bcc_importa()
+            retornos.limpar_abandonados()
             self.bpf = BPF(text=load_probe_source("base_trace.c"))
             b = self.bpf
             b.attach_kprobe(event=b.get_syscall_fnname("execve"), fn_name="syscall__execve")
@@ -219,7 +222,7 @@ class BackendBcc(object):
             b.attach_kprobe(event="tcp_v4_connect", fn_name="si_kp_tcp_v4_connect")
             # IPv6 is OPTIONAL: a kernel without the function (IPv6 compiled out)
             # would make the attach raise and take down ALL probes with it.
-            self.opcionais = {}
+            self.opcionais, self.retornos_no_limite = {}, []
             self._anexar_opcional("tcp_v6_connect", "si_kp_tcp_v6_connect", "conexao IPv6")
             for chamada, funcao, desc in SYSCALLS_OPCIONAIS:
                 self._anexar_opcional(b.get_syscall_fnname(chamada), funcao, desc)
@@ -256,6 +259,11 @@ class BackendBcc(object):
         except Exception:
             # Older BCC without the argument, or kernel that refuses it.
             self.bpf.attach_kretprobe(event=evento, fn_name=funcao)
+            self.retornos_no_limite.append(evento)
+
+    def medidas_perdidas(self):
+        """[F-697] {function: returns the kernel missed} since the probes were loaded."""
+        return retornos.perdidos()
 
     def _anexar_io_fora_do_vfs(self):
         """[F-518] Return of the vector calls and end of the io_uring operations."""

@@ -171,9 +171,12 @@ class _LibQueRecusa(_Lib):
         return 0
 
 
-def test_core_fexit_que_nao_anexa_volta_ao_kprobe_so_naquela_funcao(sem_trava_do_motor):
+def test_core_fexit_que_nao_anexa_volta_ao_kprobe_so_naquela_funcao(sem_trava_do_motor, monkeypatch):
     """FAILS before AUD-310: the accept probe stayed off and a refused vfs_read fexit dropped every fexit."""
+    from src.probes import retornos
     from src.probes.backend_core import BackendCore
+    # Without the tracing folder nothing is created in the kernel of the machine that runs the test.
+    monkeypatch.setattr(retornos, "pasta_do_rastreio", lambda: None)
     for recusado, kret in (("si_fx_inet_csk_accept", "si_kr_inet_csk_accept"),
                            ("si_fx_vfs_read", "si_kr_vfs_read")):
         lib = _LibQueRecusa(recusa=(recusado,))
@@ -181,7 +184,7 @@ def test_core_fexit_que_nao_anexa_volta_ao_kprobe_so_naquela_funcao(sem_trava_do
         b._prototipos = lambda: None
         b.carregar()
         assert kret in lib.ligados and recusado not in lib.ligados, recusado
-        assert kret not in b.sem_limite
+        assert kret not in b.sem_limite and b.retornos_no_limite == [recusado[6:]]
         # The other functions keep their fexit.
         assert "si_fx_vfs_write" in lib.ligados and "si_kr_vfs_write" not in lib.ligados
 
