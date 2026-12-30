@@ -57,7 +57,8 @@ MODE_SECURITY = "security"
 DEFAULT_MAX_AGE_DAYS = 90        # maximum payload age
 DEFAULT_MAX_TOTAL_MB = 10240     # disk ceiling for the captures (10 GB)
 DEFAULT_MAX_PER_AGENT = 500      # ceiling per agent, so a chatty host does not push the others out
-DEFAULT_VACUUM_EVERY = 500       # every N removals, gives space back to the system
+DEFAULT_VACUUM_EVERY = 500       # every N removals, looks at the space that can go back to the system
+FREE_TO_COMPACT = 64 * 1024 * 1024   # and below this much free, or below half of the file, it stays in the file
 DEFAULT_EVENTS_MAX_AGE_DAYS = 365   # events of the timeline; 0 keeps them all
 # [F-538] The first cleanup of an old database has millions of events to remove. Each
 # command holds the write lock for a moment, and each round stops after this time: the
@@ -256,7 +257,8 @@ class RetentionPolicy(object):
         # Removed heartbeat rows also free pages (AUD-118). Outside the lock: a VACUUM takes long.
         self._since_vacuum += feito["purged"] + feito.get("heartbeats", 0)
         if self._since_vacuum >= self.vacuum_every and "error" not in feito:
-            self.reclaim_space()
+            if self._worth_compacting():
+                self.reclaim_space()
             self._since_vacuum = 0
         return feito
 
@@ -498,6 +500,25 @@ class RetentionPolicy(object):
         if removidos:
             self._tombstone(conn, removidos)
         return len(removidos)
+
+    # --------------------------------------------------------------------------
+    def _worth_compacting(self):
+        """
+        [F-837] True when at least half of the SQLite file is free pages.
+
+        VACUUM writes the whole database again, and nothing is stored meanwhile: with 14 GB,
+        three minutes without a heartbeat, to give back what the next captures would use. On
+        PostgreSQL it does not stop the writes, and always runs.
+        """
+        try:
+            with closing(self._conn()) as conn:
+                if sqldb.motor_da_conexao(conn) == sqldb.MOTOR_POSTGRESQL:
+                    return True
+                total, free = sqldb.tamanho(conn)
+            return free >= FREE_TO_COMPACT and free * 2 >= total
+        except Exception as exc:
+            LOG.error("Reading the free space of the database failed: %s", exc)
+            return False
 
     # --------------------------------------------------------------------------
     def reclaim_space(self):

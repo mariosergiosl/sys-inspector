@@ -789,6 +789,11 @@ Before upgrading:
   had no menu, and on the executive page the menu was cut at the reading
   width. The three now have the menu of the other screens, which stays out
   of the print.
+- **Server without storing anything while it compacted a large database.**
+  Every 500 removals the server wrote the whole SQLite database again, even
+  with almost nothing to give back. With 14 GB that took three minutes, and
+  the heartbeats that arrived in that time were lost. It now does so only
+  when at least half of the file is free.
 - **Retention, Scenarios and Captures screens slow with many captures.**
   With 65 thousand captures they took from 5 to 10 seconds, because the
   database walked over the content of each one. Indexes with what these

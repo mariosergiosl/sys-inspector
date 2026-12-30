@@ -516,7 +516,8 @@ retention:
   # read from the captures, which follow the limits above. In forensic mode no
   # event leaves.
   events_max_age_days: 365
-  # Removals after which the free space of the database goes back to the system.
+  # Removals after which the free space of the database goes back to the system, when it is
+  # at least half of the file. Until then the next captures use it.
   vacuum_every: 500
 
 server:
