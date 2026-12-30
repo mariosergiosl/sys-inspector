@@ -258,7 +258,7 @@ Controlam carimbo de tempo externo, política de retenção, limiares de prioriz
 | `settings_screen.enabled` | bool | `true` | Tela Configurações do painel. Com `false`, ela não altera nada e o que tinha sido mudado por ela é ignorado. |
 | `settings_screen.allowed_hosts` | lista | `[]` | Endereços que a tela aceita para a TSA e os destinos (`siem.exemplo.org`, `*.exemplo.org`). Vazia, aceita qualquer um, menos a própria máquina e enlace local. |
 | `siem.enabled` | bool | `false` | Habilita envio assíncrono de achados em Syslog CEF (RFC 5424, fila de 1000 eventos com backoff de 5 a 300 s). |
-| `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destino e transporte (`udp`, `tcp` ou `tls`). |
+| `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destino e transporte (`udp`, `tcp` ou `tls`). Com `udp`, a mensagem acima de 8.192 bytes é cortada, e o último campo dela, `siCutBytes`, diz quantos bytes ficaram fora; `tcp` e `tls` enviam a mensagem inteira. |
 | `siem.min_severity` / `repeat_window` / `facility` | string / int | `"Medium"` / `3600` / `"local4"` | Severidade mínima enviada, janela de deduplicação em segundos e facility syslog. |
 | `siem.ca_file` / `verify_tls` | string / bool | *(opcional)* / `true` | CA e validação TLS quando `siem.protocol: "tls"`. |
 

@@ -636,6 +636,10 @@ def pids_do_cruzamento(cruz):
     return ", ".join(str(p) for p in pids) + (" (+%d)" % fora if fora else "")
 
 
+# Violated rules that become findings, one each.
+MAX_ACHADOS = 40
+
+
 def achados(bloco):
     """
     Findings of the evaluation: a violated rule with observed execution (High) and a violated
@@ -649,12 +653,12 @@ def achados(bloco):
     perfil = (bloco.get("perfil") or {}).get("id", "")
     cruzadas = dict((c["regra"], c) for c in bloco.get("cruzamentos") or [])
     saida = []
-    for r in bloco.get("regras") or []:
-        if r["resultado"] not in FALHAS:
-            continue
+    # [F-677] The rules seen in execution first: they used to depend on the order of the content.
+    violadas = [r for r in bloco.get("regras") or [] if r["resultado"] in FALHAS
+                and (r["id"] in cruzadas or r["severidade"] == "high")]
+    violadas.sort(key=lambda r: r["id"] not in cruzadas)
+    for r in violadas[:MAX_ACHADOS]:
         cruz = cruzadas.get(r["id"])
-        if not cruz and r["severidade"] != "high":
-            continue
         titulo = r["titulo"] or r["id"]
         saida.append(Finding(
             title=("Regra de conformidade violada e observada em execucao: %s" % titulo
@@ -681,8 +685,21 @@ def achados(bloco):
                 "revisao da configuracao do host contra o perfil %s" % perfil,
                 "o OpenSCAP mediu a regra como %s" % r["resultado"],
                 "regra %s" % r["id"])))
-        if len(saida) >= 40:
-            break
+    fora = violadas[MAX_ACHADOS:]
+    if fora:
+        em_uso = sum(1 for r in fora if r["id"] in cruzadas)
+        saida.append(Finding(
+            title="Compliance findings left out of the list: %d" % len(fora),
+            severity=SEV_HIGH if em_uso else SEV_MEDIUM, source=SRC_SCAP, category="compliance", target=perfil,
+            description="The evaluation violated more rules than the %d that become findings. %d of the others were "
+                        "seen in execution. All of them are in the compliance section of the report." % (
+                            MAX_ACHADOS, em_uso),
+            evidence={"fora": len(fora), "fora_em_execucao": em_uso, "regras": [r["id"] for r in fora[:100]]},
+            recommendation="Open the compliance section of the report, or the compliance screen of the host.",
+            confidence=CONF_CONFIRMED,
+            referral=make_referral("revisao da configuracao do host contra o perfil %s" % perfil,
+                                   "o OpenSCAP mediu %d regras violadas alem do limite da lista" % len(fora),
+                                   "tela de conformidade do host")))
     return saida
 
 

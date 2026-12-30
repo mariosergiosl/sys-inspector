@@ -57,6 +57,18 @@ def cortar_utf8(dado, maximo):
     return dado[:maximo].decode("utf-8", "ignore").encode("utf-8")
 
 
+def caber_no_udp(dado):
+    """
+    [F-691] The message as it goes in one datagram. When it does not fit, the last field says
+    how many bytes were left out: the receiver could not tell a short text from a cut one.
+    """
+    if len(dado) <= MAXIMO_UDP:
+        return dado
+    marca = b" siCutBytes=%d"
+    corpo = cortar_utf8(dado, MAXIMO_UDP - len(marca) - 12).rstrip(b"\\")
+    return corpo + marca % (len(dado) - len(corpo))
+
+
 def _cabecalho(texto):
     """CEF header field: backslash and vertical bar escaped."""
     return str(texto if texto is not None else "").replace("\\", "\\\\").replace("|", "\\|") \
@@ -167,7 +179,7 @@ class SaidaCEF(object):
             with socket.socket(familia, socket.SOCK_DGRAM) as s:
                 s.settimeout(TEMPO_LIMITE)
                 for d in dados:
-                    s.sendto(cortar_utf8(d, MAXIMO_UDP), destino)
+                    s.sendto(caber_no_udp(d), destino)
             return
         bruto = socket.create_connection((self.host, self.port), timeout=TEMPO_LIMITE)
         try:

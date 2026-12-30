@@ -874,6 +874,12 @@ FRASES_EM_INGLES = {
         'Uma unidade do systemd desta conta executa um programa de uma pasta em que todos gravam sempre que a conta faz login.',
     'The package manager did not answer, so it is not known whether this artifact belongs to a package.':
         'O gerenciador de pacotes n\xe3o respondeu; por isso n\xe3o se sabe se este artefato pertence a um pacote.',
+    'Compliance findings left out of the list: %d':
+        'Achados de conformidade fora da lista: %d',
+    'The evaluation violated more rules than the %d that become findings. %d of the others were seen in execution. All of them are in the compliance section of the report.':
+        'A avalia\xe7\xe3o teve mais regras violadas do que as %d que viram achado. %d das outras foram vistas em execu\xe7\xe3o. Todas est\xe3o na se\xe7\xe3o de conformidade do relat\xf3rio.',
+    'Open the compliance section of the report, or the compliance screen of the host.':
+        'Abrir a se\xe7\xe3o de conformidade do relat\xf3rio, ou a tela de conformidade do host.',
     'Setuid or setgid bit set by %s':
         'Bit setuid ou setgid aplicado por %s',
     'Account and SSH key baseline recorded':
@@ -7919,6 +7925,16 @@ INGLES = {
         'This identifier is not in the local catalogue of this version yet. The format is that of ATT&CK; its existence was not checked.',
     '%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:':
         '%d value(s) of this capture came with an invalid type or size and were left out of the screens. Their absence does not mean nothing was found. The stored capture did not change. Values:',
+    '%d processo(s) fora da linha do tempo, acima do teto do servidor':
+        '%d process(es) left out of the timeline, above the server ceiling',
+    '%d conexao(oes) fora da linha do tempo, alem das 10 primeiras de cada processo':
+        '%d connection(s) left out of the timeline, beyond the first 10 of each process',
+    '%d diferenca(s) entre as duas capturas fora da linha do tempo, acima do teto do servidor; a comparacao das duas mostra todas':
+        '%d difference(s) between the two captures left out of the timeline, above the server ceiling; the comparison of the two shows all of them',
+    'diferencas fora da linha do tempo':
+        'differences left out of the timeline',
+    'O horario informado pelo host ficava depois do recebimento: o evento mostra o horario do servidor.':
+        'The time given by the host was later than the reception: the event shows the time of the server.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11510,6 +11526,14 @@ PORTUGUES = {
         'Este identificador ainda n\xe3o est\xe1 no cat\xe1logo local desta vers\xe3o. O formato \xe9 o do ATT&CK; a exist\xeancia dele n\xe3o foi conferida.',
     '%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:':
         '%d dado(s) desta captura vieram em tipo ou tamanho inv\xe1lido e ficaram fora das telas. A aus\xeancia deles n\xe3o significa nada encontrado. A captura guardada n\xe3o mudou. Dados:',
+    '%d conexao(oes) fora da linha do tempo, alem das 10 primeiras de cada processo':
+        '%d conex\xe3o(\xf5es) fora da linha do tempo, al\xe9m das 10 primeiras de cada processo',
+    '%d diferenca(s) entre as duas capturas fora da linha do tempo, acima do teto do servidor; a comparacao das duas mostra todas':
+        '%d diferen\xe7a(s) entre as duas capturas fora da linha do tempo, acima do teto do servidor; a compara\xe7\xe3o das duas mostra todas',
+    'diferencas fora da linha do tempo':
+        'diferen\xe7as fora da linha do tempo',
+    'O horario informado pelo host ficava depois do recebimento: o evento mostra o horario do servidor.':
+        'O hor\xe1rio informado pelo host ficava depois do recebimento: o evento mostra o hor\xe1rio do servidor.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

@@ -258,7 +258,7 @@ Control external timestamping, retention policies, vulnerability priority thresh
 | `settings_screen.enabled` | bool | `true` | Settings screen of the dashboard. With `false`, it changes nothing and what had been changed on it is ignored. |
 | `settings_screen.allowed_hosts` | list | `[]` | Addresses the screen accepts for the TSA and the destinations (`siem.example.org`, `*.example.org`). When empty, any address except the machine itself and link-local. |
 | `siem.enabled` | bool | `false` | Enables async Syslog CEF forwarding (RFC 5424, 1000-event queue, 5 to 300 s backoff). |
-| `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destination host, port and transport (`udp`, `tcp` or `tls`). |
+| `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destination host, port and transport (`udp`, `tcp` or `tls`). With `udp`, a message above 8,192 bytes is cut, and its last field, `siCutBytes`, says how many bytes were left out; `tcp` and `tls` send it whole. |
 | `siem.min_severity` / `repeat_window` / `facility` | string / int | `"Medium"` / `3600` / `"local4"` | Minimum forwarded severity, deduplication window in seconds and syslog facility. |
 | `siem.ca_file` / `verify_tls` | string / bool | *(optional)* / `true` | CA bundle and TLS verification when `siem.protocol: "tls"`. |
 

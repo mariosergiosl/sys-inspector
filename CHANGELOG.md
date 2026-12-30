@@ -465,6 +465,13 @@ Before upgrading:
   window. The size limit of the captures removes first those of the
   agent that takes the most, and the cleanup no longer runs inside the
   request of an agent.
+- **Cuts of the timeline.** Equal events of different processes or
+  targets are kept apart, an event never shows after its reception, and
+  process starts have a limit per capture shared among the users. The
+  connections, processes and differences left out are counted in an
+  event. Compliance rules seen in execution come first in the findings,
+  with the number of the others, and a UDP message that was cut says how
+  many bytes were left out.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

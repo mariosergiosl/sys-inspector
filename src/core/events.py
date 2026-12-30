@@ -156,8 +156,12 @@ def event_fingerprint(evento):
     # [F-578] The start of a process repeats in every capture while it lives. Its identity is the
     # one of the kernel: an adjusted clock or a restarted agent moves the instant, not the process.
     quando = (detalhe.get("start_id") if isinstance(detalhe, dict) else None) or str(evento.get("ts"))
-    base = "|".join([quando, evento.get("type", ""),
-                     evento.get("agent_uuid", ""), evento.get("subject", "")])
+    partes = [quando, evento.get("type", ""), evento.get("agent_uuid", ""), evento.get("subject", "")]
+    if isinstance(detalhe, dict) and not detalhe.get("start_id"):
+        # [F-678] Two processes with the same connection, or one title in two targets, at the same
+        # instant, are two facts. Until 2.0.3 only the first one was kept.
+        partes += [str(detalhe[c]) for c in ("pid", "target") if detalhe.get(c) is not None]
+    base = "|".join(partes)
     return hashlib.sha256(base.encode("utf-8")).hexdigest()[:32]
 
 
@@ -173,6 +177,23 @@ def corrected_ts(evento):
     # "or 0": ts ou clock_offset None levantava TypeError (AUD-024B).
     return (float(evento.get("ts") or 0)
             - float(evento.get("clock_offset") or 0.0))
+
+
+# Seconds after the reception still accepted as the time of a fact: the precision of a clock
+# that was measured, and never the future.
+FOLGA_DO_RELOGIO = 300
+
+
+def _instante_na_ordem(evento, agora):
+    """
+    [F-679] (instant that orders the event, detail). A fact cannot be later than its reception:
+    beyond the margin the clock of the host, or the offset it declared, is wrong. The event then
+    takes the instant of the reception, with the refused one in the detail.
+    """
+    quando, detalhe = corrected_ts(evento), evento.get("detail") or {}
+    if quando <= agora + FOLGA_DO_RELOGIO:
+        return quando, detalhe
+    return agora, dict(detalhe, clock_refused=quando)
 
 
 # [F-073] Rows per INSERT. One command per event was three trips to PostgreSQL each, and
@@ -239,11 +260,12 @@ class EventStore(object):
         """
         if not eventos:
             return 0
-        linhas = []
+        linhas, agora = [], time.time()
         for ev in eventos:
             try:
-                linhas.append((event_fingerprint(ev), ev.get("ts"), corrected_ts(ev), ev.get("type"),
-                               ev.get("agent_uuid"), ev.get("subject"), json.dumps(ev.get("detail") or {}),
+                quando, detalhe = _instante_na_ordem(ev, agora)
+                linhas.append((event_fingerprint(ev), ev.get("ts"), quando, ev.get("type"),
+                               ev.get("agent_uuid"), ev.get("subject"), json.dumps(detalhe),
                                ev.get("severity") or "", ev.get("clock_offset") or 0.0,
                                ev.get("capture_id"), ev.get("observed_at", ev.get("ts"))))
             except Exception:
@@ -568,6 +590,24 @@ def _registros_ate_o_teto(regs):
     return guarda.em_ordem(), guarda.descartados
 
 
+def _processos_ate_o_teto(processos):
+    """
+    [F-686] The processes for the timeline within the ceiling of a capture, with the guarantees
+    per user of the records: a user that starts thousands does not push out those of the others.
+    """
+    if len(processos) <= MAX_POR_CAPTURA:
+        return processos, 0
+    from src.core.vigilancia import OUTROS_USUARIOS, RegistrosComReserva
+    guarda = RegistrosComReserva(MAX_POR_CAPTURA, lambda uid: uid if isinstance(uid, int) else OUTROS_USUARIOS)
+    for proc in processos:
+        guarda.guardar({"uid": proc.get("uid"), "proc": proc}, risk_level(proc.get("anomaly_score")) == "High", "p")
+    return [item["proc"] for item in guarda.em_ordem()], guarda.descartados
+
+
+# Connections of one process that become events.
+MAX_CONEXOES_POR_PROCESSO = 10
+
+
 def _urgencia_do_log(entrada):
     """auditd first, then journald by its priority (0 emergency, 7 debug)."""
     if entrada.get("fonte") == "auditd":
@@ -652,11 +692,19 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     from src.core.snapshot_diff import boot_da_captura
     boot = boot_da_captura(payload)
 
-    for proc in (payload.get("processes") or {}).values():
-        if not isinstance(proc, dict):
-            continue
-        if not _merece_linha_do_tempo(proc):
-            continue
+    def _fora(quantos, texto, detalhe=None):
+        """One event that says how much of the capture is not on the timeline."""
+        if quantos:
+            eventos.append(make_event(
+                ts_captura, EV_CAPTURE, agent_uuid, subject=texto % quantos,
+                detail=dict(detalhe or {}, omitted=quantos), severity="Medium", clock_offset=clock_offset,
+                capture_id=capture_id))
+
+    processos, fora = _processos_ate_o_teto([p for p in (payload.get("processes") or {}).values()
+                                             if isinstance(p, dict) and _merece_linha_do_tempo(p)])
+    _fora(fora, "%d processo(s) fora da linha do tempo, acima do teto do servidor")
+    conexoes_fora = 0
+    for proc in processos:
         inicio, identidade = _inicio_do_processo(proc, boot, ts_captura)
         detalhe = {"pid": proc.get("pid"), "ppid": proc.get("ppid"),
                    "user": proc.get("username"),
@@ -682,7 +730,8 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         # connection went in with the process start: that of a service started
         # days before showed days earlier in the timeline (AUD-024B). The exact
         # instant of the connection is not collected; the detail says so.
-        for conexao in (proc.get("connections") or [])[:10]:
+        conexoes_fora += max(0, len(proc.get("connections") or []) - MAX_CONEXOES_POR_PROCESSO)
+        for conexao in (proc.get("connections") or [])[:MAX_CONEXOES_POR_PROCESSO]:
             eventos.append(make_event(
                 ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
                 detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
@@ -693,23 +742,22 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         # writable folder, where they decide the correlation; for the others the same
         # connection would repeat in the timeline at every capture.
         if any(p.startswith(tuple(CAMINHOS_NOTAVEIS)) for p in (proc.get("cmd") or "").split()):
-            for conexao in (proc.get("established") or [])[:10]:
+            conexoes_fora += max(0, len(proc.get("established") or []) - MAX_CONEXOES_POR_PROCESSO)
+            for conexao in (proc.get("established") or [])[:MAX_CONEXOES_POR_PROCESSO]:
                 eventos.append(make_event(
                     ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
                     detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
                             "observed_at_capture": True, "already_open": True},
                     clock_offset=clock_offset, capture_id=capture_id))
 
+    _fora(conexoes_fora, "%d conexao(oes) fora da linha do tempo, alem das 10 primeiras de cada processo")
+
     # [C-155] Records from outside the window: each one with the instant the
     # kernel saw it. What triggered escalation comes out as Medium.
     bloco = payload.get("eventos_entre_capturas") or {}
     regs, fora = _registros_ate_o_teto([r for r in _lista(bloco.get("registros")) if r.get("ts")])
-    if fora:
-        eventos.append(make_event(
-            ts_captura, EV_CAPTURE, agent_uuid,
-            subject="%d registro(s) entre capturas fora da linha do tempo, acima do teto do servidor" % fora,
-            detail={"omitted": fora, "with_trigger": sum(1 for r in _lista(bloco.get("registros")) if r.get("gatilho"))},
-            severity="Medium", clock_offset=clock_offset, capture_id=capture_id))
+    _fora(fora, "%d registro(s) entre capturas fora da linha do tempo, acima do teto do servidor",
+          {"with_trigger": sum(1 for r in _lista(bloco.get("registros")) if r.get("gatilho"))})
     for reg in regs:
         eventos.append(make_event(
             reg.get("ts"), EV_KERNEL, agent_uuid,
@@ -726,11 +774,7 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     # own instant.
     entradas, fora = _ate_o_teto([e for e in _lista((payload.get("logs_do_host") or {}).get("entradas"))
                                   if e.get("ts")], _urgencia_do_log)
-    if fora:
-        eventos.append(make_event(
-            ts_captura, EV_CAPTURE, agent_uuid,
-            subject="%d linha(s) de log do host fora da linha do tempo, acima do teto do servidor" % fora,
-            detail={"omitted": fora}, severity="Medium", clock_offset=clock_offset, capture_id=capture_id))
+    _fora(fora, "%d linha(s) de log do host fora da linha do tempo, acima do teto do servidor")
     for entrada in entradas:
         try:
             eventos.append(_evento_de_log(entrada, agent_uuid, clock_offset, capture_id))
@@ -875,7 +919,15 @@ def events_inferred_from_series(anterior, atual, agent_uuid, capture_id=None, cl
             {"source": f.get("source"), "target": f.get("target"), "technique": f.get("technique"),
              "severidade_anterior": f.get("severity")})
     # [F-569] Only what the older capture had: what it could not check was already said.
-    for f in [f for f in diff["findings"]["unchecked"] if f["nao_conferido"]["em"] == "depois"][:MAX_INFERIDOS]:
+    sem_conferir = [f for f in diff["findings"]["unchecked"] if f["nao_conferido"]["em"] == "depois"]
+    # [F-687] What went past the ceiling of each kind, and the findings that no longer fit in memory.
+    fora = (sum(max(0, len(itens) - MAX_INFERIDOS) for itens in (
+        diff["processes"]["disappeared"], diff["processes"]["changed"], diff["findings"]["gone"], sem_conferir))
+        + int(atual.get("pendentes_fora") or 0))
+    if fora:
+        _ev("diferencas fora da linha do tempo", "%d diferenca(s) entre as duas capturas fora da linha do tempo, "
+            "acima do teto do servidor; a comparacao das duas mostra todas" % fora, {"omitted": fora}, "Medium")
+    for f in sem_conferir[:MAX_INFERIDOS]:
         _ev("achado nao conferido", (f.get("title") or "")[:300],
             {"source": f.get("source"), "target": f.get("target"), "technique": f.get("technique"),
              "severidade_anterior": f.get("severity"), "nao_conferido": f["nao_conferido"]})
@@ -915,7 +967,9 @@ class SerieDeCapturas(object):
                     guardada = (lida[0], compactar_para_serie(lida[1]))
         if guardada:
             from src.core.snapshot_diff import achados_pendentes
-            atual["achados_pendentes"] = achados_pendentes(guardada[1], atual)[:MAX_PENDENTES]
+            pendentes = achados_pendentes(guardada[1], atual)
+            atual["achados_pendentes"] = pendentes[:MAX_PENDENTES]
+            atual["pendentes_fora"] = len(pendentes) - len(atual["achados_pendentes"])
         with self._trava:
             if len(self._ultima) >= self._max and agent_uuid not in self._ultima:
                 self._ultima.pop(next(iter(self._ultima)))

@@ -6593,7 +6593,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 observado = float(ev.get("observed_at") or 0)
             except (TypeError, ValueError):
                 observado = 0
-            if observado and abs(observado - float(ev.get("ts") or 0)) > 60:
+            if (observado and abs(observado - float(ev.get("ts") or 0)) > 60
+                    and "clock_refused" not in (ev.get("detail") or {})):
                 # [AUD-138] The same host clock offset applied to the fact.
                 try:
                     observado -= float(ev.get("clock_offset") or 0)
@@ -6619,7 +6620,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # order of seconds (12s measured in the lab when a host lost sync).
             desvio = ""
             off = float(ev.get("clock_offset") or 0.0)
-            if abs(off) >= 1.0:
+            if "clock_refused" in (ev.get("detail") or {}):
+                desvio = ("<span title='%s' style='color:#ffd166;font-size:10px'>&#9201; ?</span>"
+                          % _esc(t("O horario informado pelo host ficava depois do recebimento: o evento mostra o "
+                                   "horario do servidor.")))
+            elif abs(off) >= 1.0:
                 desvio = ("<span title='Relogio deste host desviava %.1fs; o "
                           "horario exibido JA esta corrigido por esse desvio' "
                           "style='color:#c586c0;font-size:10px'>&#9201; %+.0fs"
