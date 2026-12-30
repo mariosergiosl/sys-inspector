@@ -410,8 +410,9 @@ def collect_process_security(processos, contexto=None):
             uid = int(proc.get("uid"))
         except (TypeError, ValueError):
             uid = None
-        # [F-839] Capabilities read while it was root say nothing about the user it became.
-        era_root = seg.get("uid_real") == 0
+        # [F-839] Capabilities read while it was root say nothing about the user it became. Only for a
+        # process that started as root and left it: a common user that became root stays a finding.
+        era_root = seg.get("uid_real") == 0 and proc.get("foi_root") and not proc.get("virou_root")
         if uid not in (None, 0) and seg.get("caps_altas") and not era_root and not _mediador_de_privilegio(proc):
             servico = _servico_de_pacote(proc)
             achados.append(Finding(

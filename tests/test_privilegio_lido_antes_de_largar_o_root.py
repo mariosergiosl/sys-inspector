@@ -23,13 +23,20 @@ def _status(real, efetivo, caps):
     return "Uid:\t%d\t%d\t%d\t%d\nCapEff:\t%s\n" % (real, efetivo, efetivo, efetivo, caps)
 
 
-def _achados(uid, seg):
-    proc = {"uid": uid, "cmd": "/opt/x/programa", "seguranca": seg}
+def _achados(uid, seg, **campos):
+    proc = dict(campos, uid=uid, cmd="/opt/x/programa", seguranca=seg)
     return [a for a in P.collect_process_security({"10": proc}) if a.title.startswith(TITULO)]
 
 
 def test_reading_of_root_is_not_charged_to_the_user():
-    assert _achados(985, P.ler_status_seguranca(_status(0, 0, TODAS))) == []
+    assert _achados(985, P.ler_status_seguranca(_status(0, 0, TODAS)), foi_root=True) == []
+
+
+@pytest.mark.parametrize("campos", [{}, {"foi_root": True, "virou_root": True}])
+def test_common_user_that_became_root_is_still_a_finding(campos):
+    """The user of a service reaches root before /proc is read, and may give it up afterwards."""
+    achado, = _achados(33, P.ler_status_seguranca(_status(0, 0, TODAS)), **campos)
+    assert achado.severity == "High" and achado.evidence["uid_efetivo"] == 0
 
 
 @pytest.mark.parametrize("efetivo", [985, 0])
@@ -67,12 +74,27 @@ def test_process_that_leaves_root(_arvore, depois, achados):
     arvore.add_or_update(4242, 1, "programa", 985, 120, troca_identidade=False)
     no = arvore.nodes[4242]
     assert no.uid == 985 and no.foi_root
-    assert len(_achados(no.uid, no.seguranca)) == achados
+    assert len(_achados(no.uid, no.seguranca, foi_root=no.foi_root)) == achados
     if not achados:
         assert no.seguranca["uid_efetivo"] == 0      # still the evidence of the root it was
 
 
+@pytest.mark.parametrize("passos", [[33], [33, 0, 33]])
+def test_tree_of_a_service_that_reaches_root(monkeypatch, passos):
+    monkeypatch.setattr(P, "_le", lambda caminho, binario=False:
+                        _status(0, 0, TODAS) if caminho.endswith("/status") else None)
+    arvore = process_tree.ProcessTree()
+    for uid in passos:
+        arvore.add_or_update(4242, 1, "/opt/x/programa", uid, 120, troca_identidade=False)
+    no = arvore.nodes[4242]
+    campos = {nome: getattr(no, nome, False) for nome in ("foi_root", "virou_root")}
+    assert len(_achados(no.uid, no.seguranca, **campos)) == 1
+
+
 def test_the_server_accepts_the_field():
-    captura = {"processes": {"10": {"pid": 10, "seguranca": P.ler_status_seguranca(_status(985, 0, TODAS))}}}
+    captura = {"processes": {"10": {"pid": 10, "foi_root": True, "virou_root": True,
+                                    "seguranca": P.ler_status_seguranca(_status(985, 0, TODAS))}}}
     forma_da_captura.sanear_captura(captura)
-    assert captura["processes"]["10"]["seguranca"]["uid_real"] == 985
+    processo = captura["processes"]["10"]
+    assert processo["seguranca"]["uid_real"] == 985 and processo["foi_root"] and processo["virou_root"]
+    assert "invalid_fields" not in processo

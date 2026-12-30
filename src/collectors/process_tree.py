@@ -1319,6 +1319,8 @@ class ProcessTree:
                     node.foi_root = True    # what it opened before was with the power of root
                     from src.collectors.process_security import privilegio_depois_de_largar_o_root
                     node.seguranca = privilegio_depois_de_largar_o_root(pid, node.seguranca)
+                elif uid == 0:
+                    node.virou_root = True
                 node.uid = uid
                 node.username = get_username(uid)
 
