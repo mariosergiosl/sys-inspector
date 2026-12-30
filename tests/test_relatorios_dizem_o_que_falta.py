@@ -11,9 +11,14 @@ import io
 
 import pytest
 
-from src.core import (calendario, destinos, detection_check as dc, i18n, referencia, standards, taxii)
-from src.reports import catalogo, modelo
-from tests.test_relatorios import AGORA, Fontes
+from src.controllers import (painel_acesso, tela_comparacao, tela_configuracoes, tela_custodia, tela_plano,
+                             tela_relatorios)
+from src.core import (arquivo_frio, calendario, config_painel, custody, destinos, detection_check as dc, i18n,
+                      referencia, standards, taxii)
+from src.core.database import DatabaseManager
+from src.core.scap import ScapStore
+from src.reports import catalogo, indice, modelo
+from tests.test_relatorios import AGORA, BancoFalso, Fontes
 
 
 def _avisos(rel):
@@ -145,3 +150,134 @@ def test_texto_sem_traducao_e_procurado_uma_vez(monkeypatch):
     assert i18n._no_catalogo("zzz sem traducao", i18n.PT) is None and len(vezes) == 1
     monkeypatch.setattr(i18n, "_casar_molde", lambda *a: pytest.fail("over the ceiling"))
     assert i18n._frase_em_ingles("PID " * i18n._MOLDE_TETO, i18n.PT) is None
+
+
+def test_pacotes_por_cve_dizem_quantos_faltam(monkeypatch):
+    """[F-762] FAILS on 6a05f87: the 6th package disappeared."""
+    linha = {"cve": "CVE-2026-0001", "prioridade": "imediata", "categoria": "outra chave", "escuta": [],
+             "pacotes": ["pacote%d" % n for n in range(8)]}
+    monkeypatch.setattr(catalogo, "_cruzamentos", lambda *a: [
+        ({"uuid": "u1", "hostname": "h"}, 1, AGORA, {}, {"linhas": [linha]})])
+    for funcao, vezes in ((catalogo.priorizacao_de_vulnerabilidades, 2), (catalogo.integridade_de_pacotes, 1)):
+        rel = funcao(Fontes(), {}, agora=AGORA)
+        assert str([sec.linhas for sec in rel.secoes]).count("(+3)") == vezes
+
+
+class _BancoDeCustodia(BancoFalso):
+    def get_fleet_status(self):
+        return [{"uuid": "u%d" % n, "hostname": "h%d" % n} for n in range(4)]
+
+    def _custodia(self, agent_uuid):
+        return [{"id": n, "collected_at": AGORA - n, "has_payload": True,
+                 "custody": {"digest": "a" * 64, "previous_digest": None}} for n in range(3)]
+
+
+def test_certidao_diz_problemas_e_hosts_fora(monkeypatch):
+    """[F-763, F-765] FAILS on 6a05f87: 50 problems as if they were all, and no ceiling over the hosts."""
+    monkeypatch.setattr(custody, "conferir_serie", lambda *a: (False, ["p%d" % n for n in range(60)]))
+    monkeypatch.setattr(catalogo, "TETO_SERIE_CUSTODIA", 6)
+    rel = catalogo.certidao_de_custodia(Fontes(db=_BancoDeCustodia()), {}, agora=AGORA)
+    assert "h0: a tabela de problemas mostra 50 de 60." in _avisos(rel)
+    assert "2 host(s) ficaram de fora" in _avisos(rel)
+
+
+def test_case_uco_parcial_se_declara_e_para(monkeypatch):
+    """[F-770, F-771] FAILS on 6a05f87: the file said nothing, and the other hosts went on being read."""
+    monkeypatch.setattr(catalogo, "TETO_CUSTODIA", 4)
+    rel = catalogo.case_uco(Fontes(db=_BancoDeCustodia()), {}, agora=AGORA)
+    aviso = [n for n in rel.anexo["@graph"] if n["@id"] == "kb:export-notice"]
+    assert len(aviso) == 1 and "ceiling of 4" in aviso[0]["uco-core:description"]
+    assert sum(1 for n in rel.anexo["@graph"] if n["@id"].startswith("kb:device-")) == 2
+
+
+def test_pendentes_conta_o_que_o_preenchimento_le(tmp_path):
+    """[F-774] FAILS on 6a05f87: a type the index does not read stayed as waiting for good."""
+    caminho = str(tmp_path / "i.db")
+    db = DatabaseManager(caminho)
+    for tipo in ("full", "idle", "outro"):
+        db.insert_snapshot("{}", agent_uuid="u", capture_type=tipo)
+    assert indice.IndiceDeVulnerabilidades(caminho).pendentes(db) == 1
+
+
+def test_calendario_delimita_o_novo_ao_mes():
+    """[F-776] FAILS on 6a05f87: "for the first time" with only one month read."""
+    html = calendario.render_mes_achados(2026, 12, {}, lambda d: "/", lambda a, m: "/", True)
+    assert "no mes exibido" in html and "vistos pela primeira vez" not in html
+
+
+def test_restauracao_diz_quantos_problemas(monkeypatch):
+    """[F-786] FAILS on 6a05f87."""
+    monkeypatch.setattr(arquivo_frio, "conferir", lambda *a: {"problemas_do_arquivo": ["p%d" % n for n in range(9)]})
+    with pytest.raises(arquivo_frio.ErroDeArquivo) as erro:
+        arquivo_frio.restaurar("x", "y")
+    assert "(+4)" in str(erro.value)
+
+
+class _C(object):
+    """Controller with only what each screen reads."""
+
+
+class _H(object):
+    path = "/admin/certificados"
+    _pagina = staticmethod(lambda titulo, corpo, voltar="": corpo)
+
+
+def test_certificados_dizem_o_corte_e_a_serie_inteira(monkeypatch):
+    """[F-733] FAILS on 6a05f87."""
+    c, saida = _C(), []
+    c.modo_dos_agentes, c.porta_dos_agentes, c.certificados = "mtls", 8444, _C()
+    c.certificados.do_agente = lambda: [{"agent_uuid": "u", "serial": "ab" * 20, "situacao": "ativo", "ate": 1}]
+    c.certificados.tokens = lambda: [{"rotulo": "r", "so_uuid": "", "usos": 0, "usos_max": 1, "vence": 1,
+                                      "revogado": 0, "id": n} for n in range(53)]
+    monkeypatch.setattr(painel_acesso, "_html", lambda h, status, corpo, **k: saida.append(corpo))
+    painel_acesso.tela_certificados(_H(), c, {})
+    assert "Exibindo 50 de 53." in saida[0] and "title='%s'" % ("ab" * 20) in saida[0]
+
+
+def test_comparacao_mostra_o_pai_inteiro():
+    """[F-734] FAILS on 6a05f87: 110 characters and no sign of the cut."""
+    html = tela_comparacao._linha_de_processo({"pid": 5, "ppid": 4, "cmd": "x"}, "u", 1, {4: "/a" * 80}, lambda s: "")
+    assert "/a" * 80 in html
+
+
+def test_custodia_diz_problema_de_quem_espera_a_troca():
+    """[F-736] FAILS on 6a05f87: the host counted only as waiting."""
+    host = {"uuid": "u", "info": {}, "chave": {"impressao": "a", "pendente_impressao": "b"}, "total": 3,
+            "com_problema": 2, "sem_conferencia": 0, "ultimo_problema": 1, "situacao": tela_custodia.ESPERANDO}
+    html = tela_custodia.corpo([host], {"perfil": "auditor"}, lambda i, u: "", lambda q: "")
+    assert "esperando, 1 tamb" in html
+
+
+def test_planos_dizem_o_corte(monkeypatch):
+    """[F-737] FAILS on 6a05f87."""
+    c = _C()
+    c.planos, c.db = _C(), BancoFalso()
+    c.planos.listar = lambda limite=50: [{"id": n} for n in range(60)][:limite]
+    monkeypatch.setattr(tela_plano, "_um_plano", lambda *a: "[plano]")
+    monkeypatch.setattr(tela_plano, "_hosts", lambda c: {})
+    html = tela_plano.corpo(c, False, agora=AGORA)
+    assert html.count("[plano]") == 50 and "50 planos mais recentes" in html
+
+
+def test_filtro_de_perfil_tem_todos(tmp_path):
+    """[F-738] FAILS on 6a05f87: a profile older than 2,000 runs left the filter."""
+    c = _C()
+    c.db, c.scap = BancoFalso(), ScapStore(str(tmp_path / "s.db"))
+    with c.scap._sqldb.conectar(c.scap.db_path) as conn:
+        conn.executemany("INSERT INTO scap_runs (agent_uuid, ts, perfil, resumo) VALUES ('u', ?, ?, '{}')",
+                         [(1, "antigo")] + [(2 + n, "novo") for n in range(2001)])
+        conn.commit()
+    assert tela_relatorios.opcoes_dos_filtros(c)[4] == ["antigo", "novo"]
+
+
+def test_historico_das_configuracoes_diz_o_corte(tmp_path, monkeypatch):
+    """[F-739, F-740] FAILS on 6a05f87: 30 rows with no word, and every section read to find one row."""
+    p = config_painel.ConfigDoPainel(str(tmp_path / "c.db"), {})
+    with p._conn() as conn:
+        conn.executemany("INSERT INTO panel_settings (section, value, action, created_at, created_by, effective_at) "
+                         "VALUES (?, '{}', 'editar', 1, 'a', 1)", [(config_painel.RETENCAO,)] * 33)
+        conn.commit()
+    monkeypatch.setattr(tela_configuracoes, "_botao", lambda *a: "")
+    assert "Exibindo as 30 altera" in tela_configuracoes._historico(p, AGORA)
+    monkeypatch.setattr(p, "linhas", lambda limite=0: pytest.fail("read everything"))
+    assert p._uso_dos_segredos() == {} and p._restaurar(config_painel.RETENCAO, {"id": "1"}) == {}
