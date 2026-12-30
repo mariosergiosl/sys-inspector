@@ -598,13 +598,18 @@ def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
             capture_id=capture_id)
     prioridade = int(entrada.get("prioridade") if entrada.get("prioridade") is not None else 6)
     origem = entrada.get("unidade") or entrada.get("ident") or "journald"
+    if str(entrada.get("uid") or 0) != "0":
+        # [F-661] "logger -t sshd" gives any name: who wrote it goes along.
+        quem = ("uid %s, %s" % (entrada["uid"], entrada["programa"]) if entrada.get("programa")
+                else "uid %s" % entrada["uid"])
+        origem = "%s (%s)" % (origem, quem)
     return make_event(
         entrada["ts"], EV_LOG_JOURNALD, agent_uuid,
         subject=("%s%s: %s" % (origem, "[%s]" % entrada["pid"] if entrada.get("pid") else "",
                                mascarar(entrada.get("mensagem") or "")))[:300],
         detail={"fonte": "journald", "prioridade": prioridade,
                 "unidade": entrada.get("unidade"), "ident": entrada.get("ident"),
-                "pid": entrada.get("pid"), "uid": entrada.get("uid")},
+                "pid": entrada.get("pid"), "uid": entrada.get("uid"), "programa": entrada.get("programa")},
         severity="Medium" if prioridade <= 3 else "", clock_offset=clock_offset,
         capture_id=capture_id)
 

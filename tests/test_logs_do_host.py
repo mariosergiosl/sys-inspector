@@ -12,6 +12,9 @@
 
 import json
 import subprocess
+import sys
+
+import pytest
 
 from src.collectors import logs_do_host as logs
 from src.core.events import EV_LOG_AUDITD, EV_LOG_JOURNALD, TIPOS, events_from_capture
@@ -108,6 +111,78 @@ def test_eventos_na_linha_do_tempo(tmp_path):
     assert evs[0]["subject"] == "sshd.service[42]: erro"
     assert "comm=nc" in evs[2]["subject"] and evs[2]["detail"]["campos"]["key"] == "exec"
     assert all(e["observed_at"] == 300.0 and e["capture_id"] == 9 for e in evs)
+
+
+def _journal(linhas):
+    """A journalctl over these (ts, uid, message): answers -n, -r and the filter of root."""
+    def executar(comando, **_k):
+        quantos = int(comando[comando.index("-n") + 1])
+        escolhidas = [l for l in linhas if "_UID=0" not in comando or l[1] == "0"]
+        escolhidas = sorted(escolhidas, reverse="-r" in comando)[:quantos] if "-r" in comando \
+            else sorted(escolhidas)[-quantos:]
+        return _Saida("\n".join(_linha(ts, m, _UID=u, _COMM="logger", __CURSOR="%s-%s" % (ts, m))
+                                for ts, u, m in escolhidas))
+    return executar
+
+
+def test_mensagens_de_um_usuario_nao_tiram_as_dos_outros():
+    """[F-638] FAILS on 6a05f87: only the last 500 of anyone, and nothing said that others were left out."""
+    linhas = [(100 + i * 0.001, "1000", "enche %d" % i) for i in range(9000)]
+    linhas += [(99.5 + i * 0.001, "0", "root %d" % i) for i in range(30)] + [(104.0, "1001", "outro")]
+    entradas, estado = logs.ler_journald(90, 200, 100, executar=_journal(linhas))
+    uids = [e["uid"] for e in entradas]
+    assert estado["cortado"] and len(entradas) == 100 and uids.count("0") == 30
+    assert entradas == sorted(entradas, key=lambda e: e["ts"]) and entradas[-1]["mensagem"] == "enche 8999"
+    # With many of root, the others keep half.
+    linhas += [(150 + i * 0.001, "0", "r %d" % i) for i in range(500)]
+    uids = [e["uid"] for e in logs.ler_journald(90, 200, 100, executar=_journal(linhas))[0]]
+    assert uids.count("0") == 50 and uids.count("1000") == 50
+
+
+def test_exatamente_o_limite_nao_e_corte():
+    linhas = [(100 + i, "0", "m%d" % i) for i in range(10)]
+    entradas, estado = logs.ler_journald(90, 200, 10, executar=_journal(linhas))
+    assert len(entradas) == 10 and not estado["cortado"]
+
+
+def test_auditd_dividido_pela_conta_do_login(tmp_path):
+    """[F-638] FAILS on 6a05f87: the records of one account pushed out those of the others."""
+    molde = "type=USER_CMD msg=audit(%.3f:%d): pid=9 uid=0 auid=%s msg='op=x acct=\"a\" res=success'\n"
+    arquivo = tmp_path / "audit.log"
+    arquivo.write_text(molde % (110, 1, "4294967295") + molde % (111, 2, 1001)
+                       + "".join(molde % (120 + i * 0.01, 10 + i, 1000) for i in range(300)))
+    entradas, estado = logs.ler_auditd(100, 200, 50, caminho=str(arquivo))
+    assert estado["cortado"] and len(entradas) == 50 and [e["serie"] for e in entradas[:2]] == [1, 2]
+
+
+def test_corte_vai_ao_desfecho():
+    """[F-638] FAILS on 6a05f87: no screen read the mark."""
+    from src.core.findings import desfecho_da_leitura
+    bloco = {"fontes": {"journald": {"cortado": True, "lidas": 500}, "auditd": {"incompleto_desde": 5}}}
+    desfecho = desfecho_da_leitura([], logs.limites_do_bloco(bloco))
+    assert desfecho["situacao"] == "incompleto" and "500" in desfecho["motivo"] and "auditd" in desfecho["motivo"]
+    assert logs.limites_do_bloco({"fontes": {"journald": {"cortado": False}}}) == logs.limites_do_bloco(None) == []
+
+
+def test_quem_escreveu_a_mensagem_aparece():
+    """[F-661] FAILS on 6a05f87: "logger -t sshd" of a common user appeared as sshd."""
+    base = {"ts": 120.0, "fonte": "journald", "prioridade": 6, "ident": "sshd", "pid": "7", "mensagem": "aceito"}
+    entradas = [dict(base, uid="1000", programa="logger"), dict(base, uid="1000"), dict(base, uid="0", programa="sshd")]
+    evs = events_from_capture({"timestamp": 300.0, "logs_do_host": {"entradas": entradas}}, "ag")
+    assert sorted(e["subject"] for e in evs if e["type"] == EV_LOG_JOURNALD) == [
+        "sshd (uid 1000)[7]: aceito", "sshd (uid 1000, logger)[7]: aceito", "sshd[7]: aceito"]
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="needs a POSIX shell")
+def test_saida_do_journalctl_tem_teto_e_prazo(monkeypatch):
+    monkeypatch.setattr(logs, "SAIDA_MAXIMA_JOURNALD", 1000)
+    canos = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+    r = logs._rodar(["sh", "-c", "while :; do echo 0123456789; done"], timeout=20, **canos)
+    assert len(r.stdout) == 1000 and r.returncode == 0
+    r = logs._rodar(["sh", "-c", "echo mau >&2; exit 3"], timeout=20, **canos)
+    assert (r.returncode, r.stdout, r.stderr) == (3, b"", b"mau\n")
+    with pytest.raises(subprocess.TimeoutExpired):
+        logs._rodar(["sleep", "30"], timeout=0.3, **canos)
 
 
 def test_ligacao_no_agente_e_na_tela():

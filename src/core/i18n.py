@@ -7883,6 +7883,12 @@ INGLES = {
         '%s processes without the reading of their descriptors: limit of %s seconds per user',
     '%s arquivos com o bit sem conferir o pacote: a consulta passou de %s segundos':
         '%s files with the bit and no check of the package: the questions passed %s seconds',
+    'mensagens do journald acima do limite de %s: ficam as mais recentes, metade para root e o resto dividido entre os usuarios':
+        'journald messages above the limit of %s: the most recent ones are kept, half for root and the rest shared among the users',
+    'eventos do auditd acima do limite de %s: ficam os mais recentes, metade para root e o resto dividido entre os usuarios':
+        'auditd events above the limit of %s: the most recent ones are kept, half for root and the rest shared among the users',
+    'auditd lido so nos ultimos %s MiB do arquivo, que nao alcancam o inicio do intervalo':
+        'auditd read only in the last %s MiB of the file, which do not reach the start of the interval',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11452,6 +11458,12 @@ PORTUGUES = {
         '%s programas sem comparar com os utilit\xe1rios do sistema: limite de %s segundos por usu\xe1rio',
     '%s processos sem a leitura dos descritores: limite de %s segundos por usuario':
         '%s processos sem a leitura dos descritores: limite de %s segundos por usu\xe1rio',
+    'mensagens do journald acima do limite de %s: ficam as mais recentes, metade para root e o resto dividido entre os usuarios':
+        'mensagens do journald acima do limite de %s: ficam as mais recentes, metade para root e o resto dividido entre os usu\xe1rios',
+    'eventos do auditd acima do limite de %s: ficam os mais recentes, metade para root e o resto dividido entre os usuarios':
+        'eventos do auditd acima do limite de %s: ficam os mais recentes, metade para root e o resto dividido entre os usu\xe1rios',
+    'auditd lido so nos ultimos %s MiB do arquivo, que nao alcancam o inicio do intervalo':
+        'auditd lido s\xf3 nos \xfaltimos %s MiB do arquivo, que n\xe3o alcan\xe7am o in\xedcio do intervalo',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

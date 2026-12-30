@@ -178,7 +178,7 @@ _COLETOR_DA_TECNICA = {
 _SONDAS = "eBPF probes"
 _PROCESSOS = "processes"
 # These say nothing about a finding that does not name its collector.
-_SEM_ACHADO_PROPRIO = ("host state", "OpenSCAP", _SONDAS)
+_SEM_ACHADO_PROPRIO = ("host state", "host logs", "OpenSCAP", _SONDAS)
 
 
 def _sem_versao(coletor):

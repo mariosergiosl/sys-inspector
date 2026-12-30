@@ -399,6 +399,13 @@ Before upgrading:
   memory followed between captures nor the base of known programs of the
   others. The questions to the package manager about setuid files have a
   total time, with the files of root first.
+- **Log messages left out are now reported.** With more than 500
+  messages of journald or auditd in the interval, the report said
+  nothing, and the messages of one user pushed out those of root. Now
+  root keeps half of the places, the rest is shared among the users, and
+  the outcome of the collector says that the limit was reached. A
+  message written by another user carries its UID and program: `logger
+  -t sshd` no longer looks like `sshd`.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

@@ -1627,6 +1627,14 @@ class DaemonController:
                                     janela=medidas_da_janela,
                                     entre_capturas=full_data.get('eventos_entre_capturas'))
         full_data['collector_outcome'] = desfecho
+        # [F-638] Log lines left out, said in the report as those of any collector.
+        try:
+            from src.collectors.logs_do_host import limites_do_bloco
+            limites_dos_logs = limites_do_bloco(full_data.get('logs_do_host'))
+        except Exception:
+            limites_dos_logs = []
+        if limites_dos_logs:
+            desfecho.append(dict({"coletor": "host logs"}, **desfecho_da_leitura([], limites_dos_logs)))
         # [C-122] Version of the set of detection mechanisms and of each module:
         # whoever reproduces the analysis knows which engine AND which mechanisms made it.
         full_data['detections'] = deteccao
