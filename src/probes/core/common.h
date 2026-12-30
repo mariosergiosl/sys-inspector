@@ -304,7 +304,7 @@ struct si_cota_t {
 
 struct si_lugar_t {
     __u64 recusados;             /* measures not counted for lack of a place */
-    __u32 usados;
+    __s32 usados;                /* signed: two CPUs can give back the last place at once */
     __u32 reservado;
 };
 

@@ -302,7 +302,7 @@ BPF_PERF_OUTPUT(tls_events);
 
 struct si_lugar_t {
     u64 recusados;             /* measures not counted for lack of a place */
-    u32 usados;
+    s32 usados;                /* signed: two CPUs can give back the last place at once */
     u32 reservado;
 };
 
@@ -805,10 +805,10 @@ static __always_inline void si_solta_lugar(u32 mapa, u32 dono) {
     if (!dono) return;
     u64 chave = ((u64)mapa << 32) | dono;
     struct si_lugar_t *l = si_lugares.lookup(&chave);
-    if (l && l->usados) __sync_fetch_and_add(&l->usados, -1);
+    if (l && l->usados > 0) __sync_fetch_and_add(&l->usados, -1);
     chave = ((u64)mapa << 32) | SI_COMUNS;
     l = si_lugares.lookup(&chave);
-    if (l && l->usados) __sync_fetch_and_add(&l->usados, -1);
+    if (l && l->usados > 0) __sync_fetch_and_add(&l->usados, -1);
 }
 
 #define SI_JA_EXISTE -17        // -EEXIST: another CPU put it there first

@@ -789,11 +789,11 @@ static __noinline int si_solta_lugar(__u32 mapa, __u32 dono) {
         return 0;
     __u64 chave = ((__u64)mapa << 32) | dono;
     struct si_lugar_t *l = bpf_map_lookup_elem(&si_lugares, &chave);
-    if (l && l->usados)
+    if (l && l->usados > 0)
         __sync_fetch_and_add(&l->usados, -1);
     chave = ((__u64)mapa << 32) | SI_COMUNS;
     l = bpf_map_lookup_elem(&si_lugares, &chave);
-    if (l && l->usados)
+    if (l && l->usados > 0)
         __sync_fetch_and_add(&l->usados, -1);
     return 0;
 }

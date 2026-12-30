@@ -109,7 +109,7 @@ class IoSomaT(ctypes.Structure):
 
 class LugarT(ctypes.Structure):
     """struct si_lugar_t."""
-    _fields_ = [("recusados", ctypes.c_uint64), ("usados", ctypes.c_uint32), ("reservado", ctypes.c_uint32)]
+    _fields_ = [("recusados", ctypes.c_uint64), ("usados", ctypes.c_int32), ("reservado", ctypes.c_uint32)]
 
 
 class CotaT(ctypes.Structure):

@@ -22,6 +22,7 @@ from src.collectors.process_tree import ProcessTree
 from src.core.nome_tls import NomesTls
 from src.core.vigilancia import Vigilancia
 from src.probes.backend import MAPAS_EM_ANDAMENTO, Recusas, COMUNS, separa_chave, mostrar_raiz
+from src.probes.backend_core import LugarT
 
 COMUM = 3000000007          # outside the ranges of /etc/subuid
 POR_USUARIO = 32768 // 4    # SI_POR_USUARIO
@@ -206,6 +207,21 @@ def test_operacao_assincrona_devolve_o_lugar(b):
     assert soma[1] >= 50 * 4096
     lugares = b.lugares_em_uso()
     assert lugares.get((5, COMUM)) == 0, lugares
+
+
+def test_lugares_abaixo_de_zero_nao_param_a_medida(b):
+    """FAILS on 3bd15f6: two CPUs giving back the last place left -1, read as four billion places in use."""
+    for dono in (COMUM, COMUNS):
+        chave = (5 << 32) | dono
+        if b.nome == "bcc":
+            tabela = b.bpf["si_lugares"]
+            tabela[tabela.Key(chave)] = tabela.Leaf(0, -1, 0)
+        else:
+            k, v = ctypes.c_uint64(chave), LugarT(0, -1, 0)
+            assert not b.lib.bpf_map_update_elem(b._fds["si_lugares"], ctypes.byref(k), ctypes.byref(v), 0)
+    recusadas = b.medidas_perdidas().get("UID %d" % COMUM, 0)
+    assert subprocess.call([sys.executable, "-c", ASSINCRONA]) == 0
+    assert b.medidas_perdidas().get("UID %d" % COMUM, 0) == recusadas
 
 
 def test_fora_da_janela_nada_e_somado(b):
