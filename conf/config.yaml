@@ -395,6 +395,9 @@ daemon:
     capture_duration: 30
     # Trigger rules: modulo_de_kernel, root_sem_trocador, memoria_alheia,
     # executavel_inseguro, conta_alterada, kexec. Omit the key for all.
+    # modulo_automatico, modulo_sem_procedencia and tentativa_de_modulo follow
+    # modulo_de_kernel; tentativa_de_kexec follows kexec; setuid_acima_da_cota
+    # follows root_sem_trocador.
     rules: [modulo_de_kernel, root_sem_trocador, memoria_alheia,
             executavel_inseguro, conta_alterada, kexec]
     # Heartbeat triggers, each one fired when the threshold is CROSSED: 5 min

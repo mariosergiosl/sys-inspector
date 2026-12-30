@@ -18,7 +18,7 @@
   <rect x="322" y="92" width="278" height="104" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.4" />
   <rect x="322" y="92" width="278" height="26" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
   <text x="461.0" y="109" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">Blue Team</text>
-  <text x="332" y="137" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- 68 eBPF probes + 18 detection modules</text>
+  <text x="332" y="137" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- 70 eBPF probes + 18 detection modules</text>
   <text x="332" y="154" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- YARA rules and process tree</text>
   <text x="332" y="171" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- MITRE D3FEND countermeasures</text>
   <line x1="461.0" y1="196" x2="461.0" y2="232" stroke="#1565c0" stroke-width="1.4" />
@@ -46,7 +46,7 @@
   <rect x="40" y="270" width="272" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />
   <text x="176.0" y="287" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">1. Telemetry and Detection</text>
   <text x="50" y="315" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- eBPF CO-RE (default) / BCC</text>
-  <text x="50" y="332" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 68 probes + 31 risk bits</text>
+  <text x="50" y="332" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 70 probes + 31 risk bits</text>
   <text x="50" y="349" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 18 modules (src/detections/) + YARA</text>
   <rect x="328" y="270" width="272" height="102" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.4" />
   <rect x="328" y="270" width="272" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />

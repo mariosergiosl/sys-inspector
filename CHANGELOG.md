@@ -131,10 +131,10 @@ Before upgrading:
   time, with no new probe. The detection set is now 2026.12.8, with 18
   modules (this one and the five below).
 - **Reads and writes that do not go through vfs_read.** The CO-RE object
-  goes from 44 to 68 probes: vector operations (readv, preadv, writev,
+  goes from 44 to 70 probes: vector operations (readv, preadv, writev,
   pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
   fchmodat2, and seven fexit alternatives that replace a probe where the
-  kernel allows. Up to 61 run at once. Measured on 12 distributions, from
+  kernel allows. Up to 63 run at once. Measured on 12 distributions, from
   kernel 5.3 to 7.3.
 - **Program with the name of a kernel thread, and program that runs only
   from memory.** Two findings: a process shown as [kworker/u8:3] that has
@@ -502,6 +502,62 @@ Before upgrading:
   and the next cleanup removed them. An offset that is not possible is
   refused, and the event says so; the period of the events now counts
   from their reception by the server.
+- **The name of a process no longer proves that it may become root.** A
+  process that called itself `sudo` became root without asking for a
+  capture, and an effective UID of 0 was not looked at. The probes now
+  read from the kernel whether the caller was already root and which
+  setuid program it runs, compared by device, inode and generation.
+- **The modules the kernel loads by itself no longer use up the captures
+  of root.** A common user can provoke these loads. They have a rule of
+  their own, `modulo_automatico`, and are still recorded.
+- **A module without a valid signature or out of the tree asks for a
+  capture of its own.** The new probe `module_load` sees every module
+  the kernel accepted, before its code runs, also one that hides from
+  `/proc/modules`.
+- **A request to execute a program was read as an execution.** Asking
+  for a file that does not exist replaced the command line of the
+  process. The executed program now comes from the kernel
+  (`sched_process_exec`), and a refused request is counted as an
+  attempt.
+- **A burst of one user hid the events of the others.** With one call
+  repeated in a loop, executions, module loads and changes of
+  credentials of root were lost. Each common user has a quota of events
+  per second, the important events of root travel in a channel of their
+  own, and what was lost or cut is stated by channel, kind and user.
+  Going over the quota is a finding.
+- **A change to root is never cut by a quota.** The change made without
+  a setuid program has no quota, and the ones by a setuid program have a
+  quota apart, whose cut asks for a capture.
+- **Rare calls have a quota apart from the opening of files.** This
+  covers memfd, bpf, namespaces, mounts, special files, `io_uring`,
+  refused module loads and the requests to take or write in another
+  process, which a loop of `ptrace` no longer hides. The dates of files
+  and the files cut have another one.
+- **Small cuts of rare calls could be left out of the list.** With many
+  users, the list of what was cut kept only the largest counts. The most
+  serious kinds now come first.
+- **Simultaneous reads and writes were not all counted without fexit.**
+  The CO-RE engine asked for the limit of the kernel, of 10 calls or
+  twice the CPUs. It now asks for 4,096, as the BCC engine does, and the
+  capture says how many returns were missed in each function.
+- **One user could fill the maps of reads, writes and packets.** From
+  then on root was not measured, with nothing said. The maps have three
+  times the room, a part by user, and a count of what had no place. The
+  sums are kept by process and start, so a PID used again does not
+  receive what another process did.
+- **The BCC engine gave other values than the CO-RE one.** The IP
+  version of a dropped packet came as 0, and `fchmodat` had 1 in the
+  place of the folder. It also did the whole work of each event before
+  asking whether that kind goes out, and its channels of DNS, TLS and
+  arguments were small.
+- **Accepted connections with port 0.** When the client gave up before
+  the server accepted the connection, the event had no port.
+- **A removed or renamed file has its whole path.** The event had only
+  the last folder, and a long name was cut with no mark. It now has the
+  mount point and up to four folders, with "..." when there are more.
+- **The TLS name of a ClientHello sent in pieces was lost.** The name is
+  now read when the program sends it in several writes or buffers, or
+  after a large key.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.7` |
-| Data | 2026-12-29 |
+| Versão do documento | `2.8` |
+| Data | 2026-12-30 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -31,6 +31,7 @@
 | 2.5 | 2026-12-23 | Mario Luz | Conexões abertas antes da captura e um achado por programa em pasta temporária. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.6 | 2026-12-24 | Mario Luz | Seção 6.3: prazo dos eventos da Linha do tempo. |
 | 2.7 | 2026-12-29 | Mario Luz | Seção 2.1: chamadas feitas por programas de 32 bits. |
+| 2.8 | 2026-12-30 | Mario Luz | Seção 2: 70 sondas, com `module_load` e `sched_process_exec`; códigos de evento `F` e `I`; mapas BPF e limites por usuário; regras de gatilho decididas pelo que o kernel diz de quem chamou. Seção 2.5: cota de eventos por usuário e limites conhecidos das sondas. Seção 6.4: limite das datas escritas pelo host. |
 
 ---
 
@@ -63,7 +64,7 @@ Quatro princípios de arquitetura governam o método de captura e impedem que a 
 
 A detecção combina três camadas complementares sem depender de nomes fixos de ferramentas ou hashes isolados:
 
-1. **Comportamental / por primitiva de kernel (núcleo principal):** as `68` sondas eBPF (`CO-RE`/`BCC`) e os `18` detectores modulares (`src/detections/`) observam diretamente a ação no kernel (`memfd_create` + `execveat`, memória `W+X`, shell reverso via `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, `setns`/`unshare` em contêiner e divergência de PID oculto).
+1. **Comportamental / por primitiva de kernel (núcleo principal):** as `70` sondas eBPF (`CO-RE`/`BCC`) e os `18` detectores modulares (`src/detections/`) observam diretamente a ação no kernel (`memfd_create` + `execveat`, memória `W+X`, shell reverso via `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, `setns`/`unshare` em contêiner e divergência de PID oculto).
 2. **Heurística de risco e correlação:** a máscara de `31` bits de risco (`src/core/risk.py`), o contexto de execução (`CONTAINER`, `SSH`, `SUDO`, binário apagado em disco, utilitário renomeado) e as regras de correlação entre processos e capturas.
 3. **Por assinatura e integridade determinística (camada complementar):** regras YARA sobre arquivos (`src/detections/yara_arquivos.py`), cruzamento OVAL com CISA KEV e EPSS, integridade de pacotes (`rpmverifyfile`/`dpkg`) e hashes `SHA-256`.
 
@@ -89,15 +90,15 @@ Este documento cobre a metodologia forense, os mecanismos de captura e a cadeia 
 
 A observação em tempo de execução opera atrás de uma interface unificada de motor de sondas (`src/probes/backend.py` e `src/probes/selecao.py`), orquestrada por `src/core/engine.py` em conjunto com `src/core/vigilancia.py`. O **motor CO-RE (*Compile Once, Run Everywhere*)** (`src/probes/backend_core.py`, carregando o objeto pré-compilado `src/probes/core/base_trace.bpf.c` via `libbpf` e BTF do kernel) é o **padrão**, dispensando compilador e cabeçalhos do kernel nos hosts monitorados; o **motor BCC** (`src/probes/base_trace.c`, carregado por `src/probes/loader.py`) permanece como reserva para kernels sem BTF. Antes de gravar qualquer chave ou banco, `src/core/requisitos.py` valida se o host atende aos requisitos mínimos (Linux, Python `>= 3.6`, kernel `>= 4.1`, `root`, motor CO-RE ou BCC) e recusa iniciar com código de saída `78` quando incompatível, evitando reinícios em loop no systemd.
 
-### 2.1 Catálogo técnico das 68 sondas eBPF
+### 2.1 Catálogo técnico das 70 sondas eBPF
 
-Tanto o objeto CO-RE (`src/probes/core/base_trace.bpf.c`) quanto o código BCC de reserva (`src/probes/base_trace.c`) observam os mesmos pontos do kernel Linux. O objeto CO-RE tem **68 sondas**: **32 de chamada de sistema** (`syscall__*`), **23 de função interna do kernel** (`si_kp_*` e `si_kr_*`), **6 tracepoints** e **7 alternativas `fexit`** (`si_fx_*`) de sondas de função. Cada alternativa entra no lugar da sonda correspondente quando o kernel permite, então até **61** ficam ativas ao mesmo tempo; o BCC tem as mesmas 61, sem as alternativas. Uma chamada que o kernel não tem (`fchmodat2` antes do 6.6, `openat2` antes do 5.6) fica de fora e é registrada como ausente.
+Tanto o objeto CO-RE (`src/probes/core/base_trace.bpf.c`) quanto o código BCC de reserva (`src/probes/base_trace.c`) observam os mesmos pontos do kernel Linux. O objeto CO-RE tem **70 sondas**: **32 de chamada de sistema** (`syscall__*`), **23 de função interna do kernel** (`si_kp_*` e `si_kr_*`), **8 tracepoints** e **7 alternativas `fexit`** (`si_fx_*`) de sondas de função. Cada alternativa entra no lugar da sonda correspondente quando o kernel permite, então até **63** ficam ativas ao mesmo tempo; o BCC tem as mesmas 63, sem as alternativas. Uma chamada que o kernel não tem (`fchmodat2` antes do 6.6, `openat2` antes do 5.6) fica de fora e é registrada como ausente.
 
-**Programas de 32 bits.** Em `x86_64`, a chamada feita por um programa de 32 bits, ou por um de 64 bits que use `int $0x80`, entra no kernel por outra função (`__ia32_sys_*` ou `__ia32_compat_sys_*`). Os dois motores prendem também essas entradas, com 34 programas (`si_32_*`) que leem os argumentos de 32 bits e geram os mesmos eventos. Eles não entram na contagem das 68 sondas, porque observam as mesmas chamadas. Ficam de fora: programas da ABI x32, desligada na maioria das distribuições; as entradas de 32 bits de kernels anteriores ao 4.17, que têm outro nome; e programas de 32 bits em outras arquiteturas.
+**Programas de 32 bits.** Em `x86_64`, a chamada feita por um programa de 32 bits, ou por um de 64 bits que use `int $0x80`, entra no kernel por outra função (`__ia32_sys_*` ou `__ia32_compat_sys_*`). Os dois motores prendem também essas entradas, com 34 programas (`si_32_*`) que leem os argumentos de 32 bits e geram os mesmos eventos. Eles não entram na contagem das 70 sondas, porque observam as mesmas chamadas. Ficam de fora: programas da ABI x32, desligada na maioria das distribuições; as entradas de 32 bits de kernels anteriores ao 4.17, que têm outro nome; e programas de 32 bits em outras arquiteturas.
 
-A coluna **Código do evento** informa o identificador interno de 1 byte (`char type_id`), **definido pelo próprio Sys-Inspector** em `src/probes/base_trace.c` e decodificado por `NOME_DO_TIPO` em `src/core/vigilancia.py` (não se trata de uma codificação externa do kernel Linux). O uso de um único caractere ASCII mantém a struct compacta na pilha eBPF (limite de 512 bytes) e governa a função `si_pode_enviar()` / mapa `si_nivel` no kernel. As primeiras sondas receberam iniciais mnemônicas (`E` execução, `O` abertura, `R` leitura, `W` escrita, `N` rede, `X` encerramento, `M` módulo, `L` escuta, `A` aceite, `P` ptrace, `B` bpf, `U` unlink, `K` kexec, `D` descarte); sondas adicionadas posteriormente receberam letras ASCII livres distintas (`S`, `G`, `Z`, `C`, `T`, `H`, `J`, `V`, `Q`, `Y`) exclusivamente para garantir unicidade sem colisão de código:
+A coluna **Código do evento** informa o identificador interno de 1 byte (`char type_id`), **definido pelo próprio Sys-Inspector** em `src/probes/base_trace.c` e decodificado por `NOME_DO_TIPO` em `src/core/vigilancia.py` (não se trata de uma codificação externa do kernel Linux). O uso de um único caractere ASCII mantém a struct compacta na pilha eBPF (limite de 512 bytes) e governa a função `si_pode_enviar()` / mapa `si_nivel` no kernel. As primeiras sondas receberam iniciais mnemônicas (`E` execução, `O` abertura, `R` leitura, `W` escrita, `N` rede, `X` encerramento, `M` módulo, `L` escuta, `A` aceite, `P` ptrace, `B` bpf, `U` unlink, `K` kexec, `D` descarte); sondas adicionadas posteriormente receberam letras ASCII livres distintas (`S`, `G`, `Z`, `C`, `T`, `H`, `J`, `V`, `F`, `I`, `Q`, `Y`) exclusivamente para garantir unicidade sem colisão de código:
 
-- **`E, S, M, P, G, Z, B, C, T, K, L, U, H, J, V` (`TIPOS_SEGURANCA`):** eventos de segurança de baixa frequência emitidos fora da janela nos modos `hibrido` e `continuo`.
+- **`E, S, M, P, G, Z, B, C, T, K, L, U, H, J, V, F, I` (`TIPOS_SEGURANCA`):** eventos de segurança de baixa frequência emitidos fora da janela nos modos `hibrido` e `continuo`.
 - **`N, A, Q, Y`:** eventos de rede, DNS e TLS SNI emitidos fora da janela apenas no modo `continuo`.
 - **`R, W, O` (`TIPOS_SOMADOS`):** leitura, escrita e abertura de arquivos, somados por PID (nunca gravados evento a evento fora da janela).
 - **`X` (interno) e `D` (descarte):** `X` (`sched_process_exit`) atualiza o ciclo de vida do processo no motor, uma vez por processo: o fim de uma thread enquanto outras continuam não gera evento; `D` (`kfree_skb`) sinaliza descarte de pacote além da contagem agregada em `tcp_drop_map`.
@@ -105,7 +106,8 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 
 | Sonda em `src/probes/base_trace.c` | Tipo de gancho | Código do evento | Dados extraídos e finalidade forense |
 | --- | --- | :---: | --- |
-| `syscall__execve` | syscall kprobe | `E` | PID, PPID, UID, `comm`, caminho do binário e até 4 argumentos via `args_events`; registra execuções curtas que terminam antes da varredura de `/proc`. |
+| `syscall__execve` | syscall kprobe | argumentos | Até 4 argumentos via `args_events`, lidos quando o programa pede a execução. O pedido é juntado à execução confirmada pelo kernel (`sched_process_exec`) por processo, thread e instante; o pedido que fica 10 segundos sem execução é contado como tentativa e não muda a linha de comando. |
+| `TRACEPOINT_PROBE(sched, sched_process_exec)` | tracepoint | `E` | PID, PPID, UID, `comm` e caminho do binário de um programa que o kernel de fato executou, com o caminho copiado pelo kernel; captura execuções efêmeras que terminam antes da varredura do `/proc`. |
 | `syscall__openat` | syscall kprobe | `O` | Caminho aberto pelo processo; dentro da janela alimenta arquivos ativos e, em modo contínuo, soma caminhos distintos por PID (teto 50). |
 | `TRACEPOINT_PROBE(sched, sched_process_exit)` | tracepoint | `X` (interno) | Encerramento de processo, quando termina a última thread dele (`signal->live` em zero), com o código de saída que o `wait()` devolve; preserva contexto de processos efêmeros na árvore da captura. |
 | `syscall__memfd_create` | syscall kprobe | `G` | Criação de descritor anônimo em memória (base para execução sem arquivo em disco). |
@@ -113,9 +115,10 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 | `syscall__ptrace` | syscall kprobe | `P` | Depuração ou acesso à memória de outro PID (injeção de código ou leitura de credenciais). |
 | `syscall__process_vm_readv` | syscall kprobe | `P` | Leitura direta de memória de outro processo sem `ptrace`. |
 | `syscall__bpf` | syscall kprobe | `B` | Invocação de `bpf()` por processo distinto do próprio agente (sinal de programa eBPF de terceiro). |
-| `si_kp_commit_creds` | kprobe | `S` | Alteração de credenciais (UID anterior e novo UID); insumo da regra `root_sem_trocador`. |
+| `si_kp_commit_creds` | kprobe | `S` | Troca do UID ou do UID efetivo, com os valores anterior e novo e com o que o kernel sabe de quem chamou: se já era root, se roda um programa setuid do root e a identidade desse programa (dispositivo, inode e geração); insumo da regra `root_sem_trocador`. Mudança só de capabilities ou de grupo não gera o evento. |
 | `syscall__init_module` | syscall kprobe | `M` | Carregamento de módulo de kernel a partir de buffer em memória. |
 | `syscall__finit_module` | syscall kprobe | `M` | Carregamento de módulo de kernel a partir de descritor de arquivo. |
+| `TRACEPOINT_PROBE(module, module_load)` | tracepoint | `M` | Módulo que o kernel aceitou, antes de o código dele rodar, com o nome e as marcas de módulo sem assinatura válida, fora da árvore ou forçado. Vê também o módulo que se retira de `/proc/modules` ao iniciar. |
 | `syscall__kexec_load` | syscall kprobe | `K` | Carregamento de nova imagem de kernel sem reinicialização completa (severidade `Critical`). |
 | `syscall__setns` | syscall kprobe | `C` | Associação a outro namespace (indicador primário de saída de isolamento de contêiner). |
 | `syscall__unshare` | syscall kprobe | `C` | Desassociação de namespaces de execução. |
@@ -123,8 +126,8 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 | `syscall__pivot_root` | syscall kprobe | `T` | Troca da raiz do sistema de arquivos (complementa `setns`/`unshare` em fuga de contêiner). |
 | `si_kp_vfs_read` / `si_kr_vfs_read` | kprobe / kretprobe | `R` (agregado) | Mede bytes lidos e duração via `io_start` e agrega em `io_soma` (evita saturação do perf buffer). |
 | `si_kp_vfs_write` / `si_kr_vfs_write` | kprobe / kretprobe | `W` (agregado) | Mede bytes gravados e duração via `io_start` e agrega em `io_soma`. |
-| `si_kp_vfs_unlink` | kprobe | `U` | Remoção de arquivo com extração de `dentry->d_name.name` (sinal de apagamento anti-forense). |
-| `si_kp_vfs_rename` | kprobe | `U` | Renomeação de arquivo com extração de nome de origem/destino. |
+| `si_kp_vfs_unlink` | kprobe | `U` | Remoção de arquivo, com o caminho no host (sinal de apagamento anti-forense). A sonda lê o nome, até 4 pastas e o dispositivo, e o agente acrescenta o ponto de montagem. O caminho com mais pastas, ou num sistema de arquivos que não está montado no host, começa com `...`; nome acima de 127 bytes, ou pasta acima de 31, termina com ele. |
+| `si_kp_vfs_rename` | kprobe | `U` | Renomeação de arquivo, com o caminho que ele tinha, lido como na remoção. |
 | `syscall__utimensat` | syscall kprobe | `H` | Alteração de datas de acesso ou modificação (`timestomping`, ATT&CK `T1070.006`). Quando a chamada não tem nome (`futimens`, usada pelo `touch`), a sonda lê o caminho pelo descritor, até 8 pastas, com `...` no início quando ele é cortado; a sonda CO-RE atravessa pontos de montagem (um `/home` separado mantém o `/home`), e a sonda BCC para na raiz do sistema de arquivos montado e marca o caminho como cortado. |
 | `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeramento ou corte de arquivo preservando inode (comum em limpeza de logs, ATT&CK `T1070.002`). O `ftruncate` age por descritor, e o caminho é lido dele como no `futimens`. |
 | `syscall__mknodat` / `syscall__mknod` | syscall kprobe | `V` | Criação de arquivo especial (dispositivo de bloco/caractere, FIFO ou socket). |
@@ -133,24 +136,24 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 | `si_kr_inet_csk_accept` | kretprobe | `A` | Conexão TCP de entrada aceita (IPv4 e IPv6). |
 | `si_kp_udp_sendmsg` | kprobe | `Q` | Captura consultas DNS em pacotes destinados à porta `UDP/53` (filtro `dport != 53` no kernel) via canal dedicado `dns_events`. |
 | `si_kp_udpv6_sendmsg` | kprobe | `Q` | A mesma consulta enviada a servidor IPv6. Destino IPv4 em socket IPv6 (`::ffff:a.b.c.d`) fica com a `si_kp_udp_sendmsg`, por onde o kernel também passa, e cada consulta é registrada uma vez. Opcional: ausente em kernel sem IPv6. |
-| `si_kp_tcp_sendmsg` | kprobe | `Y` | Extrai o campo SNI (Server Name Indication) do ClientHello TLS em conexões destinadas à porta `TCP/443` (filtro `dport != 443` no kernel) via `tls_rascunho` e `tls_events`. |
+| `si_kp_tcp_sendmsg` | kprobe | `Y` | Extrai o campo SNI (Server Name Indication) do ClientHello TLS em conexões destinadas à porta `TCP/443` (filtro `dport != 443` no kernel) via `tls_rascunho` e `tls_events`. São lidos os primeiros 2.044 bytes da conexão, em partes com a posição de cada uma, e o agente as junta: o nome é lido também quando o programa o envia em várias gravações ou depois de uma chave grande. |
 | `TRACEPOINT_PROBE(net, net_dev_xmit)` | tracepoint | agregado | Contabiliza bytes transmitidos por PID em `net_bytes_sent`. |
 | `TRACEPOINT_PROBE(net, netif_receive_skb)` | tracepoint | agregado | Contabiliza bytes recebidos por PID em `net_bytes_recv`. |
 | `TRACEPOINT_PROBE(tcp, tcp_retransmit_skb)` | tracepoint | agregado | Contabiliza retransmissões TCP por PID em `tcp_retrans_map`. |
 | `TRACEPOINT_PROBE(skb, kfree_skb)` | tracepoint | `D` / agregado | Contabiliza descartes de pacotes por PID em `tcp_drop_map` e emite evento `D` com validação de cabeçalho IPv4 (`version == 4`, `ihl >= 5`). |
-| `syscall__execveat` | syscall kprobe | `E` | Execução de programa a partir de descritor de arquivo aberto (base para execução sem arquivo via `memfd_create` + `AT_EMPTY_PATH`, ATT&CK `T1620`). |
+| `syscall__execveat` | syscall kprobe | argumentos | Pedido de execução de programa a partir de descritor de arquivo aberto (base para execução sem arquivo via `memfd_create` + `AT_EMPTY_PATH`, ATT&CK `T1620`). |
 | `syscall__process_vm_writev` | syscall kprobe | `P` | Escrita direta na memória de outro processo sem `ptrace` (injeção de código entre processos). |
 | `syscall__kexec_file_load` | syscall kprobe | `K` | Carga de nova imagem de kernel a partir de descritor de arquivo aberto (complemento a `kexec_load`). |
-| `syscall__chmod` / `syscall__fchmodat` | syscall kprobe | `V` | Alteração de permissões de arquivo com monitoramento de ativação dos bits `setuid`/`setgid` (ATT&CK `T1548.001`). |
-| `syscall__io_uring_setup` | syscall kprobe | `B` | Criação de anel assíncrono `io_uring` (pode realizar E/S fora das syscalls síncronas tradicionais e é vetor recorrente em exploits de kernel). |
-| `syscall__userfaultfd` | syscall kprobe | `B` | Registro de manipulador de falha de página em espaço de usuário (primitiva usada em condições de corrida de exploits de kernel). |
+| `syscall__chmod` / `syscall__fchmodat` | syscall kprobe | `F` | Alteração de permissões de arquivo com monitoramento de ativação dos bits `setuid`/`setgid` (ATT&CK `T1548.001`). |
+| `syscall__io_uring_setup` | syscall kprobe | `I` | Criação de anel assíncrono `io_uring` (pode realizar E/S fora das syscalls síncronas tradicionais e é vetor recorrente em exploits de kernel). |
+| `syscall__userfaultfd` | syscall kprobe | `I` | Registro de manipulador de falha de página em espaço de usuário (primitiva usada em condições de corrida de exploits de kernel). |
 | `si_kp_vfs_readv` / `si_kr_vfs_readv`, `si_kp_vfs_writev` / `si_kr_vfs_writev` | kprobe / kretprobe | `R`, `W` (agregado) | Leituras e gravações em vetor (`readv`, `preadv`, `writev`, `pwritev`), usadas por bancos de dados; não passam por `vfs_read` nem `vfs_write`. |
 | `si_kp_aio_read`, `si_kp_aio_write`, `si_kp_aio_complete_rw` | kprobe | `R`, `W` (agregado) | Operações AIO (`io_submit`): o início e o fim são ligados pelo endereço do pedido no mapa `io_async`, porque o fim acontece fora do processo. |
 | `si_kp_io_read`, `si_kp_io_write`, `si_kp_io_complete_rw`, `si_tp_io_uring_complete` | kprobe / tracepoint | `R`, `W` (agregado) | Operações `io_uring`, ligadas do mesmo modo. Antes do kernel 5.19 o tracepoint não traz o endereço do pedido, e o fim é achado pelo anel e pelo identificador escolhido pelo programa (`io_uring_nome`). |
 | `syscall__open`, `syscall__creat`, `syscall__openat2` | syscall kprobe | `O` | As outras três formas de abrir um arquivo. |
-| `syscall__fchmod`, `syscall__fchmodat2` | syscall kprobe | `V` | Ativação de `setuid` ou `setgid` por descritor ou pela chamada do kernel 6.6. |
+| `syscall__fchmod`, `syscall__fchmodat2` | syscall kprobe | `F` | Ativação de `setuid` ou `setgid` por descritor ou pela chamada do kernel 6.6. |
 
-**Muitas operações ao mesmo tempo.** Uma sonda de retorno (`kretprobe`) acompanha um número limitado de chamadas simultâneas. Medido no kernel 6.4 com 64 threads lendo ao mesmo tempo, só 679 de 4.352 retornos eram contados. Com `fexit`, ou com o limite de 4.096 no BCC, todas entram. O fim de uma operação AIO ou `io_uring` chega por interrupção, em que o kernel pode pular um `kprobe`; as alternativas `fexit` também cobrem esse caso.
+**Muitas operações ao mesmo tempo.** Uma sonda de retorno (`kretprobe`) acompanha um número limitado de chamadas simultâneas. Medido no kernel 6.4 com 64 threads lendo ao mesmo tempo, só 679 de 4.352 retornos eram contados. Com `fexit`, ou com o limite de 4.096 que os dois motores pedem, todas entram. O que o kernel não conseguiu acompanhar é contado por função na captura (`medidas_perdidas`), e o relatório cita as funções que ficaram com o limite do kernel (`retornos_no_limite`). O fim de uma operação AIO ou `io_uring` chega por interrupção, em que o kernel pode pular um `kprobe`; as alternativas `fexit` também cobrem esse caso.
 
 **Outra ferramenta eBPF no mesmo host.** Cada vez que um programa liga ou desliga um `fexit` numa função do kernel, o kernel troca o trampolim dessa função, e as chamadas que estavam paradas dentro dela naquele instante voltam sem passar pela sonda. Medido no kernel 6.4 com outro processo ligando e desligando um `fexit` em `vfs_read` em laço: as 100 leituras à espera de um pipe faltaram na soma de latência em 10 de 10 rodadas, e nenhuma faltou sem a troca. A perda se limita às leituras em andamento no instante da troca, na captura daquele instante.
 
@@ -164,14 +167,16 @@ O código em `src/probes/base_trace.c` utiliza diretivas de compilação condici
 - **Kernels `< 6.0` vs `>= 6.0` (`SI_SO_VETOR`) e `>= 6.4`:** trata a evolução da estrutura `struct iov_iter` usada na extração de DNS (`udp_sendmsg` e `udpv6_sendmsg`) e TLS SNI (`tcp_sendmsg`).
 - **`#if IS_ENABLED(CONFIG_IPV6)`:** protege o acesso a estruturas IPv6 em kernels compilados sem suporte IPv6.
 
-### 2.3 Arquitetura dos 13 mapas BPF e contabilidade de perdas
+### 2.3 Arquitetura dos mapas BPF e contabilidade de perdas
 
-Os 13 mapas BPF separam transporte de eventos, contadores agregados e controle de filtragem dentro do próprio kernel:
+Os mapas BPF, 20 no BCC e 22 no CO-RE, separam transporte de eventos, contadores agregados e controle de filtragem dentro do próprio kernel:
 
-- **4 buffers `BPF_PERF_OUTPUT`:** `events`, `args_events`, `dns_events` e `tls_events`. Todos os quatro canais registram o callback `_evento_perdido` (`lost_cb` em `src/core/engine.py`) protegido por trava de concorrência para contabilizar qualquer evento descartado pelo kernel em rajadas. O motor retorna o contador temporariamente no dicionário de vigilância e `src/controllers/daemon_controller.py` transfere-o (`bloco.pop("eventos_perdidos", 0)`) para o campo raiz `eventos_perdidos` do payload da captura seguinte, zerando o acumulador após o recolhimento. Quando `eventos_perdidos > 0`, o analista sabe que houve saturação pontual do buffer `perf` e que a ausência de um evento específico naquele intervalo não pode ser interpretada como inatividade.
-- **6 tabelas `BPF_HASH`:** `io_start` (chave `u64 pid_tgid`, evitando condição de corrida entre threads), `io_soma` (teto de 10.240 entradas agregando leitura e escrita por processo), `net_bytes_sent`, `net_bytes_recv`, `tcp_retrans_map` e `tcp_drop_map`.
-- **2 mapas `BPF_PERCPU_ARRAY`:** `args_rascunho` e `tls_rascunho`, usados como áreas de trabalho por CPU para respeitar o limite de pilha de 512 bytes do verificador eBPF.
-- **1 mapa `BPF_ARRAY`:** `si_nivel` (2 posições `u32`), que define no kernel quais eventos podem ser emitidos fora da janela de captura.
+- **5 buffers `BPF_PERF_OUTPUT`:** `events`, `events_raros`, `args_events`, `dns_events` e `tls_events`. O `events_raros` recebe a carga de módulo e o `kexec` com permissão, o módulo aceito pelo kernel, a troca para root e os eventos pouco frequentes do root: uma rajada de um usuário comum não tira o lugar deles. Os cinco canais registram o callback `_evento_perdido` (`lost_cb` em `src/core/engine.py`) protegido por trava de concorrência para contabilizar qualquer evento descartado pelo kernel em rajadas. O motor retorna o contador temporariamente no dicionário de vigilância e `src/controllers/daemon_controller.py` transfere-o (`bloco.pop("eventos_perdidos", 0)`) para o campo raiz `eventos_perdidos` do payload da captura seguinte, zerando o acumulador após o recolhimento. Quando `eventos_perdidos > 0`, o analista sabe que houve saturação pontual do buffer `perf` e que a ausência de um evento específico naquele intervalo não pode ser interpretada como inatividade.
+- **9 tabelas `BPF_HASH`:** `io_start` e `io_start_root` (operações em andamento, com chave `u64 pid_tgid`; as de root ficam à parte), `io_async` (operações que terminam fora do processo), `io_soma` (leitura e gravação por processo), `net_bytes_sent`, `net_bytes_recv`, `tcp_retrans_map`, `tcp_drop_map` e `si_lugares` (posições que cada usuário ocupa nas outras). As somas são guardadas por PID e início do processo: um PID reutilizado não recebe o que outro processo fez. Cada mapa tem 32.768 posições; um usuário comum ocupa até um quarto, e todos eles juntos até três quartos. O que ficou sem posição é contado por usuário em `medidas_perdidas`.
+- **1 tabela LRU:** `si_cota`, a contagem de eventos de cada usuário no segundo corrente (seção 2.5).
+- **3 mapas `BPF_PERCPU_ARRAY`:** `args_rascunho`, `tls_rascunho` e `evento_rascunho`, usados como áreas de trabalho por CPU para respeitar o limite de pilha de 512 bytes do verificador eBPF.
+- **2 mapas `BPF_ARRAY`:** `si_nivel` (posições `u32`), que define no kernel quais eventos podem ser emitidos fora da janela de captura, e `si_sem_lugar`, a contagem do que não teve posição nenhuma.
+- **Só no CO-RE:** `io_uring_nome`, para kernels anteriores ao 5.19, e `si_perdidos`, os eventos perdidos de cada canal.
 
 ### 2.4 Modos de operação das sondas e escalada por gatilho
 
@@ -180,25 +185,56 @@ Para eliminar a perda silenciosa de eventos voláteis entre janelas periódicas 
 | Modo (`daemon.probe_mode`) | Nível em `si_nivel` fora da janela | Eventos registrados fora da janela | Custo e visibilidade |
 | --- | :---: | --- | --- |
 | `captura` | `0` (`NIVEL_NADA`) | Nenhum evento emitido fora da janela. | Menor custo; o relatório declara explicitamente que o intervalo entre capturas não foi observado. |
-| `hibrido` (padrão) | `1` (`NIVEL_SEGURANCA`) | 15 tipos de baixa frequência (`ESMPGZBCTKLUHJV`): execução, troca de credencial, módulo de kernel, leitura de memória alheia, `memfd`, memória executável, `bpf()`, namespace, `mount`/`pivot_root`, `kexec_load`, socket em escuta, remoção/renomeação, alteração de data, `truncate` e `mknod`. | Equilibra baixo volume com observação contínua de ações críticas de segurança e disparo de escalada. |
-| `continuo` | `2` (`NIVEL_TUDO`) | Os 15 tipos do modo híbrido mais 4 tipos de rede (`NAQY`: conexão de saída, conexão aceita, DNS e TLS SNI), além de I/O de disco e arquivos abertos (`RWO`) somados por processo. | Maior cobertura contínua; I/O e arquivos abertos nunca são gravados evento a evento, sendo agregados por PID. |
+| `hibrido` (padrão) | `1` (`NIVEL_SEGURANCA`) | 17 tipos de baixa frequência (`ESMPGZBCTKLUHJVFI`): execução, troca de credencial, módulo de kernel, leitura de memória alheia, `memfd`, memória executável, `bpf()`, namespace, `mount`/`pivot_root`, `kexec_load`, socket em escuta, remoção/renomeação, alteração de data, `truncate`, `mknod`, bit `setuid` e `io_uring`/`userfaultfd`. | Equilibra baixo volume com observação contínua de ações críticas de segurança e disparo de escalada. |
+| `continuo` | `2` (`NIVEL_TUDO`) | Os 17 tipos do modo híbrido mais 4 tipos de rede (`NAQY`: conexão de saída, conexão aceita, DNS e TLS SNI), além de I/O de disco e arquivos abertos (`RWO`) somados por processo. | Maior cobertura contínua; I/O e arquivos abertos nunca são gravados evento a evento, sendo agregados por PID. |
 
 O acumulador `Vigilancia` aplica tetos rígidos com contabilidade de descarte: `MAX_REGISTROS = 5000` registros individuais entre duas capturas, `MAX_PROCESSOS_SOMADOS = 2000` processos agregados no modo contínuo e `MAX_ARQUIVOS_POR_PROCESSO = 50`. Qualquer excedente incrementa `descartados` ou `somados_descartados` e aparece no bloco recolhido pela captura seguinte.
 
 ![Diagrama de atividades UML dos modos das sondas eBPF, filtragem em si_nivel e escalada por gatilho](../assets/diagrams/pt-BR/02_uml_ativ_sondas_vigilancia.svg)
 
-No modo `hibrido` ou `continuo`, cada evento registrado passa por seis regras de gatilho (`REGRAS` em `src/core/vigilancia.py`):
+No modo `hibrido` ou `continuo`, cada evento registrado passa pelas regras de gatilho (`REGRAS` em `src/core/vigilancia.py`). Seis são escolhidas em `daemon.escalation.rules`, e as outras seguem uma delas. O nome do processo nunca o isenta: o que decide vem do kernel.
 
-1. `modulo_de_kernel`: carregamento de módulo (`init_module` ou `finit_module`) por root. A mesma chamada feita por outro usuário entra em `tentativa_de_modulo`, com cota própria: a sonda vê a chamada antes de o kernel aceitá-la. Se um módulo novo aparece em `/proc/modules` até 10 segundos depois, a carga passa a ser dada como confirmada e pede captura pela regra de root.
-2. `kexec`: chamada a `kexec_load` ou `kexec_file_load` por root; de outro usuário, `tentativa_de_kexec`, confirmada por `/sys/kernel/kexec_loaded`.
+1. `modulo_de_kernel`: carga de módulo (`init_module` ou `finit_module`) por quem tem permissão no kernel. Outras situações têm capturas próprias, para uma não gastar as da outra: `modulo_automatico`, a carga pedida pelo próprio kernel (um usuário comum pode provocá-la ao usar um protocolo que ainda não está em memória); `modulo_sem_procedencia`, o módulo aceito pelo kernel sem assinatura válida, fora da árvore ou forçado; e `tentativa_de_modulo`, a chamada sem permissão. Se um módulo novo aparece em `/proc/modules` até 10 segundos depois de uma tentativa, a carga passa a ser dada como confirmada e pede captura pela regra de root.
+2. `kexec`: chamada a `kexec_load` ou `kexec_file_load` com permissão no kernel; sem ela, `tentativa_de_kexec`, confirmada por `/sys/kernel/kexec_loaded`.
 3. `memoria_alheia`: `ptrace` ou `process_vm_readv` sobre outro processo.
-4. `root_sem_trocador`: transição de UID não zero para `uid_novo == 0` fora da lista fechada `TROCADORES_CONHECIDOS` (`sudo`, `su`, `pkexec`, `sshd`, `login`, `systemd`, `cron`, `crond`, `atd`, `polkitd`, `doas`, `run0`, `systemd-logind`, `passwd`, `dbus-daemon` e correlatos).
+4. `root_sem_trocador`: um processo que não era root passa a ter UID ou UID efetivo 0, sem rodar um programa setuid do sistema. Os programas setuid do sistema são os encontrados nas pastas dele na partida do agente, comparados por dispositivo, inode e geração. A isenção dos filhos do systemd fica em `daemon.escalation.systemd_exemption`. Quando um usuário passa da cota de trocas para root por programa setuid (seção 2.5), `setuid_acima_da_cota` pede uma captura, porque as trocas cortadas não foram examinadas.
 5. `executavel_inseguro`: execução de binário a partir de `/tmp/`, `/dev/shm/`, `/var/tmp/` ou `/run/user/`.
 6. `conta_alterada`: execução de ferramenta de gestão de contas (`useradd`, `usermod`, `userdel`, `groupadd`, `groupmod`, `groupdel`, `chpasswd`, `adduser`, `deluser`, `newusers`, `vipw`, `vigr`).
 
 Ao disparar uma regra, o controlador `Escalada` agenda uma captura completa de duração padrão de `30` segundos, sujeita a três travas contra tempestades de coleta: intervalo mínimo entre escaladas (`min_interval = 120` s), teto de capturas da mesma regra na cadeia (`max_chain = 3`, com o dobro para a cadeia inteira e a primeira captura de cada regra sempre garantida) e janela máxima da cadeia (`chain_window = 3600` s). Se uma captura de escalada revelar ao menos um achado novo de severidade `Medium` ou superior, a cadeia avança até o teto; sem achado novo, `encerrar_cadeia()` reinicia o contador. Regras que esperam juntas são atendidas por uma captura só, que cita todas. Quando o teto é atingido, o campo `teto_atingido` registra a recusa na captura. A partir daí, cada gatilho recusado é contado por regra: o log do agente traz uma linha ao atingir o teto e outra com os totais no fim da cadeia, e o mesmo vale para os gatilhos ignorados durante um cenário de teste.
 
 **Exemplo numérico de linha do tempo da escalada:** em `t = 0 s`, uma execução em `/tmp/dropper` dispara `executavel_inseguro`; o agente executa a escalada `1 de 3` (`30 s`) e encontra um achado novo `High`, mantendo a cadeia aberta. Em `t = 60 s`, um novo gatilho fica retido até completar `min_interval` (`120 s`). Em `t = 120 s`, roda a escalada `2 de 3`; se nenhum achado novo `Medium+` aparecer, `encerrar_cadeia()` zera o contador para `0`. Se novos achados `Medium+` continuarem surgindo até a escalada `3 de 3` (em `t = 240 s`), uma 4ª solicitação da mesma regra dentro da mesma janela de `3600 s` é recusada, registrada em `teto_atingido` e contada para o total do log.
+
+### 2.5 Cota de eventos por usuário e limites conhecidos das sondas
+
+Até a 2.0.3, um usuário comum que repetisse uma chamada centenas de milhares de vezes por segundo enchia o canal das sondas, e os eventos dos outros se perdiam. Agora cada usuário comum tem um número de eventos por segundo, contado no kernel antes de o evento ser montado. O root do host não tem cota. Num espaço de nomes de usuário, quem responde é o usuário que o criou.
+
+| Classe | Eventos por segundo e por usuário | O que o corte gera |
+| --- | :---: | --- |
+| Troca para root sem programa setuid; carga de módulo e `kexec` com permissão; módulo aceito | sem cota | nada é cortado |
+| `credencial` (outras trocas de credencial) e `setuid` (trocas para root por programa setuid) | 200 cada | achado `Medium` |
+| `rara` (memfd, `bpf`, namespaces, montagens, arquivos especiais, bit setuid, `io_uring`, módulo e `kexec` recusados, `PTRACE_ATTACH`, `PTRACE_SEIZE` e `process_vm_writev`) | 500 | achado `Medium` |
+| `execucao` (programas executados) | 1.000 | achado `Info` |
+| `ptrace` (outros pedidos de `ptrace` e `process_vm_readv`) | 2.000 | achado `Info` |
+| `escuta` (portas abertas) | 500 | achado `Info` |
+| `data` (datas de arquivo alteradas e arquivos cortados) | 2.000 | achado `Info` |
+| Pedidos de execução e nomes de DNS e TLS | 500 cada | contagem |
+| Fim de processo | 1.000 | contagem |
+| Pacotes descartados com endereço e porta, no host inteiro | 200 | contagem; a soma por processo continua |
+| Arquivos abertos, remoções, conexões e as demais chamadas | 2.000 | contagem |
+
+O corte aparece na captura com o usuário, a classe e o número de eventos (`cortados_por_usuario`). As classes informativas são as que o uso comum alcança: um laço no shell executa de 2.400 a 3.400 programas por segundo, e um depurador faz mais de 170.000 chamadas `ptrace`.
+
+O que estas sondas não provam, ou não veem:
+
+- **Um usuário pode esconder os próprios eventos do mesmo segundo** atrás de uma rajada da mesma classe. O corte fica no nome dele, sem o detalhe de cada chamada.
+- **O root não é limitado.** Um processo de root em laço ainda pode encher os canais; a perda é contada por canal na captura. O mesmo vale para o root de um contêiner sem espaço de nomes de usuário.
+- **O nome do processo (`comm`) é escolhido pelo processo**, e os argumentos de um programa são lidos na memória dele antes de o kernel copiá-los. Nenhum dos dois é usado sozinho como prova.
+- **Caminho relativo não é resolvido na sonda.** O agente o resolve enquanto o processo está vivo.
+- **Credencial escrita direto na memória do kernel**, sem `commit_creds`, não gera o evento `S`.
+- **Programa setuid dentro de contêiner** tem outro inode, e pede captura por `root_sem_trocador`.
+- **Kernel compilado sem assinatura de módulos** não marca o módulo sem assinatura. A marca de módulo fora da árvore continua valendo.
+- **Módulo assinado que o root carrega por um programa iniciado pelo próprio kernel** conta nas capturas da carga automática. Ele continua registrado.
 
 ## 3. Coletores estáticos, mecanismos internos e correlação
 
@@ -459,6 +495,8 @@ Os eventos da Linha do tempo não fazem parte da cadeia: são tirados das captur
 
 O módulo `src/core/clock.py` implementa a [decisão D-019 (tempo comparável como requisito pericial)](decisoes-de-arquitetura.md#4-d-019-tempo-comparável-é-requisito-pericial): consulta `chronyc tracking` (timeout de `3` segundos) e registra o desvio em segundos (`offset > 0` indica relógio do host adiantado; `offset < 0`, atrasado). O instante corrigido usado em linhas do tempo e correlação é `corrected_ts = ts - offset`. A medição distingue explicitamente três estados: medido com valor diferente de zero, medido igual a `0.0` (`measured: true`) e não medido por ausência do `chrony` (`measured: false`, `source: "unavailable"`).
 
+As datas dos eventos vêm do host. Um desvio impossível é recusado e declarado, e a entrega atrasada mantém a data. Limite conhecido: um host que escreve data antiga sem declarar desvio continua com o evento na data que escreveu. A retenção da linha do tempo não usa essa data, e sim o instante em que o servidor recebeu a captura, então o evento não é apagado antes da hora.
+
 ### 6.5 Procedimento reproduzível de verificação independente (auditoria offline)
 
 Para validar a evidência sem confiar na interface do servidor, o auditor reúne três insumos:
@@ -617,12 +655,12 @@ A RFC 3227 estabelece que evidências digitais devem ser coletadas da camada mai
 
 ### 8.1 Posicionamento frente às camadas da RFC 3227
 
-A cobertura do Sys-Inspector equilibra dois objetivos concorrentes: capturar o máximo de contexto volátil de processos e rede em tempo de execução (via 68 sondas eBPF e coletores em `/proc`) sem exigir módulos invasivos de dump integral de memória nem gerar tráfego massivo. A tabela abaixo detalha o que é coberto e qual limitação permanece em cada camada:
+A cobertura do Sys-Inspector equilibra dois objetivos concorrentes: capturar o máximo de contexto volátil de processos e rede em tempo de execução (via 70 sondas eBPF e coletores em `/proc`) sem exigir módulos invasivos de dump integral de memória nem gerar tráfego massivo. A tabela abaixo detalha o que é coberto e qual limitação permanece em cada camada:
 
 | Camada da RFC 3227 | Cobertura atual (`v2.1.0`) | Limitação técnica conhecida |
 | --- | --- | --- |
 | Registradores, cache e memória RAM | Aponta regiões `rwxp` e processos ocultos; aquisição dirigida opcional de região específica (`/proc/<pid>/mem`) e encaminhamento estruturado (`referral`). | Captura integral de RAM (LiME) e análise de imagem de memória (Volatility) estão deliberadamente fora de escopo ([decisão D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [decisão D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)). |
-| Tabela de processos, rede volátil, rotas e ARP | 68 sondas eBPF, árvore de processos, rotas IPv4/IPv6, cache ARP, interfaces promíscuas e sockets em escuta associados a pacotes. | Em modo `captura`, eventos fora da janela não são observados; em tracepoints de rede (`SoftIRQ`), o PID atribuído pode não corresponder ao processo originador. |
+| Tabela de processos, rede volátil, rotas e ARP | 70 sondas eBPF, árvore de processos, rotas IPv4/IPv6, cache ARP, interfaces promíscuas e sockets em escuta associados a pacotes. | Em modo `captura`, eventos fora da janela não são observados; em tracepoints de rede (`SoftIRQ`), o PID atribuído pode não corresponder ao processo originador. |
 | Sistemas de arquivos temporários | Detecta execução em `/tmp`, `/dev/shm`, `/var/tmp` e `/run/user` e preserva recorte ou cópia pequena via `Acquirer`. | Não gera imagem nem cópia integral desses sistemas de arquivos. |
 | Disco e integridade de pacotes | Verificação `rpm -qf`/`rpm -Vf`, inventário RPM/DPKG e aquisição dirigida sob orçamento. | Verificação completa de integridade por arquivo em `dpkg` e captura de imagem de disco não estão implementadas nesta versão. |
 | Relógio e cadeia de custódia | Desvio via `chronyc`, digest canônico SHA-256, assinatura RSA-3072 PSS verificada no servidor (`chaves_agentes.py`), encadeamento com lápide e carimbo RFC 3161 opcional (`carimbo_tempo.py`). | Carimbo de tempo externo RFC 3161 (`custody.tsa`) vem desligado por padrão para preservar operação offline; sem `chrony`, o desvio permanece `measured: false`. |
@@ -645,7 +683,7 @@ Documentar vetores de evasão conhecidos delimita com precisão o alcance de uma
 
 | Superfície | Vetor de evasão conhecido | Impacto na análise |
 | --- | --- | --- |
-| `src/probes/core/base_trace.bpf.c` / `base_trace.c` | Programa da ABI x32, `mmap(PROT_EXEC)`, TLS fora da porta TCP `443` e DNS fora de `UDP/53` (como TCP, DoT ou DoH). | Eventos dessa classe não disparam sonda dedicada (enquanto `execveat`, `process_vm_writev` e `kexec_file_load` já integram as 68 sondas); podem ainda ser percebidos indiretamente por coletores estáticos (`memory_forensics.py`, `rootkit.py`). |
+| `src/probes/core/base_trace.bpf.c` / `base_trace.c` | Programa da ABI x32, `mmap(PROT_EXEC)`, TLS fora da porta TCP `443` e DNS fora de `UDP/53` (como TCP, DoT ou DoH). | Eventos dessa classe não disparam sonda dedicada (enquanto `execveat`, `process_vm_writev` e `kexec_file_load` já integram as 70 sondas); podem ainda ser percebidos indiretamente por coletores estáticos (`memory_forensics.py`, `rootkit.py`). |
 | `src/collectors/memory_forensics.py` | Regiões anônimas que transitam de `rw-p` para `r-xp` (sem permanecerem simultaneamente `w` e `x`) e bibliotecas sem extensão `.so`. | Escapam da verificação estática de `rwxp`; a transição via `mprotect(PROT_EXEC)` continua observável pela sonda `syscall__mprotect` se ocorrer durante monitoramento. |
 | `src/collectors/persistence.py` | `.timer`, `.socket`, generators, diretivas `install`/`remove` em `modprobe.d` e `PROGRAM=` em udev. | Mecanismos de persistência restritos a esses caminhos não são enumerados nesta versão. |
 | `src/collectors/rootkit.py` e `hidden.py` | Rootkits sem LKM (exclusivamente via programas eBPF ou hooks `ftrace` de terceiros) ou rootkit de kernel que intercepta simultaneamente `/proc` e `kill(pid, 0)`. | A ausência de achado em `rootkit.py` ou `hidden.py` não descarta comprometimento de kernel capaz de mentir para todas as interfaces consultadas. |

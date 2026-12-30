@@ -268,5 +268,5 @@
   <polygon points="942.0,586.0 935.0,589.9 935.0,582.1" fill="#455a64" />
   <text x="921.0" y="579.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#455a64">.tar.gz</text>
   <rect x="24" y="660" width="1212" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
-  <text x="36" y="681" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">Todas as 8 famílias Linux exibidas compartilham o mesmo objeto eBPF CO-RE (68 sondas, sem kernel-devel/clang) e reportam apenas por saída HTTPS mTLS.</text>
+  <text x="36" y="681" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">Todas as 8 famílias Linux exibidas compartilham o mesmo objeto eBPF CO-RE (70 sondas, sem kernel-devel/clang) e reportam apenas por saída HTTPS mTLS.</text>
 </svg>
