@@ -788,6 +788,11 @@ Before upgrading:
   on one day the page had 14 MB, almost all in rows inside closed groups.
   The whole day opens 20 captures of each group; the chosen hour lists
   all of them.
+- **Test scenarios one after the other.** When a second scenario started
+  before the end of the first, the cleanup gave back to
+  `/etc/ld.so.preload` a line of the scenario itself, already without the
+  library, and every program of the host printed an error. Each scenario
+  now takes out only its own line.
 - **Menu on the packages and standards pages.** The two pages of a capture
   had no menu, and on the executive page the menu was cut at the reading
   width. The three now have the menu of the other screens, which stays out

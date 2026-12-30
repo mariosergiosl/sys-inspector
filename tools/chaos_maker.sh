@@ -290,19 +290,22 @@ cleanup() {
         umount "${TEMP_DIR}/mnt_destino" 2>/dev/null || break
     done
 
-    # ld.so.preload: restore the previous file, or remove the one we planted.
+    # ld.so.preload: take out only the line we planted, and the file when nothing is left.
     # Known pitfall (2026-08-07): removing the file does NOT unmap the library
     # from processes already running. When validating a following run,
     # restart the services (or the host) before concluding that the cleanup
     # failed.
     if [ -f "${TEMP_DIR}/preload_plantado" ]; then
-        if [ -f "${TEMP_DIR}/ld.so.preload.bak" ]; then
-            cp -f "${TEMP_DIR}/ld.so.preload.bak" /etc/ld.so.preload
+        sed -i '\#^/usr/local/lib/libchaosprobe\.so$#d' /etc/ld.so.preload 2>/dev/null || true
+        [ -s /etc/ld.so.preload ] || rm -f /etc/ld.so.preload
+        # With the line still there (disk full, for example) the library stays: without it every
+        # program of the host would print an error.
+        if grep -qxF "/usr/local/lib/libchaosprobe.so" /etc/ld.so.preload 2>/dev/null; then
+            echo "[CHAOS] /etc/ld.so.preload still has /usr/local/lib/libchaosprobe.so: remove the line by hand"
         else
-            rm -f /etc/ld.so.preload
+            rm -f /usr/local/lib/libchaosprobe.so
+            cleaned "/etc/ld.so.preload restored"
         fi
-        rm -f /usr/local/lib/libchaosprobe.so
-        cleaned "/etc/ld.so.preload restored"
     fi
 
     # In-tree module loaded to prove layer S1.
@@ -1357,8 +1360,13 @@ EOF
             > "${TEMP_DIR}/preload_stub.c"
         if gcc -shared -fPIC -o /usr/local/lib/libchaosprobe.so \
                "${TEMP_DIR}/preload_stub.c" 2>/dev/null; then
-            cp -f /etc/ld.so.preload "${TEMP_DIR}/ld.so.preload.bak" 2>/dev/null
-            echo "/usr/local/lib/libchaosprobe.so" > /etc/ld.so.preload
+            # [F-846] The line goes after the ones of the host, once. A copy of the file kept for
+            # the cleanup had the line of another scenario when two ran at the same time, and
+            # gave it back after the library was gone.
+            if ! grep -qxF "/usr/local/lib/libchaosprobe.so" /etc/ld.so.preload 2>/dev/null; then
+                if [ -n "$(tail -c1 /etc/ld.so.preload 2>/dev/null)" ]; then echo >> /etc/ld.so.preload; fi
+                echo "/usr/local/lib/libchaosprobe.so" >> /etc/ld.so.preload
+            fi
             touch "${TEMP_DIR}/preload_plantado"
             detail "      * probe_preload_rootkit: /etc/ld.so.preload plantado (S3)"
         else
