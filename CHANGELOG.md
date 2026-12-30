@@ -1044,6 +1044,10 @@ Before upgrading:
   while it was still root, were charged to the user it became, as a High
   finding (`chronyc reload sources` on Fedora 45). A process that keeps
   high-impact capabilities after leaving root is still a finding.
+- **User of a process that changes it.** Events of one process arrive out of
+  order, and one made before the change put the old user back: a program
+  that had left root could end the capture as root. The user now follows
+  the time of the kernel, and the change event itself.
 - **Return probes that cannot attach.** When the `fexit` of one function is
   refused, only that function goes back to its `kprobe`.
 - **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the

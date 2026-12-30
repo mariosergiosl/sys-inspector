@@ -688,7 +688,8 @@ class SysInspectorEngine:
             event.prio,
             event.loginuid,
             troca_identidade=(event.type_id[:1] == b'E'),
-            com_sinal=self._tem_sinal(event)
+            com_sinal=self._tem_sinal(event),
+            quando=int(getattr(event, "quando", 0) or 0)
         )
 
         if node is None: return
@@ -753,6 +754,9 @@ class SysInspectorEngine:
                 anterior = int(event.uid)
                 novo, efetivo = int(event.new_uid), int(event.new_euid)
                 marca = "%d->%d" % (anterior, novo) if anterior != novo else ""
+                self.tree.troca_uid(node, novo, int(getattr(event, "quando", 0) or 0))
+                if anterior != 0 and novo == 0:
+                    node.virou_root = True      # said by the kernel, whatever was seen before
                 if not marca and efetivo == 0 and troca_sem_oficio(event):
                     marca = "%d->%d (euid 0)" % (anterior, novo)       # [F-594]
                 if marca:

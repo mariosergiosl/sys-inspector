@@ -959,6 +959,7 @@ class ProcessNode:
         # for /proc/<pid>/cmdline.
         self.exec_args = ""
         self._exec_caminho = ""         # path of the last execve (internal use)
+        self._uid_em = 0                # instant of the user known, monotonic ns (internal use)
 
         self.detection_reasons = []
 
@@ -1266,8 +1267,31 @@ class ProcessTree:
         node.start_epoch = round(time.mktime(inicio.timetuple()) + inicio.microsecond / 1e6, 3)
         node.start_time = node.start_epoch
 
+    @staticmethod
+    def troca_uid(node, uid, quando=None):
+        """
+        User of the process at the instant `quando` (monotonic nanoseconds; None when not known).
+
+        [F-840] The events arrive by several channels and out of order: one made before the last
+        change used to put the old user back. foi_root: it was root and left. virou_root: it was
+        first seen as a common user, and root came later.
+        """
+        if uid is None or (quando and quando < node._uid_em):
+            return
+        node._uid_em = max(node._uid_em, quando or 0)
+        if uid == node.uid:
+            return
+        if node.uid == 0:
+            node.foi_root = True    # what it opened before was with the power of root
+            from src.collectors.process_security import privilegio_depois_de_largar_o_root
+            node.seguranca = privilegio_depois_de_largar_o_root(node.pid, node.seguranca)
+        elif uid == 0 and not getattr(node, "foi_root", False):
+            node.virou_root = True
+        node.uid = uid
+        node.username = get_username(uid)
+
     def add_or_update(self, pid, ppid, cmd, uid, prio, loginuid=None, state="R", duration_str="",
-                      start_ts_abs="", troca_identidade=True, com_sinal=False):
+                      start_ts_abs="", troca_identidade=True, com_sinal=False, quando=None):
         """
         Creates the node of a PID or updates it.
 
@@ -1287,6 +1311,7 @@ class ProcessTree:
                 return None
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
             node.pid_history = anteriores or []
+            node._uid_em = quando or 0
             node.first_seen = round(time.time(), 3)
             self._guarda_inicio(node, ticks_de_inicio(pid))
             node.state = state
@@ -1314,15 +1339,7 @@ class ProcessTree:
             # [REV-047] Never from a thread event, and never to 0 (no parent).
             if ppid and ppid != node.ppid and (troca_identidade or not node.ppid):
                 node.ppid = ppid
-            if uid is not None and uid != node.uid:
-                if node.uid == 0:
-                    node.foi_root = True    # what it opened before was with the power of root
-                    from src.collectors.process_security import privilegio_depois_de_largar_o_root
-                    node.seguranca = privilegio_depois_de_largar_o_root(pid, node.seguranca)
-                elif uid == 0:
-                    node.virou_root = True
-                node.uid = uid
-                node.username = get_username(uid)
+            self.troca_uid(node, uid, quando)
 
             node.state = state
             # Update dynamic metrics
@@ -1411,6 +1428,7 @@ class ProcessTree:
             if pid == my_pid: return 0
 
             info = {}
+            lido_em = int(time.monotonic() * 1e9)       # the clock of the probes; before the reading
             # [F-829] The process chooses its name (PR_SET_NAME), any bytes: a strict read left it out
             # of the tree. The name cut by the kernel in the middle of a letter had the same end.
             with open(os.path.join(path, 'status'), 'r', encoding="utf-8", errors="backslashreplace", newline="\n") as f:
@@ -1468,7 +1486,7 @@ class ProcessTree:
             except Exception: pass
 
             name, cortado = tetos().comando(uid, name)
-            self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
+            self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs, quando=lido_em)
             if pid not in self.nodes:
                 return 0
             self.nodes[pid].cmd_cut = cortado
@@ -1790,6 +1808,7 @@ class ProcessTree:
             d = vars(node).copy()
             if 'tags_accumulated' in d: del d['tags_accumulated']
             pedido = d.pop('_exec_caminho', None)
+            d.pop('_uid_em', None)
             if pedido and not d.get('exe_path'):
                 d['exec_path'] = pedido     # [F-620] it ended before /proc/<pid>/exe was read
             d.pop('_importantes', None)
