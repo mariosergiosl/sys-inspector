@@ -25,6 +25,8 @@ import threading
 
 # Deadline of each name lookup (getfqdn, getaddrinfo, reverse DNS).
 PRAZO_RESOLUCAO_S = 3.0
+# [F-675] Of all of them in a capture: with DNS down, one deadline per address added up to 54 seconds.
+PRAZO_DOS_NOMES_S = 9.0
 # import glob
 
 
@@ -45,6 +47,7 @@ def collect_host_names():
     Returns (principal, lista_completa_ordenada).
     """
     nomes = set()
+    fim = time.monotonic() + PRAZO_DOS_NOMES_S
     curto = socket.gethostname()
     if curto:
         nomes.add(curto)
@@ -76,9 +79,11 @@ def collect_host_names():
     # Reverse DNS of the interface addresses.
     try:
         enderecos = _com_prazo(lambda: socket.getaddrinfo(curto, None)) or []
-        for info in enderecos[:16]:
-            endereco = info[4][0]
-            reverso = _com_prazo(lambda e=endereco: socket.gethostbyaddr(e))
+        for endereco in sorted(set(info[4][0] for info in enderecos))[:16]:
+            resta = fim - time.monotonic()
+            if resta <= 0:
+                break
+            reverso = _com_prazo(lambda e=endereco: socket.gethostbyaddr(e), min(resta, PRAZO_RESOLUCAO_S))
             if not reverso:
                 continue
             nome, aliases, _ = reverso

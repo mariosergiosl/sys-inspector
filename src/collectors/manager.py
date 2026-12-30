@@ -144,6 +144,12 @@ def correlate_findings_with_processes(findings, processes):
         except (TypeError, ValueError):
             continue
 
+    # [F-674] By executable, and one search per reference in the command lines: the cost was
+    # the number of findings times the number of processes.
+    por_exe, por_referencia = {}, {}
+    for pid, proc in por_pid.items():
+        por_exe.setdefault(str(proc.get("exe_path") or ""), []).append(pid)
+
     for finding in findings:
         matches = []
 
@@ -154,21 +160,13 @@ def correlate_findings_with_processes(findings, processes):
 
         # --- 2. Reported path, executed by someone ---------------------------
         evidence = finding.get("evidence") or {}
-        candidates = []
-        reference = evidence.get("reference")
-        if reference:
-            candidates.append(str(reference))
-
-        if candidates:
-            for pid, proc in por_pid.items():
-                exe = str(proc.get("exe_path") or "")
-                cmd = str(proc.get("cmd") or "")
-                for path in candidates:
-                    if not path or len(path) < 4:
-                        continue
-                    if exe == path or path in cmd:
-                        matches.append(pid)
-                        break
+        reference = str(evidence.get("reference") or "")
+        if len(reference) >= 4:
+            if reference not in por_referencia:
+                por_referencia[reference] = [
+                    pid for pid, proc in por_pid.items()
+                    if str(proc.get("exe_path") or "") == reference or reference in str(proc.get("cmd") or "")]
+            matches.extend(por_referencia[reference])
 
         # --- 3. The target itself is the running executable --------------------
         # Until 2026-11-23 the finding target was ignored (AUD-021): a finding
@@ -178,9 +176,7 @@ def correlate_findings_with_processes(findings, processes):
         # would link a configuration file to any editor that opened it.
         alvo = str(finding.get("target") or "")
         if alvo.startswith("/") and len(alvo) >= 4:
-            for pid, proc in por_pid.items():
-                if str(proc.get("exe_path") or "") == alvo:
-                    matches.append(pid)
+            matches.extend(por_exe.get(alvo, []))
 
         if matches:
             finding["related_pids"] = sorted(set(matches))
@@ -275,8 +271,10 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, 
     if processos:
         try:
             from src.collectors.memory_forensics import collect_memory_forensics
-            findings.extend(do_coletor(collect_memory_forensics(processos, acquirer), "memory forensics"))
-            _registra(desfecho, "memory forensics", "concluido")
+            limites = []
+            findings.extend(do_coletor(collect_memory_forensics(processos, acquirer, limites), "memory forensics"))
+            if desfecho is not None:
+                desfecho.append(dict({"coletor": "memory forensics"}, **desfecho_da_leitura([], limites)))
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
                 f"[COLLECT] Memory forensics failed: {exc}")
