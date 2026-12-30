@@ -329,15 +329,32 @@ def sort_findings(findings):
                   key=lambda f: (-f.rank, f.category or "", f.title or ""))
 
 
+MAX_OCORRENCIAS = 20        # evidence kept of findings with the same title and target
+
+
 def dedupe_findings(findings):
-    """Removes findings repeated by fingerprint, preserving the order."""
-    seen = set()
-    unique = []
+    """
+    One finding per fingerprint, preserving the order.
+
+    [F-673] Two objects may have the same title and target. The gravest one stays, and the
+    evidence of the others goes with it, with the total: it used to be lost.
+    """
+    lugar, unique, outras = {}, [], {}
     for f in findings:
-        if f.fingerprint in seen:
+        marca = f.fingerprint
+        if marca not in lugar:
+            lugar[marca] = len(unique)
+            unique.append(f)
             continue
-        seen.add(f.fingerprint)
-        unique.append(f)
+        fica = unique[lugar[marca]]
+        if f.rank > fica.rank:
+            unique[lugar[marca]], f, fica = f, fica, f
+        if f.evidence != fica.evidence:
+            outras.setdefault(marca, []).append(f.evidence)
+    for marca, provas in outras.items():
+        fica = unique[lugar[marca]]
+        fica.evidence = dict(fica.evidence, other_occurrences=provas[:MAX_OCORRENCIAS],
+                             total_occurrences=len(provas) + 1)
     return unique
 
 

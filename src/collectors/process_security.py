@@ -43,6 +43,8 @@ AMBIENTE_DE_INJECAO = ("LD_PRELOAD", "LD_AUDIT")
 # the default stack limit). With 64 KB, a big variable in front hid an LD_PRELOAD.
 MAX_ENVIRON = 8 * 1024 * 1024
 MAX_VALOR = 300
+MARCA_DE_CORTE = "... (%d)"      # [F-660] with the size of the whole value
+MAX_PROCESSOS_NO_ACHADO = 50
 
 # High-impact capability bits (include/uapi/linux/capability.h).
 CAPS_ALTAS = {
@@ -89,7 +91,8 @@ def ler_ambiente_de_risco(bruto):
         nome, valor = item.split(b"=", 1)
         nome = nome.decode("ascii", "replace")
         if nome in AMBIENTE_DE_RISCO:
-            achadas[nome] = valor.decode("utf-8", "replace")[:MAX_VALOR]
+            texto = valor.decode("utf-8", "replace")
+            achadas[nome] = texto[:MAX_VALOR] + (MARCA_DE_CORTE % len(texto) if len(texto) > MAX_VALOR else "")
     return achadas
 
 
@@ -384,7 +387,7 @@ def collect_process_security(processos, contexto=None):
     PARAMETER contexto: another root for the files, in tests.
     """
     from src.detections._comum import pode_ler
-    achados = []
+    achados, com_injecao = [], {}
     for pid, proc in (processos or {}).items():
         if not isinstance(proc, dict):
             continue
@@ -453,16 +456,46 @@ def collect_process_security(processos, contexto=None):
         injecao = dict((k, v) for k, v in env.items()
                        if k in AMBIENTE_DE_INJECAO and v)
         if injecao:
-            achados.append(Finding(
-                title="Library injection variable in process environment "
-                      "(PID %s)" % pid,
-                severity=SEV_MEDIUM, source=SRC_HEURISTIC, category="process",
-                target="pid:%s" % pid,
-                description=("%s loads the listed library into every program "
-                             "this process starts. Legitimate tools use it "
-                             "(fakeroot, memory allocators); a library from a "
-                             "writable directory or unknown to the host is "
-                             "injection." % " and ".join(sorted(injecao))),
-                evidence={"pid": pid, "cmd": cmd, "variables": injecao},
-                technique="T1574.006", confidence=CONF_HEURISTIC))
+            com_injecao.setdefault((uid, tuple(sorted(injecao.items()))), []).append((pid, cmd))
+    achados.extend(_achados_de_injecao(com_injecao))
+    return achados
+
+
+def _achados_de_injecao(grupos):
+    """
+    [F-650] One finding per user and value of the variables, with its processes: the variable
+    goes down to every child, and each one used to be a finding of its own.
+    """
+    from src.collectors.process_tree import tetos
+    achados, fora = [], {}
+    for (uid, itens), processos in sorted(grupos.items(), key=lambda g: str(g[0])):
+        dono = tetos().dono(uid)
+        if uid not in (None, 0):
+            fora.setdefault(dono, [0, 0])
+            if fora[dono][0] >= MAX_PROCESSOS_NO_ACHADO:
+                fora[dono][1] += len(processos)
+                continue
+            fora[dono][0] += 1
+        injecao = dict(itens)
+        processos.sort(key=lambda p: int(p[0]) if str(p[0]).isdigit() else 0)
+        pid, cmd = processos[0]
+        achados.append(Finding(
+            title="Library injection variable in process environment "
+                  "(PID %s)" % pid,
+            severity=SEV_MEDIUM, source=SRC_HEURISTIC, category="process",
+            target="pid:%s" % pid,
+            description=("%s loads the listed library into every program "
+                         "this process starts. Legitimate tools use it "
+                         "(fakeroot, memory allocators); a library from a "
+                         "writable directory or unknown to the host is "
+                         "injection." % " and ".join(sorted(injecao))),
+            evidence={"pid": pid, "cmd": cmd, "uid": uid, "variables": injecao,
+                      "processes": [p for p, _c in processos[:MAX_PROCESSOS_NO_ACHADO]],
+                      "total_processes": len(processos)},
+            technique="T1574.006", confidence=CONF_HEURISTIC))
+        achados[-1].dono_dos_restantes = dono
+    for achado in achados:
+        restantes = fora.get(achado.__dict__.pop("dono_dos_restantes"), [0, 0])
+        if restantes[1]:
+            achado.evidence["processes_with_other_values_not_listed"] = restantes[1]
     return achados
