@@ -454,8 +454,9 @@ def _check_immutable_path(path):
     proc = None
     try:
         cmd = ["lsattr", "-d", path]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        out = proc.communicate(timeout=0.5)[0].decode("utf-8", "backslashreplace")
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                universal_newlines=True, errors="backslashreplace")
+        out, _ = proc.communicate(timeout=0.5)
         if out:
             attrs = out.split()[0]
             if 'i' in attrs or 'a' in attrs:
@@ -644,13 +645,14 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         try:
             proc = subprocess.Popen(
                 ["lsattr", "-d", caminho],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            out = proc.communicate(timeout=1)[0].decode("utf-8", "backslashreplace")
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                universal_newlines=True, errors="backslashreplace")
+            out, _ = proc.communicate(timeout=1)
         except Exception:
             _encerra(proc)
             calados[0] += 1
             return
-        for line in out.split("\n"):
+        for line in (out or "").split("\n"):
             partes = line.split(None, 1)
             if len(partes) != 2:
                 continue
