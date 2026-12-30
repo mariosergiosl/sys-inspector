@@ -383,6 +383,27 @@ class Certificados(object):
                            float(meta["de"]), float(meta["ate"]), ATIVO, agora))
             conn.commit()
 
+    def emitidos_desde(self, agent_uuid, desde):
+        """How many certificates of the agent were issued since that instant."""
+        with closing(self._conn()) as conn:
+            return conn.execute("SELECT COUNT(*) FROM agent_certificates WHERE agent_uuid = ? AND emitido >= ?",
+                                (str(agent_uuid), float(desde))).fetchone()[0]
+
+    def encerrar_pendentes(self, serial, emitidos_antes):
+        """
+        [F-683] The agent asked again with the certificate `serial`: the newer ones it never used,
+        issued before that instant, were lost on the way. They go to replaced, and stop being
+        accepted after the transition window. Returns how many.
+        """
+        agora = time.time()
+        with closing(self._conn()) as conn:
+            cur = conn.execute("UPDATE agent_certificates SET situacao = ?, trocado_em = ? WHERE situacao = ? AND "
+                               "emitido < ? AND agent_uuid = (SELECT c.agent_uuid FROM agent_certificates c WHERE "
+                               "c.serial = ?) AND id > (SELECT c.id FROM agent_certificates c WHERE c.serial = ?)",
+                               (TROCADO, agora, ATIVO, float(emitidos_antes), str(serial), str(serial)))
+            conn.commit()
+            return max(0, cur.rowcount or 0)
+
     def revogar(self, serial, quem, motivo="comprometido"):
         """
         Revokes at once the certificate and every other one of the same agent that is

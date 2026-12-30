@@ -33,6 +33,8 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
+import heapq
 import time
 import logging
 import threading
@@ -85,6 +87,31 @@ FILTRO_DO_TIPO = {
     "escalation": "capture_type = 'escalation'",
     "chaos": "capture_type = 'chaos'",
 }
+
+
+def saem_por_tamanho(linhas, sobra):
+    """
+    [F-688] Ids that leave to free `sobra` bytes: always the oldest one of the agent that takes
+    the most at that point, so the large captures of one agent do not push out those of another.
+
+    PARAMETER linhas: (id, agent, bytes), oldest first.
+    """
+    por_agente = {}
+    for ident, agente, peso in linhas:
+        dele = por_agente.setdefault(agente, [0, collections.deque()])
+        dele[0] += peso or 0
+        dele[1].append((ident, peso or 0))
+    fila = [(-dele[0], str(agente), agente) for agente, dele in por_agente.items()]
+    heapq.heapify(fila)
+    saem = []
+    while fila and sobra > 0:
+        negativo, texto, agente = heapq.heappop(fila)
+        ident, peso = por_agente[agente][1].popleft()
+        saem.append(ident)
+        sobra -= peso
+        if por_agente[agente][1]:
+            heapq.heappush(fila, (negativo + peso, texto, agente))
+    return saem
 
 
 class RetentionPolicy(object):
@@ -367,8 +394,8 @@ class RetentionPolicy(object):
             ficam = novas[::-1]
         if cfg["max_total_mb"] > 0:
             sobra = lapides + sum(r[3] or 0 for r in ficam) - cfg["max_total_mb"] * 1048576
-            while ficam and sobra > 0:
-                sobra -= ficam.pop(0)[3] or 0
+            saem = set(saem_por_tamanho([(r[0], r[1], r[3]) for r in ficam], sobra))
+            ficam = [r for r in ficam if r[0] not in saem]
         return len(linhas) - len(ficam)
 
     def limpar_agora(self, tipo, dias=None, quem="dashboard"):
@@ -435,7 +462,7 @@ class RetentionPolicy(object):
 
     def _por_tamanho(self, conn, teto_mb, filtro):
         """
-        Disk ceiling, applied from the oldest to the newest.
+        Disk ceiling: the oldest capture of the agent that takes the most, one at a time.
 
         It is the limit that actually protects the server: age and count can be
         satisfied and still a peak of large captures fills the volume.
@@ -448,14 +475,9 @@ class RetentionPolicy(object):
         if total <= teto:
             return 0
 
-        removidos = []
-        for linha in conn.execute(
-                "SELECT id, LENGTH(json_blob) AS peso FROM snapshots "
-                "WHERE " + HAS_PAYLOAD + " AND " + filtro + " ORDER BY id ASC"):
-            if total <= teto:
-                break
-            removidos.append(linha["id"])
-            total -= linha["peso"] or 0
+        removidos = saem_por_tamanho(conn.execute(
+            "SELECT id, agent_uuid, LENGTH(json_blob) FROM snapshots WHERE " + HAS_PAYLOAD + " AND " + filtro
+            + " ORDER BY id ASC"), total - teto)
         if removidos:
             self._tombstone(conn, removidos)
         return len(removidos)

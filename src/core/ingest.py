@@ -190,17 +190,21 @@ class IngestQueue(object):
         """
         try:
             with closing(self._conn()) as conn:
-                backlog = conn.execute(
-                    "SELECT COUNT(*) AS n FROM ingest_queue WHERE status = ?",
-                    (ST_PENDING,)).fetchone()["n"]
-                waiting = conn.execute(
-                    "SELECT COUNT(DISTINCT agent_uuid) AS n FROM ingest_queue "
-                    "WHERE status = ?", (ST_PENDING,)).fetchone()["n"]
+                fila = dict((r["agent_uuid"], r["n"]) for r in conn.execute(
+                    "SELECT agent_uuid, COUNT(*) AS n FROM ingest_queue WHERE status = ? "
+                    "GROUP BY agent_uuid", (ST_PENDING,)))
         except Exception:
-            backlog, waiting = 0, 0
+            fila = {}
+        maximo = self.max_slots * 20
+        dele = fila.pop(str(agent_uuid), 0)
+        # [F-682] What another agent holds above its part of the queue does not count: one that
+        # delivers without asking cannot make all the others wait.
+        parte = max(1, maximo // (len(fila) + 1))
+        backlog = dele + sum(min(n, parte) for n in fila.values())
+        waiting = len(fila) + (1 if dele else 0)
 
         # Queue too full: asks for a wait instead of accepting and piling up endlessly.
-        if backlog >= self.max_slots * 20:
+        if backlog >= maximo:
             # [F-073] 15 to 30 seconds, fixed per agent. Measured on 2026-12-22, a full queue
             # drains in about 15 seconds; with 60 for everybody the server stood idle and
             # then received all of them at the same time.
@@ -213,7 +217,7 @@ class IngestQueue(object):
         # split was of 10 fixed slots even with the queue empty: with many hosts each one
         # delivered 1 or 2 captures per cycle, and a backlog of theirs took as long to
         # drain as it took to build, or never drained.
-        share = max(1, (self.max_slots * 20 - backlog) // (waiting + 1))
+        share = max(1, (maximo - backlog) // (waiting + 1))
         return {"granted": True, "slots": min(share, int(pending or 1)),
                 "retry_after": 0, "priority": self.get_priority(agent_uuid),
                 "accepts_declared_loss": True}
@@ -225,7 +229,8 @@ class IngestQueue(object):
         """
         Puts a capture in the queue.
 
-        Returns 'received' when it got in, or 'duplicate' when that capture
+        Returns 'received' when it got in, 'busy' when this agent already fills the queue
+        (it keeps the capture and tries again), or 'duplicate' when that capture
         had already been received: resending after a lost acknowledgement cannot
         produce two identical pieces of evidence. A capture whose entry failed goes
         back to the queue, and the answer is 'received'.
@@ -238,6 +243,10 @@ class IngestQueue(object):
         digest = payload["custody"].get("digest")
         try:
             with closing(self._conn()) as conn:
+                # [F-682] Enforced here too: the grant is only a request to the agent. The rows
+                # already received still answer, and nothing is lost: the agent keeps the capture.
+                if self._cheia_para(conn, agent_uuid, digest):
+                    return "busy"
                 conn.execute(
                     "INSERT INTO ingest_queue (agent_uuid, digest, received_at, "
                     "priority, status, origin, payload) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -251,6 +260,13 @@ class IngestQueue(object):
         except Exception as exc:
             LOG.error("Enqueue failed: %s", exc)
             return "error"
+
+    def _cheia_para(self, conn, agent_uuid, digest):
+        """Whether this agent already fills the whole queue by itself, and this capture is new."""
+        n = conn.execute("SELECT COUNT(*) FROM ingest_queue WHERE agent_uuid = ? AND status = ?",
+                         (agent_uuid, ST_PENDING)).fetchone()[0]
+        return n >= self.max_slots * 20 and conn.execute(
+            "SELECT 1 FROM ingest_queue WHERE agent_uuid = ? AND digest = ?", (agent_uuid, digest)).fetchone() is None
 
     def _reabrir(self, agent_uuid, digest):
         """

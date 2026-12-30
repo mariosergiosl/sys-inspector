@@ -20,6 +20,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import json
 import math
 
 from src.core.findings import SEVERITY_ORDER
@@ -108,6 +109,13 @@ _HOST_NUMEROS = ("cycle_seconds", "capture_every", "host_uptime", "agent_uptime"
 _HOST_LISTAS = ("hostnames", "ip_addresses")
 _CUSTODIA_TEXTOS = ("digest", "previous_digest", "agent_uuid", "agent_key_fingerprint",
                     "agent_key_event", "agent_key_store", "signature", "signature_algorithm")
+# [F-680] Ceilings of what travels in clear beside the capture. Far above what an agent
+# sends: a name has at most 255 characters, a public key about 800.
+MAX_TEXTO_DO_ENVELOPE = 8192
+MAX_NOMES_DO_HOST = 64
+MAX_OUTRA_CHAVE = 65536          # unknown or free block, as JSON
+_ENVELOPE_CONHECIDAS = _ENVELOPE_DICIONARIOS + _ENVELOPE_TEXTOS + (
+    "agent_uuid", "bundle", "agent_key_change", "loss")
 # Written by the server while it processes an entry, never accepted from the agent.
 _SO_DO_SERVIDOR = ("perda_anterior", "gravada_depois", "envelope_invalido")
 
@@ -116,18 +124,39 @@ def _tirar_tipo_errado(origem, nome, textos=(), numeros=(), listas=()):
     """Copy of a dict without the known fields of the wrong type, and the names taken out."""
     limpo, fora = dict(origem), []
     for campo in textos:
-        if limpo.get(campo) is not None and not isinstance(limpo[campo], str):
+        if limpo.get(campo) is not None and not (
+                isinstance(limpo[campo], str) and len(limpo[campo]) <= MAX_TEXTO_DO_ENVELOPE):
             fora.append(campo)
     for campo in numeros:
         if limpo.get(campo) is not None and numero_finito(limpo[campo]) is None:
             fora.append(campo)
     for campo in listas:
         if limpo.get(campo) is not None and not (
-                isinstance(limpo[campo], list) and all(isinstance(v, str) for v in limpo[campo])):
+                isinstance(limpo[campo], list) and len(limpo[campo]) <= MAX_NOMES_DO_HOST
+                and all(isinstance(v, str) and len(v) <= MAX_TEXTO_DO_ENVELOPE for v in limpo[campo])):
             fora.append(campo)
     for campo in fora:
         del limpo[campo]
     return limpo, ["%s.%s" % (nome, campo) for campo in fora]
+
+
+def _tirar_grandes(origem, nome, fora_da_conta):
+    """Copy without the free or unknown entries that, as JSON, go over the ceiling; and their names."""
+    limpo, fora = dict(origem), []
+    sobra = MAX_OUTRA_CHAVE
+    for campo in list(limpo):
+        if campo in fora_da_conta:
+            continue
+        try:
+            tamanho = len(json.dumps(limpo[campo])) + len(str(campo))
+        except (TypeError, ValueError, RecursionError):
+            tamanho = MAX_OUTRA_CHAVE + 1
+        if tamanho > sobra:
+            del limpo[campo]
+            fora.append(("%s.%s" % (nome, campo))[:100])
+        else:
+            sobra -= tamanho
+    return limpo, fora[:20]
 
 
 def sanear_host(bruto):
@@ -138,7 +167,8 @@ def sanear_host(bruto):
     if limpo.get("capabilities") is not None and not isinstance(limpo["capabilities"], dict):
         del limpo["capabilities"]
         fora.append("host.capabilities")
-    return limpo, fora
+    limpo, grandes = _tirar_grandes(limpo, "host", _HOST_TEXTOS + _HOST_NUMEROS + _HOST_LISTAS)
+    return limpo, fora + grandes
 
 
 def sanear_envelope(bruto):
@@ -170,7 +200,12 @@ def sanear_envelope(bruto):
     limpo["host"], fora_do_host = sanear_host(limpo["host"])
     # A custody field taken out changes the signed record: the signature check fails.
     limpo["custody"], fora_da_custodia = _tirar_tipo_errado(limpo["custody"], "custody", _CUSTODIA_TEXTOS)
-    return limpo, fora + fora_do_host + fora_da_custodia
+    limpo, grandes = _tirar_grandes(limpo, "envelope", _ENVELOPE_CONHECIDAS)
+    for campo in ("custody", "metrics", "findings_summary", "agent_key_change", "loss"):
+        if isinstance(limpo.get(campo), dict):
+            limpo[campo], mais = _tirar_grandes(limpo[campo], campo, ())
+            grandes += mais
+    return limpo, fora + fora_do_host + fora_da_custodia + grandes
 
 
 def _ajusta_ao_tipo(padrao, valor):

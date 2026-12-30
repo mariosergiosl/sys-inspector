@@ -458,6 +458,13 @@ Before upgrading:
 - **Alerts per host.** The same finding in two hosts is announced for
   both. The window that avoids repeated alerts is of one agent, and what
   is past it leaves the memory.
+- **Limits per agent on the server.** The names and the unknown keys of
+  a delivery have a size limit. An agent that delivers without asking
+  fills at most its own part of the queue. Certificate renewal is
+  limited to 8 per hour, and refused enrollments are recorded once per
+  window. The size limit of the captures removes first those of the
+  agent that takes the most, and the cleanup no longer runs inside the
+  request of an agent.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

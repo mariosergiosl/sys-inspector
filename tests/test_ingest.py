@@ -144,6 +144,10 @@ def test_server_asks_to_wait_when_overloaded(env):
         queue.enqueue("a", _payload("d%d" % i))
     answer = queue.grant_slots("a", pending=1)
     assert answer["granted"] is False
+    # [F-682] Only the host that filled it waits. With one capture of each host, everybody does.
+    assert queue.grant_slots("b", pending=1)["granted"] is True
+    for i in range(queue.max_slots * 20):
+        queue.enqueue("cheio-%d" % i, _payload("c%d" % i))
     # A full queue drains in seconds, and the agents do not come back all together.
     esperas = {queue.grant_slots("host-%d" % n, pending=1)["retry_after"] for n in range(60)}
     assert min(esperas) >= 15 and max(esperas) <= 30 and len(esperas) > 8

@@ -238,6 +238,27 @@ def outros_gatilhos(esc):
     return [g for g in outros if isinstance(g, dict)][:10] if isinstance(outros, list) else []
 
 
+def limpar_fora_do_pedido(controller):
+    """
+    [F-685] The cleanup asked for by the count of heartbeats, in a thread of its own and one
+    at a time: it takes seconds, and an agent was waiting for it. Returns the thread, or None
+    when another one is still running.
+    """
+    anterior = getattr(controller, "limpeza_em_curso", None)
+    if anterior is not None and anterior.is_alive():
+        return None
+    politica = getattr(controller, "politica", None) or RetentionPolicy(controller.db.db_path, controller.config)
+
+    def _limpar():
+        try:
+            politica.apply()
+        except Exception as exc:
+            controller.logger.error("[RETENTION] %s", exc)
+    controller.limpeza_em_curso = threading.Thread(target=_limpar, name="limpeza", daemon=True)
+    controller.limpeza_em_curso.start()
+    return controller.limpeza_em_curso
+
+
 def origem_da_escalada(dados):
     """[F-241] Short sentence of the origin when the capture came from escalation."""
     esc = (dados or {}).get("escalation") or {}
@@ -4745,7 +4766,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # [AUD-111] The check-in carries identity and heartbeat: its own ceiling,
             # much smaller than that of the capture delivery.
             data = self._read_json(limite=MAX_CORPO_DO_CHECKIN
-                                   if self.path in (PATH_SLOT, PATH_AGENT_KEY) else None)
+                                   if self.path != PATH_INGEST else None)
             if not isinstance(data, dict):
                 self._reply({"status": "bad_request"}, status=400)
                 return
@@ -4836,7 +4857,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         if limpar:
                             controller.heartbeats_desde_limpeza = 0
                     if limpar:
-                        RetentionPolicy(controller.db.db_path, controller.config).apply()
+                        limpar_fora_do_pedido(controller)
                 from src.core.heartbeat import validar_ajustes
                 resposta["settings"] = validar_ajustes(
                     controller.db.get_agent_settings(agent_uuid))
@@ -4859,6 +4880,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             result = controller.queue.enqueue(agent_uuid, data, origin="remote")
             if result == "error":
                 self._reply({"status": "error"}, status=500)
+                return
+            if result == "busy":
+                controller.logger.warning("[INGEST] Queue full with the captures of %s: delivery put off", agent_uuid)
+                self._reply({"status": "busy", "retry_after": 30}, status=429)
                 return
             controller.logger.info("[INGEST] %s from %s", result, agent_uuid)
 
