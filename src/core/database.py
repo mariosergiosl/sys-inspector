@@ -69,6 +69,10 @@ PERDA_POR_CONTAGEM = "count_ceiling"  # erased by the count ceiling of 2.0.3 or 
 # Ceiling of a request body, on the server and on the agent, which does not send above it.
 MAX_CORPO_BYTES = 256 * 1024 * 1024
 
+# [F-591] Free space inside the file from which the agent compacts it, and seconds between two times.
+SOBRA_PARA_ENCOLHER = 64 * 1024 * 1024
+INTERVALO_PARA_ENCOLHER = 3600
+
 # Defaults of the undelivered queue, when config.yaml does not carry the keys.
 DEFAULT_MAX_PENDING_MB = 1024
 DEFAULT_MIN_FREE_MB = 512
@@ -203,6 +207,7 @@ class DatabaseManager:
         # there is a server to deliver to. 0: no server, only the count ceiling.
         self.max_pending_mb = 0
         self.min_free_mb = 0
+        self._encolher_desde = None         # None: the database is not the one of an agent
         # Last capture asked to the server in get_confirmed_candidates.
         self._ultimo_a_confirmar = 0
         self.logger = logging.getLogger("DBManager")
@@ -714,6 +719,7 @@ class DatabaseManager:
         if loss or gravada_depois:
             capturada = numero_finito((custody or {}).get("captured_at"))
             instante = min(capturada, agora) if capturada else agora
+        self._devolver_espaco()
 
         try:
             with closing(self._get_conn()) as conn:
@@ -817,6 +823,8 @@ class DatabaseManager:
         """
         self.max_pending_mb = max(0, float(max_pending_mb or 0))
         self.min_free_mb = max(0, float(min_free_mb or 0))
+        if self.motor == sqldb.MOTOR_SQLITE and self._encolher_desde is None:
+            self._encolher_desde = 0.0
         if not self.max_pending_mb or self.motor != sqldb.MOTOR_SQLITE:
             self.max_pending_mb = 0
             return
@@ -860,6 +868,34 @@ class DatabaseManager:
         except Exception:
             return None
 
+    def _devolver_espaco(self):
+        """
+        [F-591] Gives back to the disk the space that the removed captures left in the file.
+
+        Only on the agent, when most of the file is empty and the disk has room for the copy
+        that VACUUM makes, at most once in INTERVALO_PARA_ENCOLHER.
+        """
+        agora = time.monotonic()
+        if self._encolher_desde is None or (
+                self._encolher_desde and agora - self._encolher_desde < INTERVALO_PARA_ENCOLHER):
+            return False
+        try:
+            with closing(self._get_conn()) as conn:
+                total, sobra = sqldb.tamanho(conn)
+                if sobra < SOBRA_PARA_ENCOLHER or sobra * 2 < total:
+                    return False
+                self._encolher_desde = agora
+                livre = self._livre_no_disco_mb()
+                if livre is None or livre * 1048576 < (total - sobra) * 2.2:
+                    return False
+                sqldb.compactar(conn)
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self.logger.info("[QUEUE] Local database compacted: %d MB back to the disk", sobra // 1048576)
+            return True
+        except Exception as e:
+            self.logger.warning("[QUEUE] Could not compact the local database: %s", e)
+            return False
+
     def _limitar_fila(self, conn, agent_uuid):
         """
         Keeps the undelivered queue inside its limits, dropping the oldest.
@@ -875,6 +911,10 @@ class DatabaseManager:
         """
         teto = self.max_pending_mb * 1048576.0
         livre = self._livre_no_disco_mb() if self.min_free_mb else None
+        if livre is not None:
+            # [F-591] The free pages of the file are room for the next captures too. Without them,
+            # a file that had grown kept the disk short, and captures were dropped in every round.
+            livre += sqldb.tamanho(conn)[1] / 1048576.0
         aperto = livre is not None and livre < self.min_free_mb
         somado, perdidas = 0, []
         for n, (ident, tamanho, entregue) in enumerate(conn.execute(

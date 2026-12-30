@@ -15,13 +15,14 @@
 import io
 import json
 import logging
+import os
 import sqlite3
 import time
 import urllib.error
 
 import pytest
 
-from src.core import custody, database, outbox as outbox_mod
+from src.core import custody, database, outbox as outbox_mod, sqldb
 from src.core.database import (DatabaseManager, TOMBSTONE, PERDA_POR_CONTAGEM, PERDA_POR_DISCO,
                                PERDA_POR_TAMANHO)
 from src.controllers.server_controller import custodia_anterior
@@ -251,6 +252,40 @@ def test_a_captura_mais_nova_nunca_e_descartada(tmp_path):
     _capturar(db, 2, tamanho=2 * MEGA)
     assert db.resumo_da_fila()["pendentes"] == 1
     assert _sql(db, "SELECT json_blob != ? FROM snapshots ORDER BY id DESC LIMIT 1", (TOMBSTONE,)) == [(1,)]
+
+
+def test_o_arquivo_do_banco_volta_a_encolher(tmp_path, monkeypatch):
+    """[F-591] FAILS on 6a05f87: the file kept its largest size for good."""
+    monkeypatch.setattr(database, "SOBRA_PARA_ENCOLHER", MEGA, raising=False)
+    db = _agente(tmp_path)
+    _capturar(db, 8, tamanho=MEGA)
+    ids = [r[0] for r in _sql(db, "SELECT id FROM snapshots ORDER BY id")]
+    db.mark_as_synced(ids)
+    assert db.purge_confirmed(ids) == 8
+    antes = os.path.getsize(db.db_path)
+    _capturar(db, 1)
+    assert antes > 8 * MEGA and os.path.getsize(db.db_path) < MEGA
+    assert len(_sql(db, "SELECT id FROM snapshots WHERE digest IS NOT NULL")) == 9
+    # Not again at once, and never without room for the copy.
+    assert db._devolver_espaco() is False
+    monkeypatch.setattr(database, "INTERVALO_PARA_ENCOLHER", 0)
+    monkeypatch.setattr(sqldb, "tamanho", lambda c: (100 * MEGA, 60 * MEGA))
+    monkeypatch.setattr(db, "_livre_no_disco_mb", lambda: 80)
+    assert db._devolver_espaco() is False
+    monkeypatch.setattr(db, "_livre_no_disco_mb", lambda: 100)
+    assert db._devolver_espaco() is True
+
+
+def test_o_espaco_livre_do_arquivo_conta_como_disco(tmp_path, monkeypatch):
+    """[F-591] FAILS on 6a05f87: with the disk short, captures were dropped although the file had room."""
+    db = _agente(tmp_path, teto=2, livre_mb=5)
+    monkeypatch.setattr(db, "_livre_no_disco_mb", lambda: 1)
+    _capturar(db, 1, tamanho=8 * MEGA)
+    ids = [r[0] for r in _sql(db, "SELECT id FROM snapshots")]
+    db.mark_as_synced(ids)
+    db.purge_confirmed(ids)
+    _capturar(db, 4)
+    assert db.resumo_da_fila()["perdidas"] == 0
 
 
 @pytest.mark.parametrize("livre,esperado", [(100, 4), (9000, 7), (None, 7)])
