@@ -226,6 +226,20 @@ def test_montagem_pelas_chamadas_novas(sondas, tmp_path, monkeypatch):
         assert [_texto(e) for e in meus if e.prio == 3] == ["%s (mount_setattr, flags 0x1)" % ponto]
 
 
+def test_remontagem_por_descritor_diz_que_o_destino_nao_foi_informado():
+    """[F-824] FAILS on b4bdeb1: mount -o remount of util-linux 2.40 was said to have an unreadable target."""
+    from src.core import i18n
+    texto = _texto(EventoT(type_id=b"T", prio=3, valor=0x1))
+    assert texto == "(destino nao informado na chamada, ou ilegivel) (mount_setattr, flags 0x1)"
+    assert _texto(EventoT(type_id=b"T", prio=3, valor=0x1, filename=b"/mnt")) == "/mnt (mount_setattr, flags 0x1)"
+    assert _texto(EventoT(type_id=b"T", prio=2, valor=0)) == "(destino ilegivel) (move_mount, flags 0x0)"
+    for t in (texto, "(destino ilegivel) (move_mount, flags 0x0)", "(destino ilegivel) (remontagem, fsconfig)",
+              "(destino ilegivel) (flags 0x1000)", "(destino ilegivel)"):
+        ingles, portugues = (i18n.traduzir_html("<td>%s</td>" % t, i) for i in ("en", "pt-BR"))
+        assert "destino" not in ingles and "readable" in ingles and "remontagem" not in ingles
+        assert u"ileg\u00edvel" in portugues
+
+
 def _chave(b, chamada):
     return next((k for k in getattr(b, "opcionais", {}) if (k.decode() if isinstance(k, bytes) else k).endswith(
         "_sys_" + chamada)), None)

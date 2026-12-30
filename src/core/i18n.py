@@ -8099,6 +8099,14 @@ INGLES = {
         'changed namespace: %s',
     'mudou de namespace (tipo nao informado na chamada)':
         'changed namespace (type not given in the call)',
+    '(destino ilegivel)':
+        '(target not readable)',
+    '(destino ilegivel) (remontagem, fsconfig)':
+        '(target not readable) (mounted again, fsconfig)',
+    '(destino ilegivel) (%s)':
+        '(target not readable) (%s)',
+    '(destino nao informado na chamada, ou ilegivel) (%s)':
+        '(target not given in the call, or not readable) (%s)',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11793,6 +11801,14 @@ PORTUGUES = {
         'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo \xe9 o processo filho. O systemd, os runtimes de cont\xeainer, o bwrap e os navegadores fazem isso na rotina. O que importa \xe9 o que o filho faz depois: montagem, troca de raiz e m\xf3dulo t\xeam sinal pr\xf3prio nele.',
     'mudou de namespace (tipo nao informado na chamada)':
         'mudou de namespace (tipo n\xe3o informado na chamada)',
+    '(destino ilegivel)':
+        '(destino ileg\xedvel)',
+    '(destino ilegivel) (remontagem, fsconfig)':
+        '(destino ileg\xedvel) (remontagem, fsconfig)',
+    '(destino ilegivel) (%s)':
+        '(destino ileg\xedvel) (%s)',
+    '(destino nao informado na chamada, ou ilegivel) (%s)':
+        '(destino n\xe3o informado na chamada, ou ileg\xedvel) (%s)',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

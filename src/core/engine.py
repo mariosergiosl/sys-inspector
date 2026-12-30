@@ -237,8 +237,12 @@ class SysInspectorEngine:
             return "%s (remontagem, fsconfig)" % (ponto.rstrip("/") or ponto or "(destino ilegivel)")
         if int(getattr(event, "proto", 0) or 0) & MARCA_CAMINHO_DO_FD:
             filename = caminho_do_descritor(self._filename_bruto(event), event.proto)
-        return "%s (%s, flags 0x%x)" % (filename or "(destino ilegivel)",
-                                        "mount_setattr" if prio == 3 else "move_mount", valor)
+        if prio == 3:
+            # [F-824] mount(8) mounts again with a descriptor and no path; the probe sends the same for a
+            # path it could not read, so the text says both.
+            return "%s (mount_setattr, flags 0x%x)" % (
+                filename or "(destino nao informado na chamada, ou ilegivel)", valor)
+        return "%s (move_mount, flags 0x%x)" % (filename or "(destino ilegivel)", valor)
 
     def _handle_args_event(self, ev):
         """

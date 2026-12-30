@@ -318,6 +318,9 @@ Before upgrading:
 - **unshare without a namespace.** A program that called unshare only for what
   its threads share (CLONE_FS, CLONE_FILES) was said to have changed namespace,
   High. It no longer is.
+- **Target of a mount made again by its descriptor.** With util-linux 2.40 and
+  newer, "mount -o remount" passes no path to mount_setattr, and the report
+  said that the target could not be read. It now says that the call gave none.
 - **32-bit programs outside the probes.** A program of 32 bits, or one of 64
   bits that uses `int $0x80`, enters the kernel through other functions, and
   neither engine saw it: it created a file in memory, set the setuid bit,
