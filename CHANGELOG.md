@@ -406,6 +406,16 @@ Before upgrading:
   the outcome of the collector says that the limit was reached. A
   message written by another user carries its UID and program: `logger
   -t sshd` no longer looks like `sshd`.
+- **Persistence read in more places and dated by the system.** Drop-ins
+  (`x.service.d/*.conf`), the systemd units of each account and the
+  crontabs of openSUSE and SLES are now read. A path in a comment no
+  longer counts as executed. A file changed in the last 24 hours with an
+  older modification date is reported, unless its package explains the
+  change. A file about which the package manager did not answer is no
+  longer described as belonging to no package.
+- **Connection hidden by a local listener.** A program listening on
+  `127.0.0.1` hid its own connection to another host made from the same
+  port.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

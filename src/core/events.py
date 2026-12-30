@@ -761,17 +761,22 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         # it started being observed. The ordering rule benefits from that.
         if f.get("source") == "persistence":
             meta = (f.get("evidence") or {}).get("meta") or {}
-            quando = meta.get("mtime") or ts_captura
-            try:
-                quando = float(quando)
-            except (TypeError, ValueError):
-                quando = ts_captura      # an unreadable mtime does not bring the capture down
+            datas = {}
+            for nome in ("mtime", "ctime"):
+                try:
+                    datas[nome] = float(meta.get(nome) or 0)
+                except (TypeError, ValueError):
+                    datas[nome] = 0.0    # an unreadable date does not bring the capture down
+            # [F-642] The most recent of the two: the owner of the file sets the date of
+            # modification, and not the one of the inode. A date after the capture is not true.
+            quando = max([d for d in datas.values() if d <= ts_captura + 60] or [0]) or ts_captura
             eventos.append(make_event(
                 quando, EV_PERSISTENCE, agent_uuid,
                 subject=(f.get("target") or f.get("title") or "")[:300],
                 detail={"technique": f.get("technique"),
                         "title": f.get("title"),
-                        "from_mtime": bool(meta.get("mtime"))},
+                        "from_mtime": bool(datas["mtime"]), "mtime": datas["mtime"] or None,
+                        "ctime": datas["ctime"] or None},
                 severity=f.get("severity") or "",
                 clock_offset=clock_offset, capture_id=capture_id))
 

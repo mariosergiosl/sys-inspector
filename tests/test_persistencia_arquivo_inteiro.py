@@ -75,7 +75,7 @@ def host(monkeypatch, tmp_path):
         c[len(raiz):].replace(os.sep, "/") for c in glob_glob(real(padrao))])
     monkeypatch.setattr(P, "describe_provenance", lambda _p: {"package": None, "packaged": False})
 
-    def ler(caminho, teto):
+    def ler(caminho, teto, conta=None):
         if not os.path.isfile(real(caminho)):
             return None
         with open(real(caminho), "rb") as arq:
@@ -158,7 +158,7 @@ def test_arquivo_acima_do_teto_so_deixa_ele_mesmo_sem_conferir(host, monkeypatch
     """The huge file of a common user leaves the findings on the files of root with an answer."""
     monkeypatch.setattr(P, "MAX_ANALISE", 20000)
     monkeypatch.setattr(P._read_text, "__defaults__", (20000,))
-    monkeypatch.setattr(P._read_user_text, "__defaults__", (20000,))
+    monkeypatch.setattr(P._read_user_text, "__defaults__", (20000, None))
     host("/etc/passwd", "root:x:0:0::/root:/bin/sh\nana:x:1000:100::/home/ana:/bin/sh\n")
     host("/home/ana/.bashrc", "# x\n" * 8000)
     host("/etc/cron.d/grande", "# x\n" * 8000)

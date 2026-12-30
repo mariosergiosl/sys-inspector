@@ -169,14 +169,23 @@ def _glob(pasta, padrao):
     return sorted(glob.glob(os.path.join(pasta, padrao)))
 
 
-def _read_user_text(path, limit=MAX_ANALISE):
+def _conta_da_pasta(home):
+    """[F-631] Uid and group of who owns the home folder: only what this account can read is of it."""
+    try:
+        st = os.stat(home)
+        return {"uid": st.st_uid, "gid": st.st_gid}
+    except OSError:
+        return None
+
+
+def _read_user_text(path, limit=MAX_ANALISE, conta=None):
     """
     [REV-016] Text of a file inside a user folder, read as root: no symbolic link
     followed, no FIFO opened, regular files only. None when it cannot be read
     that way (the same reader as the accounts and keys detection).
     """
     from src.detections.contas_e_chaves import ler_arquivo_comum
-    texto = ler_arquivo_comum(path, limit)
+    texto = ler_arquivo_comum(path, limit, conta)
     try:
         if texto is not None and os.lstat(path).st_size > limit:
             _nota_corte(path)
@@ -250,6 +259,24 @@ def _is_recent(meta):
     if not mtime:
         return False
     return (time.time() - mtime) < RECENT_WINDOW_SEC
+
+
+def _mudou_com_data_antiga(meta):
+    """
+    [F-655] True when the inode changed in the recent window and the modification date is
+    older: the owner of the file sets that date (touch -d), and not the one of the inode.
+
+    A package installed today also gives an old date to a new file. That is not a sign: the
+    file belongs to a package and has what the package installed.
+    """
+    ctime = meta.get("ctime")
+    if not ctime or time.time() - ctime >= RECENT_WINDOW_SEC or _is_recent(meta):
+        return False
+    if meta.get("uid") != 0:
+        return True
+    prov = describe_provenance(meta.get("path"))
+    # Without a check of the content nothing is said, as before.
+    return not (prov.get("packaged") and prov.get("verified") is not False) and not prov.get("unanswered")
 
 
 def _has_unsafe_path(text, prefixes=UNSAFE_PREFIXES):
@@ -649,6 +676,10 @@ def _apply_provenance(finding, path):
                 " This artifact belongs to the installed package %s and matches "
                 "what the package shipped, so it is expected system software."
                 % prov.get("package"))
+    elif prov.get("unanswered"):
+        # [F-647] No answer is not "of no package".
+        finding.description += (
+            " The package manager did not answer, so it is not known whether this artifact belongs to a package.")
     elif prov.get("package") is None and finding.severity != SEV_INFO:
         finding.description += (
             " This artifact does not belong to any installed package, so it was "
@@ -657,8 +688,8 @@ def _apply_provenance(finding, path):
     # [C-135] Referral for analysis: an artifact outside a package, or from a tampered
     # package, can only be concluded by examining the file; the report must not
     # suggest that the hosts list closes the analysis on its own.
-    fora = prov.get("package") is None or (prov.get("packaged") and
-                                           prov.get("verified") is False)
+    fora = ((prov.get("package") is None and not prov.get("unanswered"))
+            or (prov.get("packaged") and prov.get("verified") is False))
     if fora and SEVERITY_RANK.get(finding.severity, 0) >= SEVERITY_RANK[SEV_MEDIUM] and not finding.referral:
         finding.referral = make_referral(
             "Exame do arquivo fora do host: conteudo, quem o criou, quando, e o que ele executa",
@@ -731,6 +762,10 @@ def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
         if severity in (SEV_INFO, SEV_LOW):
             severity = SEV_MEDIUM
         reasons.append("modified in the last 24h")
+    elif _mudou_com_data_antiga(meta):
+        if severity in (SEV_INFO, SEV_LOW):
+            severity = SEV_MEDIUM
+        reasons.append("changed in the last 24h with an older modification date")
     return severity, reasons
 
 
@@ -828,12 +863,12 @@ def _collect_systemd_units():
     point to unsafe paths or were changed recently.
     """
     findings = []
-    unit_dirs = ["/etc/systemd/system", "/run/systemd/system",
-                 "/usr/local/lib/systemd/system"]
+    unit_dirs = list(PASTAS_DE_UNIT)
     total = 0
 
     for directory in unit_dirs:
-        for path in _glob(directory, "*.service"):
+        # [F-641] A drop-in changes ExecStart without touching the unit, a packaged one included.
+        for path in _glob(directory, "*.service") + _glob(directory, "*service.d/*.conf"):
             meta = _stat_info(path)
             target_link = meta.get("link_target") or ""
 
@@ -849,6 +884,8 @@ def _collect_systemd_units():
             # Only what the unit executes (F-310), not any mention in the text.
             unsafe = unit_executa_de_caminho_inseguro(content)
             severity, reasons = _escalate(meta, base=SEV_INFO)
+            if path.endswith(".conf") and severity == SEV_MEDIUM and not _RE_AJUSTE_QUE_EXECUTA.search(content):
+                severity, reasons = SEV_INFO, []        # limits, order: nothing that runs
 
             # A unit that is a symlink to a package file (/usr/lib, /lib) only
             # means an ENABLED service, not a local definition; it does not escalate by
@@ -886,6 +923,9 @@ def _collect_systemd_units():
                     technique="T1543.002",
                 ))
 
+    de_usuario, das_contas = _units_das_contas()
+    total += de_usuario
+    findings.extend(das_contas)
     if total:
         findings.append(Finding(
             title="Unidades locais do systemd inventariadas",
@@ -894,12 +934,71 @@ def _collect_systemd_units():
             category="persistence",
             target=", ".join(unit_dirs),
             description="Baseline count of systemd units outside package directories.",
-            evidence={"count": total},
+            evidence={"count": total, "user_units": de_usuario},
         ))
     return findings
 
 
+PASTAS_DE_UNIT = ("/etc/systemd/system", "/run/systemd/system", "/usr/local/lib/systemd/system",
+                  "/etc/systemd/user")
+PASTAS_DE_UNIT_DA_CONTA = (".config/systemd/user", ".local/share/systemd/user")
+MAX_UNITS_POR_CONTA = 200
+MOTIVO_UNITS = "unidades do systemd de %s lidas so ate %s"
+_RE_AJUSTE_QUE_EXECUTA = re.compile(r"^\s*(Exec\w*|Environment|EnvironmentFile|User|RootDirectory)\s*=", re.M)
+
+
+def _units_das_contas():
+    """
+    [F-641] (units read, findings) of the systemd units of each account.
+
+    They run at the login of the account, or at boot with linger, and need no root to be put
+    there. The home folder is where they are expected to run from; the temporary ones are not.
+    """
+    lidas, achados = 0, []
+    for usuario, home, _shell in _iter_user_homes():
+        if not home or home == "/":
+            continue
+        caminhos = [c for p in PASTAS_DE_UNIT_DA_CONTA for padrao in ("*.service", "*service.d/*.conf")
+                    for c in _glob(os.path.join(home, p), padrao)]
+        if len(caminhos) > MAX_UNITS_POR_CONTA:
+            _LIMITES.append((MOTIVO_UNITS, [usuario, MAX_UNITS_POR_CONTA]))
+        conta = _conta_da_pasta(home) if caminhos else None
+        for path in caminhos[:MAX_UNITS_POR_CONTA]:
+            if os.path.islink(path):
+                # "systemctl --user enable" links to a unit of the system; mask, to /dev/null.
+                if not os.path.realpath(path).startswith(("/usr/lib/systemd/", "/lib/systemd/", "/dev/null")):
+                    achados.append(_user_link_finding(usuario, path, "T1543.002"))
+                continue
+            content = _read_user_text(path, conta=conta)
+            if content is None:
+                continue
+            lidas += 1
+            meta = _stat_info(path)
+            unsafe = unit_executa_de_caminho_inseguro(content)
+            unsafe = _has_unsafe_path(unsafe, UNSAFE_PREFIXES_USUARIO) if unsafe else None
+            severity, reasons = _escalate(meta, base=SEV_INFO)
+            if unsafe:
+                achados.append(Finding(
+                    title="Unidade do systemd de %s executa de caminho inseguro" % usuario,
+                    severity=SEV_HIGH, source=SRC_PERSISTENCE, category="persistence", target=path,
+                    description=("A systemd unit of this account runs a program from a world-writable directory "
+                                 "whenever the account logs in."),
+                    evidence=dict(_trecho(content, unsafe, _nao_e_comentario), user=usuario, reference=unsafe,
+                                  meta=meta),
+                    technique="T1543.002",
+                    recommendation="Inspect the referenced binary and the unit origin."))
+            elif severity in (SEV_MEDIUM, SEV_HIGH):
+                achados.append(Finding(
+                    title="Unidade do systemd de %s com atributos suspeitos" % usuario,
+                    severity=severity, source=SRC_PERSISTENCE, category="persistence", target=path,
+                    description="Local systemd unit flagged by: %s." % ", ".join(reasons),
+                    evidence=dict(_trecho(content), user=usuario, meta=meta), technique="T1543.002"))
+    return lidas, achados
+
+
 # Queue of at(1): openSUSE and SLES; Fedora, Oracle and Amazon Linux; Debian and Ubuntu.
+# Crontabs of the users: Red Hat and Fedora; Debian and Ubuntu; openSUSE and SLES.
+PASTAS_DE_USUARIO_DO_CRON = ("/var/spool/cron", "/var/spool/cron/crontabs", "/var/spool/cron/tabs")
 PASTAS_DO_AT = ("/var/spool/atjobs", "/var/spool/at", "/var/spool/cron/atjobs")
 _VALOR_DO_AT = r"""(?:\\.|"\n"|[^\\"$`;|&<>()\s])*"""
 _RE_AMBIENTE_DO_AT = re.compile(r"^([A-Za-z_]\w*)=(%s); export \1\n" % _VALOR_DO_AT, re.M)
@@ -933,8 +1032,8 @@ def _collect_cron():
     """
     findings = []
     targets = ["/etc/crontab", "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily",
-               "/etc/cron.weekly", "/etc/cron.monthly", "/var/spool/cron",
-               "/var/spool/cron/crontabs", "/etc/at.allow"] + list(PASTAS_DO_AT)
+               "/etc/cron.weekly", "/etc/cron.monthly", "/etc/at.allow"]
+    targets += list(PASTAS_DE_USUARIO_DO_CRON) + list(PASTAS_DO_AT)
     total = 0
 
     for target in targets:
@@ -956,14 +1055,19 @@ def _collect_cron():
             else:
                 content = _read_text(path)
             total += 1
-            unsafe = _has_unsafe_path(content)
+            # [F-640] A path in a comment runs nothing. In the crontab of a common user, its own
+            # folder is the expected place, and what runs has only the power of that user.
+            de_usuario = target in PASTAS_DE_USUARIO_DO_CRON and meta.get("uid") != 0 \
+                and os.path.basename(path) != "root"
+            unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
+                                      UNSAFE_PREFIXES_USUARIO if de_usuario else UNSAFE_PREFIXES)
             severity, reasons = _escalate(meta, base=SEV_INFO,
                                           nome_oculto_esperado=_so_comentarios(content))
 
             if unsafe:
                 finding = Finding(
                     title="Tarefa agendada executa de caminho inseguro",
-                    severity=SEV_CRITICAL,
+                    severity=SEV_HIGH if de_usuario else SEV_CRITICAL,
                     source=SRC_PERSISTENCE,
                     category="persistence",
                     target=path,
@@ -1015,7 +1119,7 @@ def _collect_startup_scripts():
             continue
         meta = _stat_info(path)
         content = _read_text(path)
-        unsafe = _has_unsafe_path(content)
+        unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)))
         severity, reasons = _escalate(meta, base=SEV_INFO)
 
         if unsafe:
@@ -1087,8 +1191,9 @@ def _collect_udev_rules():
         for path in _glob(directory, "*.rules"):
             meta = _stat_info(path)
             content = _read_text(path)
-            unsafe = _has_unsafe_path(content)
-            if unsafe or "RUN" in content:
+            efetivas = "\n".join(_linhas_efetivas(content))
+            unsafe = _has_unsafe_path(efetivas)
+            if unsafe or "RUN" in efetivas:
                 severity = SEV_HIGH if unsafe else SEV_LOW
                 findings.append(Finding(
                     title="Regra do udev executa programa",
@@ -1116,7 +1221,7 @@ def _collect_pam_modules():
             continue
         meta = _stat_info(path)
         content = _read_text(path)
-        unsafe = _has_unsafe_path(content)
+        unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)))
         severity, reasons = _escalate(meta, base=SEV_INFO)
 
         if unsafe:
@@ -1180,7 +1285,7 @@ def _collect_authorized_keys():
             if not os.path.isfile(path):
                 continue
 
-            content = _read_user_text(path)
+            content = _read_user_text(path, conta=_conta_da_pasta(home))
             if content is None:
                 continue
             meta = _stat_info(path)
