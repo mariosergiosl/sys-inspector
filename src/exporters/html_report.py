@@ -33,7 +33,7 @@ from src.core.entrada_do_agente import numero_finito
 from src.core.i18n import t, lang_html, traduzir_frase
 from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, motivo_do_coletor, no_idioma
 from src.core import badges as badges_reg
-from src.core.attack import describe, technique_url, used_techniques
+from src.core.attack import describe, technique_url, tecnica_valida, used_techniques
 
 
 # ------------------------------------------------------------------------------
@@ -2719,7 +2719,7 @@ def render_attack_panel(findings, controles=None):
     pior_sev = {}
     for f in findings or []:
         tech = f.get("technique")
-        if tech:
+        if tecnica_valida(tech):
             counts[tech] = counts.get(tech, 0) + 1
             lista = pids_por_tec.setdefault(tech, [])
             for p in _pids_do_achado(f):
@@ -2759,8 +2759,8 @@ def render_attack_panel(findings, controles=None):
         else:
             name, tactic, desc = ("Tecnica desconhecida", "-",
                                   "Este identificador ainda nao esta no catalogo "
-                                  "local desta versao. O codigo e valido; o que "
-                                  "falta e a legenda.")
+                                  "local desta versao. O formato e o do ATT&CK; "
+                                  "a existencia dele nao foi conferida.")
         # Highlighted tactic badge, colored for a quick reading of the stage.
         taticas_selos = ""
         for tac in [x.strip() for x in (tactic or "").split(",") if x.strip()]:

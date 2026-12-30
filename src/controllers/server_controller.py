@@ -54,7 +54,7 @@ from src.core import marca
 from src.core import risk
 from src.core import sqldb
 from src.core import vulndb
-from src.core.attack import describe, technique_url
+from src.core.attack import describe, technique_url, tecnica_valida
 
 # ------------------------------------------------------------------------------
 # IDENTIFIER ALLOWLIST (C-140)
@@ -1350,17 +1350,22 @@ def _selo_attck(tecnica, texto=None):
     """
     if not tecnica:
         return ""
+    if not tecnica_valida(tecnica):
+        # [F-708] Not an identifier of the catalogue: plain text, with no address built from it.
+        return "<span class='attck' title='%s'>%s</span>" % (
+            _esc(t("Identificador fora do formato do ATT&CK, mostrado como veio na captura.")),
+            _esc(str(texto or tecnica)[:40]))
     dados = describe(tecnica)
     if dados:
         nome, tatica, resumo = dados
         titulo = "%s\n%s: %s\n\n%s" % (nome, t("Tatica"), tatica, t(resumo))
     else:
         # A technique without an entry: it shows anyway, and the tooltip says why.
-        titulo = ("Tecnica ainda sem verbete no catalogo local desta versao. O "
-                  "identificador e valido; o que falta e a legenda.")
+        titulo = t("Tecnica sem verbete no catalogo local desta versao: o formato e o do ATT&CK, e a "
+                   "existencia dela nao foi conferida.")
     return ("<a class='attck' target='_blank' rel='noopener' href='%s' "
             "title='%s'>%s</a>"
-            % (technique_url(tecnica), _esc(titulo), _esc(texto or tecnica)))
+            % (_esc(technique_url(tecnica)), _esc(titulo), _esc(texto or tecnica)))
 
 
 def _bolha_ajuda(titulo, conteudo):
@@ -5138,7 +5143,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 link_hora=lambda h: _url(dia=dia_sel.isoformat(), hora=h),
                 link_eventos=lambda u, i: "/timeline?%s" % urlparse.urlencode(
                     {"agent": u, "capture": i}),
-                link_diff=lambda u, a, b: "/diff/%s?a=%s&amp;b=%s" % (urlparse.quote(str(u), safe=""), a, b))
+                link_diff=lambda u, a, b: "/diff/%s?a=%s&b=%s" % (urlparse.quote(str(u), safe=""), a, b))
         # The host name goes after translating, so the catalogue sees the fixed text.
         titulo = (t("Calendario: %s") % nomes.get(agente, agente)
                   if agente else "Calendario: todos os hosts")

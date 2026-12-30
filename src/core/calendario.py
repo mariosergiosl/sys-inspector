@@ -100,6 +100,11 @@ NOMES_MES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho",
 DIAS_SEMANA = ("seg", "ter", "qua", "qui", "sex", "sab", "dom")
 
 
+def _end(url):
+    """[F-768] Address ready for an attribute, whatever the function that built it received."""
+    return html.escape(str(url), quote=True)
+
+
 def _num(valor):
     """Tolerant integer: a summary from another version does not bring the screen down."""
     try:
@@ -443,8 +448,8 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
     saida = ("<div class='cal-nav'><a href='%s'>&#9664;</a>"
              "<b style='font-size:15px'>%s</b>"
              "<a href='%s'>&#9654;</a></div>"
-             % (link_mes(*anterior), t("%s de %d") % (t(NOMES_MES[mes - 1]), ano),
-                link_mes(*proximo)))
+             % (_end(link_mes(*anterior)), t("%s de %d") % (t(NOMES_MES[mes - 1]), ano),
+                _end(link_mes(*proximo))))
     # [UX-037] Legend and help above the grid: in the footer the help balloon
     # was cut by the bottom edge of the window.
     ajuda = bolha("Como ler o calendario",
@@ -466,7 +471,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
             cor, url, interno, dica = celula(d, r)
             saida += ("<a class='%s' href='%s' style='border-left-color:%s' "
                       "title='%s'><div class='cal-num'>%d</div>%s</a>"
-                      % (classes, url, cor, dica, d.day, interno))
+                      % (classes, _end(url), cor, dica, d.day, interno))
     saida += "</div>"
     return saida
 
@@ -600,14 +605,14 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
                   "title='Clique para listar so esta hora'><b>%02dh</b>"
                   "<div title='%d evento(s) nesta hora'>%d</div>%s"
                   "<div style='font-size:9px'>%s</div></a>"
-                  % (sel, link_hora(h), _cor_borda(r["composicao"]), h,
+                  % (sel, _end(link_hora(h)), _cor_borda(r["composicao"]), h,
                      r["eventos"], r["eventos"],
                      _faixa(r["composicao"],
                             contexto="distintos nesta hora"), novos))
     saida += "</div>"
     if hora_sel is not None:
         saida += ("<p><a class='cal-btn' href='%s'>&larr; dia inteiro</a></p>"
-                  % link_hora(None))
+                  % _end(link_hora(None)))
     return saida
 
 
@@ -714,13 +719,13 @@ def render_horas(do_dia, link_hora, hora_sel=None):
         saida += ("<a class='cal-hora%s' href='%s' style='border-top-color:%s' "
                   "title='Clique para listar so esta hora'><b>%02dh</b>"
                   "<div>%d</div>%s<div style='font-size:9px'>%s</div></a>"
-                  % (sel, link_hora(h), _cor_borda(pior), h, len(caps),
+                  % (sel, _end(link_hora(h)), _cor_borda(pior), h, len(caps),
                      _faixa(pior, contexto="na pior captura desta hora"),
                      extra))
     saida += "</div>"
     if hora_sel is not None:
         saida += ("<p><a href='%s'>&larr; dia inteiro</a></p>"
-                  % link_hora(None))
+                  % _end(link_hora(None)))
     return saida
 
 
@@ -743,7 +748,7 @@ def destaques_do_dia(do_dia, selo, link_captura, link_diff=None):
         partes.append("<div class='cal-mais-grave'><b>Captura mais grave do dia:</b> %s, %s %s %s "
                       "<a class='cal-btn' href='%s'>relatorio</a></div>"
                       % (html.escape(str(pior["host"])), _fmt_hora(pior["captured_at"]), _faixa(pior["sev"]),
-                         selo(pior["capture_type"]), link_captura(pior["agent_uuid"], pior["id"])))
+                         selo(pior["capture_type"]), _end(link_captura(pior["agent_uuid"], pior["id"]))))
     for c in do_dia:
         if c["capture_type"] != "chaos":
             continue
@@ -752,11 +757,11 @@ def destaques_do_dia(do_dia, selo, link_captura, link_diff=None):
         comparar = ""
         if antes and link_diff:
             comparar = ("<a class='cal-btn' href='%s'>comparar com antes do cenario</a>"
-                        % link_diff(c["agent_uuid"], antes[-1]["id"], c["id"]))
+                        % _end(link_diff(c["agent_uuid"], antes[-1]["id"], c["id"])))
         partes.append("<div class='cal-cenario-do-dia'><b>Cenario de teste neste dia:</b> %s, %s %s "
                       "<a class='cal-btn' href='%s'>relatorio do cenario</a>%s</div>"
                       % (html.escape(str(c["host"])), _fmt_hora(c["captured_at"]), _faixa(c["sev"]),
-                         link_captura(c["agent_uuid"], c["id"]), comparar))
+                         _end(link_captura(c["agent_uuid"], c["id"])), comparar))
     if not partes:
         return ""
     return ("<div class='cal-destaques' style='background:#1e1e1e;border-left:3px solid #ff9f43;"
@@ -838,8 +843,8 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
                          selo(primeira["capture_type"]),
                          _faixa(pior, contexto="no maximo do grupo"),
                          _marcas_captura(primeira), len(grupo), variacao,
-                         link_captura(primeira["agent_uuid"], primeira["id"]),
-                         link_captura(ultima["agent_uuid"], ultima["id"])))
+                         _end(link_captura(primeira["agent_uuid"], primeira["id"])),
+                         _end(link_captura(ultima["agent_uuid"], ultima["id"]))))
             listadas = grupo if hora is not None or not link_hora else grupo[:CAPTURAS_POR_GRUPO]
             internas = "".join(_linha_captura(c, selo, link_captura,
                                               link_eventos, link_diff, anterior_de.get(c["id"]))
@@ -932,12 +937,12 @@ def _linha_captura(c, selo, link_captura, link_eventos, link_diff=None, anterior
             % (capt, _fmt_hora(c["collected_at"]),
                fmt_atraso(c["atraso"]), selo(c["capture_type"]),
                _faixa(c["sev"]), _marcas_captura(c) or "nenhuma",
-               link_captura(c["agent_uuid"], c["id"]),
+               _end(link_captura(c["agent_uuid"], c["id"])),
                ("<a class='cal-btn' href='%s'>eventos</a>"
-                % link_eventos(c["agent_uuid"], c["id"]))
+                % _end(link_eventos(c["agent_uuid"], c["id"])))
                if link_eventos else "",
                ("<a class='cal-btn atalho-comparar' href='%s'>comparar com a anterior</a>"
-                % link_diff(c["agent_uuid"], anterior, c["id"]))
+                % _end(link_diff(c["agent_uuid"], anterior, c["id"])))
                if link_diff and anterior else ""))
 
 
@@ -962,7 +967,7 @@ def render_repeticao(grupo, link_captura=None):
     for ev in grupo[:REPETICOES_LISTADAS]:
         hora = _fmt_hora(ev["corrected_ts"])
         url = link_captura(ev) if link_captura else None
-        itens.append("<a class='cal-btn' href='%s'>%s</a>" % (url, hora)
+        itens.append("<a class='cal-btn' href='%s'>%s</a>" % (_end(url), hora)
                      if url else "<span style='margin-right:8px'>%s</span>"
                      % hora)
     resto = len(grupo) - REPETICOES_LISTADAS

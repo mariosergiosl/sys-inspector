@@ -143,7 +143,7 @@ def test_lista_do_dia_destaca_a_mais_grave_e_o_cenario():
              _item(3, "10:20:00", "chaos", criticos=2)]
     html = calendario.render_lista_do_dia(
         datetime.date(2026, 12, 22), itens, lambda t: t, lambda u, i: "/agent/%s?capture=%s" % (u, i),
-        link_diff=lambda u, a, b: "/diff/%s?a=%s&amp;b=%s" % (u, a, b))
+        link_diff=lambda u, a, b: "/diff/%s?a=%s&b=%s" % (u, a, b))
     assert "Captura mais grave do dia:" in html
     destaque = html.split("cal-mais-grave")[1].split("cal-cenario-do-dia")[0]
     assert "/agent/u1?capture=3" in destaque
@@ -264,5 +264,5 @@ def test_busca_pontual_usa_o_indice_do_agente(tmp_path):
 
 def test_links_da_lista_do_dia_escapam_o_agente():
     corpo = _fonte().split("    def _serve_calendario(")[1].split("\n    def ")[0]
-    assert '"/diff/%s?a=%s&amp;b=%s" % (urlparse.quote(str(u), safe=""), a, b)' in corpo
+    assert '"/diff/%s?a=%s&b=%s" % (urlparse.quote(str(u), safe=""), a, b)' in corpo
     assert '"/agent/%s?capture=%s" % (urlparse.quote(str(u), safe=""), i)' in corpo

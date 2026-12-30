@@ -7911,6 +7911,14 @@ INGLES = {
         'hidden modules not checked, unreadable list: %s',
     'mapa de memoria de %s processo(s) nao conferido: limite de linhas por usuario':
         'memory map of %s process(es) not checked: limit of lines per user',
+    'Identificador fora do formato do ATT&CK, mostrado como veio na captura.':
+        'Identifier not in the ATT&CK format, shown as it came in the capture.',
+    'Tecnica sem verbete no catalogo local desta versao: o formato e o do ATT&CK, e a existencia dela nao foi conferida.':
+        'Technique with no entry in the local catalogue of this version: the format is that of ATT&CK, and its existence was not checked.',
+    'Este identificador ainda nao esta no catalogo local desta versao. O formato e o do ATT&CK; a existencia dele nao foi conferida.':
+        'This identifier is not in the local catalogue of this version yet. The format is that of ATT&CK; its existence was not checked.',
+    '%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:':
+        '%d value(s) of this capture came with an invalid type or size and were left out of the screens. Their absence does not mean nothing was found. The stored capture did not change. Values:',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11496,6 +11504,12 @@ PORTUGUES = {
         'm\xf3dulos escondidos n\xe3o conferidos, lista ileg\xedvel: %s',
     'mapa de memoria de %s processo(s) nao conferido: limite de linhas por usuario':
         'mapa de mem\xf3ria de %s processo(s) n\xe3o conferido: limite de linhas por usu\xe1rio',
+    'Tecnica sem verbete no catalogo local desta versao: o formato e o do ATT&CK, e a existencia dela nao foi conferida.':
+        'T\xe9cnica sem verbete no cat\xe1logo local desta vers\xe3o: o formato \xe9 o do ATT&CK, e a exist\xeancia dela n\xe3o foi conferida.',
+    'Este identificador ainda nao esta no catalogo local desta versao. O formato e o do ATT&CK; a existencia dele nao foi conferida.':
+        'Este identificador ainda n\xe3o est\xe1 no cat\xe1logo local desta vers\xe3o. O formato \xe9 o do ATT&CK; a exist\xeancia dele n\xe3o foi conferida.',
+    '%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:':
+        '%d dado(s) desta captura vieram em tipo ou tamanho inv\xe1lido e ficaram fora das telas. A aus\xeancia deles n\xe3o significa nada encontrado. A captura guardada n\xe3o mudou. Dados:',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

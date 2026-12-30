@@ -101,7 +101,7 @@ def test_cada_captura_leva_aos_eventos_dela():
     html = calendario.render_lista_do_dia(
         DIA, itens, lambda t: t, lambda u, i: "/r",
         link_eventos=lambda u, i: "/timeline?agent=%s&capture=%s" % (u, i))
-    assert "/timeline?agent=g&capture=7" in html
+    assert "/timeline?agent=g&amp;capture=7" in html
 
 
 # ------------------------------------------------------------------------------

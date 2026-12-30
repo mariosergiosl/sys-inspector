@@ -443,6 +443,12 @@ Before upgrading:
   that called itself by the name of the service made the rule count as
   in use. A watched file whose modification date was put back is now
   noticed.
+- **ATT&CK identifiers and calendar addresses.** The technique of a
+  finding is only turned into a link, and only counted, when it has the
+  format of the catalogue. Every address of the calendar and of the
+  repeated events is escaped when it becomes HTML. A technique without
+  an entry in the local catalogue is described as having the right
+  format, no longer as valid.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.
