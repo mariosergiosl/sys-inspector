@@ -1563,8 +1563,8 @@ class ProcessTree:
 
         visited = set()
 
-        def accumulate_recursive(pid):
-            if pid in visited: return self.nodes[pid]
+        def iniciar(pid):
+            """The node starts with what is its own; the children come afterwards."""
             visited.add(pid)
             node = self.nodes[pid]
 
@@ -1590,42 +1590,62 @@ class ProcessTree:
                     node.anomaly_score |= SCORE_IMMUTABLE
                     node.tags_accumulated.add("UNSAFE")
                 _atualiza_alerta_da_arvore(node)
+            return node, iter(children_map.get(pid, ()))
 
-            if pid in children_map:
-                for child_pid in children_map[pid]:
-                    if child_pid in self.nodes:
-                        child = accumulate_recursive(child_pid)
+        def somar(node, child):
+            """Adds a finished child to its parent."""
+            node.tree_read += child.tree_read
+            node.tree_write += child.tree_write
+            node.tree_read_delta += child.tree_read_delta
+            node.tree_write_delta += child.tree_write_delta
+            node.tree_net_tx += child.tree_net_tx
+            node.tree_net_rx += child.tree_net_rx
+            node.tree_io_latency += child.tree_io_latency
+            node.tree_tcp_drops += child.tree_tcp_drops
+            node.tree_tcp_retrans += child.tree_tcp_retrans
 
-                        node.tree_read += child.tree_read
-                        node.tree_write += child.tree_write
-                        node.tree_read_delta += child.tree_read_delta
-                        node.tree_write_delta += child.tree_write_delta
-                        node.tree_net_tx += child.tree_net_tx
-                        node.tree_net_rx += child.tree_net_rx
-                        node.tree_io_latency += child.tree_io_latency
-                        node.tree_tcp_drops += child.tree_tcp_drops
-                        node.tree_tcp_retrans += child.tree_tcp_retrans
+            if child.state == 'Z':
+                node.anomaly_score |= SCORE_ZOMBIE
+                if "ZOMBIE_PARENT" not in node.tags_accumulated:
+                    node.tags_accumulated.add("WARN")
+                _atualiza_alerta_da_arvore(node)
 
-                        if child.state == 'Z':
-                            node.anomaly_score |= SCORE_ZOMBIE
-                            if "ZOMBIE_PARENT" not in node.tags_accumulated:
-                                node.tags_accumulated.add("WARN")
-                            _atualiza_alerta_da_arvore(node)
+            if child.tree_max_score > node.tree_max_score:
+                node.tree_max_score = child.tree_max_score
+            if child.tree_has_alert:
+                node.tree_has_alert = True
 
-                        if child.tree_max_score > node.tree_max_score:
-                            node.tree_max_score = child.tree_max_score
-                        if child.tree_has_alert:
-                            node.tree_has_alert = True
+            for tag in child.tags_accumulated:
+                if tag in TAGS_QUE_SOBEM_NA_ARVORE or "WARN" in tag:
+                    node.tags_accumulated.add(tag)
 
-                        for tag in child.tags_accumulated:
-                            if tag in TAGS_QUE_SOBEM_NA_ARVORE or "WARN" in tag:
-                                node.tags_accumulated.add(tag)
-            return node
+        def acumular(raiz):
+            """
+            Children before the parent, with a list instead of recursion: programs that
+            each start the next one make a chain longer than the recursion limit of
+            Python, and the whole capture was lost.
+            """
+            if raiz in visited:
+                return
+            abertos = [iniciar(raiz)]
+            while abertos:
+                node, filhos = abertos[-1]
+                for child_pid in filhos:
+                    if child_pid not in self.nodes:
+                        continue
+                    if child_pid in visited:
+                        somar(node, self.nodes[child_pid])
+                        continue
+                    abertos.append(iniciar(child_pid))
+                    break
+                else:
+                    abertos.pop()
+                    if abertos:
+                        somar(abertos[-1][0], node)
 
-        if 1 in self.nodes: accumulate_recursive(1)
-        if 2 in self.nodes: accumulate_recursive(2)
-        for r in roots:
-            accumulate_recursive(r)
+        for r in [1, 2] + roots:
+            if r in self.nodes:
+                acumular(r)
 
         for n in self.nodes.values():
             n.context_tags = list(n.tags_accumulated)

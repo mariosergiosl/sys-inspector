@@ -1473,7 +1473,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
     as a notice (F-236): the report goes past 10 MB, and most of it is detail of
     routine processes. Affects only the screen; the download is always complete.
     """
-    rows_html = ""
+    linhas = []
     all_pids = set(tree.nodes.keys())
 
     roots = [n for pid, n in tree.nodes.items() if n.ppid not in all_pids]
@@ -1496,14 +1496,20 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
     if kernel_root: render_roots.append(kernel_root)
     if not system_root: render_roots.extend(orphans)
 
-    def walk(node, level, is_adopted=False):
-        nonlocal rows_html
+    # Children of each process, found once: looking for them in the whole tree for each
+    # row takes the square of the number of processes.
+    filhos = {}
+    for n in tree.nodes.values():
+        filhos.setdefault(int(n.ppid), []).append(n)
+    adotados = set(id(n) for n in orphans)
 
+    def linha(node, level, is_adopted=False):
+        """Writes the rows of one process; returns its children, in order."""
         # [REV-001] PID and PPID go into attributes and onclick handlers without
         # escaping: they must be integers here, whatever the capture carried.
         node.pid = int(node.pid)
         node.ppid = int(node.ppid)
-        children = [n for pid, n in tree.nodes.items() if n.ppid == node.pid]
+        children = list(filhos.get(node.pid, ()))
 
         if node.pid == 1 and system_root:
             children.extend(orphans)
@@ -1566,7 +1572,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
         # all ancestors up to the target process.
         data_attrs = f'data-pid="{node.pid}" data-ppid="{node.ppid}" data-prio="{-nice_val}" data-cpu="{node.cpu_usage_pct}" data-mem="{node.rss}" data-io="{total_io}" data-net="{own_net_total}"'
 
-        rows_html += f"""<tr class="{row_cls}" {data_attrs} onclick="toggleDet({node.pid})">
+        linhas.append(f"""<tr class="{row_cls}" {data_attrs} onclick="toggleDet({node.pid})">
             <td style="{cmd_style}">{indent}{expander} {_esc(node.cmd)}</td>
             <td style="{pid_style}">{node.pid}</td>
             <td>{_esc(getattr(node, 'duration_str', 'N/A'))}</td>
@@ -1579,7 +1585,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
             <td>{net_tx}</td>
             <td>{net_rx}</td>
             <td>{alerts_html}</td>
-        </tr>"""
+        </tr>""")
 
         if so_com_sinal and not _tem_sinal(node):
             det_content = detalhe_sob_demanda(node.pid)
@@ -1591,16 +1597,22 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
         fechar = (f"<span class='btn-fechar-det' role='button' tabindex='0' "
                   f"onclick='toggleDet({node.pid})' "
                   f"title='{t('Fechar o detalhe do PID %d') % node.pid}'>{t('Fechar detalhe')} &#10005;</span>")
-        rows_html += f"""<tr id="d-{node.pid}" class="det-row"><td colspan="12" class="det-cell">{fechar}{det_content}</td></tr>"""
+        linhas.append(f"""<tr id="d-{node.pid}" class="det-row"><td colspan="12" class="det-cell">{fechar}{det_content}</td></tr>""")
+        return children
 
-        for child in children:
-            child_is_adopted = (node.pid == 1) and (child in orphans)
-            walk(child, level + 1, is_adopted=child_is_adopted)
+    # A list instead of recursion: programs that each start the next one make a chain
+    # longer than the recursion limit of Python, and the whole report was lost.
+    vistos = set()
+    a_escrever = [(root, 0, False) for root in reversed(render_roots)]
+    while a_escrever:
+        node, level, is_adopted = a_escrever.pop()
+        if id(node) in vistos:
+            continue
+        vistos.add(id(node))
+        a_escrever.extend((child, level + 1, node.pid == 1 and id(child) in adotados)
+                          for child in reversed(linha(node, level, is_adopted)))
 
-    for root in render_roots:
-        walk(root, 0, is_adopted=False)
-
-    return rows_html
+    return "".join(linhas)
 
 
 # ------------------------------------------------------------------------------
