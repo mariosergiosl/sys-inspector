@@ -7,7 +7,7 @@
  *              15 BPF maps) plus 36 later probes, kept in both engines
  *              (80 probes total; 7 are fexit alternatives, so up to 73 run at once):
  *                - 41 syscall probes (ksyscall)
- *                - 23 kernel function probes (kprobe and kretprobe; 7 of
+ *                - 24 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
  *                - 8 kernel tracepoints (tp)
  *              and, for the same syscalls made by 32-bit programs, 43 more
