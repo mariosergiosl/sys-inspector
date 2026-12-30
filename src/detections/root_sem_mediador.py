@@ -200,7 +200,8 @@ def detectar(contexto):
     for pid, no in processos.items():
         if not isinstance(no, dict) or not candidato(no):
             continue
-        if papel(contexto, no, cache):
+        # What the kernel saw comes first: an exploited program can run su in its own PID afterwards.
+        if not no.get("root_sem_oficio") and papel(contexto, no, cache):
             continue      # sshd, lightdm, sudo and the setuid programs themselves
         desfecho, passos = seguir(contexto, processos, no, cache, desfechos)
         if desfecho != "login" and no.get("root_sem_oficio"):

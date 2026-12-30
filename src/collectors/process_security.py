@@ -245,8 +245,8 @@ DIRS_DE_MEDIADOR = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/",
 DESCRICAO_TROCA_PARA_ROOT = (
     "The kernel recorded this process going from a common user to root, and the program that did it is not one of "
     "the setuid programs of the system (sudo, su, pkexec and the others). An exploited service, a kernel bug or a "
-    "setuid file left behind does this. A setuid program installed in another folder, such as /opt, looks the same: "
-    "check who installed it.")
+    "setuid file left behind does this. A setuid program installed in another folder, such as /opt, and a sudo that "
+    "runs inside a container look the same: check who installed it.")
 
 MEDIADORES_DE_PRIVILEGIO = (
     "sshd", "sshd-session", "sshd-auth", "login", "su", "sudo", "sudo-rs", "sudoedit",

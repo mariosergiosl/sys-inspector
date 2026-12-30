@@ -219,6 +219,22 @@ def test_session_of_a_user_has_one_high_finding(_motor, monkeypatch, pai, titulo
     assert achado.severity == "High" and achado.title.startswith(titulo)
 
 
+@pytest.mark.parametrize("programa", ["/usr/bin/su", "/usr/bin/sudo", "/usr/sbin/sshd"])
+@pytest.mark.parametrize("pai,titulo", [("sshd", "Root process in a user session"), ("bash", VIROU)])
+def test_mediator_run_after_the_change_does_not_hide_it(_motor, monkeypatch, programa, pai, titulo):
+    """FAILS on 3033a5d: a flaw gave root, and the same PID then ran su."""
+    from types import SimpleNamespace
+    from src.detections import root_sem_mediador as R
+    monkeypatch.setattr(R, "_instalado", lambda contexto, no, cache: no.get("exe_path") or "")
+    no, _achados_do_coletor = _troca(_motor, monkeypatch, SEM_PROGRAMA, loginuid=1000, depois=(programa.encode(),))
+    no.update(ppid=50, exe_path=programa)
+    pais = {"50": {"pid": 50, "ppid": 1, "uid": 0, "exe_path": "/usr/sbin/" + pai}, "1": {"pid": 1, "ppid": 0}}
+    achado, = R.detectar(SimpleNamespace(processos=dict(pais, **{str(no["pid"]): no}), raiz="/"))
+    assert achado.severity == "High" and achado.title.startswith(titulo)
+    no.pop("root_sem_oficio")              # the legitimate su of the session
+    assert R.detectar(SimpleNamespace(processos=dict(pais, **{str(no["pid"]): no}), raiz="/")) == []
+
+
 def test_new_fields_are_in_the_shape_of_the_capture_and_the_text_is_translated(_motor, monkeypatch):
     from src.core import forma_da_captura, i18n
     no, (achado,) = _troca(_motor, monkeypatch, SEM_PROGRAMA)

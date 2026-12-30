@@ -46,7 +46,7 @@ def test_ambiente_nao_lido_e_vazio_sao_diferentes():
 def test_status_com_cap_sys_admin():
     seg = P.ler_status_seguranca(STATUS)
     assert seg == {"cap_eff": "0000000000200000", "cap_bnd": "000001ffffffffff", "caps_altas": ["CAP_SYS_ADMIN"],
-                   "uid_efetivo": seg["uid_efetivo"], "no_new_privs": 0, "seccomp": 2}
+                   "uid_real": seg["uid_real"], "uid_efetivo": seg["uid_efetivo"], "no_new_privs": 0, "seccomp": 2}
 
 
 def test_status_sem_capability_e_kernel_sem_linhas():
