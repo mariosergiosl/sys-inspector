@@ -78,7 +78,7 @@ def test_rajada_de_um_usuario_nao_tira_a_execucao_de_root(nome, chamada, monkeyp
                 p.kill()
         b.descarregar()
     com_args = set(n.exec_args for n in m.tree.nodes.values() if n.exec_args.startswith("marca-"))
-    assert len(com_args) == 60
+    assert len(com_args) == 60, dict((k, v) for k, v in bloco.items() if "perdid" in k or "cortad" in k)
     cortes = [c for c in bloco["cortados_por_usuario"] if c["uid"] == COMUM]
     assert cortes[0]["tipo"] == {"pedido": "pedido", "abre": "outros"}[chamada] and cortes[0]["quantos"] > 1000
     assert not [c for c in bloco["cortados_por_usuario"] if c["uid"] == 0]
