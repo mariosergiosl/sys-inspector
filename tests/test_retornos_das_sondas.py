@@ -8,6 +8,7 @@
 # ==============================================================================
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -69,7 +70,8 @@ def test_agente_morto_nao_deixa_evento_no_kernel():
     codigo = ("from src.probes.backend import BackendBcc\nimport os, signal\nb = BackendBcc(log=lambda *_a: None)\n"
               "b.carregar()\nos.kill(os.getpid(), signal.SIGKILL)\n")
     morto = subprocess.Popen([sys.executable, "-c", codigo], stderr=subprocess.DEVNULL)
-    morto.wait()
+    if morto.wait() != -signal.SIGKILL:
+        pytest.skip("BCC does not load on this kernel")
 
     def deixados():
         with open(os.path.join(pasta, "kprobe_events")) as arq:

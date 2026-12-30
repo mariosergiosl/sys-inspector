@@ -461,7 +461,8 @@ def test_carga_de_modulo_lida_antes_do_programa_que_a_pediu(monkeypatch, janela)
     monkeypatch.setattr(m, "_trata_evento_bpf", lambda e: ordem.append((e.pid, e.type_id)) or trata(e))
     subprocess.call(["modprobe", "-r", "dummy"], stderr=subprocess.DEVNULL)
     try:
-        b.definir_filtro(2 ** 31 - 1)
+        # Without the test itself: what it reads for each event would be one more event, with no end.
+        b.definir_filtro(os.getpid())
         b.abrir_canais({"events": m._handle_bpf_event, "args_events": m._handle_args_event}, m._evento_perdido)
         b.ajustar(1, 1)
         b.ajustar(0, 2)
