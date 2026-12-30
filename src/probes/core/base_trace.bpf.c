@@ -161,6 +161,17 @@ struct {
     __type(value, struct event_data_t);
 } event_scratch SEC(".maps");
 
+/**
+ * The one of the accepted connection. Its fexit does not have what keeps two kprobes or
+ * tracepoints from running on one CPU at once: it could fill the area of another event (F-818).
+ */
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct event_data_t);
+} accept_scratch SEC(".maps");
+
 /** Per-thread VFS entry timestamps (key: pid_tgid, value: ktime_ns) for latency (C-175). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
@@ -510,11 +521,13 @@ static __always_inline __u64 si_inicio_do_processo(struct task_struct *task) {
  * open capture window, suppresses events from the programs started by the agent,
  * followed by the chain of parents (F-241, F-399).
  *
+ * @area: per-CPU map that holds the record.
+ *
  * Return: Pointer to initialized event_data_t in per-CPU map, or NULL if filtered.
  */
-static __always_inline struct event_data_t *alloc_and_populate_event(void) {
+static __always_inline struct event_data_t *si_evento_em(void *area) {
     __u32 idx = 0;
-    struct event_data_t *data = bpf_map_lookup_elem(&event_scratch, &idx);
+    struct event_data_t *data = bpf_map_lookup_elem(area, &idx);
     if (!data)
         return NULL;
 
@@ -553,6 +566,10 @@ static __always_inline struct event_data_t *alloc_and_populate_event(void) {
         data->mem_peak_rss = BPF_CORE_READ(mm, hiwater_rss) << 12;
     }
     return data;
+}
+
+static __always_inline struct event_data_t *alloc_and_populate_event(void) {
+    return si_evento_em(&event_scratch);
 }
 
 /* include/uapi/linux/capability.h and include/linux/sched.h; macros are not in the BTF. */
@@ -1477,7 +1494,7 @@ static __always_inline int si_conexao_aceita(struct sock *sk) {
     if (!sk || !si_should_emit('A'))
         return 0;
 
-    struct event_data_t *data = alloc_and_populate_event();
+    struct event_data_t *data = si_evento_em(&accept_scratch);
     if (!data)
         return 0;
 
