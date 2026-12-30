@@ -28,13 +28,13 @@ import threading
 from src.utils.config_loader import load_config
 # [C-025, D-051] The probe engine (CO-RE or BCC) sits behind an
 # interface; the engine never calls BCC directly and does not import it (AUD-109).
-from src.probes.backend import bytes_do_campo
+from src.probes.backend import bytes_do_campo, MAPAS_EM_ANDAMENTO
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
 from src.core.execucoes import Execucoes, Pedido
 from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, COTA_DO_HOST, COTA_EXECUTA, COTA_SETUID,
                                  registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
-                                 NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS, uid_do_processo,
+                                 NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO,
                                  fatos_do_evento, letras_sem_procedencia, troca_sem_oficio)
 from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
@@ -309,7 +309,9 @@ class SysInspectorEngine:
         tipos = TIPOS_REGISTRO_CONTINUO if self.modo == MODO_CONTINUO else TIPOS_SEGURANCA
         if ev_type == 'O':
             if self.modo == MODO_CONTINUO:
-                self.vigilancia.somar(event.pid, comm, 'O', arquivo=filename)
+                # The ticks of the start, in the 32 bits the maps of the kernel have for them.
+                self.vigilancia.somar(event.pid, comm, 'O', arquivo=filename,
+                                      inicio=int(event.inicio) // 10000000 & 0xffffffff)
             return
         if ev_type not in tipos:
             return
@@ -379,13 +381,26 @@ class SysInspectorEngine:
                 bloco["argumentos_perdidos"], self._execucoes.perdidos = self._execucoes.perdidos, 0
             return bloco
 
+    def _mesmo_processo(self, pid, inicio, em_ns=False):
+        """
+        [F-704] The node of the PID, when it is of the process that began at that instant (ticks
+        of the kernel, or nanoseconds). What is of another one that had the PID is not joined.
+        """
+        no = self.tree.nodes.get(pid)
+        if em_ns:
+            inicio = int(inicio) // 10000000
+        dele = getattr(no, "start_ticks", None)
+        if no is None or not inicio or dele is None or (dele ^ inicio) & 0xffffffff == 0:
+            return no
+        return None
+
     def _collect_io_counters(self):
         """[C-174] Reads and writes summed in the kernel, per process."""
         if not getattr(self, "backend", None):
             return
         try:
-            for pid, lidos, gravados, latencia, operacoes in self.backend.somas_de_io():
-                node = self.tree.get(pid)
+            for pid, lidos, gravados, latencia, operacoes, inicio in self.backend.somas_de_io():
+                node = self._mesmo_processo(pid, inicio)
                 if node:
                     node.read_bytes_delta = lidos
                     node.write_bytes_delta = gravados
@@ -404,9 +419,9 @@ class SysInspectorEngine:
             return
         try:
             if self.modo == MODO_CONTINUO:
-                for pid, lidos, gravados, _lat, _ops in self.backend.somas_de_io():
-                    self.vigilancia.somar(pid, "", 'R', lidos)
-                    self.vigilancia.somar(pid, "", 'W', gravados)
+                for pid, lidos, gravados, _lat, _ops, inicio in self.backend.somas_de_io():
+                    self.vigilancia.somar(pid, "", 'R', lidos, inicio=inicio)
+                    self.vigilancia.somar(pid, "", 'W', gravados, inicio=inicio)
             self.backend.zerar("io_soma")
             # [AUD-076] Network counters of the window: until 2026-11-24 they were never
             # zeroed and added up since the agent came up, and the map filled with
@@ -414,13 +429,14 @@ class SysInspectorEngine:
             # A read start with no return (thread that died midway) stayed
             # forever in io_start; zeroed here, the read in progress at the
             # opening loses only the latency, not the bytes.
-            self.backend.zerar("io_start")
             for mapa, tipo in (("net_bytes_sent", "TX"), ("net_bytes_recv", "RX"),
                                ("tcp_retrans_map", None), ("tcp_drop_map", None)):
                 if self.modo == MODO_CONTINUO and tipo:
-                    for pid, valor in self.backend.por_pid(mapa):
-                        self.vigilancia.somar(pid, "", tipo, valor)
+                    for pid, valor, inicio in self.backend.por_pid(mapa):
+                        self.vigilancia.somar(pid, "", tipo, valor, inicio=inicio)
                 self.backend.zerar(mapa)
+            # The places last: a map emptied after them would have entries without a place.
+            self.backend.zerar(*MAPAS_EM_ANDAMENTO)
         except Exception as exc:
             print("[!] eBPF: falha ao zerar a soma de I/O: %s" % exc)
 
@@ -836,8 +852,8 @@ class SysInspectorEngine:
         """Read of the network maps (protected call in _collect_network_counters)."""
 
         def get_map_val(mapa):
-            for pid, val in self.backend.por_pid(mapa):
-                node = self.tree.get(pid)
+            for pid, val, inicio in self.backend.por_pid(mapa):
+                node = self._mesmo_processo(pid, inicio)
                 if node: yield node, val
 
         for node, val in get_map_val("net_bytes_sent"): node.net_tx_bytes = val
@@ -877,7 +893,7 @@ class SysInspectorEngine:
                 if not self.em_janela:
                     self._registro_de_nome('Q', evento, nome)
                     return
-                no = self.tree.nodes.get(evento.pid)
+                no = self._mesmo_processo(evento.pid, evento.inicio, em_ns=True)
                 if no is not None:
                     self._guardar(no, "dns_queries", nome)
         except Exception as exc:
@@ -904,7 +920,7 @@ class SysInspectorEngine:
                 if not self.em_janela:
                     self._registro_de_nome('Y', evento, nome)
                     return
-                no = self.tree.nodes.get(evento.pid)
+                no = self._mesmo_processo(evento.pid, evento.inicio, em_ns=True)
                 if no is not None:
                     self._guardar(no, "tls_sni", nome)
         except Exception as exc:
@@ -915,7 +931,7 @@ class SysInspectorEngine:
         if self.modo != MODO_CONTINUO or int(evento.pid) == os.getpid():
             return
         comm = bytes(bytearray(evento.comm)).split(b"\0", 1)[0].decode("utf-8", "replace")
-        self.vigilancia.registrar(registro_do_evento(tipo, evento.pid, 0, uid_do_processo(evento.pid), comm, nome))
+        self.vigilancia.registrar(registro_do_evento(tipo, evento.pid, 0, int(evento.uid), comm, nome))
 
     def _poll_loop(self):
         """Background thread loop to drain perf buffers."""

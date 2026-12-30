@@ -175,6 +175,8 @@ struct args_event_t {
  */
 struct dns_event_t {
     __u32 pid;
+    __u32 uid;
+    __u64 inicio;
     char  comm[TASK_COMM_LEN];
     __u8  payload[128];
     __u16 payload_len;
@@ -189,6 +191,8 @@ struct dns_event_t {
  */
 struct tls_event_t {
     __u32 pid;
+    __u32 uid;
+    __u64 inicio;
     char  comm[TASK_COMM_LEN];
     __u16 payload_len;
     __u8  payload[512];
@@ -211,12 +215,14 @@ struct io_soma_t {
 /**
  * struct io_async_t - Asynchronous operation in progress (F-518).
  * @ts:      Start time in nanoseconds.
- * @pid:     Process that asked for it.
+ * @chave:   Process that asked for it (si_chave_do_processo).
+ * @dono:    User that answers for it, whose place it takes.
  * @escrita: 1 for a write, 0 for a read.
  */
 struct io_async_t {
     __u64 ts;
-    __u32 pid;
+    __u64 chave;
+    __u32 dono;
     __u32 escrita;
 };
 
@@ -253,6 +259,30 @@ struct io_uring_nome_t {
 struct si_cota_t {
     __u64 inicio;                /* start of the second in progress */
     __u64 cortados;              /* total, never cleared: the agent takes the difference */
+    __u32 usados;
+    __u32 reservado;
+};
+
+/*
+ * Places in the maps with one entry per process (F-698, F-705). A common user has up to a
+ * quarter of each map, and all of them together three quarters: no user takes the place of
+ * another or of root. A process without a place is not measured, and that is counted for its
+ * user. The key joins the PID and the start of the process, in the ticks of field 22 of
+ * /proc/<pid>/stat: a PID used again does not add to the process that had it before (F-704).
+ */
+#define SI_POSICOES     32768
+#define SI_POR_USUARIO  (SI_POSICOES / 4)
+#define SI_POR_COMUNS   (SI_POSICOES / 4 * 3)
+#define SI_COMUNS       0xfffffffe      /* the common users together */
+#define SI_MAPA_IO        0
+#define SI_MAPA_ENVIADOS  1
+#define SI_MAPA_RECEBIDOS 2
+#define SI_MAPA_RETRANS   3
+#define SI_MAPA_DESCARTES 4
+#define SI_MAPA_ASYNC     5
+
+struct si_lugar_t {
+    __u64 recusados;             /* measures not counted for lack of a place */
     __u32 usados;
     __u32 reservado;
 };

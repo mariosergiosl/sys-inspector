@@ -217,6 +217,8 @@ BPF_PERF_OUTPUT(events_raros);
 // bytes to be interpreted in user space (D-030).
 struct dns_event_t {
     u32 pid;
+    u32 uid;
+    u64 inicio;
     char comm[TASK_COMM_LEN];
     // [2026-08-19] It was 96. It became 128 for a reason that is NOT capacity: the
     // mask "n & (tamanho - 1)", which the verifier requires to accept a
@@ -253,6 +255,8 @@ BPF_PERF_OUTPUT(dns_events);
 //    verifier only accepts a variable size when it can prove the bound.
 struct tls_event_t {
     u32 pid;
+    u32 uid;
+    u64 inicio;
     char comm[TASK_COMM_LEN];
     u16 payload_len;
     u8  payload[512];
@@ -264,17 +268,47 @@ BPF_PERF_OUTPUT(tls_events);
 // Key: pid_tgid (thread), Value: Timestamp (ns). It was the PROCESS key: two
 // threads reading at the same time overwrote each other's start and the measured
 // latency came out wrong (C-175).
-BPF_HASH(io_start, u64, u64);
+/*
+ * Places in the maps with one entry per process (F-698, F-705). A common user has up to a
+ * quarter of each map, and all of them together three quarters: no user takes the place of
+ * another or of root. A process without a place is not measured, and that is counted for its
+ * user. The key joins the PID and the start of the process, in the ticks of field 22 of
+ * /proc/<pid>/stat: a PID used again does not add to the process that had it before (F-704).
+ */
+#define SI_POSICOES     32768
+#define SI_POR_USUARIO  (SI_POSICOES / 4)
+#define SI_POR_COMUNS   (SI_POSICOES / 4 * 3)
+#define SI_COMUNS       0xfffffffe      /* the common users together */
+#define SI_MAPA_IO        0
+#define SI_MAPA_ENVIADOS  1
+#define SI_MAPA_RECEBIDOS 2
+#define SI_MAPA_RETRANS   3
+#define SI_MAPA_DESCARTES 4
+#define SI_MAPA_ASYNC     5
+
+struct si_lugar_t {
+    u64 recusados;             /* measures not counted for lack of a place */
+    u32 usados;
+    u32 reservado;
+};
+
+BPF_HASH(io_start, u64, u64, SI_POSICOES);
+// The same for the threads of root: thousands of blocked threads of a user do not reach it.
+BPF_HASH(io_start_root, u64, u64, 8192);
+// Places in use; key: SI_MAPA_* << 32 | user, or SI_COMUNS.
+BPF_HASH(si_lugares, u64, struct si_lugar_t, 16384);
+// Measures not counted because a map was full for everyone.
+BPF_ARRAY(si_sem_lugar, u64, 1);
 
 // 2. Traffic Aggregation Maps (To avoid spamming perf buffer for every byte)
-// Key: PID, Value: Bytes
-BPF_HASH(net_bytes_sent, u32, u64);
-BPF_HASH(net_bytes_recv, u32, u64);
+// Key: process (si_chave_do_processo), Value: Bytes
+BPF_HASH(net_bytes_sent, u64, u64, SI_POSICOES);
+BPF_HASH(net_bytes_recv, u64, u64, SI_POSICOES);
 
 // 3. Health Counters
-// Key: PID, Value: Count
-BPF_HASH(tcp_retrans_map, u32, u64);
-BPF_HASH(tcp_drop_map, u32, u64);
+// Key: process, Value: Count
+BPF_HASH(tcp_retrans_map, u64, u64, SI_POSICOES);
+BPF_HASH(tcp_drop_map, u64, u64, SI_POSICOES);
 
 // 4. [C-174] Disk reads and writes SUMMED per process, inside the
 // kernel. Until 2026-11-24 each vfs_read and vfs_write sent its own event,
@@ -287,7 +321,7 @@ struct io_soma_t {
     u64 latencia_ns;
     u64 operacoes;
 };
-BPF_HASH(io_soma, u32, struct io_soma_t, 10240);
+BPF_HASH(io_soma, u64, struct io_soma_t, SI_POSICOES);
 
 // 5. [F-241] Observation level, set by the agent (src/core/vigilancia.py):
 //    0 = nothing goes out; 1 = only the low-frequency security events;
@@ -699,6 +733,116 @@ static __always_inline void si_envia(void *ctx, struct event_data_t *data) {
     else events.perf_submit(ctx, data, sizeof(*data));
 }
 
+// PID and start of the current process, the key of its measures.
+static __always_inline u64 si_chave_do_processo(void) {
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    u32 pid = bpf_get_current_pid_tgid() >> 32;
+    return ((si_inicio_do_processo(task) / 10000000ULL) << 32) | pid;
+}
+
+static __always_inline struct si_lugar_t *si_lugar(u32 mapa, u32 dono) {
+    u64 chave = ((u64)mapa << 32) | dono;
+    struct si_lugar_t *l = si_lugares.lookup(&chave);
+    if (!l) {
+        struct si_lugar_t novo = {};
+        si_lugares.insert(&chave, &novo);
+        l = si_lugares.lookup(&chave);
+    }
+    return l;
+}
+
+static __always_inline void si_conta_cheio(void) {
+    int zero = 0;
+    u64 *n = si_sem_lugar.lookup(&zero);
+    if (n) __sync_fetch_and_add(n, 1);
+}
+
+// Takes a place of the map for the user; without one, the measure is counted as lost.
+static __always_inline int si_tem_lugar(u32 mapa, u32 dono) {
+    if (!dono) return 1;
+    struct si_lugar_t *dele = si_lugar(mapa, dono), *comuns = si_lugar(mapa, SI_COMUNS);
+    if (!dele || !comuns) {
+        si_conta_cheio();
+        return 0;
+    }
+    if (dele->usados >= SI_POR_USUARIO || comuns->usados >= SI_POR_COMUNS) {
+        __sync_fetch_and_add(&dele->recusados, 1);
+        return 0;
+    }
+    __sync_fetch_and_add(&dele->usados, 1);
+    __sync_fetch_and_add(&comuns->usados, 1);
+    return 1;
+}
+
+static __always_inline void si_solta_lugar(u32 mapa, u32 dono) {
+    if (!dono) return;
+    u64 chave = ((u64)mapa << 32) | dono;
+    struct si_lugar_t *l = si_lugares.lookup(&chave);
+    if (l && l->usados) __sync_fetch_and_add(&l->usados, -1);
+    chave = ((u64)mapa << 32) | SI_COMUNS;
+    l = si_lugares.lookup(&chave);
+    if (l && l->usados) __sync_fetch_and_add(&l->usados, -1);
+}
+
+#define SI_JA_EXISTE -17        // -EEXIST: another CPU put it there first
+
+// Outcome of an insertion after si_tem_lugar(): the place goes back when it was not used.
+static __always_inline void si_ocupou(int rc, u32 mapa, u32 dono) {
+    if (!rc) return;
+    si_solta_lugar(mapa, dono);
+    if (rc != SI_JA_EXISTE) si_conta_cheio();
+}
+
+// Add to the counter of the current process in each network map. One function for each: BCC
+// refuses the access to a map inside a macro or through a pointer.
+static __always_inline void si_soma_enviados(u64 delta) {
+    u64 chave = si_chave_do_processo(), zero = 0;
+    u64 *val = net_bytes_sent.lookup(&chave);
+    if (!val) {
+        u32 dono = si_dono();
+        if (!si_tem_lugar(SI_MAPA_ENVIADOS, dono)) return;
+        si_ocupou(net_bytes_sent.insert(&chave, &zero), SI_MAPA_ENVIADOS, dono);
+        val = net_bytes_sent.lookup(&chave);
+    }
+    if (val) __sync_fetch_and_add(val, delta);
+}
+
+static __always_inline void si_soma_recebidos(u64 delta) {
+    u64 chave = si_chave_do_processo(), zero = 0;
+    u64 *val = net_bytes_recv.lookup(&chave);
+    if (!val) {
+        u32 dono = si_dono();
+        if (!si_tem_lugar(SI_MAPA_RECEBIDOS, dono)) return;
+        si_ocupou(net_bytes_recv.insert(&chave, &zero), SI_MAPA_RECEBIDOS, dono);
+        val = net_bytes_recv.lookup(&chave);
+    }
+    if (val) __sync_fetch_and_add(val, delta);
+}
+
+static __always_inline void si_soma_retrans(u64 delta) {
+    u64 chave = si_chave_do_processo(), zero = 0;
+    u64 *val = tcp_retrans_map.lookup(&chave);
+    if (!val) {
+        u32 dono = si_dono();
+        if (!si_tem_lugar(SI_MAPA_RETRANS, dono)) return;
+        si_ocupou(tcp_retrans_map.insert(&chave, &zero), SI_MAPA_RETRANS, dono);
+        val = tcp_retrans_map.lookup(&chave);
+    }
+    if (val) __sync_fetch_and_add(val, delta);
+}
+
+static __always_inline void si_soma_descartes(u64 delta) {
+    u64 chave = si_chave_do_processo(), zero = 0;
+    u64 *val = tcp_drop_map.lookup(&chave);
+    if (!val) {
+        u32 dono = si_dono();
+        if (!si_tem_lugar(SI_MAPA_DESCARTES, dono)) return;
+        si_ocupou(tcp_drop_map.insert(&chave, &zero), SI_MAPA_DESCARTES, dono);
+        val = tcp_drop_map.lookup(&chave);
+    }
+    if (val) __sync_fetch_and_add(val, delta);
+}
+
 // One pointer of the argv: a 32-bit program keeps them with 4 bytes each.
 static __always_inline int si_ponteiro_do_argv(const char __user *const __user *argv, int i,
                                                int curto, const char **saida) {
@@ -802,109 +946,16 @@ int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
 // PROBES: DISK I/O LATENCY (The "Hot" Metric)
 // ============================================================================
 
-// Entry Probe: Record start timestamp
-int si_kp_vfs_read(struct pt_regs *ctx) {
-    u64 id = bpf_get_current_pid_tgid();
-    u32 pid = id >> 32;
-    if (pid == FILTER_PID) return 0;
-    if (!si_pode_enviar('R')) return 0;
-
-    u64 ts = bpf_ktime_get_ns();
-    io_start.update(&id, &ts);
-    return 0;
-}
-
-// Return Probe: Calculate Delta (Latency) and Bytes
-int si_kr_vfs_read(struct pt_regs *ctx) {
-    u64 id = bpf_get_current_pid_tgid();
-    u32 pid = id >> 32;
-    if (pid == FILTER_PID) return 0;
-
-    // Calculate Latency
-    u64 latencia = 0;
-    u64 *tsp = io_start.lookup(&id);
-    if (tsp) {
-        latencia = bpf_ktime_get_ns() - *tsp;
-        io_start.delete(&id);
-    }
-    // [AUD-073] Outside the window nothing is added. The io_start entry is deleted
-    // first, so no entry is left from a read that started in the window.
-    if (!si_pode_enviar('R')) return 0;
-
-    ssize_t ret = PT_REGS_RC(ctx);
-    if (ret <= 0) return 0;
-    // [C-174] Sum in the map, no event per operation.
-    struct io_soma_t zero = {};
-    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
-    if (!soma) return 0;
-    __sync_fetch_and_add(&soma->lidos, (u64)ret);
-    if (latencia > 0) {
-        __sync_fetch_and_add(&soma->latencia_ns, latencia);
-        __sync_fetch_and_add(&soma->operacoes, 1);
-    }
-    return 0;
-}
-
-// Entry Probe: Record start timestamp for Write
-int si_kp_vfs_write(struct pt_regs *ctx) {
-    u64 id = bpf_get_current_pid_tgid();
-    u32 pid = id >> 32;
-    if (pid == FILTER_PID) return 0;
-    if (!si_pode_enviar('W')) return 0;
-
-    u64 ts = bpf_ktime_get_ns();
-    io_start.update(&id, &ts);
-    return 0;
-}
-
-// Return Probe: Write Latency
-int si_kr_vfs_write(struct pt_regs *ctx) {
-    u64 id = bpf_get_current_pid_tgid();
-    u32 pid = id >> 32;
-    // The write return did not filter the agent itself (the entry did):
-    // every write of the agent to its database became an event of its own.
-    if (pid == FILTER_PID) return 0;
-
-    u64 latencia = 0;
-    u64 *tsp = io_start.lookup(&id);
-    if (tsp) {
-        latencia = bpf_ktime_get_ns() - *tsp;
-        io_start.delete(&id);
-    }
-    // [AUD-073] Outside the window nothing is added. The io_start entry is deleted
-    // first, so no entry is left from a read that started in the window.
-    if (!si_pode_enviar('W')) return 0;
-
-    ssize_t ret = PT_REGS_RC(ctx);
-    if (ret <= 0) return 0;
-    struct io_soma_t zero = {};
-    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
-    if (!soma) return 0;
-    __sync_fetch_and_add(&soma->gravados, (u64)ret);
-    if (latencia > 0) {
-        __sync_fetch_and_add(&soma->latencia_ns, latencia);
-        __sync_fetch_and_add(&soma->operacoes, 1);
-    }
-    return 0;
-}
-
-// ----------------------------------------------------------------------------
-// [F-518] Reads and writes that do not go through vfs_read and vfs_write: vectors
-// (readv, preadv, writev, pwritev), Linux AIO (io_submit) and io_uring. Same
-// logic as the CO-RE object; see the comments there.
-// ----------------------------------------------------------------------------
-struct io_async_t {
-    u64 ts;
-    u32 pid;
-    u32 escrita;
-};
-BPF_TABLE("lru_hash", u64, struct io_async_t, io_async, 10240);
-
-static __always_inline void si_soma_io(u32 pid, long bytes, u64 latencia, int escrita) {
+static __always_inline void si_soma_io(u64 chave, u32 dono, long bytes, u64 latencia, int escrita) {
     if (bytes <= 0) return;
-    struct io_soma_t zero = {};
-    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
-    if (!soma) return;
+    struct io_soma_t *soma = io_soma.lookup(&chave);
+    if (!soma) {
+        struct io_soma_t zero = {};
+        if (!si_tem_lugar(SI_MAPA_IO, dono)) return;
+        si_ocupou(io_soma.insert(&chave, &zero), SI_MAPA_IO, dono);
+        soma = io_soma.lookup(&chave);
+        if (!soma) return;
+    }
     if (escrita) __sync_fetch_and_add(&soma->gravados, (u64)bytes);
     else __sync_fetch_and_add(&soma->lidos, (u64)bytes);
     if (latencia > 0) {
@@ -913,27 +964,56 @@ static __always_inline void si_soma_io(u32 pid, long bytes, u64 latencia, int es
     }
 }
 
+// Start of an operation, per thread. Without a place only the latency is lost.
 static __always_inline int si_inicio_de_io(char tipo) {
     u64 id = bpf_get_current_pid_tgid();
     if ((id >> 32) == FILTER_PID || !si_pode_enviar(tipo)) return 0;
     u64 ts = bpf_ktime_get_ns();
-    io_start.update(&id, &ts);
+    int rc;
+    if ((u32)bpf_get_current_uid_gid()) rc = io_start.update(&id, &ts);
+    else rc = io_start_root.update(&id, &ts);
+    if (rc) si_conta_cheio();
     return 0;
 }
 
 static __always_inline int si_fim_de_io(long ret, char tipo) {
     u64 id = bpf_get_current_pid_tgid();
-    u32 pid = id >> 32;
-    if (pid == FILTER_PID) return 0;
+    if ((id >> 32) == FILTER_PID) return 0;
     u64 latencia = 0;
     u64 *ts = io_start.lookup(&id);
     if (ts) {
         latencia = bpf_ktime_get_ns() - *ts;
         io_start.delete(&id);
+    } else {
+        ts = io_start_root.lookup(&id);
+        if (ts) {
+            latencia = bpf_ktime_get_ns() - *ts;
+            io_start_root.delete(&id);
+        }
     }
-    if (si_pode_enviar(tipo)) si_soma_io(pid, ret, latencia, tipo == 'W');
+    // [AUD-073] Outside the window nothing is added. The start is deleted first, so no entry
+    // is left from an operation that began in the window. [C-174] Sum in the map, no event.
+    if (si_pode_enviar(tipo)) si_soma_io(si_chave_do_processo(), si_dono(), ret, latencia, tipo == 'W');
     return 0;
 }
+
+int si_kp_vfs_read(struct pt_regs *ctx) { return si_inicio_de_io('R'); }
+int si_kr_vfs_read(struct pt_regs *ctx) { return si_fim_de_io(PT_REGS_RC(ctx), 'R'); }
+int si_kp_vfs_write(struct pt_regs *ctx) { return si_inicio_de_io('W'); }
+int si_kr_vfs_write(struct pt_regs *ctx) { return si_fim_de_io(PT_REGS_RC(ctx), 'W'); }
+
+// ----------------------------------------------------------------------------
+// [F-518] Reads and writes that do not go through vfs_read and vfs_write: vectors
+// (readv, preadv, writev, pwritev), Linux AIO (io_submit) and io_uring. Same
+// logic as the CO-RE object; see the comments there.
+// ----------------------------------------------------------------------------
+struct io_async_t {
+    u64 ts;
+    u64 chave;               // process that asked for it
+    u32 dono;                // user whose place it takes
+    u32 escrita;
+};
+BPF_HASH(io_async, u64, struct io_async_t, SI_POSICOES);
 
 int si_kp_vfs_readv(struct pt_regs *ctx) { return si_inicio_de_io('R'); }
 int si_kr_vfs_readv(struct pt_regs *ctx) { return si_fim_de_io(PT_REGS_RC(ctx), 'R'); }
@@ -941,14 +1021,21 @@ int si_kp_vfs_writev(struct pt_regs *ctx) { return si_inicio_de_io('W'); }
 int si_kr_vfs_writev(struct pt_regs *ctx) { return si_fim_de_io(PT_REGS_RC(ctx), 'W'); }
 
 static __always_inline int si_inicio_async(u64 pedido, int escrita, int repeticao) {
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
-    if (pid == FILTER_PID || !si_pode_enviar(escrita ? 'W' : 'R')) return 0;
+    if ((bpf_get_current_pid_tgid() >> 32) == FILTER_PID || !si_pode_enviar(escrita ? 'W' : 'R')) return 0;
+    struct io_async_t *antes = io_async.lookup(&pedido);
+    if (antes) {
+        if (repeticao) return 0;                     // keeps the first timestamp
+        // The address was used again: the end of the operation before it was not seen.
+        u32 dele = antes->dono;
+        if (!io_async.delete(&pedido)) si_solta_lugar(SI_MAPA_ASYNC, dele);
+    }
     struct io_async_t v = {};
     v.ts = bpf_ktime_get_ns();
-    v.pid = pid;
+    v.chave = si_chave_do_processo();
+    v.dono = si_dono();
     v.escrita = escrita;
-    if (repeticao) io_async.insert(&pedido, &v);     // keeps the first timestamp
-    else io_async.update(&pedido, &v);
+    if (!si_tem_lugar(SI_MAPA_ASYNC, v.dono)) return 0;
+    si_ocupou(io_async.insert(&pedido, &v), SI_MAPA_ASYNC, v.dono);
     return 0;
 }
 
@@ -956,9 +1043,9 @@ static __always_inline int si_fim_async(u64 pedido, long res) {
     struct io_async_t *v = io_async.lookup(&pedido);
     if (!v) return 0;
     struct io_async_t c = *v;
-    io_async.delete(&pedido);
+    if (!io_async.delete(&pedido)) si_solta_lugar(SI_MAPA_ASYNC, c.dono);
     if (si_pode_enviar(c.escrita ? 'W' : 'R'))
-        si_soma_io(c.pid, res, bpf_ktime_get_ns() - c.ts, c.escrita);
+        si_soma_io(c.chave, c.dono, res, bpf_ktime_get_ns() - c.ts, c.escrita);
     return 0;
 }
 
@@ -1515,6 +1602,8 @@ static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
     struct dns_event_t dns = {};
     dns.pid = bpf_get_current_pid_tgid() >> 32;
     if (dns.pid == FILTER_PID) return 0;
+    dns.uid = bpf_get_current_uid_gid();
+    dns.inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
     bpf_get_current_comm(&dns.comm, sizeof(dns.comm));
 
     // Where the datagram bytes are.
@@ -1665,6 +1754,8 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
 
     ev->pid = bpf_get_current_pid_tgid() >> 32;
     if (ev->pid == FILTER_PID) return 0;
+    ev->uid = bpf_get_current_uid_gid();
+    ev->inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
     bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
     // The scratch area is reused between sends: without clearing it, what is left past
     // the size of this ClientHello is the end of the previous one, from another connection (C-178).
@@ -1957,7 +2048,7 @@ static __always_inline int si_c_fchmodat(struct pt_regs *ctx, int dfd, const cha
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'F';
-    data->prio = 1;                          // 1 = fchmodat
+    data->prio = dfd;                        // directory the path is relative to
     data->valor = (u64)modo;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
     si_envia(ctx, data);
@@ -2009,11 +2100,9 @@ TRACEPOINT_PROBE(net, net_dev_xmit) {
     if (!si_pode_enviar('R')) return 0;
 
     u64 len = args->len;
-    u64 zero = 0, *val;
 
     // Aggregate Total Bytes Sent
-    val = net_bytes_sent.lookup_or_try_init(&pid, &zero);
-    if (val) { (*val) += len; }
+    si_soma_enviados(len);
 
     return 0;
 }
@@ -2027,11 +2116,9 @@ TRACEPOINT_PROBE(net, netif_receive_skb) {
     if (!si_pode_enviar('R')) return 0;
 
     u64 len = args->len;
-    u64 zero = 0, *val;
 
     // Aggregate Total Bytes Received
-    val = net_bytes_recv.lookup_or_try_init(&pid, &zero);
-    if (val) { (*val) += len; }
+    si_soma_recebidos(len);
 
     return 0;
 }
@@ -2044,9 +2131,7 @@ TRACEPOINT_PROBE(tcp, tcp_retransmit_skb) {
     // agent clears the map when the next window opens.
     if (!si_pode_enviar('R')) return 0;
 
-    u64 zero = 0, *val;
-    val = tcp_retrans_map.lookup_or_try_init(&pid, &zero);
-    if (val) (*val)++;
+    si_soma_retrans(1);
 
     return 0;
 }
@@ -2057,14 +2142,9 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
 
     // Window drop counter (AUD-076: outside it nothing is added).
-    u64 zero = 0, *val;
-    if (si_pode_enviar('R')) {
-        val = tcp_drop_map.lookup_or_try_init(&pid, &zero);
-        if (val) (*val)++;
-    }
-
-    // If it's the agent itself, don't analyze headers
+    // [F-703] The packets of the agent itself are not counted, as in the other counters.
     if (pid == FILTER_PID) return 0;
+    if (si_pode_enviar('R')) si_soma_descartes(1);
 
     // [NEW] Deep Drop Analysis
     // We attempt to read the IP header from the sk_buff
@@ -2104,6 +2184,7 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
         bpf_get_current_comm(&data->comm, sizeof(data->comm));
         
         data->type_id = 'D'; // Drop Event
+        data->ip_ver = 4;
         data->saddr = iph.saddr;
         data->daddr = iph.daddr;
         data->proto = iph.protocol;

@@ -1,0 +1,251 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_mapas_por_processo.py
+# DESCRIPTION: The kernel maps with one entry per process (F-698, F-703, F-704,
+#              F-705, F-707): no user takes the place of root, what has no place is
+#              counted, and a PID used again is not joined to the process before it.
+# AUTHOR: Mario Luz
+# ==============================================================================
+"""Maps with one entry per process: places by user, start of the process, losses counted."""
+import ctypes
+import os
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from src.core import engine as E
+from src.collectors.process_tree import ProcessTree
+from src.core.vigilancia import Vigilancia
+from src.probes.backend import MAPAS_EM_ANDAMENTO, Recusas, COMUNS, separa_chave
+
+COMUM = 3000000007          # outside the ranges of /etc/subuid
+POR_USUARIO = 32768 // 4    # SI_POR_USUARIO
+MOTORES = ["core", "bcc"]
+REDES = ("net_bytes_sent", "net_bytes_recv", "tcp_retrans_map", "tcp_drop_map")
+
+
+def _motor(nome):
+    if not sys.platform.startswith("linux") or os.geteuid() != 0:
+        pytest.skip("exige root num Linux")
+    if nome == "bcc":
+        pytest.importorskip("bcc")
+        from src.probes.backend import BackendBcc
+        return BackendBcc(log=lambda _m: None)
+    from src.probes import backend_core
+    try:
+        return backend_core.BackendCore(log=lambda _m: None)
+    except Exception as exc:
+        pytest.skip("motor CO-RE indisponivel aqui: %s" % exc)
+
+
+def _inicio(pid):
+    with open("/proc/%d/stat" % pid) as fh:
+        return int(fh.read().rsplit(")", 1)[1].split()[19])
+
+
+# The process of the test is the agent for the BCC engine: another one makes the calls.
+CONSULTA = """
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.sendto(b"\\1\\2\\1\\0\\0\\1\\0\\0\\0\\0\\0\\0\\7example\\4test\\0\\0\\1\\0\\1", ("127.0.0.1", 53))
+print("ok", flush=True)
+sys.stdin.read()
+"""
+DESCARTE_E_CHMOD = """
+import os, socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+for _ in range(5):
+    try:
+        s.sendto(b"x" * 20, ("127.0.0.1", 9))
+    except OSError:
+        pass
+pasta = os.open(sys.argv[1], os.O_RDONLY)
+os.dup2(pasta, 77)
+os.chmod("alvo", 0o4700, dir_fd=77)
+"""
+ASSINCRONA = """
+import ctypes, sys
+libc = ctypes.CDLL(None, use_errno=True)
+ctx = ctypes.c_ulong(0)
+assert not libc.syscall(206, 8, ctypes.byref(ctx))
+dados = ctypes.create_string_buffer(4096)
+fh = open(sys.executable, "rb")
+iocb = (ctypes.c_uint8 * 64)()
+ctypes.c_uint32.from_buffer(iocb, 20).value = fh.fileno()
+ctypes.c_uint64.from_buffer(iocb, 24).value = ctypes.addressof(dados)
+ctypes.c_uint64.from_buffer(iocb, 32).value = 4096
+lista = (ctypes.c_void_p * 1)(ctypes.addressof(iocb))
+fim = (ctypes.c_uint8 * 32)()
+import os
+os.setuid(%d)
+for _ in range(50):
+    assert libc.syscall(209, ctx, 1, lista) == 1
+    assert libc.syscall(208, ctx, 1, 1, fim, None) == 1
+""" % COMUM
+
+
+def _espera(b, chegou, segundos=15):
+    fim = time.time() + segundos
+    while not chegou() and time.time() < fim:
+        b.sondar(100)
+
+
+@pytest.fixture(scope="module", params=MOTORES)
+def sondas(request):
+    """The engine loaded once for all the cases, each one with the maps and the lists empty."""
+    b = _motor(request.param)
+    b.recebidos, b.consultas = [], []
+    try:
+        b.carregar()
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": b.recebidos.append, "dns_events": b.consultas.append}, lambda *_a: None)
+        yield b
+    finally:
+        b.descarregar()
+
+
+@pytest.fixture
+def b(sondas):
+    sondas.ajustar(1, 1)
+    sondas.ajustar(0, 2)
+    sondas.zerar("io_soma", *(REDES + MAPAS_EM_ANDAMENTO))
+    del sondas.recebidos[:], sondas.consultas[:]
+    yield sondas
+    sondas.ajustar(0, 0)
+    sondas.sondar(200)
+
+
+def test_processos_de_um_usuario_nao_tiram_o_lugar_de_root(b):
+    """FAILS on 6a05f87: 10,240 processes filled the map, and root was not measured from then on."""
+    muitos = ("import os\nos.setgid(65534)\nos.setuid(%d)\n"
+              "for _ in range(%d):\n"
+              "    p = os.fork()\n"
+              "    if not p:\n"
+              "        os.read(os.open('/proc/self/comm', os.O_RDONLY), 9)\n"
+              "        os._exit(0)\n"
+              "    os.waitpid(p, 0)\n") % (COMUM, 10300)
+    subprocess.check_call([sys.executable, "-c", muitos])
+    dd = subprocess.Popen(["dd", "if=/dev/zero", "of=/dev/null", "bs=1000", "count=500"],
+                          stderr=subprocess.DEVNULL)
+    dd.wait()
+    somas = list(b.somas_de_io())
+    assert [s[1] >= 500000 for s in somas if s[0] == dd.pid] == [True], len(somas)
+    recusas = b.medidas_perdidas()
+    assert recusas.get("UID %d" % COMUM, 0) >= 10300 - POR_USUARIO - 200, recusas
+    # Emptying the maps gives the places back, and what was refused stays counted.
+    b.zerar("io_soma", *MAPAS_EM_ANDAMENTO)
+    assert b.medidas_perdidas()["UID %d" % COMUM] >= recusas["UID %d" % COMUM]
+    ler = "import os; os.setuid(%d); os.read(os.open('/dev/zero', 0), 777777)" % COMUM
+    p = subprocess.Popen([sys.executable, "-c", ler])
+    p.wait()
+    assert [s[1] >= 777777 for s in b.somas_de_io() if s[0] == p.pid] == [True]
+
+
+def test_inicio_do_processo_e_o_de_proc_stat(b):
+    """The start that comes with each measure is field 22 of /proc/<pid>/stat."""
+    p = subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        p.stdin.write(b"x" * 5000)
+        p.stdin.flush()
+        p.stdout.read(5000)
+        quem = subprocess.Popen([sys.executable, "-c", CONSULTA], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        quem.stdout.readline()
+        _espera(b, lambda: [e for e in b.consultas if e.pid == quem.pid])
+        assert [x[5] for x in b.somas_de_io() if x[0] == p.pid] == [_inicio(p.pid) & 0xffffffff]
+        meus = [e for e in b.consultas if e.pid == quem.pid]
+        assert meus and int(meus[0].inicio) // 10000000 == _inicio(quem.pid) and meus[0].uid == 0
+        quem.communicate()
+    finally:
+        p.stdin.close()
+        p.wait()
+
+
+def test_pacote_descartado_diz_a_versao_do_ip_e_chmod_a_pasta(b, tmp_path):
+    """FAILS on 6a05f87 with BCC: ip_ver 0 in the packet, and 1 in the place of the folder of fchmodat."""
+    alvo = tmp_path / "alvo"
+    alvo.write_text("x")
+    subprocess.check_call([sys.executable, "-c", DESCARTE_E_CHMOD, str(tmp_path)])
+
+    def tipo(e):
+        return chr(e.type_id[0]) if isinstance(e.type_id, bytes) else str(e.type_id)
+    _espera(b, lambda: {"D", "F"} <= set(tipo(e) for e in b.recebidos))
+    copias = [(tipo(e), e.ip_ver, e.prio) for e in b.recebidos]
+    descartes = [c for c in copias if c[0] == "D"]
+    assert descartes and all(c[1] == 4 for c in descartes), copias[:5]
+    assert 77 in [c[2] for c in copias if c[0] == "F"], [c for c in copias if c[0] == "F"]
+
+
+def test_operacao_assincrona_devolve_o_lugar(b):
+    """A place is taken when the operation starts and given back when it ends."""
+    p = subprocess.Popen([sys.executable, "-c", ASSINCRONA])
+    assert p.wait() == 0
+    soma, = [x for x in b.somas_de_io() if x[0] == p.pid]
+    assert soma[1] >= 50 * 4096
+    lugares = b.lugares_em_uso()
+    assert lugares.get((5, COMUM)) == 0, lugares
+
+
+def test_esvaziar_mapas_cheios_e_rapido(b):
+    """The maps are emptied at the start of each window: with every entry in use it takes under 2 s."""
+    for mapa in REDES:
+        for i in range(1, 32001):
+            if hasattr(b, "bpf"):
+                b.bpf[mapa][ctypes.c_uint64(i)] = ctypes.c_uint64(i)
+            else:
+                k, v = ctypes.c_uint64(i), ctypes.c_uint64(i)
+                b.lib.bpf_map_update_elem(b._fds[mapa], ctypes.byref(k), ctypes.byref(v), 0)
+    assert len(list(b.por_pid(REDES[0]))) >= 32000
+    t = time.time()
+    b.zerar(*REDES)
+    gasto = time.time() - t
+    print("esvaziar 4 mapas de 32000: %.2f s" % gasto)
+    assert not list(b.por_pid(REDES[0])) and gasto < 2.0, gasto
+
+
+class _Motor(object):
+    """Backend with the sums of a process that ended and gave its PID to another."""
+
+    def somas_de_io(self):
+        return [(700, 10, 0, 0, 0, 5000), (700, 0, 99, 0, 0, 9000)]
+
+    def por_pid(self, mapa):
+        return [(700, 7, 5000)] if mapa == "net_bytes_sent" else []
+
+
+def _engine():
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    m.tree = ProcessTree()
+    m.backend, m.lock, m.modo, m.em_janela = _Motor(), threading.RLock(), "gatilho", True
+    no = m.tree.add_or_update(700, 1, "outro", 0, 0) or m.tree.nodes[700]
+    no.start_ticks = 9000
+    return m, no
+
+
+def test_pid_usado_de_novo_nao_herda_o_que_o_anterior_leu():
+    """FAILS on 6a05f87: the sums came by PID, and the new process got the bytes of the one before."""
+    m, no = _engine()
+    m._collect_io_counters()
+    assert (no.read_bytes_delta, no.write_bytes_delta) == (0, 99)
+    assert m._mesmo_processo(700, 5000 * 10000000, em_ns=True) is None
+    assert m._mesmo_processo(700, 9000 * 10000000 + 5, em_ns=True) is no
+    assert m._mesmo_processo(700, 0) is no and m._mesmo_processo(701, 9000) is None
+
+
+def test_somas_do_modo_continuo_separam_o_pid_usado_de_novo():
+    """FAILS on 6a05f87: one sum with what two processes did."""
+    v = Vigilancia()
+    v.somar(700, "a", "R", 10, inicio=5000)
+    v.somar(700, "b", "R", 3, inicio=9000)
+    v.somar(700, "a", "R", 1, inicio=5000)
+    assert v._somados["700"]["lidos"] == 11 and v._somados["700/9000"]["lidos"] == 3
+
+
+def test_recusas_somadas_por_usuario_e_guardadas():
+    """What was refused before the map of places was emptied stays in the total."""
+    r = Recusas()
+    r.guardar([(1000, 5), (2 << 32 | 1000, 1), (COMUNS, 6), (1001, 0)])
+    assert r.total([(1000, 2)], 3, {"vfs_read": 4}) == {"UID 1000": 8, "mapas": 3, "vfs_read": 4}
+    assert separa_chave(9000 << 32 | 700) == (700, 9000)

@@ -3165,7 +3165,7 @@ def _perdas_das_sondas(bloco, perdidos):
     medidas = [(nome, int(numero_finito(n) or 0)) for nome, n in sorted((bloco.get("medidas_perdidas") or {}).items())]
     if sum(n for _nome, n in medidas) > 0:
         texto += t("%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)") % sum(n for _n, n in medidas)
-        texto += " (%s). " % "; ".join("%s: %d" % (nome, n) for nome, n in medidas)
+        texto += " (%s). " % "; ".join("%s: %d" % (t("mapa cheio") if nome == "mapas" else nome, n) for nome, n in medidas)
     if bloco.get("retornos_no_limite"):
         texto += t("Funcoes com o limite de chamadas simultaneas do kernel: %s") % ", ".join(
             str(f) for f in bloco["retornos_no_limite"][:10]) + "."

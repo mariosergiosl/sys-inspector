@@ -7,7 +7,6 @@
 #              go to the right record.
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
-import os
 import threading
 from types import SimpleNamespace
 
@@ -95,10 +94,9 @@ def test_argumento_que_chega_depois_de_cem_outras_execucoes(motor):
 def test_nome_de_dns_traz_o_usuario_do_processo_e_nao_o_root(motor):
     """FAILS on 6a05f87: every name was recorded with the UID 0, and used up the room of root."""
     motor.modo = V.MODO_CONTINUO
-    motor._registro_de_nome("Q", SimpleNamespace(pid=os.getppid(), comm=b"dig\0"), "exemplo.org")
-    motor._registro_de_nome("Q", SimpleNamespace(pid=2 ** 22 + 7, comm=b"dig\0"), "outro.org")
-    vivo, morto = motor.recolher_vigilancia()["registros"]
-    assert vivo["uid"] == V.uid_do_processo(os.getppid()) is not None and morto["uid"] is None
+    # The user comes in the event, also of a process that has already ended (F-704).
+    motor._registro_de_nome("Q", SimpleNamespace(pid=2 ** 22 + 7, uid=1234, comm=b"dig\0"), "outro.org")
+    assert [r["uid"] for r in motor.recolher_vigilancia()["registros"]] == [1234]
 
 
 def test_sem_usuario_conhecido_nao_usa_o_lugar_de_ninguem():

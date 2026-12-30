@@ -31,7 +31,7 @@ import platform
 import re
 
 from src.probes import retornos
-from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS,
+from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS, Recusas, separa_chave,
                                 entradas_de_32_bits)
 
 # Compiled object: next to the code (development copy) or where the
@@ -88,13 +88,15 @@ class ArgsT(ctypes.Structure):
 
 class DnsT(ctypes.Structure):
     """struct dns_event_t."""
-    _fields_ = [("pid", ctypes.c_uint32), ("comm", ctypes.c_char * TASK_COMM_LEN),
+    _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("inicio", ctypes.c_uint64),
+                ("comm", ctypes.c_char * TASK_COMM_LEN),
                 ("payload", ctypes.c_uint8 * 128), ("payload_len", ctypes.c_uint16)]
 
 
 class TlsT(ctypes.Structure):
     """struct tls_event_t."""
-    _fields_ = [("pid", ctypes.c_uint32), ("comm", ctypes.c_char * TASK_COMM_LEN),
+    _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("inicio", ctypes.c_uint64),
+                ("comm", ctypes.c_char * TASK_COMM_LEN),
                 ("payload_len", ctypes.c_uint16), ("payload", ctypes.c_uint8 * 512)]
 
 
@@ -102,6 +104,11 @@ class IoSomaT(ctypes.Structure):
     """struct io_soma_t."""
     _fields_ = [("lidos", ctypes.c_uint64), ("gravados", ctypes.c_uint64),
                 ("latencia_ns", ctypes.c_uint64), ("operacoes", ctypes.c_uint64)]
+
+
+class LugarT(ctypes.Structure):
+    """struct si_lugar_t."""
+    _fields_ = [("recusados", ctypes.c_uint64), ("usados", ctypes.c_uint32), ("reservado", ctypes.c_uint32)]
 
 
 class CotaT(ctypes.Structure):
@@ -291,6 +298,7 @@ class BackendCore(object):
         self.sem_limite = {}         # kretprobe replaced by its fexit
         self._fexit_recusados = set()  # functions whose fexit did not attach (AUD-310)
         self.tamanho_errado = 0
+        self._recusas = Recusas()
         self.retornos_no_limite = []     # functions left with the kernel limit of simultaneous returns
         self._retornos = []              # events of retornos.criar in use
 
@@ -393,6 +401,7 @@ class BackendCore(object):
                 raise RuntimeError("bpf_object__load falhou: %s" % os.strerror(-rc or 1))
             for nome in ("si_nivel", "si_perdidos", "io_start", "io_soma", "net_bytes_sent",
                          "net_bytes_recv", "tcp_retrans_map", "tcp_drop_map",
+                         "io_start_root", "io_async", "io_uring_nome", "si_lugares", "si_sem_lugar",
                          "si_cota", CANAL_RARO, CANAL_PRINCIPAL) + tuple(c for c, _d in CANAIS_OPCIONAIS):
                 mapa = self.lib.bpf_object__find_map_by_name(obj, nome.encode())
                 if not mapa:
@@ -454,8 +463,23 @@ class BackendCore(object):
         return True
 
     def medidas_perdidas(self):
-        """[F-697] {function: returns the kernel missed} since the probes were loaded."""
-        return retornos.perdidos() if self._retornos else {}
+        """[F-697, F-705] {function or user: measures not counted} since the probes were loaded."""
+        return self._recusas.total(self._lugares(), self._ler_u64("si_sem_lugar", 0),
+                                   retornos.perdidos() if self._retornos else {})
+
+    def _lugares(self):
+        return [(chave, int(v.recusados)) for chave, v in self._ler_lugares()]
+
+    def lugares_em_uso(self):
+        """{(map, user): places in use}."""
+        return dict(((chave >> 32, chave & 0xffffffff), int(v.usados)) for chave, v in self._ler_lugares())
+
+    def _ler_lugares(self):
+        fd = self._fds["si_lugares"]
+        for k in self._chaves(fd):
+            v = LugarT()
+            if not self.lib.bpf_map_lookup_elem(fd, ctypes.byref(k), ctypes.byref(v)):
+                yield k.value, v
 
     # ------------------------------------------------------------------
     # NIVEL, JANELA E FILTRO
@@ -550,7 +574,7 @@ class BackendCore(object):
             return 0
         return int(v.value)
 
-    def _chaves(self, fd, tipo_chave):
+    def _chaves(self, fd, tipo_chave=ctypes.c_uint64):
         chaves = []
         atual, proxima = None, tipo_chave()
         while len(chaves) < 1000000:
@@ -558,40 +582,43 @@ class BackendCore(object):
                 fd, ctypes.byref(atual) if atual is not None else None, ctypes.byref(proxima))
             if rc:
                 break
-            chaves.append(tipo_chave(proxima.value))
-            atual = tipo_chave(proxima.value)
+            atual = tipo_chave.from_buffer_copy(proxima)
+            chaves.append(atual)
         return chaves
 
     def somas_de_io(self):
-        """(pid, lidos, gravados, latencia_ns, operacoes) do mapa io_soma."""
+        """(pid, lidos, gravados, latencia_ns, operacoes, inicio) do mapa io_soma."""
         fd = self._fds["io_soma"]
-        for k in self._chaves(fd, ctypes.c_uint32):
+        for k in self._chaves(fd):
             v = IoSomaT()
             if not self.lib.bpf_map_lookup_elem(fd, ctypes.byref(k), ctypes.byref(v)):
-                yield (int(k.value), int(v.lidos), int(v.gravados), int(v.latencia_ns),
-                       int(v.operacoes))
+                pid, inicio = separa_chave(k.value)
+                yield (pid, int(v.lidos), int(v.gravados), int(v.latencia_ns), int(v.operacoes), inicio)
 
     def cortes(self):
         """[F-702] {(class, user): events cut by the quota per second, since the probes were loaded}."""
         fd, saida = self._fds["si_cota"], {}
-        for k in self._chaves(fd, ctypes.c_uint64):
+        for k in self._chaves(fd):
             v = CotaT()
             if not self.lib.bpf_map_lookup_elem(fd, ctypes.byref(k), ctypes.byref(v)) and v.cortados:
                 saida[(k.value >> 32, k.value & 0xffffffff)] = int(v.cortados)
         return saida
 
     def por_pid(self, mapa):
-        """(pid, value) from a per-process count map."""
+        """(pid, value, start in ticks) from a per-process count map."""
         fd = self._fds[mapa]
-        for k in self._chaves(fd, ctypes.c_uint32):
+        for k in self._chaves(fd):
             v = ctypes.c_uint64(0)
             if not self.lib.bpf_map_lookup_elem(fd, ctypes.byref(k), ctypes.byref(v)):
-                yield int(k.value), int(v.value)
+                pid, inicio = separa_chave(k.value)
+                yield pid, int(v.value), inicio
 
     def zerar(self, *mapas):
-        """Empties the given maps (io_start has a 64-bit key)."""
+        """Empties the given maps."""
         for mapa in mapas:
-            tipo = ctypes.c_uint64 if mapa == "io_start" else ctypes.c_uint32
+            if mapa == "si_lugares":
+                self._recusas.guardar(self._lugares())
+            tipo = ctypes.c_uint64 * 2 if mapa == "io_uring_nome" else ctypes.c_uint64
             fd = self._fds[mapa]
             for k in self._chaves(fd, tipo):
                 self.lib.bpf_map_delete_elem(fd, ctypes.byref(k))

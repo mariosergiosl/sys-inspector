@@ -49,9 +49,8 @@ def test_bind_le_o_sockaddr_como_memoria_de_usuario(fonte_c):
 
 
 def test_latencia_de_io_por_thread_e_sem_o_proprio_agente(fonte_c):
-    assert "BPF_HASH(io_start, u64, u64);" in fonte_c
-    for funcao in ("int si_kp_vfs_read(", "int si_kr_vfs_read(",
-                   "int si_kp_vfs_write(", "int si_kr_vfs_write("):
+    assert "BPF_HASH(io_start, u64, u64, SI_POSICOES);" in fonte_c
+    for funcao in ("int si_inicio_de_io(", "int si_fim_de_io("):
         corpo = _corpo(fonte_c, funcao)
         assert "io_start." in corpo and "&id" in corpo
         assert "FILTER_PID" in corpo, funcao

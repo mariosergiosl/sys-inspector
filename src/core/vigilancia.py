@@ -548,13 +548,22 @@ class Vigilancia(object):
         """[F-612] A request to execute a program the kernel refused: counted, not recorded."""
         self._execucoes_recusadas += 1
 
-    def somar(self, pid, comm, tipo, valor=0, arquivo=""):
-        """Continuous mode: I/O, network and opened files summed per process."""
-        if int(pid) not in self._somados and len(self._somados) >= MAX_PROCESSOS_SOMADOS:
+    def somar(self, pid, comm, tipo, valor=0, arquivo="", inicio=0):
+        """
+        Continuous mode: I/O, network and opened files summed per process.
+
+        PARAMETER inicio: start of the process, in the ticks of the kernel. [F-704] Another process
+                  with the same PID is another sum, with "PID/start" as its key.
+        """
+        chave = str(int(pid))
+        if inicio and self._somados.get(chave, {}).get("inicio", inicio) != inicio:
+            chave = "%s/%d" % (chave, inicio)
+        if chave not in self._somados and len(self._somados) >= MAX_PROCESSOS_SOMADOS:
             self._somados_descartados += 1
             return
-        item = self._somados.setdefault(int(pid), {"comm": comm, "lidos": 0,
-                                                   "gravados": 0, "arquivos": []})
+        item = self._somados.setdefault(chave, {"comm": comm, "lidos": 0, "gravados": 0, "arquivos": []})
+        if inicio:
+            item["inicio"] = inicio
         if tipo == "R":
             item["lidos"] += int(valor or 0)
         elif tipo == "W":
@@ -605,7 +614,7 @@ class Vigilancia(object):
             por = self._registros.descartados_por
             por[chave] = por.get(chave, 0) + int(perda.get("quantos") or 0)
         self._registros.descartados += int(bloco.get("descartados") or 0)
-        self._somados = dict((int(pid), v) for pid, v in (bloco.get("somados_por_processo") or {}).items())
+        self._somados = dict(bloco.get("somados_por_processo") or {})
         self._somados_descartados = int(bloco.get("somados_descartados") or 0)
         self._interrupcoes = list(bloco.get("interrupcoes") or []) + [[ate, self._desde]]
         self._desde, self._guardado_em = desde, caminho
@@ -622,8 +631,7 @@ class Vigilancia(object):
                 {"regra": nome if gatilho else "", "tipo": "" if gatilho else nome, "uid": uid, "quantos": n}
                 for (gatilho, nome, uid), n in sorted(guardados.descartados_por.items(), key=lambda i: -i[1])]
         if self._somados:
-            bloco["somados_por_processo"] = dict(
-                (str(k), v) for k, v in self._somados.items())
+            bloco["somados_por_processo"] = dict(self._somados)
         if self._somados_descartados:
             bloco["somados_descartados"] = self._somados_descartados
         if self._temporarios_do_servidor:
@@ -716,18 +724,6 @@ def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc"
     except (IOError, OSError, ValueError):
         return False
     return b"--mode" in args[:-1] and args[args.index(b"--mode") + 1] == b"server"
-
-
-def uid_do_processo(pid):
-    """[F-597] Uid of a living process, or None: a DNS or SNI event does not bring the user."""
-    try:
-        with open("/proc/%d/status" % int(pid), "r") as arq:
-            for linha in arq:
-                if linha.startswith("Uid:"):
-                    return int(linha.split()[1])
-    except (IOError, OSError, ValueError, IndexError):
-        pass
-    return None
 
 
 def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **extra):

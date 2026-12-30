@@ -8070,6 +8070,8 @@ INGLES = {
         '%d measure(s) of reads, writes, network or accepted connections not counted',
     'Funcoes com o limite de chamadas simultaneas do kernel: %s':
         'Functions with the kernel limit of simultaneous calls: %s',
+    'mapa cheio':
+        'map full',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

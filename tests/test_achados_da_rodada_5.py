@@ -32,9 +32,9 @@ def _c():
     return io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
 
 
-def _funcao(c, assinatura):
+def _funcao(c, assinatura, fim="\n}\n"):
     corpo = c[c.index(assinatura):]
-    return corpo[:corpo.index("\n}\n")]
+    return corpo[:corpo.index(fim)]
 
 
 # ------------------------------------------------------------------------------
@@ -44,10 +44,10 @@ def _funcao(c, assinatura):
                                            ("int si_kr_vfs_write(", "W")])
 def test_retorno_de_disco_consulta_o_nivel_antes_de_somar(funcao, letra):
     """FAILS on 7263ddc: outside the window the feedback added everything into io_soma."""
-    corpo = _funcao(_c(), funcao)
-    gate = corpo.index("if (!si_pode_enviar('%s')) return 0;" % letra)
-    assert corpo.index("io_start.delete(&id);") < gate
-    assert gate < corpo.index("io_soma.lookup_or_try_init")
+    assert "si_fim_de_io(PT_REGS_RC(ctx), '%s')" % letra in _funcao(_c(), funcao, "\n")
+    corpo = _funcao(_c(), "int si_fim_de_io(")
+    gate = corpo.index("if (si_pode_enviar(tipo)) si_soma_io(")
+    assert corpo.index("io_start.delete(&id);") < gate and corpo.index("io_start_root.delete(&id);") < gate
 
 
 # ------------------------------------------------------------------------------
@@ -86,6 +86,7 @@ class _EvNome(object):
         self.comm = b"resolver\0"
         self.payload = payload
         self.payload_len = len(payload)
+        self.uid, self.inicio, self.conexao, self.posicao = 0, 0, 1, 0
 
 
 def _consulta(nome):
@@ -178,7 +179,8 @@ def test_io_start_zerado_ao_abrir_a_janela():
     motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
     corpo = motor[motor.index("    def _zera_io(self):"):]
     corpo = corpo[:corpo.index("\n    def ")]
-    assert 'self.backend.zerar("io_start")' in corpo
+    from src.probes.backend import MAPAS_EM_ANDAMENTO
+    assert "self.backend.zerar(*MAPAS_EM_ANDAMENTO)" in corpo and "io_start" in MAPAS_EM_ANDAMENTO
 
 
 def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
@@ -199,7 +201,7 @@ def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
 def test_contadores_de_rede_so_dentro_da_janela(assinatura):
     corpo = _funcao(_c(), assinatura)
     assert "si_pode_enviar('R')" in corpo
-    assert corpo.index("si_pode_enviar('R')") < corpo.index("lookup_or_try_init")
+    assert corpo.index("si_pode_enviar('R')") < corpo.index("si_soma_")
 
 
 @pytest.mark.parametrize("assinatura, letra", [("int si_kp_udp_sendmsg(", "Q"),

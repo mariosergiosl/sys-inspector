@@ -9,7 +9,7 @@
  *                - 32 syscall probes (ksyscall)
  *                - 23 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
- *                - 6 kernel tracepoints (tp)
+ *                - 8 kernel tracepoints (tp)
  *              and, for the same syscalls made by 32-bit programs, 34 more
  *              programs (si_32_*) at the end of this file.
  *
@@ -164,23 +164,31 @@ struct {
 /** Per-thread VFS entry timestamps (key: pid_tgid, value: ktime_ns) for latency (C-175). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 10240);
+    __uint(max_entries, SI_POSICOES);
     __type(key, __u64);
     __type(value, __u64);
 } io_start SEC(".maps");
 
+/** The same for the threads of root: thousands of blocked threads of a user do not reach it. */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 8192);
+    __type(key, __u64);
+    __type(value, __u64);
+} io_start_root SEC(".maps");
+
 /** Asynchronous operations in progress (AIO, io_uring), by request address (F-518). */
 struct {
-    __uint(type, BPF_MAP_TYPE_LRU_HASH);
-    __uint(max_entries, 10240);
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, SI_POSICOES);
     __type(key, __u64);
     __type(value, struct io_async_t);
 } io_async SEC(".maps");
 
 /** io_uring before kernel 5.19: ring and user_data of an operation -> request address. */
 struct {
-    __uint(type, BPF_MAP_TYPE_LRU_HASH);
-    __uint(max_entries, 10240);
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, SI_POSICOES);
     __type(key, struct io_uring_nome_t);
     __type(value, __u64);
 } io_uring_nome SEC(".maps");
@@ -188,40 +196,40 @@ struct {
 /** Per-PID transmitted network bytes aggregated in kernel space (net_dev_xmit). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 10240);
-    __type(key, __u32);
+    __uint(max_entries, SI_POSICOES);
+    __type(key, __u64);
     __type(value, __u64);
 } net_bytes_sent SEC(".maps");
 
 /** Per-PID received network bytes aggregated in kernel space (netif_receive_skb). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 10240);
-    __type(key, __u32);
+    __uint(max_entries, SI_POSICOES);
+    __type(key, __u64);
     __type(value, __u64);
 } net_bytes_recv SEC(".maps");
 
 /** Per-PID TCP retransmission counter (tcp_retransmit_skb). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 10240);
-    __type(key, __u32);
+    __uint(max_entries, SI_POSICOES);
+    __type(key, __u64);
     __type(value, __u64);
 } tcp_retrans_map SEC(".maps");
 
 /** Per-PID packet drop counter (kfree_skb). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 10240);
-    __type(key, __u32);
+    __uint(max_entries, SI_POSICOES);
+    __type(key, __u64);
     __type(value, __u64);
 } tcp_drop_map SEC(".maps");
 
 /** Per-PID VFS read/write bytes and latency totals (C-174; name kept for ABI parity). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 10240);
-    __type(key, __u32);
+    __uint(max_entries, SI_POSICOES);
+    __type(key, __u64);
     __type(value, struct io_soma_t);
 } io_soma SEC(".maps");
 
@@ -255,6 +263,22 @@ struct {
     __type(key, __u64);
     __type(value, struct si_cota_t);
 } si_cota SEC(".maps");
+
+/** Places in use in the maps per process; key: SI_MAPA_* << 32 | user, or SI_COMUNS. */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 16384);
+    __type(key, __u64);
+    __type(value, struct si_lugar_t);
+} si_lugares SEC(".maps");
+
+/** Measures not counted because a map was full for everyone. */
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, __u64);
+} si_sem_lugar SEC(".maps");
 
 /**
  * si_filtro() - PID of the agent, excluded from observation (si_nivel index 2).
@@ -678,19 +702,93 @@ static __always_inline void read_fd_path(int fd, struct event_data_t *data) {
     data->proto = SI_FD_PATH | (completo ? 0 : SI_FD_PATH_CUT);
 }
 
-/**
- * map_add_u64() - Atomically increment a per-PID u64 counter in a BPF hash map.
- * @map:   Target BPF_MAP_TYPE_HASH map pointer.
- * @pid:   Process ID key.
- * @delta: Value to add.
- */
-static __always_inline void map_add_u64(void *map, __u32 pid, __u64 delta) {
-    __u64 *val = bpf_map_lookup_elem(map, &pid);
-    if (val) {
-        __sync_fetch_and_add(val, delta);
-    } else {
-        bpf_map_update_elem(map, &pid, &delta, BPF_NOEXIST);
+/** si_chave_do_processo() - PID and start of the current process, the key of its measures. */
+static __always_inline __u64 si_chave_do_processo(void) {
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    __u32 pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    return ((si_inicio_do_processo(task) / 10000000ULL) << 32) | pid;
+}
+
+static __always_inline struct si_lugar_t *si_lugar(__u32 mapa, __u32 dono) {
+    __u64 chave = ((__u64)mapa << 32) | dono;
+    struct si_lugar_t *l = bpf_map_lookup_elem(&si_lugares, &chave);
+    if (!l) {
+        struct si_lugar_t novo = {};
+        bpf_map_update_elem(&si_lugares, &chave, &novo, BPF_NOEXIST);
+        l = bpf_map_lookup_elem(&si_lugares, &chave);
     }
+    return l;
+}
+
+static __always_inline void si_conta_cheio(void) {
+    __u32 zero = 0;
+    __u64 *n = bpf_map_lookup_elem(&si_sem_lugar, &zero);
+    if (n)
+        __sync_fetch_and_add(n, 1);
+}
+
+/** si_tem_lugar() - Takes a place of the map for the user; without one, the measure is counted as lost. */
+static __noinline int si_tem_lugar(__u32 mapa, __u32 dono) {
+    if (!dono)
+        return 1;
+    struct si_lugar_t *dele = si_lugar(mapa, dono), *comuns = si_lugar(mapa, SI_COMUNS);
+    if (!dele || !comuns) {
+        si_conta_cheio();
+        return 0;
+    }
+    if (dele->usados >= SI_POR_USUARIO || comuns->usados >= SI_POR_COMUNS) {
+        __sync_fetch_and_add(&dele->recusados, 1);
+        return 0;
+    }
+    __sync_fetch_and_add(&dele->usados, 1);
+    __sync_fetch_and_add(&comuns->usados, 1);
+    return 1;
+}
+
+/** si_solta_lugar() - Gives back a place taken with si_tem_lugar(). */
+static __noinline int si_solta_lugar(__u32 mapa, __u32 dono) {
+    if (!dono)
+        return 0;
+    __u64 chave = ((__u64)mapa << 32) | dono;
+    struct si_lugar_t *l = bpf_map_lookup_elem(&si_lugares, &chave);
+    if (l && l->usados)
+        __sync_fetch_and_add(&l->usados, -1);
+    chave = ((__u64)mapa << 32) | SI_COMUNS;
+    l = bpf_map_lookup_elem(&si_lugares, &chave);
+    if (l && l->usados)
+        __sync_fetch_and_add(&l->usados, -1);
+    return 0;
+}
+
+#define SI_JA_EXISTE -17        /* -EEXIST: another CPU put it there first */
+
+/** si_ocupou() - Outcome of an insertion after si_tem_lugar(): the place goes back when it was not used. */
+static __always_inline void si_ocupou(long rc, __u32 mapa, __u32 dono) {
+    if (!rc)
+        return;
+    si_solta_lugar(mapa, dono);
+    if (rc != SI_JA_EXISTE)
+        si_conta_cheio();
+}
+
+/**
+ * si_soma() - Adds to the counter of the current process in one of the network maps.
+ * @map:   Target map, with the process as the key.
+ * @mapa:  SI_MAPA_* of it.
+ */
+static __always_inline void si_soma(void *map, __u32 mapa, __u64 delta) {
+    __u64 chave = si_chave_do_processo();
+    __u64 *val = bpf_map_lookup_elem(map, &chave);
+    if (!val) {
+        __u32 dono = si_dono();
+        __u64 zero = 0;
+        if (!si_tem_lugar(mapa, dono))
+            return;
+        si_ocupou(bpf_map_update_elem(map, &chave, &zero, BPF_NOEXIST), mapa, dono);
+        val = bpf_map_lookup_elem(map, &chave);
+    }
+    if (val)
+        __sync_fetch_and_add(val, delta);
 }
 
 /** One pointer of argv, of a 64-bit or of a 32-bit program (curto). */
@@ -815,133 +913,17 @@ int BPF_KPROBE_SYSCALL(si_sys_openat, int dfd, const char *filename) {
  * PROBES 3..6: VFS DISK I/O LATENCY & AGGREGATION (C-174, C-175)
  * ============================================================================ */
 
-/** Probe 3: vfs_read() entry -> records per-thread start timestamp in io_start. */
-SEC("kprobe/vfs_read")
-int BPF_KPROBE(si_kp_vfs_read) {
-    (void)ctx;
-    __u64 id = bpf_get_current_pid_tgid();
-    __u32 pid = (__u32)(id >> 32);
-    if (si_do_agente(pid))
-        return 0;
-    if (!si_should_emit('R'))
-        return 0;
-
-    __u64 ts = bpf_ktime_get_ns();
-    bpf_map_update_elem(&io_start, &id, &ts, BPF_ANY);
-    return 0;
-}
-
-/** Probe 4: vfs_read() return -> aggregates bytes read and latency into io_soma. */
-SEC("kretprobe/vfs_read")
-int BPF_KRETPROBE(si_kr_vfs_read, long ret) {
-    (void)ctx;
-    __u64 id = bpf_get_current_pid_tgid();
-    __u32 pid = (__u32)(id >> 32);
-    if (si_do_agente(pid))
-        return 0;
-
-    __u64 latency = 0;
-    __u64 *start_ts = bpf_map_lookup_elem(&io_start, &id);
-    if (start_ts) {
-        latency = bpf_ktime_get_ns() - *start_ts;
-        bpf_map_delete_elem(&io_start, &id);
-    }
-    if (!si_should_emit('R') || ret <= 0)
-        return 0;
-
-    struct io_soma_t *agg = bpf_map_lookup_elem(&io_soma, &pid);
-    if (!agg) {
-        struct io_soma_t init = {
-            .lidos = (__u64)ret,
-            .gravados = 0,
-            .latencia_ns = latency,
-            .operacoes = latency > 0 ? 1 : 0,
-        };
-        bpf_map_update_elem(&io_soma, &pid, &init, BPF_NOEXIST);
-        return 0;
-    }
-    __sync_fetch_and_add(&agg->lidos, (__u64)ret);
-    if (latency > 0) {
-        __sync_fetch_and_add(&agg->latencia_ns, latency);
-        __sync_fetch_and_add(&agg->operacoes, 1);
-    }
-    return 0;
-}
-
-/** Probe 5: vfs_write() entry -> records per-thread start timestamp in io_start. */
-SEC("kprobe/vfs_write")
-int BPF_KPROBE(si_kp_vfs_write) {
-    (void)ctx;
-    __u64 id = bpf_get_current_pid_tgid();
-    __u32 pid = (__u32)(id >> 32);
-    if (si_do_agente(pid))
-        return 0;
-    if (!si_should_emit('W'))
-        return 0;
-
-    __u64 ts = bpf_ktime_get_ns();
-    bpf_map_update_elem(&io_start, &id, &ts, BPF_ANY);
-    return 0;
-}
-
-/** Probe 6: vfs_write() return -> aggregates bytes written and latency into io_soma. */
-SEC("kretprobe/vfs_write")
-int BPF_KRETPROBE(si_kr_vfs_write, long ret) {
-    (void)ctx;
-    __u64 id = bpf_get_current_pid_tgid();
-    __u32 pid = (__u32)(id >> 32);
-    if (si_do_agente(pid))
-        return 0;
-
-    __u64 latency = 0;
-    __u64 *start_ts = bpf_map_lookup_elem(&io_start, &id);
-    if (start_ts) {
-        latency = bpf_ktime_get_ns() - *start_ts;
-        bpf_map_delete_elem(&io_start, &id);
-    }
-    if (!si_should_emit('W') || ret <= 0)
-        return 0;
-
-    struct io_soma_t *agg = bpf_map_lookup_elem(&io_soma, &pid);
-    if (!agg) {
-        struct io_soma_t init = {
-            .lidos = 0,
-            .gravados = (__u64)ret,
-            .latencia_ns = latency,
-            .operacoes = latency > 0 ? 1 : 0,
-        };
-        bpf_map_update_elem(&io_soma, &pid, &init, BPF_NOEXIST);
-        return 0;
-    }
-    __sync_fetch_and_add(&agg->gravados, (__u64)ret);
-    if (latency > 0) {
-        __sync_fetch_and_add(&agg->latencia_ns, latency);
-        __sync_fetch_and_add(&agg->operacoes, 1);
-    }
-    return 0;
-}
-
-/* ----------------------------------------------------------------------------
- * PROBES 45..55: READS AND WRITES OUTSIDE vfs_read AND vfs_write (F-518, F-519)
- *   - vfs_readv, vfs_writev: readv, preadv, writev, pwritev
- *   - aio_read, aio_write, aio_complete_rw: Linux AIO (io_submit), used by databases
- *   - io_read, io_write, io_complete_rw, io_uring_complete: io_uring
- *
- * A kretprobe follows a limited number of simultaneous calls (10, or twice the
- * CPUs): with 64 threads reading a slow disk, 679 of 4,352 reads came back to
- * the probe (kernel 6.4). fexit has no such limit; the agent loads one or the
- * other (src/probes/backend_core.py).
- * ------------------------------------------------------------------------- */
-
 /** Adds one finished operation of a process to io_soma. */
-static __always_inline void si_soma_io(__u32 pid, long bytes, __u64 latencia, int escrita) {
+static __always_inline void si_soma_io(__u64 chave, __u32 dono, long bytes, __u64 latencia, int escrita) {
     if (bytes <= 0)
         return;
-    struct io_soma_t *agg = bpf_map_lookup_elem(&io_soma, &pid);
+    struct io_soma_t *agg = bpf_map_lookup_elem(&io_soma, &chave);
     if (!agg) {
         struct io_soma_t zero = {};
-        bpf_map_update_elem(&io_soma, &pid, &zero, BPF_NOEXIST);
-        agg = bpf_map_lookup_elem(&io_soma, &pid);
+        if (!si_tem_lugar(SI_MAPA_IO, dono))
+            return;
+        si_ocupou(bpf_map_update_elem(&io_soma, &chave, &zero, BPF_NOEXIST), SI_MAPA_IO, dono);
+        agg = bpf_map_lookup_elem(&io_soma, &chave);
         if (!agg)
             return;
     }
@@ -955,32 +937,77 @@ static __always_inline void si_soma_io(__u32 pid, long bytes, __u64 latencia, in
     }
 }
 
-/** Start of a synchronous operation, per thread. */
+/** Start of a synchronous operation, per thread. Without a place only the latency is lost. */
 static __always_inline int si_inicio_de_io(char tipo) {
     __u64 id = bpf_get_current_pid_tgid();
     if (si_do_agente((__u32)(id >> 32)) || !si_should_emit(tipo))
         return 0;
     __u64 ts = bpf_ktime_get_ns();
-    bpf_map_update_elem(&io_start, &id, &ts, BPF_ANY);
+    long rc = (__u32)bpf_get_current_uid_gid() ? bpf_map_update_elem(&io_start, &id, &ts, BPF_ANY)
+                                              : bpf_map_update_elem(&io_start_root, &id, &ts, BPF_ANY);
+    if (rc)
+        si_conta_cheio();
     return 0;
 }
 
 /** End of a synchronous operation, per thread. */
 static __always_inline int si_fim_de_io(long ret, char tipo) {
     __u64 id = bpf_get_current_pid_tgid();
-    __u32 pid = (__u32)(id >> 32);
-    if (si_do_agente(pid))
+    if (si_do_agente((__u32)(id >> 32)))
         return 0;
     __u64 latencia = 0;
     __u64 *ts = bpf_map_lookup_elem(&io_start, &id);
     if (ts) {
         latencia = bpf_ktime_get_ns() - *ts;
         bpf_map_delete_elem(&io_start, &id);
+    } else if ((ts = bpf_map_lookup_elem(&io_start_root, &id))) {
+        latencia = bpf_ktime_get_ns() - *ts;
+        bpf_map_delete_elem(&io_start_root, &id);
     }
     if (si_should_emit(tipo))
-        si_soma_io(pid, ret, latencia, tipo == 'W');
+        si_soma_io(si_chave_do_processo(), si_dono(), ret, latencia, tipo == 'W');
     return 0;
 }
+
+/** Probe 3: vfs_read() entry -> records per-thread start timestamp in io_start. */
+SEC("kprobe/vfs_read")
+int BPF_KPROBE(si_kp_vfs_read) {
+    (void)ctx;
+    return si_inicio_de_io('R');
+}
+
+/** Probe 4: vfs_read() return -> aggregates bytes read and latency into io_soma. */
+SEC("kretprobe/vfs_read")
+int BPF_KRETPROBE(si_kr_vfs_read, long ret) {
+    (void)ctx;
+    return si_fim_de_io(ret, 'R');
+}
+
+/** Probe 5: vfs_write() entry -> records per-thread start timestamp in io_start. */
+SEC("kprobe/vfs_write")
+int BPF_KPROBE(si_kp_vfs_write) {
+    (void)ctx;
+    return si_inicio_de_io('W');
+}
+
+/** Probe 6: vfs_write() return -> aggregates bytes written and latency into io_soma. */
+SEC("kretprobe/vfs_write")
+int BPF_KRETPROBE(si_kr_vfs_write, long ret) {
+    (void)ctx;
+    return si_fim_de_io(ret, 'W');
+}
+
+/* ----------------------------------------------------------------------------
+ * PROBES 45..55: READS AND WRITES OUTSIDE vfs_read AND vfs_write (F-518, F-519)
+ *   - vfs_readv, vfs_writev: readv, preadv, writev, pwritev
+ *   - aio_read, aio_write, aio_complete_rw: Linux AIO (io_submit), used by databases
+ *   - io_read, io_write, io_complete_rw, io_uring_complete: io_uring
+ *
+ * A kretprobe follows a limited number of simultaneous calls (10, or twice the
+ * CPUs): with 64 threads reading a slow disk, 679 of 4,352 reads came back to
+ * the probe (kernel 6.4). fexit has no such limit; the agent loads one or the
+ * other (src/probes/backend_core.py).
+ * ------------------------------------------------------------------------- */
 
 /** fexit variant of probe 4. */
 SEC("fexit/vfs_read")
@@ -1045,9 +1072,22 @@ static __always_inline int si_inicio_async(void *pedido, int escrita, __u64 modo
     if (si_do_agente(pid) || !si_should_emit(escrita ? 'W' : 'R'))
         return 0;
     __u64 chave = (__u64)pedido;
-    struct io_async_t v = {.ts = bpf_ktime_get_ns(), .pid = pid, .escrita = escrita};
-    bpf_map_update_elem(&io_async, &chave, &v, modo);
-    return 0;
+    struct io_async_t *antes = bpf_map_lookup_elem(&io_async, &chave);
+    if (antes) {
+        if (modo == BPF_NOEXIST)
+            return 1;
+        /* The address was used again: the end of the operation before it was not seen. */
+        __u32 dele = antes->dono;
+        if (!bpf_map_delete_elem(&io_async, &chave))
+            si_solta_lugar(SI_MAPA_ASYNC, dele);
+    }
+    struct io_async_t v = {.ts = bpf_ktime_get_ns(), .chave = si_chave_do_processo(), .dono = si_dono(),
+                           .escrita = escrita};
+    if (!si_tem_lugar(SI_MAPA_ASYNC, v.dono))
+        return 0;
+    long rc = bpf_map_update_elem(&io_async, &chave, &v, BPF_NOEXIST);
+    si_ocupou(rc, SI_MAPA_ASYNC, v.dono);
+    return !rc;
 }
 
 static __always_inline int si_fim_async(void *pedido, long res) {
@@ -1056,22 +1096,25 @@ static __always_inline int si_fim_async(void *pedido, long res) {
     if (!v)
         return 0;
     struct io_async_t c = *v;
-    bpf_map_delete_elem(&io_async, &chave);
+    if (!bpf_map_delete_elem(&io_async, &chave))
+        si_solta_lugar(SI_MAPA_ASYNC, c.dono);
     if (si_should_emit(c.escrita ? 'W' : 'R'))
-        si_soma_io(c.pid, res, bpf_ktime_get_ns() - c.ts, c.escrita);
+        si_soma_io(c.chave, c.dono, res, bpf_ktime_get_ns() - c.ts, c.escrita);
     return 0;
 }
 
 /** Probe 49: aio_read() entry. */
 SEC("kprobe/aio_read")
 int BPF_KPROBE(si_kp_aio_read, void *pedido) {
-    return si_inicio_async(pedido, 0, BPF_ANY);
+    si_inicio_async(pedido, 0, BPF_ANY);
+    return 0;
 }
 
 /** Probe 50: aio_write() entry. */
 SEC("kprobe/aio_write")
 int BPF_KPROBE(si_kp_aio_write, void *pedido) {
-    return si_inicio_async(pedido, 1, BPF_ANY);
+    si_inicio_async(pedido, 1, BPF_ANY);
+    return 0;
 }
 
 /** Probe 51: aio_complete_rw() entry: the AIO operation ended. */
@@ -1135,8 +1178,9 @@ int BPF_KPROBE(si_kp_io_read, void *pedido, unsigned int sinais) {
     /* [AUD-313] The name map is written only for requests that pass the agent filter and the level. */
     if (si_do_agente((__u32)(bpf_get_current_pid_tgid() >> 32)) || !si_should_emit('R'))
         return 0;
-    si_nomeia_uring(pedido);
-    return si_inicio_async(pedido, 0, SI_MODO_URING(sinais));
+    if (si_inicio_async(pedido, 0, SI_MODO_URING(sinais)))
+        si_nomeia_uring(pedido);
+    return 0;
 }
 
 /** Probe 53: io_write() entry (io_uring). */
@@ -1145,8 +1189,9 @@ int BPF_KPROBE(si_kp_io_write, void *pedido, unsigned int sinais) {
     /* [AUD-313] The name map is written only for requests that pass the agent filter and the level. */
     if (si_do_agente((__u32)(bpf_get_current_pid_tgid() >> 32)) || !si_should_emit('W'))
         return 0;
-    si_nomeia_uring(pedido);
-    return si_inicio_async(pedido, 1, SI_MODO_URING(sinais));
+    if (si_inicio_async(pedido, 1, SI_MODO_URING(sinais)))
+        si_nomeia_uring(pedido);
+    return 0;
 }
 
 /**
@@ -1636,6 +1681,8 @@ static __always_inline int si_dns_query(struct sock *sk, struct msghdr *msg, siz
     dns.pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
     if (si_do_agente(dns.pid))
         return 0;
+    dns.uid = (__u32)bpf_get_current_uid_gid();
+    dns.inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
     bpf_get_current_comm(&dns.comm, sizeof(dns.comm));
 
     void *iter_ptr = msg_iter_ptr(msg);
@@ -1738,6 +1785,8 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
     ev->pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
     if (si_do_agente(ev->pid))
         return 0;
+    ev->uid = (__u32)bpf_get_current_uid_gid();
+    ev->inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
     bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
 
     __u32 n = (__u32)size;
@@ -1897,7 +1946,7 @@ int si_tp_net_dev_xmit(struct trace_event_raw_net_dev_xmit *args) {
         return 0;
 
     __u64 len = BPF_CORE_READ(args, len);
-    map_add_u64(&net_bytes_sent, pid, len);
+    si_soma(&net_bytes_sent, SI_MAPA_ENVIADOS, len);
     return 0;
 }
 
@@ -1909,7 +1958,7 @@ int si_tp_netif_receive_skb(struct trace_event_raw_net_dev_template *args) {
         return 0;
 
     __u64 len = BPF_CORE_READ(args, len);
-    map_add_u64(&net_bytes_recv, pid, len);
+    si_soma(&net_bytes_recv, SI_MAPA_RECEBIDOS, len);
     return 0;
 }
 
@@ -1921,7 +1970,7 @@ int si_tp_tcp_retransmit_skb(void *args) {
     if (si_do_agente(pid) || !si_should_emit('R'))
         return 0;
 
-    map_add_u64(&tcp_retrans_map, pid, 1);
+    si_soma(&tcp_retrans_map, SI_MAPA_RETRANS, 1);
     return 0;
 }
 
@@ -1929,10 +1978,11 @@ int si_tp_tcp_retransmit_skb(void *args) {
 SEC("tp/skb/kfree_skb")
 int si_tp_kfree_skb(struct trace_event_raw_kfree_skb *args) {
     __u32 pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(pid))
+        return 0;
     if (si_should_emit('R'))
-        map_add_u64(&tcp_drop_map, pid, 1);
-
-    if (si_do_agente(pid) || !si_should_emit('D'))
+        si_soma(&tcp_drop_map, SI_MAPA_DESCARTES, 1);
+    if (!si_should_emit('D'))
         return 0;
 
     struct sk_buff *skb = (struct sk_buff *)BPF_CORE_READ(args, skbaddr);

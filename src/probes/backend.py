@@ -21,8 +21,8 @@
 #                                              ALREADY decoded (AUD-110)
 #                sondar(ms)                    drains the channels, calls the handlers
 #                bytes_do_campo(ev, campo, n)  n raw bytes of an event field
-#                somas_de_io()                 (pid, read, written, latency, ops)
-#                por_pid(mapa)                 (pid, value) from a count map
+#                somas_de_io()                 (pid, read, written, latency, ops, start)
+#                por_pid(mapa)                 (pid, value, start) from a count map
 #                zerar(*mapas)                 empties maps
 #                descarregar()                 detaches and releases the object
 #
@@ -134,6 +134,49 @@ FUNCOES_OPCIONAIS = (
 # the CPUs) lost 84% of the reads of 64 threads on a slow disk (kernel 6.4).
 RETORNOS_SIMULTANEOS = retornos.SIMULTANEOS
 
+# [F-705] Maps of operations in progress and the places in use, emptied with the sums. In continuous
+# mode an asynchronous operation in progress when the window opens is not measured.
+MAPAS_EM_ANDAMENTO = ("io_start", "io_start_root", "io_async", "io_uring_nome", "si_lugares")
+SEM_LUGAR = "mapas"             # name of the measures not counted because a map was full for everyone
+COMUNS = 0xfffffffe             # SI_COMUNS
+
+
+def separa_chave(chave):
+    """(PID, start in ticks) of the key of a process (si_chave_do_processo)."""
+    return chave & 0xffffffff, chave >> 32
+
+
+class Recusas(object):
+    """[F-705] Measures not counted for lack of a place, kept when the map of places is emptied."""
+
+    def __init__(self):
+        self.guardadas = {}
+
+    @staticmethod
+    def _por_usuario(lugares):
+        saida = {}
+        for chave, recusados in lugares:
+            dono = chave & 0xffffffff
+            if recusados and dono != COMUNS:
+                nome = "UID %d" % dono
+                saida[nome] = saida.get(nome, 0) + int(recusados)
+        return saida
+
+    def guardar(self, lugares):
+        for nome, n in self._por_usuario(lugares).items():
+            self.guardadas[nome] = self.guardadas.get(nome, 0) + n
+
+    def total(self, lugares, cheios, base):
+        """base plus, by user, everything refused since the probes were loaded."""
+        saida = dict(base)
+        for origem in (self.guardadas, self._por_usuario(lugares)):
+            for nome, n in origem.items():
+                saida[nome] = saida.get(nome, 0) + n
+        if cheios:
+            saida[SEM_LUGAR] = int(cheios)
+        return saida
+
+
 FORMATO_DO_FIM_URING = "/sys/kernel/%s/events/io_uring/io_uring_complete/format"
 
 
@@ -195,6 +238,7 @@ class BackendBcc(object):
     def __init__(self, log=print):
         self.bpf = None
         self.opcionais = {}
+        self._recusas = Recusas()
         self.retornos_no_limite = []     # functions left with the kernel limit of simultaneous returns
         self._log = log
         # The channels (perf buffers) are opened ONCE in the process lifetime:
@@ -262,8 +306,16 @@ class BackendBcc(object):
             self.retornos_no_limite.append(evento)
 
     def medidas_perdidas(self):
-        """[F-697] {function: returns the kernel missed} since the probes were loaded."""
-        return retornos.perdidos()
+        """[F-697, F-705] {function or user: measures not counted} since the probes were loaded."""
+        return self._recusas.total(self._lugares(), self.bpf["si_sem_lugar"][0].value, retornos.perdidos())
+
+    def _lugares(self):
+        return [(k.value, v.recusados) for k, v in self.bpf["si_lugares"].items()]
+
+    def lugares_em_uso(self):
+        """{(map, user): places in use}."""
+        return dict(((k.value >> 32, k.value & 0xffffffff), int(v.usados))
+                    for k, v in self.bpf["si_lugares"].items())
 
     def _anexar_io_fora_do_vfs(self):
         """[F-518] Return of the vector calls and end of the io_uring operations."""
@@ -363,10 +415,10 @@ class BackendBcc(object):
     # PER-PROCESS MAPS
     # ------------------------------------------------------------------
     def somas_de_io(self):
-        """[C-174] (pid, lidos, gravados, latencia_ns, operacoes) do mapa io_soma."""
+        """[C-174] (pid, lidos, gravados, latencia_ns, operacoes, inicio) do mapa io_soma."""
         for k, v in self.bpf["io_soma"].items():
-            yield (k.value, int(v.lidos), int(v.gravados), int(v.latencia_ns),
-                   int(v.operacoes))
+            pid, inicio = separa_chave(k.value)
+            yield (pid, int(v.lidos), int(v.gravados), int(v.latencia_ns), int(v.operacoes), inicio)
 
     def cortes(self):
         """[F-702] {(class, user): events cut by the quota per second, since the probes were loaded}."""
@@ -374,14 +426,24 @@ class BackendBcc(object):
                     for k, v in self.bpf["si_cota"].items() if v.cortados)
 
     def por_pid(self, mapa):
-        """(pid, value) from a per-process count map."""
+        """(pid, value, start in ticks) from a per-process count map."""
         for k, v in self.bpf[mapa].items():
-            yield k.value, int(v.value)
+            pid, inicio = separa_chave(k.value)
+            yield pid, int(v.value), inicio
 
     def zerar(self, *mapas):
         """Esvazia os mapas dados."""
         for mapa in mapas:
-            self.bpf[mapa].clear()
+            if mapa == "si_lugares":
+                self._recusas.guardar(self._lugares())
+            if mapa == "io_uring_nome":
+                continue        # only in the CO-RE object
+            tabela = self.bpf[mapa]
+            try:
+                tabela.items_delete_batch()
+            except Exception:
+                # Kernel before 5.6, or a BCC without it.
+                tabela.clear()
 
     # ------------------------------------------------------------------
     # FIM
