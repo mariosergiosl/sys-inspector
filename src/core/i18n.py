@@ -7821,6 +7821,8 @@ INGLES = {
         '%s: %s records not kept, above the limit',
     'Cortado na captura':
         'Cut in the capture',
+    'perdida no agente: captura maior do que o servidor aceita':
+        'lost on the agent: capture larger than the server accepts',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

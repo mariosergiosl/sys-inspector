@@ -35,7 +35,7 @@ from src.core import sqldb
 # places (agent, transport, ingestion, cleanup) and a loose literal in any
 # of them reintroduces the divergence the column exists to avoid.
 from src.core.database import (CAPTURE_FULL, CAPTURE_TYPES, PERDA_POR_CONTAGEM,
-                               PERDA_POR_DISCO, PERDA_POR_TAMANHO)
+                               PERDA_POR_DISCO, PERDA_POR_LIMITE_DO_SERVIDOR, PERDA_POR_TAMANHO)
 from src.core.entrada_do_agente import numero_finito, sanear_envelope
 
 LOG = logging.getLogger("Ingest")
@@ -71,7 +71,7 @@ DEFAULT_SLOTS = 10
 
 
 # [F-484] Reasons an agent may give for a capture lost before delivery.
-MOTIVOS_DE_PERDA = (PERDA_POR_TAMANHO, PERDA_POR_DISCO, PERDA_POR_CONTAGEM)
+MOTIVOS_DE_PERDA = (PERDA_POR_TAMANHO, PERDA_POR_DISCO, PERDA_POR_CONTAGEM, PERDA_POR_LIMITE_DO_SERVIDOR)
 
 
 def espera_da_tentativa(tentativas):

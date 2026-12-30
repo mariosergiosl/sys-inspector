@@ -63,7 +63,11 @@ HAS_PAYLOAD = "(json_blob IS NOT NULL AND json_blob != '%s')" % TOMBSTONE
 # [F-484] Why a capture was lost on the agent before delivery.
 PERDA_POR_TAMANHO = "queue_size"     # the queue passed storage.max_pending_mb
 PERDA_POR_DISCO = "low_disk"         # less than storage.min_free_mb free on the disk
+PERDA_POR_LIMITE_DO_SERVIDOR = "capture_size"  # above MAX_CORPO_BYTES: no server would take it
 PERDA_POR_CONTAGEM = "count_ceiling"  # erased by the count ceiling of 2.0.3 or older
+
+# Ceiling of a request body, on the server and on the agent, which does not send above it.
+MAX_CORPO_BYTES = 256 * 1024 * 1024
 
 # Defaults of the undelivered queue, when config.yaml does not carry the keys.
 DEFAULT_MAX_PENDING_MB = 1024
@@ -891,6 +895,21 @@ class DatabaseManager:
                          (TOMBSTONE, agora,
                           json.dumps({"reason": motivo, "lost_at": agora}), ident))
         return perdidas
+
+    def declarar_perda(self, snapshot_id, motivo):
+        """
+        Drops the content of one undelivered capture, whose custody record goes on to the
+        server as a declared loss. Returns whether the capture was there.
+        """
+        agora = time.time()
+        with closing(self._get_conn()) as conn:
+            feitas = conn.execute(
+                "UPDATE snapshots SET json_blob = ?, purged_at = ?, payload_bytes = 0, synced = 0, loss = ? "
+                "WHERE id = ? AND agent_uuid = ? AND synced = 0 AND loss IS NULL",
+                (TOMBSTONE, agora, json.dumps({"reason": motivo, "lost_at": agora}),
+                 snapshot_id, self.agent_id)).rowcount
+            conn.commit()
+        return bool(feitas)
 
     def resumo_da_fila(self, agora=None):
         """

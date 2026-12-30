@@ -12,14 +12,16 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import io
 import json
 import logging
 import sqlite3
 import time
+import urllib.error
 
 import pytest
 
-from src.core import custody
+from src.core import custody, database, outbox as outbox_mod
 from src.core.database import (DatabaseManager, TOMBSTONE, PERDA_POR_CONTAGEM, PERDA_POR_DISCO,
                                PERDA_POR_TAMANHO)
 from src.controllers.server_controller import custodia_anterior
@@ -126,6 +128,49 @@ def test_servidor_fora_por_150_capturas_nao_perde_nenhuma(tmp_path, monkeypatch)
     linhas, (ok, problemas) = _serie(servidor, db.agent_id)
     assert len(linhas) == 150 and all(l["has_payload"] for l in linhas)
     assert ok, problemas
+
+
+def test_captura_maior_que_o_servidor_aceita_nao_segura_a_fila(tmp_path, monkeypatch):
+    """[F-588] FAILS on 6a05f87: refused forever, with every later capture behind it."""
+    db, servidor = _agente(tmp_path), _Servidor(tmp_path)
+    caixa = _caixa(db, servidor, monkeypatch)
+    monkeypatch.setattr(database, "MAX_CORPO_BYTES", 50000, raising=False)
+    del caixa._post
+
+    class _Resposta(io.BytesIO):
+        """What urlopen gives back: the server of the tests, with the real size limit."""
+
+    def abrir(pedido, **_):
+        if len(pedido.data) > 50000:
+            raise urllib.error.HTTPError(pedido.full_url, 400, "Bad Request", {}, io.BytesIO(b"{}"))
+        caminho = pedido.full_url.split("443", 1)[-1] if "443" in pedido.full_url else pedido.selector
+        return _Resposta(json.dumps(servidor.post(caminho, json.loads(pedido.data.decode()))).encode())
+    monkeypatch.setattr(outbox_mod.urllib.request, "urlopen", abrir)
+    _capturar(db, 1)
+    _capturar(db, 1, tamanho=100000)
+    _capturar(db, 2)
+    for _ in range(6):
+        caixa.deliver_once()
+    linhas, (ok, problemas) = _serie(servidor, db.agent_id)
+    assert ok, problemas
+    assert [(l["loss"] or {}).get("reason") for l in linhas] == [None, "capture_size", None, None]
+    assert db.resumo_da_fila()["pendentes"] == 0
+
+
+def test_recusa_de_outro_tipo_nao_apaga_a_captura(tmp_path, monkeypatch):
+    """A proxy with a small limit answers 413: nothing is dropped, the capture waits."""
+    db, servidor = _agente(tmp_path), _Servidor(tmp_path)
+    caixa = _caixa(db, servidor, monkeypatch)
+    original = caixa._post
+
+    def post(caminho, corpo):
+        if caminho == PATH_INGEST:
+            raise urllib.error.HTTPError("https://x", 413, "Too Large", {}, io.BytesIO(b""))
+        return original(caminho, corpo)
+    caixa._post = post
+    _capturar(db, 1)
+    assert caixa.deliver_once() == 0
+    assert len(_com_conteudo(db)) == 1 and db.resumo_da_fila()["perdidas"] == 0
 
 
 def _com_conteudo(db):

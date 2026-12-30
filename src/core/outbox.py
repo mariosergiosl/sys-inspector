@@ -38,6 +38,7 @@ import threading
 import urllib.request
 import urllib.error
 
+from src.core import database
 from src.core.capabilities import cenario_permitido
 
 LOG = logging.getLogger("Outbox")
@@ -54,6 +55,10 @@ PATH_COMMAND_RESULT = "/api/v1/commands/result"
 # storm of attempts coming from every host.
 BACKOFF_BASE = 5
 BACKOFF_MAX = 300
+
+
+class CorpoGrandeDemais(Exception):
+    """The document is above what the server reads; sending it again gives the same answer."""
 
 
 def endereco_para_a_frota(pela_rota, enderecos):
@@ -252,6 +257,8 @@ class Outbox(object):
         Raises on failure, so the caller applies the backoff.
         """
         data = json.dumps(payload).encode("utf-8")
+        if len(data) > database.MAX_CORPO_BYTES:
+            raise CorpoGrandeDemais("%d bytes, limit of %d" % (len(data), database.MAX_CORPO_BYTES))
         request = urllib.request.Request(
             self._base_url() + path, data=data, method="POST")
         request.add_header("Content-Type", "application/json")
@@ -632,6 +639,17 @@ class Outbox(object):
             return self.db.get_pending_snapshots(limit=self.batch_size, com_perdas=True)
         return self.db.get_pending_snapshots(limit=self.batch_size)
 
+    def _declarar_grande_demais(self, snapshot_id, exc):
+        """Declares the loss of a capture that no server would take. False when it was not possible."""
+        try:
+            feita = self.db.declarar_perda(snapshot_id, database.PERDA_POR_LIMITE_DO_SERVIDOR)
+        except Exception as erro:
+            LOG.error("[OUTBOX] Could not declare the loss of capture %s: %s", snapshot_id, erro)
+            return False
+        LOG.error("[OUTBOX] Capture %s is larger than the server accepts (%s): its content was dropped "
+                  "and the loss is declared to the server", snapshot_id, exc)
+        return feita
+
     def _deliver_once(self):
         """
         Runs one delivery cycle.
@@ -710,6 +728,12 @@ class Outbox(object):
                     # longer exists here, and the server says so on the screen.
                     corpo["loss"] = item["loss"]
                 answer = self._post(PATH_INGEST, corpo)
+            except CorpoGrandeDemais as exc:
+                # [F-588] It would be refused forever, with every later capture behind it.
+                # The next cycle sends its custody record, in its place in the series.
+                if not self._declarar_grande_demais(item["id"], exc):
+                    self._register_failure(exc)
+                break
             except Exception as exc:
                 LOG.debug("[OUTBOX] Delivery of snapshot %s failed: %s",
                           item.get("id"), exc)

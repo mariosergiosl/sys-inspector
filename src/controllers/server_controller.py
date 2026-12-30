@@ -82,8 +82,8 @@ def id_valido(valor):
 
 # Ceiling of a request body. A batch of encrypted and compressed captures stays
 # in the range of a few MB; the ceiling exists so a huge Content-Length does not
-# make the server try to read (and allocate) gigabytes per request.
-MAX_CORPO_BYTES = 256 * 1024 * 1024
+# make the server try to read (and allocate) gigabytes per request: MAX_CORPO_BYTES,
+# in database.py, because the agent does not send a capture above it.
 # [F-503] A request refused before its body was read: how much of the rest is thrown
 # away, and for how long, before closing.
 MAX_DESCARTE_BYTES = 64 * 1024 * 1024
@@ -94,6 +94,7 @@ TEMPO_DE_DESCARTE = 10.0
 MOTIVO_DA_PERDA = {
     "queue_size": "perdida no agente: fila cheia",
     "low_disk": "perdida no agente: pouco disco livre",
+    "capture_size": "perdida no agente: captura maior do que o servidor aceita",
     "count_ceiling": "perdida no agente: teto de capturas da versao 2.0.3 ou anterior"}
 
 # Rows shown in the custody screen table; the series is checked whole.
@@ -163,6 +164,7 @@ from src.core.correlation import (correlate, agrupar_conclusoes,
 from src.core.commands import CommandQueue, ALLOWED, CMD_PLAN, STUCK_LIMIT
 from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
+from src.core.database import MAX_CORPO_BYTES
 from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
 from src.core.provisionamento import PATH_PUBKEY, PATH_AGENT_KEY
 from src.core.snapshot_diff import diff_snapshots, build_timeline
