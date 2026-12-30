@@ -148,7 +148,9 @@ ESPERA = ("[Unit]\nConditionPathIsSymbolicLink=/run/systemd/generator/network-on
     (p, t + linha + "\n", "pacote", "Medium") for p, t in ((AJUSTE, ESPERA), (NETPLAN, UNIDADE)) for linha in (
         "BindPaths=/opt/x:/usr/sbin/netplan", "BindReadOnlyPaths=/opt/x:/usr", "RootDirectory=/opt/x",
         "RootImage=/opt/x.img", "PassEnvironment=LD_PRELOAD", "OnSuccess=x.service", "Wants=x.service",
-        "Requires=x.service", "ExecStart=!/usr/sbin/netplan apply --only-ovs-cleanup", "After=\0Wants=x.service")] + [
+        "Requires=x.service", "ExecStart=!/usr/sbin/netplan apply --only-ovs-cleanup")] + [
+    (AJUSTE, ESPERA + "# \0Wants=x.service\n", "systemd", "High"),
+    (NETPLAN, UNIDADE + "After=\0Wants=x.service\n", "netplan.io", "High"),
     (NETPLAN, UNIDADE, "netplan.io", None),
     (NETPLAN, UNIDADE + "Environment=LD_PRELOAD=/usr/lib/x.so\n", "netplan.io", "Medium"),
     (NETPLAN, UNIDADE + "ExecStartPost=/usr/bin/curl http://192.0.2.1/x\n", "netplan.io", "Medium"),

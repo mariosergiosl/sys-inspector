@@ -82,6 +82,20 @@ def _read_text(path, limit=MAX_ANALISE):
     return texto[:limit]
 
 
+def _linhas_do_systemd(texto):
+    """
+    [F-827] The text with the line ends of systemd and udev, for which a null and a
+    carriage return end the line too: what came after them runs, and was read here as
+    the tail of a comment or of a value. Measured on systemd 254, 255 and 262.
+    """
+    return re.sub(r"\r\n?|\x00", "\n", texto) if texto else texto
+
+
+def _como_o_shell_le(texto):
+    """[F-827] The text without nulls, which the shell skips: /t<null>mp/x runs /tmp/x."""
+    return texto.replace("\0", "") if texto else texto
+
+
 # [F-571] Files read only up to the ceiling, and limits that cut the collector now running.
 _ARQUIVOS_CORTADOS = []
 _LIMITES = []
@@ -597,6 +611,7 @@ def _collect_user_shell_init():
                 continue
         else:
             content = _read_text(path)
+        content = _como_o_shell_le(content)
         lidos += 1
         meta = _stat_info(path)
         prefixos = UNSAFE_PREFIXES_USUARIO if usuario else UNSAFE_PREFIXES
@@ -763,7 +778,7 @@ def _so_comentarios(texto):
     return all(not l.strip() or l.strip().startswith("#") for l in texto.splitlines())
 
 
-def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
+def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False, com_nulo=False):
     """
     Adjusts the severity of a persistence item by the forensic indicators
     present in the metadata (world-writable, hidden
@@ -781,6 +796,9 @@ def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
     if name.startswith(".") and not nome_oculto_esperado:
         severity = SEV_HIGH
         reasons.append("hidden name")
+    if com_nulo:
+        severity = SEV_HIGH         # no tool writes a null in these files, and it hides a line
+        reasons.append("null character in the text")
     if _is_recent(meta):
         # An Info base is raised too: sudoers and shell files start at Info, and
         # their recent change stayed invisible (only Low was raised).
@@ -905,10 +923,11 @@ def _collect_systemd_units():
                 continue
 
             total += 1
-            content = _read_text(path)
+            bruto = _read_text(path)
+            content = _linhas_do_systemd(bruto)
             # Only what the unit executes (F-310), not any mention in the text.
             unsafe = unit_executa_de_caminho_inseguro(content)
-            severity, reasons = _escalate(meta, base=SEV_INFO)
+            severity, reasons = _escalate(meta, base=SEV_INFO, com_nulo="\0" in bruto)
             if path.endswith(".conf") and severity == SEV_MEDIUM and _ajuste_que_nao_executa(content, meta):
                 severity, reasons = SEV_INFO, []        # limits, order: nothing that runs
 
@@ -1008,14 +1027,15 @@ def _units_das_contas():
                         "/usr/lib/systemd/", "/lib/systemd/", "/etc/systemd/", "/dev/null")):
                     achados.append(_user_link_finding(usuario, path, "T1543.002"))
                 continue
-            content = _read_user_text(path, conta=conta)
-            if content is None:
+            bruto = _read_user_text(path, conta=conta)
+            if bruto is None:
                 continue
+            content = _linhas_do_systemd(bruto)
             lidas += 1
             meta = _stat_info(path)
             unsafe = unit_executa_de_caminho_inseguro(content)
             unsafe = _has_unsafe_path(unsafe, UNSAFE_PREFIXES_USUARIO) if unsafe else None
-            severity, reasons = _escalate(meta, base=SEV_INFO)
+            severity, reasons = _escalate(meta, base=SEV_INFO, com_nulo="\0" in bruto)
             if unsafe:
                 achados.append(Finding(
                     title="Unidade do systemd de %s executa de caminho inseguro" % usuario,
@@ -1157,7 +1177,7 @@ def _collect_startup_scripts():
         if not os.path.isfile(path):
             continue
         meta = _stat_info(path)
-        content = _read_text(path)
+        content = _como_o_shell_le(_read_text(path))
         unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)))
         severity, reasons = _escalate(meta, base=SEV_INFO)
 
@@ -1229,7 +1249,7 @@ def _collect_udev_rules():
     for directory in ("/etc/udev/rules.d", "/run/udev/rules.d"):
         for path in _glob(directory, "*.rules"):
             meta = _stat_info(path)
-            content = _read_text(path)
+            content = _linhas_do_systemd(_read_text(path))
             efetivas = "\n".join(_linhas_efetivas(content))
             unsafe = _has_unsafe_path(efetivas)
             if unsafe or "RUN" in efetivas:

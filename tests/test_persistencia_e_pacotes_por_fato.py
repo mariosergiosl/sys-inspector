@@ -105,6 +105,46 @@ def test_complemento_que_muda_o_que_roda_conta(unidades, linha):
 
 
 @so_linux
+@pytest.mark.parametrize("fim", ["\0", "\r"])
+@pytest.mark.parametrize("antes", ["TasksMax=9", "# x", "; x"])
+def test_linha_que_so_o_systemd_ve_no_complemento(unidades, antes, fim):
+    """[F-827] The null FAILS on b06a41f: it ends the line for systemd, and here it hid the command after it."""
+    alvo = unidades("etc/a.service.d/x.conf", "[Service]\n%s%sExecStartPre=/usr/bin/xmal\n" % (antes, fim))
+    assert [(a.severity, a.target) for a in P._collect_systemd_units() if a.severity != SEV_INFO] == [
+        (SEV_HIGH if fim == "\0" else SEV_MEDIUM, alvo)]
+
+
+@so_linux
+@pytest.mark.parametrize("fim", ["\0", "\r"])
+def test_linha_que_so_o_systemd_ve_na_unidade(unidades, monkeypatch, fim):
+    """[F-827] FAILS on b06a41f, also in the unit of an account, where the carriage return hid it as well."""
+    monkeypatch.setattr(P, "_is_recent", lambda m: False)
+    monkeypatch.setattr(P, "_mudou_com_data_antiga", lambda m: False)
+    texto = "[Service]\nTimeoutStartSec=9%sExecStart=/tmp/xmal\n" % fim
+    sistema, conta = unidades("etc/x.service", texto), unidades("ana/.config/systemd/user/y.service", texto)
+    assert sorted((a.severity, a.target) for a in P._collect_systemd_units() if a.severity != SEV_INFO) == [
+        ("Critical", sistema), (SEV_HIGH, conta)]
+    calada = unidades("etc/z.service", "[Service]\nExecStart=/usr/bin/true\n# \0\n")
+    assert [a.severity for a in P._collect_systemd_units() if a.target == calada] == [SEV_HIGH]
+
+
+@so_linux
+def test_nulo_na_regra_do_udev_e_no_arquivo_do_shell(tmp_path, monkeypatch):
+    """[F-827] FAILS on b06a41f: udev ends the line at the null, and the shell skips it."""
+    regra, perfil = tmp_path / "9.rules", tmp_path / "x.sh"
+    regra.write_text('# x\0ACTION=="add", RUN+="/tmp/xmal"\n')
+    perfil.write_text(". /t\0mp/xmal\n")
+    monkeypatch.setattr(P, "_glob", lambda d, _p: [str(regra)] if d == "/etc/udev/rules.d" else (
+        [str(perfil)] if d == "/etc/profile.d" else []))
+    assert [(a.severity, a.target) for a in P._collect_udev_rules()] == [(SEV_HIGH, str(regra))]
+    assert (SEV_HIGH, str(perfil)) in [(a.severity, a.target) for a in P._collect_startup_scripts()]
+    monkeypatch.setattr(P, "ARQUIVOS_SHELL_SISTEMA", (str(perfil),))
+    monkeypatch.setattr(P, "_iter_user_homes", lambda: [])
+    monkeypatch.setattr(P, "describe_provenance", lambda p: dict(SEM_PACOTE))
+    assert [a.severity for a in P._collect_user_shell_init() if a.target == str(perfil)] == [SEV_HIGH]
+
+
+@so_linux
 def test_ligacao_para_fora_da_pasta_das_unidades_conta(unidades, tmp_path):
     """[F-826] FAILS on d01c777: any target that began with /usr/lib or /lib was accepted, /usr/libexec too."""
     unidades("etc/y.service.d/vazio.conf", "")

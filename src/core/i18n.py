@@ -994,6 +994,7 @@ FRASES_EM_INGLES = {
 MOTIVOS_EM_INGLES = {
     "world-writable": "grav\u00e1vel por qualquer usu\u00e1rio",
     "hidden name": "nome oculto",
+    "null character in the text": "caractere nulo no texto",
     "modified in the last 24h": "modificado nas \u00faltimas 24h",
     "changed in the last 24h with an older modification date":
         "mudado nas \u00faltimas 24h, com data de modifica\u00e7\u00e3o mais antiga",
