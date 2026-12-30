@@ -74,13 +74,14 @@ NOME_DO_TIPO = {
 
 # [F-702] Classes of the quota per second and per user of the probes (SI_COTA_* in common.h).
 COTA_EXECUTA = 2
+COTA_SETUID = 7
 COTA_DO_HOST = 0xffffffff
 CLASSES_DA_COTA = {0: "outros", 1: "pedido", COTA_EXECUTA: "execucao", 3: "fim", 4: "credencial", 5: "nome",
-                   6: "descarte"}
+                   6: "descarte", COTA_SETUID: "setuid"}
 NOME_DA_CLASSE = {
     "outros": "arquivos, conexoes e outras chamadas", "pedido": "pedidos de execucao", "execucao": "programa executado",
     "fim": "fim de processo", "credencial": "troca de credencial", "nome": "nomes de DNS e TLS",
-    "descarte": "pacotes descartados",
+    "descarte": "pacotes descartados", "setuid": "trocas para root por programa setuid",
 }
 
 # Ceiling of records kept between two captures. Above it, what was discarded
@@ -329,6 +330,7 @@ REGRAS = {
     "kexec": "kexec_load (troca do kernel em execucao)",
     "tentativa_de_modulo": "tentativa de carga de modulo por usuario comum, nao confirmada",
     "tentativa_de_kexec": "tentativa de troca do kernel (kexec) por usuario comum, nao confirmada",
+    "setuid_acima_da_cota": "trocas para root por programa setuid acima da cota do usuario, nao examinadas",
 }
 # [F-585] The probe sees the call before the kernel accepts it, and any user can make a call
 # that is refused. A call of who is not root has a rule, and a quota, of its own: it cannot use
@@ -336,7 +338,8 @@ REGRAS = {
 TENTATIVA_DE = {"modulo_de_kernel": "tentativa_de_modulo", "kexec": "tentativa_de_kexec"}
 # Rules turned on and off with another one: a list written in the configuration keeps its meaning.
 SEGUE_A_REGRA = {"tentativa_de_modulo": "modulo_de_kernel", "modulo_automatico": "modulo_de_kernel",
-                 "modulo_sem_procedencia": "modulo_de_kernel", "tentativa_de_kexec": "kexec"}
+                 "modulo_sem_procedencia": "modulo_de_kernel", "tentativa_de_kexec": "kexec",
+                 "setuid_acima_da_cota": "root_sem_trocador"}
 
 
 def _regra_da_carga(registro):
@@ -419,6 +422,10 @@ def regra_disparada(registro, ligadas=None, isencao=ISENCAO_PADRAO):
         return _regra_da_carga(registro)
     if tipo == "P":
         candidatos.append("memoria_alheia")
+    elif tipo == "S" and registro.get("cortados"):
+        # [F-800] A planted setuid program may be among the changes that were not examined.
+        if ligadas is None or SEGUE_A_REGRA["setuid_acima_da_cota"] in ligadas:
+            candidatos, ligadas = ["setuid_acima_da_cota"], None
     elif tipo == "S":
         if virou_root(registro) and not _troca_por_oficio(registro, isencao):
             candidatos.append("root_sem_trocador")

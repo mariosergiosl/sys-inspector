@@ -216,3 +216,74 @@ def test_execucoes_em_sequencia_nao_repetem_a_leitura_dos_arquivos(monkeypatch):
     primeira = len([f for f in lidos if str(f).startswith("/home/ana/")])
     no.update_static_info()
     assert primeira == 300 and len([f for f in lidos if str(f).startswith("/home/ana/")]) == 300
+
+
+# ------------------------------------------------------------------------------
+# [F-800] What a user cannot hide behind its own quota
+# ------------------------------------------------------------------------------
+def _le_ate_o_fim(b, filhos, limite=20):
+    """Reads until every program of the test ended by itself, and one second more."""
+    fim = time.time() + limite
+    while any(p.poll() is None for p in filhos) and time.time() < fim:
+        b.sondar(50)
+    assert [p.poll() for p in filhos] == [0] * len(filhos), "a program of the test did not end"
+    fim = time.time() + 1
+    while time.time() < fim:
+        b.sondar(50)
+
+
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_quem_vira_root_sem_programa_setuid_nao_tem_cota(nome):
+    """
+    FAILS on d00d923: the user spent the quota of changes of credentials, and the change to root
+    of the same second was cut. The change without privilege is made by a program of root that
+    holds only CAP_SETUID, the state an exploit that writes the credentials goes through.
+    """
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    b.carregar()
+    vistos, filhos = [], []
+    gasta = ("import ctypes, os, time\n"
+             "libc = ctypes.CDLL(None)\n"
+             "libc.prctl(8, 1, 0, 0, 0)\n"                      # PR_SET_KEEPCAPS
+             "os.setgid({0})\nos.setresuid({0}, {0}, {0})\n"
+             "class H(ctypes.Structure): _fields_ = [('v', ctypes.c_uint32), ('p', ctypes.c_int)]\n"
+             "D = ctypes.c_uint32 * 6\n"
+             "assert libc.capset(ctypes.byref(H(0x20080522, 0)), D(128, 128, 0, 0, 0, 0)) == 0\n").format(COMUM)
+    laco = gasta + ("fim = time.time() + 3\n"
+                    "while time.time() < fim:\n    os.setresuid(-1, {1}, -1)\n    os.setresuid(-1, {0}, -1)\n"
+                    ).format(COMUM, COMUM + 1)
+    vira = gasta + "time.sleep(1.5)\nos.setresuid(0, 0, 0)\ntime.sleep(1)\n"
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda e: vistos.append((e.pid, V.registro_do_evento(
+            "S", e.pid, e.ppid, e.uid, e.comm.decode(), **V.fatos_do_evento("S", e)))) if e.type_id == b"S" else None},
+            lambda *_a: None)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        filhos = [subprocess.Popen([sys.executable, "-c", c]) for c in (laco, laco, vira)]
+        _le_ate_o_fim(b, filhos)
+        cortes = b.cortes()
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+        b.descarregar()
+    assert cortes.get((4, COMUM), 0) > 100, "the quota of the user was not spent"
+    root, = [r for pid, r in vistos if pid == filhos[2].pid and r["uid"] == COMUM]
+    assert (root["uid_novo"], root["euid_novo"]) == (0, 0) and V.regra_disparada(root) == "root_sem_trocador"
+
+
+def test_corte_de_programa_setuid_pede_captura(monkeypatch):
+    m = _motor(monkeypatch, _Cotas({(V.COTA_SETUID, 1000): 7}, {(V.COTA_SETUID, 1000): 7, (4, 1000): 9}))
+    m.em_janela, avisos = False, []
+    m.ao_gatilho = avisos.append
+    m._ler_cortes()
+    m._ler_cortes()
+    assert [(a["regra"], a["registro"]["uid"], a["registro"]["cortados"]) for a in avisos] == [
+        ("setuid_acima_da_cota", 1000, 7)]
+    registro = m.recolher_vigilancia()["registros"][0]
+    assert registro["gatilho"] == "setuid_acima_da_cota"
+    assert V.regra_disparada(registro, {"root_sem_trocador"}) == "setuid_acima_da_cota"
+    assert V.regra_disparada(registro, {"kexec"}) is None

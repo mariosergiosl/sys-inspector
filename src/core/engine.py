@@ -31,7 +31,7 @@ from src.utils.config_loader import load_config
 from src.probes.backend import bytes_do_campo
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
 from src.core.execucoes import Execucoes, Pedido
-from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, COTA_DO_HOST, COTA_EXECUTA,
+from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, COTA_DO_HOST, COTA_EXECUTA, COTA_SETUID,
                                  registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS, uid_do_processo,
@@ -279,6 +279,9 @@ class SysInspectorEngine:
                     somas[chave] = somas.get(chave, 0) + novos
                     if chave[0] == COTA_EXECUTA:
                         self._execucoes.duvida(self._agora_ns())
+                    elif chave[0] == COTA_SETUID and not self.em_janela:
+                        self._avisar_gatilho(registro_do_evento(
+                            "S", 0, 0, chave[1], "", descricao=REGRAS["setuid_acima_da_cota"], cortados=novos))
 
     def _fora_da_janela(self, event, ev_type, filename):
         """
@@ -320,10 +323,14 @@ class SysInspectorEngine:
                 filename = ""
         registro = registro_do_evento(ev_type, event.pid, event.ppid, event.uid,
                                       comm, filename, **extra)
-        regra = self.vigilancia.registrar(registro)
+        self._avisar_gatilho(registro)
         if ev_type == 'E':
             self._execucoes.executou(int(event.pid), int(event.quando), filename,
                                      lambda p: p.args and registro.setdefault("args", p.args))
+
+    def _avisar_gatilho(self, registro):
+        """Keeps the record, and says to the daemon the rule it fires."""
+        regra = self.vigilancia.registrar(registro)
         if regra:
             if self.ao_gatilho is not None:
                 try:

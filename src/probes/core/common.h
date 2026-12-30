@@ -243,6 +243,8 @@ struct io_uring_nome_t {
 #define SI_COTA_TROCA    4      /* change of credentials: apart, so other events do not take its place */
 #define SI_COTA_NOME     5      /* DNS query, TLS name */
 #define SI_COTA_DESCARTE 6      /* packet dropped */
+#define SI_COTA_SETUID   7      /* change to root by a setuid program */
+#define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
 
 struct si_cota_t {

@@ -343,7 +343,7 @@ static __always_inline __u32 si_limite_por_segundo(int classe) {
     switch (classe) {
     case SI_COTA_PEDIDO: case SI_COTA_NOME: return 500;
     case SI_COTA_EXECUTA: case SI_COTA_FIM: return 1000;
-    case SI_COTA_TROCA: case SI_COTA_DESCARTE: return 200;
+    case SI_COTA_TROCA: case SI_COTA_DESCARTE: case SI_COTA_SETUID: return 200;
     }
     return 2000;
 }
@@ -391,11 +391,17 @@ static __always_inline int si_raro(struct event_data_t *data) {
     return 0;
 }
 
-static __always_inline int si_classe(char tipo) {
-    switch (tipo) {
+/** si_classe() - Quota an event counts in, or SI_SEM_COTA. */
+static __always_inline int si_classe(struct event_data_t *data) {
+    switch (data->type_id) {
     case 'E': return SI_COTA_EXECUTA;
     case 'X': return SI_COTA_FIM;
-    case 'S': return SI_COTA_TROCA;
+    case 'D': return SI_COTA_DESCARTE;
+    case 'S':
+        /* Root without privilege before and without a setuid program is what an exploit leaves:
+         * no quota can hide it (F-800). */
+        if ((data->new_uid && data->new_euid) || (data->marcas & SI_M_PRIVILEGIADO)) return SI_COTA_TROCA;
+        return (data->marcas & SI_M_PROG_SETUID) ? SI_COTA_SETUID : SI_SEM_COTA;
     }
     return SI_COTA_OUTROS;
 }
@@ -406,7 +412,8 @@ static __always_inline int si_classe(char tipo) {
  * A function of its own, not repeated inside each probe: the object is a third smaller.
  */
 static __noinline void si_envia(struct event_data_t *data) {
-    if (!si_cabe(data->type_id == 'D' ? SI_COTA_DESCARTE : si_classe(data->type_id)))
+    int classe = si_classe(data);
+    if (classe != SI_SEM_COTA && !si_cabe(classe))
         return;
     if (si_raro(data))
         si_saida(&events_raros, SI_CANAL_RAROS, data, sizeof(*data));

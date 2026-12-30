@@ -8046,6 +8046,10 @@ INGLES = {
         'end of process',
     'pacotes descartados':
         'dropped packets',
+    'trocas para root por programa setuid':
+        'changes to root by a setuid program',
+    'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
+        'changes to root by a setuid program above the quota of the user, not examined',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11716,6 +11720,8 @@ PORTUGUES = {
         'pedidos de execu\xe7\xe3o',
     'arquivos, conexoes e outras chamadas':
         'arquivos, conex\xf5es e outras chamadas',
+    'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
+        'trocas para root por programa setuid acima da cota do usu\xe1rio, n\xe3o examinadas',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
