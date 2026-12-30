@@ -30,6 +30,7 @@
 # ==============================================================================
 
 import os
+import ctypes
 import errno
 import logging
 
@@ -143,6 +144,24 @@ def _pid_existe(pid):
         return False
 
 
+def _existentes_acima(inicio, fim):
+    """
+    [F-668] PIDs above the usual range that exist for the kernel.
+
+    getpgid(2) answers for any process or thread without asking for permission, and called
+    straight from the C library it costs about a tenth of os.kill, which raises an exception
+    for each free PID: 4 million of them took 12 seconds.
+    """
+    if fim < inicio:
+        return []
+    try:
+        getpgid = ctypes.CDLL(None).getpgid
+    except (OSError, AttributeError, TypeError):
+        return [pid for pid in range(inicio, fim + 1) if _pid_existe(pid)]
+    faixa = range(inicio, fim + 1)
+    return [pid for pid, grupo in zip(faixa, map(getpgid, faixa)) if grupo >= 0]
+
+
 def _detalhe(pid):
     """
     Everything that can still be learned about a PID hidden from the listing.
@@ -190,7 +209,10 @@ def find_hidden_pids(pid_max=None, confirmacoes=CONFIRMACOES):
             return []
         if pid_max is None:
             pid_max = limite_da_faixa(max(listados) if listados else 0)
-        faixa = range(1, pid_max + 1) if suspeitos is None else sorted(suspeitos)
+        if suspeitos is None:
+            faixa = list(range(1, min(pid_max, PID_MAX_PADRAO) + 1)) + _existentes_acima(PID_MAX_PADRAO + 1, pid_max)
+        else:
+            faixa = sorted(suspeitos)
         rodada = set(pid for pid in faixa
                      if pid not in listados and _pid_existe(pid))
         suspeitos = rodada if suspeitos is None else (suspeitos & rodada)

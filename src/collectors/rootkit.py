@@ -431,6 +431,42 @@ def _tem_pacote(caminho):
 # ------------------------------------------------------------------------------
 # COMPOSICAO
 # ------------------------------------------------------------------------------
+MOTIVO_LISTA_ILEGIVEL = "modulos escondidos nao conferidos, lista ilegivel: %s"
+
+
+def _listas_ilegiveis(raiz=""):
+    """Which of the two lists of modules could not be read."""
+    fora = []
+    if _ler(os.path.join(raiz, "proc/modules") if raiz else "/proc/modules") is None:
+        fora.append("/proc/modules")
+    if not os.access(os.path.join(raiz, "sys/module") if raiz else "/sys/module", os.R_OK | os.X_OK):
+        fora.append("/sys/module")
+    return fora
+
+
+def _uma_leitura(raiz):
+    """(symbols of no module, objects outside the list, listed without object) of one reading."""
+    kallsyms, proc, sysfs = modulos_em_kallsyms(raiz), modulos_em_proc(raiz), modulos_em_sysfs(raiz)
+    return (kallsyms - set(proc) - set(sysfs),
+            dict((n, d) for n, d in sysfs.items() if n not in proc),
+            set(proc) - set(sysfs))
+
+
+def _divergencias(raiz=""):
+    """
+    What differs among the lists in two readings in a row.
+
+    [F-667] A module loaded or unloaded between the reading of one list and of the other
+    differs once; what hides goes on differing.
+    """
+    primeira = _uma_leitura(raiz)
+    if not any(primeira):
+        return primeira
+    segunda = _uma_leitura(raiz)
+    return (primeira[0] & segunda[0], dict((n, d) for n, d in segunda[1].items() if n in primeira[1]),
+            primeira[2] & segunda[2])
+
+
 def _finding_modulo_escondido(nome, onde_aparece, onde_falta, confianca):
     """Divergence finding between the module lists (layer S5)."""
     return Finding(
@@ -493,29 +529,29 @@ def collect_rootkit(raiz="", agora=None, acquirer=None, contexto=None, entre_cap
     achados = []
     agora = int(agora if agora is not None else time.time())
 
-    proc = modulos_em_proc(raiz)
     sysfs = modulos_em_sysfs(raiz)
-    kallsyms = modulos_em_kallsyms(raiz)
 
     # --- S5: divergence between the sources (the strongest indicator) ---------------
-    if proc or sysfs:
-        for nome in sorted(kallsyms - set(proc)):
-            # Symbols of a module the module list does not know. Filters
-            # against sysfs so as not to flag a module that was just unloaded
-            # and still has a residual symbol.
-            if nome in sysfs or not kallsyms:
-                continue
+    ilegiveis = _listas_ilegiveis(raiz)
+    if ilegiveis:
+        # [F-665] One list without the other says nothing: every module looked hidden.
+        if falhas is not None:
+            falhas.append(MOTIVO_LISTA_ILEGIVEL % ", ".join(ilegiveis))
+    else:
+        proc = modulos_em_proc(raiz)
+        de_simbolo, de_objeto, de_lista = _divergencias(raiz)
+        for nome in sorted(de_simbolo):
             achados.append(_finding_modulo_escondido(
                 nome, "/proc/kallsyms (simbolos do modulo)",
                 "/proc/modules e /sys/module", CONF_PROBABLE))
 
-        for nome in sorted(set(sysfs) - set(proc)):
+        for nome in sorted(de_objeto):
             achados.append(_finding_modulo_escondido(
                 nome, "/sys/module (com initstate=%s)"
-                      % sysfs[nome].get("initstate", "?"),
+                      % de_objeto[nome].get("initstate", "?"),
                 "/proc/modules", CONF_CONFIRMED))
 
-        for nome in sorted(set(proc) - set(sysfs)):
+        for nome in sorted(de_lista):
             achados.append(Finding(
                 title="Modulo em /proc/modules sem objeto em /sys/module: %s" % nome,
                 severity=SEV_HIGH,
