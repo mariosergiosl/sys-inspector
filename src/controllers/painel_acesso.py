@@ -27,6 +27,7 @@ import urllib.parse as urlparse
 from src.core import autenticacao as aut
 from src.core.i18n import t, traduzir_texto
 from src.exporters.estilo_comum import aviso_de_corte, pill, texto_cortado
+from src.core.i18n import esc_ou as _esc_ou, esc_rotulo as _rot
 from src.exporters.html_report import _esc
 
 COOKIE = "si_sessao"
@@ -313,7 +314,7 @@ def tela_login(h, controller, erro="", codigo=401):
         oidc = ("<p style='margin-top:18px'><a href='/auth/oidc/login?volta=%s' "
                 "style='color:#4ec9b0'>Entrar pelo provedor corporativo (OIDC)</a></p>"
                 % _esc(urlparse.quote(volta, safe="")))
-    aviso = ("<p style='color:#ff8c42'>%s</p>" % _esc(erro)) if erro else ""
+    aviso = ("<p style='color:#ff8c42'>%s</p>" % _rot(erro)) if erro else ""
     estilo_campo = ("display:block;width:260px;margin:4px 0 12px;padding:6px;background:#111;"
                     "color:#eee;border:1px solid #444;border-radius:4px")
     from src.core import marca
@@ -439,7 +440,7 @@ def oidc_retorno(h, controller):
 def _botao(rotulo, cor="#4ec9b0"):
     return ("<button type='submit' style='background:transparent;color:%s;border:1px solid %s;"
             "border-radius:4px;padding:4px 12px;cursor:pointer;font-size:12px'>%s</button>"
-            % (cor, cor, _esc(rotulo)))
+            % (cor, cor, _rot(rotulo)))
 
 
 def _form_com_senha(acao, rotulo, campo, cor="#4ec9b0"):
@@ -473,11 +474,11 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
     aviso = aviso or _AVISOS_DA_CONTA.get((consulta.get("aviso_conta") or [""])[0], "")
     partes = ["<p>%s</p>"
               % (t("Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.")
-                 % (_esc(principal["nome"]), _esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
-                    _esc(principal["origem"]),
+                 % (_esc(principal["nome"]), _rot(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
+                    _rot(principal["origem"]),
                     t(", conta de emergencia") if principal.get("emergencia") else ""))]
     if aviso:
-        partes.append("<p style='color:#ffd166'>%s</p>" % _esc(aviso))
+        partes.append("<p style='color:#ffd166'>%s</p>" % _rot(aviso))
     links = []
     if aut.pode(principal["perfil"], aut.GERIR_USUARIOS):
         links.append("<a class='btn' href='/admin/usuarios'>Usuarios</a>")
@@ -490,7 +491,7 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
               aut.ANALISTA: "O perfil analista permite: telas, relatorios e pedidos aos agentes.",
               aut.AUDITOR: "O perfil auditor permite: leitura das telas e do registro de acessos."}
     partes.append("<p style='color:#a0a0a0;font-size:12px'>%s</p>"
-                  % _esc(escopo.get(principal["perfil"], "")))
+                  % _rot(escopo.get(principal["perfil"], "")))
     if links:
         # [UX-031] Administration separate from the data of the account itself.
         partes.append("<div style='border:1px solid #333;border-radius:6px;padding:8px 12px;"
@@ -668,8 +669,8 @@ def tela_usuarios(h, controller, principal, aviso=""):
         linhas.append(
             "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
             "<td>%d</td><td>%s</td></tr>"
-            % (_esc(u["nome"]), _esc(ROTULO_DO_PERFIL.get(u["perfil"], u["perfil"])),
-               _esc(u["origem"]), "desativada" if u["desativado"] else
+            % (_esc(u["nome"]), _rot(ROTULO_DO_PERFIL.get(u["perfil"], u["perfil"])),
+               _rot(u["origem"]), "desativada" if u["desativado"] else
                ("travada para %d endereco(s)" % travados[u["id"]] if travados.get(u["id"]) else "ativa"),
                "sim" if u["totp_ligado"] else "nao",
                _esc(_hora(u["ultimo_login"])), sessoes.get(u["id"], 0), " ".join(acoes)))
@@ -733,7 +734,7 @@ def acao_de_usuarios(h, controller, principal):
         else:
             raise ValueError("Acao desconhecida.")
     except ValueError as exc:
-        aviso = _esc(str(exc))
+        aviso = _rot(str(exc))
     h.path = "/admin/usuarios"
     tela_usuarios(h, controller, principal, aviso=aviso)
 
@@ -749,6 +750,12 @@ def _dia_utc(texto, fim=False):
     base = calendar.timegm(dia.timetuple())
     # [AUD-194] Exclusive end of day: the query uses instant < end.
     return base + 86400.0 if fim else float(base)
+
+
+# Actions whose detail is only a name someone typed (an account, a token): data, never translated.
+_DETALHE_E_NOME = frozenset((
+    "usuario criado", "usuario desativado", "usuario reativado", "usuario senha redefinida",
+    "usuario sessoes encerradas", "segundo fator desligado", "token da API criado", "token de registro criado"))
 
 
 def tela_acessos(h, controller, principal):
@@ -809,7 +816,7 @@ def tela_acessos(h, controller, principal):
     classe_tipo = {"evidencia": "info", "autenticacao": "ok", "administracao": "alerta"}
 
     def detalhe(l):
-        texto = _esc(l.get("detalhe") or "")
+        texto = (_esc if l["acao"] in _DETALHE_E_NOME else _rot)(l.get("detalhe") or "")
         if l.get("capture_id"):
             alvo = str(l.get("agent_uuid") or "")
             if re.match(r"^[A-Za-z0-9_.-]{1,64}\Z", alvo):
@@ -822,11 +829,11 @@ def tela_acessos(h, controller, principal):
         "<tr><td class='num'>%d</td><td data-sort='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td>"
         "<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
         % (int(l["id"]), _esc(str(l["instante"] or "")), _esc(_hora(l["instante"])),
-           pill(_esc(l.get("tipo") or "evidencia"),
+           pill(_rot(l.get("tipo") or "evidencia"),
                 classe_tipo.get(l.get("tipo") or "evidencia", "info")),
-           _esc(l["usuario"]), _esc(l.get("perfil") or ""), _esc(l["origem"] or ""),
-           _esc(l["acao"]),
-           pill(_esc(l.get("resultado") or ""), "ok" if (l.get("resultado") or "") == "ok"
+           _esc(l["usuario"]), _rot(l.get("perfil") or ""), _rot(l["origem"] or ""),
+           _rot(l["acao"]),
+           pill(_rot(l.get("resultado") or ""), "ok" if (l.get("resultado") or "") == "ok"
                 else "erro") if l.get("resultado") else "",
            detalhe(l))
         for l in linhas)
@@ -894,7 +901,7 @@ def tela_certificados(h, controller, principal, aviso=""):
     linhas = "".join(
         "<tr class='item'><td><code>%s</code></td><td><code>%s</code></td><td>%s</td><td>%s</td>"
         "<td>%s</td></tr>"
-        % (_esc(c["agent_uuid"]), texto_cortado(c["serial"], 16), _esc(c["situacao"]),
+        % (_esc(c["agent_uuid"]), texto_cortado(c["serial"], 16), _rot(c["situacao"]),
            _esc(_hora(c["ate"])),
            _form("revogar", [("serial", c["serial"])], "revogar", "#ff4d4d",
                  destino="/admin/certificados") if c["situacao"] != "revogado" else
@@ -904,7 +911,7 @@ def tela_certificados(h, controller, principal, aviso=""):
     tokens = "".join(
         "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%d de %d</td><td>%s</td>"
         "<td>%s</td></tr>"
-        % (_esc(t["rotulo"]), _esc(t["so_uuid"] or "qualquer"), int(t["usos"]),
+        % (_esc(t["rotulo"]), _esc_ou(t["so_uuid"], "qualquer"), int(t["usos"]),
            int(t["usos_max"]), _esc(_hora(t["vence"])),
            "revogado" if t["revogado"] else _form("revogar_token", [("id", t["id"])], "revogar",
                                                   "#ff4d4d", destino="/admin/certificados"))
@@ -970,6 +977,6 @@ def acao_de_certificados(h, controller, principal):
         else:
             raise ValueError("Acao desconhecida.")
     except Exception as exc:
-        aviso = _esc(str(exc))
+        aviso = _rot(str(exc))
     h.path = "/admin/certificados"
     tela_certificados(h, controller, principal, aviso=aviso)

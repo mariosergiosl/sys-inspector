@@ -41,7 +41,7 @@ from collections import Counter, defaultdict, deque
 from src.core.findings import (SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL)
 from src.core.risk import CORES
 from src.core import i18n
-from src.core.i18n import t
+from src.core.i18n import esc, t
 
 # Display order of the bar, from most to least severe. Info is out on
 # purpose: it is inventory, shows in every capture and separates nothing.
@@ -755,7 +755,7 @@ def destaques_do_dia(do_dia, selo, link_captura, link_diff=None):
     if any(_peso(pior)):
         partes.append("<div class='cal-mais-grave'><b>Captura mais grave do dia:</b> %s, %s %s %s "
                       "<a class='cal-btn' href='%s'>relatorio</a></div>"
-                      % (html.escape(str(pior["host"])), _fmt_hora(pior["captured_at"]), _faixa(pior["sev"]),
+                      % (esc(pior["host"]), _fmt_hora(pior["captured_at"]), _faixa(pior["sev"]),
                          selo(pior["capture_type"]), _end(link_captura(pior["agent_uuid"], pior["id"]))))
     for c in do_dia:
         if c["capture_type"] != "chaos":
@@ -768,7 +768,7 @@ def destaques_do_dia(do_dia, selo, link_captura, link_diff=None):
                         % _end(link_diff(c["agent_uuid"], antes[-1]["id"], c["id"])))
         partes.append("<div class='cal-cenario-do-dia'><b>Cenario de teste neste dia:</b> %s, %s %s "
                       "<a class='cal-btn' href='%s'>relatorio do cenario</a>%s</div>"
-                      % (html.escape(str(c["host"])), _fmt_hora(c["captured_at"]), _faixa(c["sev"]),
+                      % (esc(c["host"]), _fmt_hora(c["captured_at"]), _faixa(c["sev"]),
                          _end(link_captura(c["agent_uuid"], c["id"])), comparar))
     if not partes:
         return ""
@@ -820,7 +820,7 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
         saida += ("<h4 style='margin:14px 0 4px;color:#4ec9b0'>%s "
                   "<span style='color:#949494;font-weight:normal'>(%d capturas em "
                   "%d grupos)</span></h4>"
-                  % (html.escape(str(host)), len(caps), len(grupos)))
+                  % (esc(host), len(caps), len(grupos)))
         saida += ("<table><tr><th>Capturado</th><th>Coletado</th>"
                   "<th title='Coletado menos capturado: quanto a captura levou "
                   "para chegar ao servidor'>Atraso da coleta</th>"

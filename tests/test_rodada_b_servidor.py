@@ -198,4 +198,4 @@ def test_faixa_do_cenario_explica_as_cores():
     assert "Cores da faixa" in html and "laranja" in html
     leg = C.legenda_das_cores()
     for _e, _nome, texto in C.SIGNIFICADO_DA_COR:
-        assert texto in leg
+        assert C._rot(texto) in leg

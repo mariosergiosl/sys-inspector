@@ -124,7 +124,7 @@ def test_aud_136_estado_do_ultimo_pedido_aparece():
     # The pt-BR screen carries accents (AUD-221); the comparison is accent-free.
     from src.core.i18n import sem_acento
     corpo = sem_acento(corpo)
-    assert "Ultimo pedido de avaliacao: <b>FAILED</b>" in corpo and "oscap ausente" in corpo
+    assert "Ultimo pedido de avaliacao: <b>FALHOU</b>" in corpo and "oscap ausente" in corpo
 
 
 def test_aud_136_tela_volta_para_o_relatorio_e_sessao_propria_do_oscap():

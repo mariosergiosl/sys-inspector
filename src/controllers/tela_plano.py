@@ -8,7 +8,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import html
 import json
 import re
 import time
@@ -16,7 +15,7 @@ import urllib.parse as urlparse
 
 from src.core import plano_coleta as pc
 from src.core.autenticacao import COMANDAR, pode
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 CSS = """
 .pl-t{width:100%;border-collapse:separate;border-spacing:0 3px}.pl-t td{background:var(--drk);vertical-align:top}
@@ -33,10 +32,6 @@ ESTADOS = {pc.ATIVO: ("em curso", "pl-ok"), pc.CONCLUIDO: ("terminado", "pl-f"),
            pc.CANCELADO: ("cancelado", "pl-f"), pc.INTERROMPIDO: ("interrompido", "pl-aviso")}
 RE_PULADAS = re.compile(r"^(\d+) de (\d+) capturas; (\d+) puladas pela carga do host$")
 RE_LENTAS = re.compile(r"^(\d+) de (\d+) capturas; cada captura levou (\d+) s$")
-
-
-def _esc(valor):
-    return html.escape("" if valor is None else str(valor), quote=True)
 
 
 def _hora(instante):
@@ -146,7 +141,7 @@ def _um_plano(controller, p, conhecidos, comanda, agora):
         linhas += ("<tr class='item'><td><a href='/calendario?host=%s'>%s</a></td><td>%d / %d</td><td%s>%d</td>"
                    "<td>%s</td></tr>" % (_esc(u), _esc((conhecidos.get(u) or {}).get("hostname") or u), h["done"],
                                          h["expected"], " class='pl-aviso'" if h["lost"] else "", h["lost"],
-                                         _esc(_nota(h["note"]))))
+                                         _rot(_nota(h["note"]))))
     estado, classe = ESTADOS.get(p["status"], (p["status"], "pl-f"))
     cancelar = ("<form method='post' action='/cmdplano/cancelar/%d' style='display:inline'>"
                 "<button class='btn' type='submit'>%s</button></form>" % (p["id"], _esc(t("Cancelar plano")))
@@ -157,9 +152,9 @@ def _um_plano(controller, p, conhecidos, comanda, agora):
             "<span class='pl-f'>%s, %s</span></summary>"
             "<p class='pl-f'>%s %s, %s. %s. %s: %.1f MB (%s %.1f MB). %s</p>"
             "<table class='pl-t'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>%s</table></details>"
-            % (" open" if p["status"] == pc.ATIVO else "", _esc(p["name"]), classe, _esc(t(estado)), _esc(_quando(p)),
+            % (" open" if p["status"] == pc.ATIVO else "", _esc(p["name"]), classe, _esc(t(estado)), _rot(_quando(p)),
                _esc(t("%d host(s)") % len(p["hosts"])), _esc(t("Pedido por")), _esc(p["created_by"] or "-"),
-               _esc(_hora(p["created_at"])), _esc(termino), _esc(t("Espaco usado")), gasto / 1048576.0,
+               _esc(_hora(p["created_at"])), _rot(termino), _esc(t("Espaco usado")), gasto / 1048576.0,
                _esc(t("estimado")), p["est_mb"] or 0, cancelar, _esc(t("Host")), _esc(t("Capturas feitas")),
                _esc(t("Capturas perdidas")), _esc(t("Observacao")), linhas))
 
@@ -170,7 +165,7 @@ def corpo(controller, comanda, agora=None, erro=""):
     planos = controller.planos.listar(limite=51)
     corte = ("<p class='pl-f'>%s</p>" % _esc(t("Exibindo os 50 planos mais recentes."))) if len(planos) > 50 else ""
     return "<style>%s</style>%s%s<h3 class='pl-s'>%s</h3>%s<p class='pl-f'>%s</p>" % (
-        CSS, "<p class='pl-erro'>%s</p>" % _esc(erro) if erro else "",
+        CSS, "<p class='pl-erro'>%s</p>" % _rot(erro) if erro else "",
         "<h3 class='pl-s'>%s</h3>%s" % (_esc(t("Novo plano")), _formulario(conhecidos, controller.db.get_agent_labels()))
         if comanda else "",
         _esc(t("Planos")), "".join(_um_plano(controller, p, conhecidos, comanda, agora) for p in planos[:50])
@@ -204,8 +199,8 @@ def confirmacao(controller, pedido, conhecidos):
             "<form method='post' action='/cmdplano/criar'>%s<button class='btn' type='submit'>%s</button> "
             "<a class='btn' href='/planos'>%s</a></form>"
             % (CSS, _esc(p["name"]),
-               "".join("<tr class='item'><td><b>%s</b></td><td>%s</td></tr>" % (_esc(a), _esc(b)) for a, b in linhas),
-               "".join("<p class='pl-aviso'>%s</p>" % _esc(a) for a in avisos),
+               "".join("<tr class='item'><td><b>%s</b></td><td>%s</td></tr>" % (_rot(a), _esc(b)) for a, b in linhas),
+               "".join("<p class='pl-aviso'>%s</p>" % _rot(a) for a in avisos),
                "".join("<input type='hidden' name='%s' value='%s'>" % (_esc(k), _esc(v))
                        for k, v in sorted(ocultos.items())), _esc(t("Criar o plano")), _esc(t("Voltar"))))
 

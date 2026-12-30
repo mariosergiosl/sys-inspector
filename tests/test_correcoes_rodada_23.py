@@ -145,7 +145,7 @@ def test_aud_160_saude_nao_escapa_o_html_da_data():
     inicio = codigo.index("def _serve_saude")
     trecho = codigo[inicio:codigo.index("def ", inicio + 10)]
     assert "_esc(valor)" not in trecho
-    assert "% (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda))" in trecho
+    assert "% (_esc(m.nome), _esc(rot), valor, _rot(m.ajuda))" in trecho
 
 
 # --------------------------------------------------------------------- AUD-161

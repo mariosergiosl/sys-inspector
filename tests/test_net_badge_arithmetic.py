@@ -157,7 +157,7 @@ def test_o_tooltip_e_escapado():
     src = _fonte("src/exporters/html_report.py")
     inicio = src.index("[F-243] The network badge count")
     bloco = src[inicio:inicio + 2200]
-    assert 'title="{_esc(tooltip)}"' in bloco, (
+    assert 'title="{_rot(tooltip)}"' in bloco, (
         'the network badge tooltip went back to entering unescaped (F-243)')
 
 

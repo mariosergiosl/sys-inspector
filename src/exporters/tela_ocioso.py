@@ -13,7 +13,7 @@
 
 import time
 
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 from src.core.heartbeat import AJUSTES_DA_ESCALADA, efetivos
 
 VERDE, AMBAR, VERMELHO, CINZA = "#6bcb77", "#ffd166", "#ff4d4d", "#949494"
@@ -48,11 +48,6 @@ AVISO_SUGGEST = ("Modo suggest: o agente nao captura sozinho. Cada gatilho vira 
                  "sugestao nesta tela, e a captura so acontece se alguem pedir. "
                  "Use apenas com operador acompanhando o console o tempo todo: "
                  "sem isso, o incidente das tres da manha nao gera coleta.")
-
-
-def _esc(texto):
-    return (str(texto).replace("&", "&amp;").replace("<", "&lt;")
-            .replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;"))
 
 
 def _quando(ts):
@@ -120,7 +115,7 @@ def selo_do_ocioso(agente, agora=None):
             "style='color:%s;font-size:10px;text-decoration:none'>&#128147; %s%s</a>"
             % (_esc(agente.get("uuid")),
                _esc(t("Vitais, alarmes de arquivo, rede e escalada deste agente")),
-               cor, _esc(texto), ""))
+               cor, _rot(texto), ""))
 
 
 def _idade(segundos):
@@ -150,7 +145,7 @@ def bloco_alarmes(alarmes, agora=None):
                    "height:10px;border-radius:2px;background:%s'></span></td>"
                    "<td><code>%s</code></td><td style='color:%s'>%s</td>"
                    "<td style='color:#999;font-size:11px'>%s</td></tr>"
-                   % (cor, _esc(caminho), cor, _esc(texto), ultima))
+                   % (cor, _esc(caminho), cor, _rot(texto), ultima))
     legenda = _esc(t("Verde: inalterado desde a base. Ambar: o arquivo mudou nas "
                      "ultimas 24 h. Vermelho: apareceu ou sumiu nas ultimas 24 h. "
                      "Cinza: nao existe neste host. So o que muda vai ao servidor."))
@@ -195,7 +190,7 @@ def bloco_vitais(hb):
     ]
     return "<table>%s</table>" % "".join(
         "<tr class='item'><td style='color:#a0a0a0;width:40%%'>%s</td><td>%s</td></tr>"
-        % (_esc(a), _esc(b)) for a, b in linhas)
+        % (_rot(a), _rot(b)) for a, b in linhas)
 
 
 def bloco_rede(serie):
@@ -244,7 +239,7 @@ def bloco_sugestoes(uuid, sugestoes):
         return "<p style='color:#999'>%s</p>" % _esc(t("Nenhuma sugestao pendente."))
     linhas = "".join(
         "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%s</td></tr>"
-        % (_quando(s.get("quando")), _esc(s.get("regra")), _esc(s.get("descricao")) + _vezes(s))
+        % (_quando(s.get("quando")), _rot(s.get("regra")), _rot(s.get("descricao")) + _vezes(s))
         for s in reversed(sugestoes))
     return ("<table>%s</table><div style='display:flex;gap:10px;margin-top:8px'>"
             "<form method='post' action='/cmd/collect/%s'><button class='btn' "
@@ -269,7 +264,7 @@ def _campo(chave, info):
             atual = (("1" if valor else "0") if tipo == "bool" else str(valor))
             escolhido = " selected" if origem == "agente" and atual == op else ""
             html += "<option value='%s'%s>%s</option>" % (
-                _esc(op), escolhido, _esc(rotulos.get(op) or t(ROTULO_DA_ESCOLHA.get(op, op))))
+                _esc(op), escolhido, _rot(rotulos.get(op) or t(ROTULO_DA_ESCOLHA.get(op, op))))
         entrada = "<select name='%s'>%s</select>" % (chave, html)
     else:
         entrada = ("<input name='%s' type='number' step='any' placeholder='%s' value='%s' "
@@ -282,7 +277,7 @@ def _campo(chave, info):
         mostrado = t(ROTULO_DA_ESCOLHA.get(str(valor), str(valor)))
     return ("<tr class='item'><td style='width:40%%'>%s</td><td>%s</td>"
             "<td><b>%s</b> <span style='color:#999;font-size:11px'>(%s)</span></td></tr>"
-            % (_esc(t(ROTULO_DO_AJUSTE[chave])), entrada, _esc(mostrado), _esc(marca)))
+            % (_esc(t(ROTULO_DO_AJUSTE[chave])), entrada, _rot(mostrado), _rot(marca)))
 
 
 def bloco_ajustes(uuid, global_cfg, por_agente):
@@ -321,7 +316,7 @@ def corpo_do_agente_ocioso(agente, estado, serie, global_cfg, por_agente, agora=
     topo = ("<p style='color:#ccc'>Host <b>%s</b> (<code>%s</code>)</p>"
             % (_esc(agente.get("hostname") or uuid), _esc(uuid)))
     return topo + "".join("<h3 style='font-weight:400;margin:22px 0 8px'>%s</h3>%s"
-                          % (_esc(titulo), corpo) for titulo, corpo in secoes)
+                          % (_rot(titulo), corpo) for titulo, corpo in secoes)
 
 
 # ------------------------------------------------------------------------------

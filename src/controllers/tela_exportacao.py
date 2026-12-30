@@ -8,11 +8,10 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import html
 import time
 import urllib.parse as urlparse
 
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 ROTA = "/exportacao"
 # Name of each type as its own product writes it.
@@ -26,10 +25,6 @@ CSS = """
 .ex-f a{color:#4ec9b0}
 h3.ex-s{font-weight:400;margin:26px 0 6px}
 """
-
-
-def _esc(valor):
-    return html.escape("" if valor is None else str(valor), quote=True)
 
 
 def _idade(instante, agora):
@@ -85,7 +80,7 @@ def _linha_de_saida(nome, tipo, endereco, severidade, e, agora):
         estado = "<span class='ex-ok'>%s</span>" % _esc(t("em dia") if not e["waiting"] else t("enviando"))
     return ("<tr class='item'><td><b>%s</b><br><span class='ex-f'>%s</span></td><td><code>%s</code></td><td>%s</td>"
             "<td>%s</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>"
-            % (_esc(nome), _esc(tipo), _esc(endereco or "-"), _esc(t(severidade)), estado, e["waiting"], e["sent"],
+            % (_esc(nome), _rot(tipo), _esc(endereco or "-"), _rot(severidade), estado, e["waiting"], e["sent"],
                e["errors"], e["refused"], e["dropped"], _esc(_idade(e["last_ok"], agora))))
 
 
@@ -116,11 +111,11 @@ def saidas_automaticas(controller, admin, agora):
     for nome, motivo in getattr(fila, "recusados", None) or []:
         aviso += "<p class='ex-erro'>%s <b>%s</b>%s</p>" % (
             _esc(t("Destino recusado na configuracao:")), _esc(nome),
-            ": <code>%s</code>" % _esc(motivo) if admin else "")
+            ": <code>%s</code>" % _rot(motivo) if admin else "")
     if not linhas:
         return aviso + "<p class='ex-f'>%s</p>" % _esc(t(
             "Nenhuma saida automatica ligada. Elas ficam nas secoes exports e siem do arquivo de configuracao."))
-    cabeca = "".join("<th>%s</th>" % _esc(c) for c in (
+    cabeca = "".join("<th>%s</th>" % _rot(c) for c in (
         t("Destino"), t("Endereco"), t("A partir de"), t("Estado"), t("Capturas a espera"), t("Entregues"),
         t("Tentativas com erro"), t("Recusados"), t("Vencidos"), t("Ultima entrega")))
     return aviso + "<table class='ex-t'><tr>%s</tr>%s</table>" % (cabeca, linhas)
@@ -146,10 +141,10 @@ def corpo(controller, consulta, admin, agora=None):
                   if not host else ""))
     linhas = "".join(
         "<tr class='item'><td><b>%s</b></td><td>%s</td><td>%s</td></tr>"
-        % (_esc(nome), _esc(para), " ".join("<a class='btn' href='%s'>%s</a>" % (_esc(u), _esc(r)) for r, u in links))
+        % (_rot(nome), _rot(para), " ".join("<a class='btn' href='%s'>%s</a>" % (_esc(u), _rot(r)) for r, u in links))
         for nome, para, links in formatos(host, captura))
     enderecos = "".join(
-        "<tr class='item'><td><b>%s</b></td><td>%s</td><td><code>%s</code></td></tr>" % (_esc(n), _esc(p), _esc(u))
+        "<tr class='item'><td><b>%s</b></td><td>%s</td><td><code>%s</code></td></tr>" % (_rot(n), _rot(p), _esc(u))
         for n, p, u in (
             (t("API REST"), t("Hosts, capturas e achados em JSON."), "/api/pub/v1"),
             ("Prometheus", t("Metricas do servidor."), "/metrics"),

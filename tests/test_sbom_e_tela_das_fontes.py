@@ -115,7 +115,7 @@ def test_tela_das_fontes_data_e_impressao_sem_quebra():
 # ------------------------------------------------------------------------------
 def test_tela_das_fontes_itens_vazios_e_idade_nunca_negativa():
     html = srv._linha_da_fonte("kev", {"itens": None, "obtido_em": 1796000000}, 1795990000)
-    assert "<td style='white-space:nowrap'>nao informado</td>" in html
+    assert "<td style='white-space:nowrap'>n\xe3o informado</td>" in html
     assert "(0 dia(s))" in html and "-1 dia" not in html
 
 

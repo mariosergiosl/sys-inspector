@@ -151,10 +151,11 @@ def test_a_ajuda_de_risco_e_gerada_da_tabela_de_sinais():
     """
     from src.controllers.server_controller import _ajuda_risco
     from src.core import risk
+    from src.core.i18n import t
 
     html = _ajuda_risco()
     for _bit, _chave, rotulo, _sev, _exp in risk.SINAIS:
-        assert rotulo in html
+        assert t(rotulo) in html
 
 
 def test_as_barras_de_controle_usam_a_mesma_classe(codigo):

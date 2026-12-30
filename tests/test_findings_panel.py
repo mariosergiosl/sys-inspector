@@ -7,6 +7,8 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from html import unescape
+
 from src.exporters.html_report import (render_findings_panel, _severity_label,
                                        SEVERITY_COLORS)
 from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
@@ -116,4 +118,4 @@ def test_long_evidence_is_truncated():
 def test_item_carries_severity_for_filtering():
     """Each finding exposes the severity for the interface filter."""
     html = render_findings_panel([_finding(severity=SEV_HIGH)])
-    assert 'data-sev="High"' in html
+    assert 'data-sev="High"' in unescape(html)

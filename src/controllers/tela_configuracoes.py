@@ -13,7 +13,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import html
 import os
 import re
 import time
@@ -26,7 +25,7 @@ from cryptography.x509.oid import NameOID
 from src.core import config_painel as cp
 from src.core.autenticacao import ORIGEM_LOCAL
 from src.core.findings import SEVERITY_ORDER
-from src.core.i18n import atual, t
+from src.core.i18n import atual, esc as _esc, esc_rotulo as _rot, t
 
 ROTA = "/configuracoes"
 ROTA_DA_COPIA = ROTA + "/copia"
@@ -369,10 +368,6 @@ RECUSAS = {"credencial": "Senha errada: nada foi alterado.", "segundo_fator": "C
            "limite": "Muitas tentativas deste endereco. Espere um minuto e tente de novo."}
 
 
-def _esc(valor):
-    return html.escape("" if valor is None else str(valor), quote=True)
-
-
 def _hora(instante):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(instante)))
 
@@ -420,7 +415,7 @@ def _numero(nome, valor, minimo, maximo):
 def _lista(nome, opcoes, atual_):
     """opcoes: [(value, label)]."""
     return "<select name='%s'>%s</select>" % (_esc(nome), "".join(
-        "<option value='%s'%s>%s</option>" % (_esc(v), " selected" if str(v) == str(atual_ or "") else "", _esc(r))
+        "<option value='%s'%s>%s</option>" % (_esc(v), " selected" if str(v) == str(atual_ or "") else "", _rot(r))
         for v, r in opcoes))
 
 
@@ -527,13 +522,13 @@ def _saidas(painel, v, base):
             editar = "<a href='%s?%s#%s'>%s</a> " % (
                 ROTA, _esc(urlparse.urlencode({"destino": nome})), cp.SAIDAS, _esc(t("Editar")))
         linhas += "<tr><td><b>%s</b></td><td>%s</td><td><code>%s</code></td><td>%s</td><td>%s%s</td></tr>" % (
-            _esc(nome), _esc(NOMES.get(d.get("type"), d.get("type"))), _esc(cp.endereco_do_destino(d) or "-"),
+            _esc(nome), _rot(NOMES.get(d.get("type"), d.get("type"))), _esc(cp.endereco_do_destino(d) or "-"),
             _esc(t(str(d.get("min_severity") or "High"))), editar,
             _botao(cp.SAIDAS, "remover", base, "Remover", [("destino", nome)], risco=True))
     tabela = ("<table class='cf-t'><tr>%s</tr>%s</table>" % ("".join("<th>%s</th>" % _esc(t(c)) for c in (
         "Destino", "Tipo", "Endereco", "A partir de", "Acoes")), linhas) if linhas else
         "<p class='cf-f'>%s</p>" % _esc(t("Nenhum destino configurado.")))
-    novos = " ".join("<a class='btn' href='%s?novo=%s#%s'>%s</a>" % (ROTA, k, cp.SAIDAS, _esc(NOMES[k]))
+    novos = " ".join("<a class='btn' href='%s?novo=%s#%s'>%s</a>" % (ROTA, k, cp.SAIDAS, _rot(NOMES[k]))
                      for k in cp.CAMPOS_DO_DESTINO)
     gerais = (_opcao(painel, "exports.repeat_window", _numero("repeat_window", int(v["repeat_window"]), 60, 2592000))
               + _opcao(painel, "exports.max_age_hours", _numero("max_age_hours", int(v["max_age_hours"]), 1, 720)))
@@ -549,7 +544,7 @@ def _destino(painel, d, tipo, base):
         return _texto(campo, ", ".join(str(x) for x in valor) if isinstance(valor, list) else valor,
                       EXEMPLOS.get(tipo, "") if campo in ("url", "host") else "")
     nome = d.get("name") or ""
-    corpo = "<h3>%s: %s</h3>%s" % (_esc(NOMES[tipo]), _esc(nome or t("novo destino")),
+    corpo = "<h3>%s: %s</h3>%s" % (_rot(NOMES[tipo]), _esc(nome or t("novo destino")),
                                    _paragrafos(painel, SOBRE_O_DESTINO[tipo]))
     if not nome:
         corpo += _opcao(painel, "destination.name", texto("name"), "Nome")
@@ -621,7 +616,7 @@ def _historico(painel, agora):
                   if painel.ligada and not r["cancelled_at"] and r["effective_at"] <= agora else "")
         linhas += "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
             _esc(_hora(r["created_at"])), _esc(r["created_by"]), _esc(t(TITULOS.get(r["section"], r["section"]))),
-            _esc(t(r["action"])), _esc(estado), voltar)
+            _esc(t(r["action"])), _rot(estado), voltar)
     if not linhas:
         return "<p class='cf-f'>%s</p>" % _esc(t("Nenhuma alteracao feita por esta tela."))
     corte = ("<p class='cf-f'>%s</p>" % _esc(t("Exibindo as 30 alteracoes mais recentes."))) if len(lidas) > 30 else ""
@@ -641,7 +636,7 @@ def corpo(controller, consulta, agora=None):
     if painel.falha:
         saida += "<p class='cf-erro'>%s <code>%s</code></p>" % (
             _esc(t("Uma alteracao guardada nao subiu neste servidor e os valores anteriores continuam:")),
-            _esc(painel.falha))
+            _rot(painel.falha))
     saida += ("<p class='cf-f'>%s</p><p><a class='btn' href='%s'>%s</a> <span class='cf-f'>%s</span></p>"
               % (_esc(t("Cada alteracao e conferida antes, pede a sua senha de novo, fica no registro de acessos e pode "
                         "ser desfeita. O arquivo do servidor nunca e alterado: o que muda aqui fica no banco e vale "
@@ -717,7 +712,7 @@ def _pagina_da_conferencia(controller, campos, nome, valor, principal, erro=""):
             CSS, _esc(t("Nada mudaria: os valores sao os mesmos que ja estao valendo.")), voltar)
     linhas = "".join("<tr><td><code>%s</code></td><td>%s</td><td>%s</td></tr>" % (
         _esc(c), _esc(_valor(a)), _esc(_valor(d))) for c, a, d in dif)
-    avisos = "".join("<p class='cf-aviso'>%s</p>" % _esc(a) for a in _avisos(
+    avisos = "".join("<p class='cf-aviso'>%s</p>" % _rot(a) for a in _avisos(
         controller, nome, valor, painel.com(nome, valor), painel.vale_desde(nome, valor, agora), agora))
     ocultos = "".join("<input type='hidden' name='%s' value='%s'>" % (_esc(k), _esc(v)) for k, v in sorted(campos.items())
                       if k not in ("acao", "senha", "codigo"))

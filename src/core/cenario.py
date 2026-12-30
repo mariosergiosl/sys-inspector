@@ -20,14 +20,13 @@
 # ==============================================================================
 
 import datetime
-import html
 import json
 import re
 import time
 
 from src.core.detection_check import (check_detection, OK, NAO_GERADO,
                                       NAO_VISTO, SEM_ROTULO)
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 # Request WITHOUT a recorded duration: it is a run from before 2026-11-23, when the
 # server did not send the duration and the agent used 300 s. A new request always
@@ -71,7 +70,7 @@ def legenda_das_cores():
         "<span style='display:inline-flex;align-items:center;gap:4px;"
         "margin-right:12px'><span style='width:10px;height:10px;border-radius:2px;"
         "background:%s;display:inline-block'></span>%s</span>"
-        % (_COR[e], _esc(texto)) for e, _nome, texto in SIGNIFICADO_DA_COR)
+        % (_COR[e], _rot(texto)) for e, _nome, texto in SIGNIFICADO_DA_COR)
     return ("<div class='legenda-cores' style='font-size:11px;color:#aaa;"
             "margin:4px 0 10px'><b style='color:#ccc'>Cores da faixa:</b> %s</div>"
             % itens)
@@ -89,11 +88,6 @@ MODULOS = {
     "GPU": "mineracao",
     "ROOTKIT": "rootkit de kernel (modulo escondido)",
 }
-
-
-def _esc(valor):
-    """Escapes for HTML."""
-    return html.escape("" if valor is None else str(valor), quote=True)
 
 
 def duracao_do_pedido(params):
@@ -296,7 +290,7 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
     # The animation comes from JS_CONTAGEM, once per page: one <style> per bar
     # repeated the same @keyframes (AUD-060).
     return ("<span class='faixa-cenario' style='%s' title='%s'>%s</span>%s"
-            % (estilo, _esc(dica_das_cores()), texto, JS_CONTAGEM))
+            % (estilo, _rot(dica_das_cores()), texto, JS_CONTAGEM))
 
 
 # ------------------------------------------------------------------------------
@@ -435,9 +429,9 @@ def render_aferimento(afericao):
                SEM_ROTULO: ("visto sem o sinal esperado", "#ffd166")}
     linhas = ""
     for l in afericao["linhas"]:
-        rot, cor = simbolo.get(l["state"], (_esc(l["state"]), "#949494"))
+        rot, cor = simbolo.get(l["state"], (_rot(l["state"]), "#949494"))
         if l["state"] == NAO_GERADO:
-            rot = "%s (%s)" % (rot, _esc(motivo_nao_gerado(l, afericao)))
+            rot = "%s (%s)" % (rot, _rot(motivo_nao_gerado(l, afericao)))
         obs = t(l["description"])
         if l["state"] == SEM_ROTULO:
             # [UX-043] Says what was missing; before, "(esperava )" when the
@@ -446,14 +440,14 @@ def render_aferimento(afericao):
             obs += " (%s %s)" % (t("esperava"), o_que_faltou(l))
         linhas += ("<tr><td><code>%s</code></td><td style='color:%s;"
                    "font-weight:bold'>%s</td><td>%s</td></tr>"
-                   % (_esc(l["artifact"]), cor, rot, _esc(obs)))
+                   % (_rot(l["artifact"]), cor, rot, _rot(obs)))
     fora = ""
     for mod, motivo in sorted(afericao["pulados"].items()):
         fora += ("<li><b>%s</b>: pulado (%s)</li>"
-                 % (_esc(MODULOS.get(mod, mod)), _esc(motivo)))
+                 % (_rot(MODULOS.get(mod, mod)), _rot(motivo)))
     for mod, msg in sorted(afericao["erros"].items()):
         fora += ("<li><b>%s</b>: <span style='color:#ff4d4d'>erro</span> "
-                 "(%s)</li>" % (_esc(MODULOS.get(mod, mod)), _esc(traduzir_frase(msg))))
+                 "(%s)</li>" % (_rot(MODULOS.get(mod, mod)), _esc(traduzir_frase(msg))))
     n_ok = sum(1 for l in afericao["linhas"] if l["state"] == OK)
     n_ger = sum(1 for l in afericao["linhas"] if l["state"] != NAO_GERADO)
     if afericao["falhas"]:

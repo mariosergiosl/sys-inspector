@@ -9,13 +9,12 @@
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
-import html
 import urllib.parse as urlparse
 
 from src.core import autenticacao as aut
 from src.core.chaves_agentes import ORIGEM_APROVADA, TEXTO_DA_GUARDA, ErroDeChave
 from src.core.custody import SIG_CHAVE_DIVERGENTE, SIG_VERIFICADA
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 ROTA = "/admin/chaves-agentes"
 ANCORA = "troca-de-chave"
@@ -31,10 +30,6 @@ RESULTADOS = {
                                 "Confira a impressao digital abaixo."),
     "marcar-recusa": ("#ff8c42", "Nada foi recusado: marque a confirmacao antes de recusar."),
 }
-
-
-def _esc(valor):
-    return html.escape(str(valor if valor is not None else ""), quote=True)
 
 
 def onde(guarda):
@@ -76,7 +71,7 @@ def formulario(agent_uuid, chave, recusar, lista=False):
             "name='conferi' value='1' required> %s</label>%s</form>"
             % (ROTA, "<input type='hidden' name='acao' value='recusar'>" if recusar else "",
                "<input type='hidden' name='volta' value='lista'>" if lista else "",
-               _esc(agent_uuid), _esc(chave["pendente_impressao"]), _esc(confirma), botao))
+               _esc(agent_uuid), _esc(chave["pendente_impressao"]), _rot(confirma), botao))
 
 
 def quadro(agent_uuid, chave, principal, momento, resultado=""):
@@ -100,10 +95,10 @@ def quadro(agent_uuid, chave, principal, momento, resultado=""):
         "<tr><td style='padding:3px 14px 3px 0;color:#a0a0a0'>%s</td><td><code>%s</code></td>"
         "<td style='padding-left:14px'>%s</td><td style='padding-left:14px'>%s</td></tr>" % colunas
         for colunas in (
-            (_esc(t("Chave cadastrada")), _esc(chave["impressao"]), _esc(onde(chave.get("guarda"))),
+            (_esc(t("Chave cadastrada")), _esc(chave["impressao"]), _rot(onde(chave.get("guarda"))),
              _esc(t("desde")) + " " + momento(chave.get("registrada_em"))),
             (_esc(t("Chave nova")), _esc(chave["pendente_impressao"]),
-             _esc(onde(chave.get("pendente_guarda"))),
+             _rot(onde(chave.get("pendente_guarda"))),
              _esc(t("recebida em")) + " " + momento(chave.get("pendente_desde")))))
     if pode_aprovar(principal):
         acao = (formulario(agent_uuid, chave, False)
@@ -117,7 +112,7 @@ def quadro(agent_uuid, chave, principal, momento, resultado=""):
         "background:#1b1b1b;margin:10px 0;overflow-x:auto'><b style='color:#ff8c42'>%s</b>"
         "<table style='width:auto;margin:8px 0'>%s</table><div>%s</div>"
         "<div style='color:#bbb;margin-top:6px'>%s</div>%s</div>"
-        % (ANCORA, _esc(t("Troca de chave esperando aprovacao")), linhas, _esc(prova),
+        % (ANCORA, _esc(t("Troca de chave esperando aprovacao")), linhas, _rot(prova),
            _esc(t("Para conferir no host: a chave nova aparece no log do agente como \"Agent signing "
                   "key\". Sem aprovar, as capturas continuam guardadas, marcadas como assinadas com "
                   "chave diferente da cadastrada.")), acao))

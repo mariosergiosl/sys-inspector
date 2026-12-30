@@ -16,7 +16,6 @@
 # import os
 import re
 import datetime
-import html as html_lib
 from urllib.parse import quote as urlquote
 from src.exporters.web_assets import (HTML_TEMPLATE, CSS_BASE, JS_BLOCK,
                                       _JS_COLUNAS_CORE,
@@ -29,9 +28,10 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
 from src.core import marca
 from src.exporters.estilo_comum import primeiros, texto_cortado
 from src.core import risk
+from src.core.i18n import esc as _esc, esc_ou as _esc_ou, esc_rotulo as _rot
 from src.core.scap import pids_do_cruzamento
 from src.core.entrada_do_agente import numero_finito
-from src.core.i18n import t, lang_html, traduzir_frase
+from src.core.i18n import t, lang_html, frase_com_dado, traduzir_frase
 from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, motivo_do_coletor, no_idioma
 from src.core import badges as badges_reg
 from src.core.attack import describe, technique_url, tecnica_valida, used_techniques
@@ -332,19 +332,11 @@ def _process_cgroups_block(raw_cgroups):
 # ------------------------------------------------------------------------------
 # HTML SAFETY
 # ------------------------------------------------------------------------------
-def _esc(value):
-    """
-    Escapes a value for safe insertion into the report (text or attribute).
-
-    Needed because the captured content is controlled by whoever is on the analyzed
-    host: command line, file paths and libraries may contain
-    quotes, '<' or '&'. Without escaping, a quote in a cmdline closes the attribute
-    title="..." and the rest of the text leaks into the page; a process named
-    with markup could also inject HTML into the report read by the analyst.
-
-    ALWAYS apply to the data, never to HTML built by the renderer itself.
-    """
-    return html_lib.escape("" if value is None else str(value), quote=True)
+# _esc (src/core/i18n.py) escapes a value for text or attribute. The captured content is
+# controlled by whoever is on the analyzed host: without it, a quote in a command line closes
+# the attribute title="..." and a process named with markup injects HTML into the report the
+# analyst reads. ALWAYS apply it to the data, never to HTML built by the renderer itself. The
+# value stays as it came in both languages; text of the product goes through esc_rotulo.
 
 
 # ------------------------------------------------------------------------------
@@ -430,7 +422,7 @@ def _render_badges(node, tree=None):
                     tooltip += f"\nParent PID {node.ppid} not found in tree."
             # The parent process cmdline goes here; without escaping, a quote in it
             # closes the attribute title="..." and the rest of the text leaks into the page.
-            badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{_esc(tooltip)}">{icon}<span class="visually-hidden">{tag}</span></span>')
+            badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{_rot(tooltip)}">{icon}<span class="visually-hidden">{tag}</span></span>')
             seen.add(tag)
 
     # [F-243] The network badge count has to ADD UP on the screen.
@@ -464,7 +456,7 @@ def _render_badges(node, tree=None):
                 t("Dos descendentes: %d drops, %d retransmits.") % (desc_d, desc_r),
                 t("Por isso o badge do pai pode ser maior que a soma visivel dos filhos que estao "
                   "expandidos: os que ainda nao foram abertos tambem entram na conta."))))
-        badges.append(f'<span class="tag t-err" data-filter="NET ERR" title="{_esc(tooltip)}">❌ {format_number(net_issues)}<span class="visually-hidden">NET ERR</span></span>')
+        badges.append(f'<span class="tag t-err" data-filter="NET ERR" title="{_rot(tooltip)}">❌ {format_number(net_issues)}<span class="visually-hidden">NET ERR</span></span>')
 
     score_to_show = getattr(node, 'tree_max_score', node.anomaly_score)
     severity = _severity_label(score_to_show)
@@ -514,7 +506,7 @@ def _render_badges(node, tree=None):
         if resto > 0:
             visiveis += " +%d" % resto
         tooltip += "\n" + t("Campo de bits: %d") % score_to_show
-        badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_esc(tooltip)}">⚠️ {severity} <span class="t-sinais">{_esc(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
+        badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_rot(tooltip)}">⚠️ {severity} <span class="t-sinais">{_rot(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
     elif risk.unknown_bits(score_to_show):
         # [F-397, AUD-070] Only bits this version cannot name: the level comes out
         # empty and the process stayed without any badge, as if there were nothing. The
@@ -526,7 +518,7 @@ def _render_badges(node, tree=None):
         badges.append('<b class="tag t-warn" data-filter="WARN" title="%s">&#9888; '
                       '<span class="t-sinais">sinal nao reconhecido</span>'
                       '<span class="visually-hidden">WARN sinal nao reconhecido score %d</span></b>'
-                      % (_esc(tooltip), score_to_show))
+                      % (_rot(tooltip), score_to_show))
 
     # EDR-WAIT is already emitted by the context_tags loop above (it is in
     # tag_map), so the previous dedicated block here produced a duplicate badge.
@@ -616,12 +608,12 @@ def _botao_de_ir(rotulo, funcao, dica, atributo="", valor=""):
     dado = (" data-%s='%s'" % (atributo, _esc(valor))) if atributo else ""
     chamada = ("%s(this.dataset.%s)" % (funcao, atributo)) if atributo else funcao
     return ("<span class='fnd-ir'%s onclick=\"%s; event.stopPropagation();\" "
-            "title='%s'>&#9654; %s</span>" % (dado, chamada, _esc(dica), _esc(rotulo)))
+            "title='%s'>&#9654; %s</span>" % (dado, chamada, _rot(dica), _rot(rotulo)))
 
 
 def _botao_sem_destino(rotulo, motivo):
     """A destination with no link for this finding: shown dimmed, with the reason (D-020)."""
-    return "<span class='fnd-ir-off' title='%s'>%s</span>" % (_esc(motivo), _esc(rotulo))
+    return "<span class='fnd-ir-off' title='%s'>%s</span>" % (_rot(motivo), _rot(rotulo))
 
 
 def _navegacao_do_achado(pids, tecnica):
@@ -757,7 +749,7 @@ _EXPLICACAO_RISCO_POR_CHAVE.update({
 
 def _nomes_na_tela(valores):
     """The first names of a list of the probes; how many more the capture has is said."""
-    texto = ", ".join(_esc(traduzir_frase(v) if isinstance(v, str) else v) for v in list(valores)[:MAX_NOMES_NA_TELA])
+    texto = ", ".join(_esc(frase_com_dado(v)) for v in list(valores)[:MAX_NOMES_NA_TELA])
     resto = len(valores) - MAX_NOMES_NA_TELA
     return texto + (", " + _esc(t("e mais %d na captura") % resto) if resto > 0 else "")
 
@@ -793,12 +785,12 @@ def _render_probe_signals(node):
         if not tem_chave:
             estado = "ausente"
             texto = ("<span style='color:%s' title=\"%s\">%s</span>"
-                     % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
+                     % (ESTADO_AUSENTE[1], _rot(ESTADO_AUSENTE[2]),
                         ESTADO_AUSENTE[0]))
         elif not valor:
             estado = "vazio"
             texto = ("<span style='color:%s' title=\"%s\">%s</span>"
-                     % (ESTADO_VAZIO[1], _esc(ESTADO_VAZIO[2]),
+                     % (ESTADO_VAZIO[1], _rot(ESTADO_VAZIO[2]),
                         ESTADO_VAZIO[0]))
         elif modo == "list":
             texto = _nomes_na_tela(valor)
@@ -838,7 +830,7 @@ def _render_probe_signals(node):
     calados = [r for r in rows if r[4] != "disparou"]
     body = "".join(
         f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val'>{val}"
-        f"<div class='probe-sig'>{_esc(sig)}</div></td></tr>"
+        f"<div class='probe-sig'>{_rot(sig)}</div></td></tr>"
         for icone, lbl, val, sig, _e, _k in disparados)
     if not disparados:
         body = ("<tr><td colspan='2' class='ctx-val' style='color:#888'>"
@@ -962,7 +954,7 @@ def _get_details_html(node, mounts, tree=None):
     exit_style = "color:var(--red); font-weight:bold" if getattr(node, "exited", False) and node.exit_code != 0 else ""
     exit_val = (f"Exited (code {node.exit_code})" if getattr(node, "exited", False)
                 else "Running")
-    html += f"<tr><td class='ctx-lbl'>Exit Status:</td><td class='ctx-val' style='{exit_style}'>{_esc(exit_val)}</td></tr>"
+    html += f"<tr><td class='ctx-lbl'>Exit Status:</td><td class='ctx-val' style='{exit_style}'>{_rot(exit_val)}</td></tr>"
 
     role_val = "Standard Process"
     role_style = ""
@@ -973,7 +965,7 @@ def _get_details_html(node, mounts, tree=None):
     role_tooltip = "Standard: Normal application.\nInspector: Security tool monitoring other processes via Fanotify."
     html += f"<tr><td class='ctx-lbl' style='{role_style}' title='{role_tooltip}'>Process Role <span style='cursor:help;font-size:10px;border:1px solid #555;border-radius:50%;width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center'>?</span>:</td><td class='ctx-val' style='{role_style}'>{role_val}</td></tr>"
 
-    c_id = _esc(node.container_id or 'Host')
+    c_id = _esc_ou(node.container_id, 'Host')
     html += f"<tr><td class='ctx-lbl'>Container:</td><td class='ctx-val'>{c_id}</td></tr>"
 
     if hasattr(node, 'cgroups') and node.cgroups:
@@ -1091,13 +1083,13 @@ def _get_details_html(node, mounts, tree=None):
         for r in reasons:
             icone = _icone_do_motivo(r)
             prefixo = f"{icone} " if icone else ""
-            html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}<span>{_esc(r)}</span></div>"
+            html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}<span>{_rot(r)}</span></div>"
             # [F-425] What the reason means, below it, in the same form
             # as the explanation of the probe signals.
             explicacao = _explicacao_do_motivo(r)
             if explicacao:
                 html += (f"<div class='probe-sig' style='margin-left:22px'>"
-                         f"{_esc(explicacao)}</div>")
+                         f"{_rot(explicacao)}</div>")
         html += "</div>"
     else:
         html += _bloco_vazio("Security Forensics",
@@ -1201,7 +1193,7 @@ def _campo(rotulo, dados, chave, formata=None, estilo="", nota=""):
     PARAMETER formata: optional function to present the value.
     PARAMETER nota: field explanation, shown in the label tooltip.
     """
-    dica_rotulo = (" title='%s'" % _esc(nota)) if nota else ""
+    dica_rotulo = (" title='%s'" % _rot(nota)) if nota else ""
     presente = isinstance(dados, dict) and chave in dados
     valor = (dados or {}).get(chave)
 
@@ -1213,12 +1205,12 @@ def _campo(rotulo, dados, chave, formata=None, estilo="", nota=""):
         texto = _esc(formata(valor) if formata else valor)
         return ("<div class='kv'><span class='kv-k'%s>%s</span>"
                 "<span class='kv-v' style='%s'>%s</span></div>"
-                % (dica_rotulo, _esc(rotulo), estilo, texto))
+                % (dica_rotulo, _rot(rotulo), estilo, texto))
 
     return ("<div class='kv'><span class='kv-k'%s>%s</span>"
             "<span class='kv-v' title='%s' style='color:%s;font-style:italic;"
             "font-size:11px'>%s</span></div>"
-            % (dica_rotulo, _esc(rotulo), _esc(dica), cor, texto))
+            % (dica_rotulo, _rot(rotulo), _rot(dica), cor, texto))
 
 
 def render_os_block(os_data, hw_data, agent_uuid=None):
@@ -1292,7 +1284,7 @@ def render_net_block(net_data):
         html += ("<div class='kv'><span class='kv-k'>Interfaces</span>"
                  "<span class='kv-v' title='%s' style='color:%s;"
                  "font-style:italic;font-size:11px'>%s</span></div>"
-                 % (_esc(ESTADO_AUSENTE[2]), ESTADO_AUSENTE[1],
+                 % (_rot(ESTADO_AUSENTE[2]), ESTADO_AUSENTE[1],
                     ESTADO_AUSENTE[0]))
     elif not interfaces:
         html += ("<div class='kv'><span class='kv-k'>Interfaces</span>"
@@ -1317,7 +1309,7 @@ def render_net_block(net_data):
     gw = net_data.get('gateway') or ""
     dns = ", ".join(net_data.get('dns') or [])
     vazio = ("<span style='color:#949494;font-style:italic' title='%s'>%s</span>"
-             % (_esc(ESTADO_VAZIO[2]), ESTADO_VAZIO[0]))
+             % (_rot(ESTADO_VAZIO[2]), ESTADO_VAZIO[0]))
     html += ("<div class='net-gw-dns'><div><b>GW:</b> %s</div>"
              "<div><b>DNS:</b> %s</div></div>"
              % (_esc(gw) if gw else vazio, _esc(dns) if dns else vazio))
@@ -1334,7 +1326,7 @@ def _contagem_ou_estado(lista, total=None):
     """
     if lista is None:
         return ("<span style='color:%s;font-style:italic' title='%s'>%s</span>"
-                % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
+                % (ESTADO_AUSENTE[1], _rot(ESTADO_AUSENTE[2]),
                    ESTADO_AUSENTE[0]))
     return _esc(t("%d de %d") % (len(lista), total)) if isinstance(total, int) else "%d" % len(lista)
 
@@ -1393,7 +1385,7 @@ def render_rotas_arp(net_data):
     totais = totais if isinstance(totais, dict) else {}
     html = ("<div class='net-gw-dns' title='%s'><div><b>Rotas:</b> %s IPv4, "
             "%s IPv6</div>%s<div><b>ARP:</b> %s vizinho(s)</div>%s</div>"
-            % (_esc(titulo), _contagem_ou_estado(net_data.get("routes"), totais.get("routes")),
+            % (_rot(titulo), _contagem_ou_estado(net_data.get("routes"), totais.get("routes")),
                _contagem_ou_estado(net_data.get("routes6"), totais.get("routes6")),
                _bloco_de_linhas(_linhas_de_rotas(net_data.get("routes"))
                                 + _linhas_de_rotas(net_data.get("routes6"))),
@@ -1724,7 +1716,7 @@ def _significado_do_privilegio(seg):
               ("NoNewPrivs %s" % seg.get("no_new_privs"), _SIGNIFICADO_DO_NNP.get(seg.get("no_new_privs"))),
               ("Seccomp %s" % seg.get("seccomp"), _SIGNIFICADO_DO_SECCOMP.get(seg.get("seccomp")))]
     return "<div class='cap-sig' style='font-size:11px;color:#a0a0a0'>%s</div>" % "".join(
-        "<div><b>%s</b>: <span>%s</span></div>" % (_esc(nome), _esc(t(texto))) for nome, texto in itens if texto)
+        "<div><b>%s</b>: <span>%s</span></div>" % (_rot(nome), _esc(t(texto))) for nome, texto in itens if texto)
 
 
 def render_privilegio_e_ambiente(node):
@@ -1869,7 +1861,7 @@ def _confidence_badge(confidence):
     return ("<span class='fnd-conf' style='border-color:%s;color:%s' "
             "title='%s'>%s</span>"
             % (cor, cor, _esc(t("Confianca (%s): %s") % (t(confidence_label(confidence)), t(tip))),
-               _esc(confidence_label(confidence))))
+               _rot(confidence_label(confidence))))
 
 
 def _custody_line(custody):
@@ -1925,11 +1917,11 @@ def _custody_line(custody):
                       % _esc(str(dados.get("copy_sha256", ""))[:16]))
     if dados.get("copy_error"):
         partes.append("<span style='color:var(--red)'>a copia falhou: %s</span>"
-                      % _esc(str(dados["copy_error"])))
+                      % _rot(str(dados["copy_error"])))
 
     if dados.get("acquired") is False and dados.get("reason"):
         partes.append("<span style='color:#999'>nao adquirido: %s</span>"
-                      % _esc(str(dados["reason"])))
+                      % _rot(str(dados["reason"])))
 
     aviso = ("" if nivel != CUSTODY_NONE or partes else
              ": nada do artefato foi retido para pericia")
@@ -1941,8 +1933,8 @@ def _custody_line(custody):
             "metadado e um recorte pequeno, o suficiente para identificar e "
             "direcionar. A massa que PROVA e trabalho de analise aprofundada, "
             "fora do host.'>"
-            "<b>Custodia:</b> %s%s%s</div>"
-            % (_esc(custody_label(custody)), aviso, detalhe))
+            "<b>Custodia:</b> %s%s</div>"
+            % (_rot(custody_label(custody) + aviso), detalhe))
 
 
 def _referral_block(referral):
@@ -1971,9 +1963,9 @@ def _referral_block(referral):
         "<tr><td class='fnd-ref-k'>Por que este achado a motiva</td><td>%s</td></tr>"
         "<tr><td class='fnd-ref-k'>Objeto</td><td><code>%s</code></td></tr>"
         "</table></div>"
-        % (_esc(referral.get("analysis", "")),
-           _esc(referral.get("reason", "")),
-           _esc(referral.get("object", ""))))
+        % (_rot(referral.get("analysis", "")),
+           _rot(referral.get("reason", "")),
+           _esc(frase_com_dado(referral.get("object", "")))))
 
 
 def _texto_evidencia(valor):
@@ -1998,8 +1990,8 @@ def _evidence_key_html(key):
     ajuda = _EVIDENCE_HELP.get(key)
     if ajuda:
         return ("<span class='fnd-ev-k' style='cursor:help' title='%s'>%s</span>"
-                % (_esc(ajuda), _esc(key)))
-    return "<span class='fnd-ev-k'>%s</span>" % _esc(key)
+                % (_rot(ajuda), _rot(key)))
+    return "<span class='fnd-ev-k'>%s</span>" % _rot(key)
 
 
 # [F-242] Target of a finding that points to a process: "pid:1234". It mirrors
@@ -2071,10 +2063,10 @@ def _tabela_evidencia(valor):
                 colunas.append(chave)
     if not colunas or len(colunas) > 8:
         return None
-    cab = "".join("<th>%s</th>" % _esc(c) for c in colunas)
+    cab = "".join("<th>%s</th>" % _rot(c) for c in colunas)
     linhas = []
     for item in valor[:200]:
-        cels = "".join("<td>%s</td>" % _esc(_texto_evidencia(item.get(c, "")))
+        cels = "".join("<td>%s</td>" % (_rot if c == "meaning" else _esc)(_texto_evidencia(item.get(c, "")))
                        for c in colunas)
         linhas.append("<tr>%s</tr>" % cels)
     resto = ""
@@ -2223,7 +2215,7 @@ def render_findings_panel(findings, desfecho=None):
         chips.append(
             f"<span class='{cls}' data-sev='{_esc(sev)}' data-qty='{qty}' onclick=\"filterFindings(this.dataset.sev)\" "
             f"style='border-color:{SEVERITY_COLORS.get(sev, '#888')}'>"
-            f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_esc(sev)}</span>")
+            f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_rot(sev)}</span>")
 
     # "?" help of the tab, in the same pattern as the other screens. It includes the
     # severity legend WITH THE ACTION expected from the operator (request: the
@@ -2271,7 +2263,7 @@ def render_findings_panel(findings, desfecho=None):
     legenda = ("<div class='vuln-cab'><b>%d achado(s)</b>: %d apontam processo, %d citam "
                "tecnica ATT&amp;CK (%d tecnica(s) distinta(s)); fonte(s): %s.</div>"
                % (len(findings), com_proc, com_tec, len(tecnicas),
-                  _esc(", ".join(fontes)))) + legenda
+                  _rot(", ".join(fontes)))) + legenda
 
     head = (rotulo_prio + "<div style='display:flex;align-items:center;justify-content:"
             "space-between'><div class='fnd-summary'>" + "".join(chips) +
@@ -2306,7 +2298,7 @@ def render_findings_panel(findings, desfecho=None):
                                        t("Clique para ver na aba ATT&CK."))
             # Clickable: pivots to the ATT&CK tab on the technique, without opening/closing the
             # finding (stopPropagation). It is the requested strong coupling.
-            tech_html = (f"<span class='fnd-tech' title='{_esc(tip)}' "
+            tech_html = (f"<span class='fnd-tech' title='{_rot(tip)}' "
                          f"data-tid='{_esc(technique)}' "
                          f"onclick=\"pivotToAttack(this.dataset.tid); event.stopPropagation();\">"
                          f"{_esc(technique)}</span>")
@@ -2365,19 +2357,19 @@ def render_findings_panel(findings, desfecho=None):
             ev_rows.append(
                 f"<div class='fnd-ev-row'>"
                 f"{_evidence_key_html('modulos_com_a_marca')}"
-                f"<pre class='fnd-ev-v' style='color:{cor}' title='{_esc(dica)}'>"
+                f"<pre class='fnd-ev-v' style='color:{cor}' title='{_rot(dica)}'>"
                 f"{rotulo}: captura feita por versao anterior do agente, que "
                 f"nao registrava quais modulos levavam a marca</pre></div>")
         ev_html = ("".join(ev_rows) if ev_rows
                    else "<div class='d-na'>Sem evidencia bruta anexada.</div>")
 
         rec = f.get("recommendation") or ""
-        rec_html = (f"<div class='fnd-rec'><b>Acao recomendada:</b> {_esc(rec)}</div>"
+        rec_html = (f"<div class='fnd-rec'><b>Acao recomendada:</b> {_rot(rec)}</div>"
                     if rec else "")
         impacto = _impacto_da_acao(f)
         if impacto:
             rec_html += (f"<div class='fnd-impacto'><b>Antes de agir, o que a "
-                         f"acao destroi:</b> {_esc(impacto)}</div>")
+                         f"acao destroi:</b> {_rot(impacto)}</div>")
 
         refs = f.get("references") or []
         refs_html = (f"<div class='fnd-refs'><b>Referencias:</b> {_esc(', '.join(str(r) for r in refs))}</div>"
@@ -2397,18 +2389,18 @@ def render_findings_panel(findings, desfecho=None):
         items.append(f"""
         <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}" data-fp="{_esc(f.get('fingerprint') or '')}" data-pids="{_esc(','.join(str(p) for p in related))}">
             <div class="fnd-head" onclick="toggleFinding({idx})">
-                <span class="fnd-sev" style="background:{color}">{_esc(sev)}</span>
+                <span class="fnd-sev" style="background:{color}">{_rot(sev)}</span>
                 {alvo_html}
-                <span class="fnd-title">{_esc(f.get('title', ''))}</span>
+                <span class="fnd-title">{_rot(f.get('title', ''))}</span>
                 {conf_html}
                 {tech_html}
                 {pivot_html}
-                <span class="fnd-src" title="Qual coletor produziu este achado (ebpf, persistence, integrity, heuristic...)">{_esc(f.get('source', ''))}</span>
+                <span class="fnd-src" title="Qual coletor produziu este achado (ebpf, persistence, integrity, heuristic...)">{_rot(f.get('source', ''))}</span>
             </div>
 
             {_navegacao_do_achado(related, technique)}
             <div class="fnd-det" id="fnd-{idx}">
-                <div class="fnd-desc">{_esc(f.get('description', ''))}</div>
+                <div class="fnd-desc">{_rot(f.get('description', ''))}</div>
                 {rec_html}
                 {custody_html}
                 {referral_html}
@@ -2443,7 +2435,7 @@ ANCORA_EXECUTIVO = "<div class='ex-situacao' role='status'>"
 def _pilula(texto, fundo, dica=""):
     """Colored pill with dark text; the color only reinforces the text, which stays."""
     return ("<span class='pilula' style='background:%s'%s>%s</span>"
-            % (fundo, (" title='%s'" % _esc(dica)) if dica else "", _esc(texto)))
+            % (fundo, (" title='%s'" % _rot(dica)) if dica else "", _rot(texto)))
 
 
 _TEXTO_PRIORIDADE = {
@@ -2667,7 +2659,7 @@ def render_vulnerabilidades(resultado, process_tree=None):
                  _fonte_vuln(resultado.get("fonte_epss")), _fonte_vuln(resultado.get("fonte_kev")),
                  t("Prioridade (regra da ferramenta): imediata = %s; alta = %s; planejar = %s; conferir = %s.")
                  % tuple(t(_TEXTO_PRIORIDADE[p]) for p in ("imediata", "alta", "planejar", "conferir")),
-                 _esc(" | ".join(e.get("atribuicao", "") for e in (
+                 _rot(" | ".join(e.get("atribuicao", "") for e in (
                      resultado.get("fonte_oval"), resultado.get("fonte_epss"),
                      resultado.get("fonte_kev")) if e))))
     filtros = ("<div class='vuln-filtros'>%s "
@@ -2730,7 +2722,7 @@ def _contagem_de_controles(tid, controles):
                                       t(linha.get(chave + "_estado") or "nao avaliado")))
         else:
             partes.append("%d %s" % (len(set(i[0] for i in itens)), t(rotulo)))
-    return "<div class='atk-ctl'>%s %s.</div>" % (t("Controles e resposta:"), _esc("; ".join(partes)))
+    return "<div class='atk-ctl'>%s %s.</div>" % (t("Controles e resposta:"), _rot("; ".join(partes)))
 
 
 def render_attack_panel(findings, controles=None):
@@ -2836,12 +2828,12 @@ def render_attack_panel(findings, controles=None):
             <div class="atk-head">
                 <span class="atk-id">{_esc(tid)}</span>
                 <a class="atk-link atk-link-inline" href="{_esc(url)}" target="_blank" rel="noopener noreferrer" title="Referencia no MITRE: {_esc(url)}">MITRE &#8599;</a>
-                <span class="atk-name">{_esc(name)}</span>
+                <span class="atk-name">{_rot(name)}</span>
                 <span class="atk-qty" title="Quantos achados citam esta tecnica">{qty}x</span>
                 {back}
             </div>
-            <div class="atk-tactic">Tatica(s): {taticas_selos or _esc(tactic)}</div>
-            <div class="atk-desc">{_esc(desc)}</div>
+            <div class="atk-tactic">Tatica(s): {taticas_selos or _rot(tactic)}</div>
+            <div class="atk-desc">{_rot(desc)}</div>
             {_contagem_de_controles(tid, controles)}
         </div>""")
 
@@ -2890,7 +2882,7 @@ def render_attack_panel(findings, controles=None):
                 "<span class='atk-cel' data-tid='%s' onclick=\"pivotToAttack(this.dataset.tid)\" "
                 "style='border-left-color:%s' title='%s'>%s</span>"
                 % (_esc(tid), SEVERITY_COLORS.get(pior_sev.get(tid), "#444"),
-                   _esc((describe(tid) or ("",))[0]), _esc(tid))
+                   _rot((describe(tid) or ("",))[0]), _esc(tid))
                 for tid in por_tatica[t]))
         for t in colunas))
     com_proc = sum(1 for tid in ids if pids_por_tec.get(tid))
@@ -2949,7 +2941,7 @@ def linha_desvio_relogio(inventory):
     return ("<br><span style='color:#ffd166' title='Horario pelo relogio do "
             "host. Ultimo desvio medido pelo servidor.'>&#9201; relogio do host "
             "%s %s (%+.1f s)</span>"
-            % (sentido, _esc(format_duracao_curta(abs(off))), off))
+            % (sentido, _rot(format_duracao_curta(abs(off))), off))
 
 
 def format_duracao_curta(segundos):
@@ -3000,16 +2992,16 @@ def render_custodia_da_captura(dados):
         ("elo com a anterior", "<code>%s</code>"
          % _esc((reg.get("previous_digest") or "")[:64])),
         ("impressao da chave do agente", "<code>%s</code>"
-         % _esc(reg.get("agent_key_fingerprint") or "sem impressao")),
-        ("evento de identidade", _esc(evento or "nao registrado")),
+         % _esc_ou(reg.get("agent_key_fingerprint"), "sem impressao")),
+        ("evento de identidade", _rot(evento or "nao registrado")),
         ("onde a chave fica, informado pelo agente",
-         _esc(TEXTO_DA_GUARDA.get(reg.get("agent_key_store") or "", "nao informado"))),
+         _rot(TEXTO_DA_GUARDA.get(reg.get("agent_key_store") or "", "nao informado"))),
     ]
     if chk:
-        linhas += [("conferido na gravacao: conteudo", _esc(chk.get("conteudo"))),
-                   ("conferido na gravacao: elo", _esc(chk.get("elo"))),
-                   ("conferido na gravacao: chave", _esc(chk.get("chave"))),
-                   ("assinatura", _esc(chk.get("assinatura")))]
+        linhas += [("conferido na gravacao: conteudo", _rot(chk.get("conteudo"))),
+                   ("conferido na gravacao: elo", _rot(chk.get("elo"))),
+                   ("conferido na gravacao: chave", _rot(chk.get("chave"))),
+                   ("assinatura", _rot(chk.get("assinatura")))]
     else:
         linhas.append(("conferencia na gravacao", "nao conferida (captura "
                        "anterior a conferencia)"))
@@ -3018,14 +3010,14 @@ def render_custodia_da_captura(dados):
     aviso = ""
     if problemas:
         aviso = ("<div style='color:#ff4d4d'>Problemas: %s</div>"
-                 % _esc("; ".join(problemas)))
+                 % _rot("; ".join(problemas)))
     elif evento == "created":
         aviso = ("<div style='color:#ffd166'>Chave do agente CRIADA nesta "
                  "captura: inicio de identidade nova.</div>")
     elif evento == "changed":
         aviso = ("<div style='color:#6bcB77'>Chave do agente TROCADA nesta captura, com a "
                  "troca assinada pela chave anterior: <code>%s</code></div>"
-                 % _esc((reg.get("agent_key_change") or {}).get("from") or "sem impressao"))
+                 % _esc_ou((reg.get("agent_key_change") or {}).get("from"), "sem impressao"))
     return ("<details style='border-left:3px solid %s;padding:4px 10px;"
             "margin:6px 0;font-size:12px'%s><summary>Custodia desta captura: "
             "%s</summary>%s<table style='font-size:11px'>%s</table></details>"
@@ -3077,7 +3069,7 @@ def render_escalada(esc):
             % (_esc(t("Captura de escalada %s de %s") % (esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))),
                _esc(t("%s s, disparada por: %s%s. Achados novos nesta captura: %s.") % (
                    esc.get("duracao", "?"), _gatilhos_da_escalada(esc), "",
-                   esc.get("achados_novos", "?"))), _esc(teto)))
+                   esc.get("achados_novos", "?"))), _rot(teto)))
 
 
 def _contador_de_findings(acima_de_info, so_info):
@@ -3089,7 +3081,7 @@ def _contador_de_findings(acima_de_info, so_info):
         return ""
     dica = t("%d achado(s) acima de Info; %d registro(s) Info nao entram nesta contagem") % (
         acima_de_info, so_info)
-    return "<span class='tab-count' title='%s'>%d</span>" % (_esc(dica), acima_de_info)
+    return "<span class='tab-count' title='%s'>%d</span>" % (_rot(dica), acima_de_info)
 
 
 MAX_REGISTROS_NA_TELA = 200
@@ -3171,7 +3163,7 @@ def _perdas_das_sondas(bloco, perdidos):
     if bloco.get("retornos_no_limite"):
         texto += t("Funcoes com o limite de chamadas simultaneas do kernel: %s") % ", ".join(
             str(f) for f in bloco["retornos_no_limite"][:10]) + "."
-    return " <b style='color:#ff8c42'>%s</b>" % _esc(texto.strip()) if texto else ""
+    return " <b style='color:#ff8c42'>%s</b>" % _rot(texto.strip()) if texto else ""
 
 
 def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
@@ -3251,11 +3243,11 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
             "font-size:12px'%s><summary>Fora da janela (modo %s): %d evento(s) de "
             "seguranca, %d com gatilho, de %s a %s.%s</summary>%s%s</details>"
             % ("#ff8c42" if gatilhos else "#4ec9b0", " open" if gatilhos else "",
-               _esc(bloco.get("modo") or "?"), len(regs), gatilhos,
+               _rot(bloco.get("modo") or "?"), len(regs), gatilhos,
                _esc(_fmt_epoch(bloco.get("desde"))), _esc(_fmt_epoch(bloco.get("ate"))),
                perda, tabela,
                ("<div style='color:#a0a0a0;font-size:11px'>%s.</div>"
-                % _esc("; ".join(notas))) if notas else ""))
+                % _rot("; ".join(notas))) if notas else ""))
 
 
 def render_reconciliacao(resumo):
@@ -3276,7 +3268,7 @@ def render_reconciliacao(resumo):
         texto += " " + t("O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.") % (
             ", ".join(t("outros usuarios") if u == -1 else "UID %s" % u for u in uids[:20]))
     return ("<div style='color:%s;font-size:11px;margin:4px 0'>%s</div>"
-            % ("#ff8c42" if faltam else "#a0a0a0", _esc(texto)))
+            % ("#ff8c42" if faltam else "#a0a0a0", _rot(texto)))
 
 
 def render_dados_recusados(recusados):
@@ -3312,14 +3304,14 @@ def render_desfecho_coletores(desfecho):
         # [UX-028] Collapsed, with the one-line summary: it only opens if asked.
         return ("<details class='blk-coletores' style='color:#a0a0a0;font-size:11px;"
                 "margin:4px 0'><summary>%s, nenhuma falha.</summary><div>%s</div></details>"
-                % (_esc(texto), _esc(", ".join(d.get("coletor", "?") for d in ok))))
+                % (_rot(texto), _rot(", ".join(d.get("coletor", "?") for d in ok))))
     itens = "".join(
-        "<li>%s</li>" % _esc(motivo_do_coletor(d)) for d in ruins)
+        "<li>%s</li>" % _rot(motivo_do_coletor(d)) for d in ruins)
     return ("<div style='border-left:3px solid #ffd166;padding:4px 10px;"
             "margin:6px 0;font-size:12px'>%s; <b>%d nao concluido(s)</b>: a "
             "ausencia de achado deles NAO significa nada encontrado.<ul "
             "style='margin:4px 0'>%s</ul></div>"
-            % (_esc(texto), len(ruins), itens))
+            % (_rot(texto), len(ruins), itens))
 
 
 NOME_DO_MOTOR = {"core": "CO-RE (libbpf)", "bcc": "BCC"}
@@ -3339,7 +3331,7 @@ def render_mecanismos(deteccao):
                         for m in deteccao.get("modulos") or [])
     return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Mecanismos de "
             "deteccao: <b style='color:#ddd'>%s</b>%s</div>"
-            % (_esc(deteccao["versao"]), (" (" + _esc(modulos) + ")") if modulos else ""))
+            % (_esc(deteccao["versao"]), (" (" + _rot(modulos) + ")") if modulos else ""))
 
 
 def render_conformidade(bloco):
@@ -3354,7 +3346,7 @@ def render_conformidade(bloco):
     estilo = "border-left:4px solid %s;padding:8px 12px;background:#1b1b1b;margin:10px 0"
     if bloco.get("situacao") != "concluido":
         return ("<div style='%s'><b>Conformidade (OpenSCAP):</b> %s. %s</div>"
-                % (estilo % "#ffd166", _esc(bloco.get("situacao", "")),
+                % (estilo % "#ffd166", _rot(bloco.get("situacao", "")),
                    _esc(no_idioma(bloco, "motivo"))))
     perfil = bloco.get("perfil") or {}
     contagem = ", ".join("%s %s" % (k, v) for k, v in sorted(
@@ -3364,7 +3356,7 @@ def render_conformidade(bloco):
               % (_esc(perfil.get("id")), _esc(perfil.get("titulo")),
                  _esc(((bloco.get("datastream") or {}).get("caminho") or "").split("/")[-1]),
                  _esc(bloco.get("oscap_versao", "")), _esc(bloco.get("duracao_s")),
-                 _esc(contagem or "nenhuma regra"))]
+                 _rot(contagem or "nenhuma regra"))]
     if not bloco.get("plataforma_aplicavel", True):
         partes.append("<br><span style='color:#ffd166'>Nenhuma regra se aplica a este "
                       "host: o conteudo e de outra plataforma (a conferencia de CPE do "
@@ -3398,8 +3390,8 @@ def render_conformidade(bloco):
     vistas = dict((c["regra"], c) for c in cruz)      # one without the rule says nothing here
     linhas = "".join(
         "<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (_esc(r.get("id")), _esc(r.get("titulo")), _esc(r.get("severidade")),
-           _esc(r.get("resultado")),
+        % (_esc(r.get("id")), _esc(r.get("titulo")), _rot(r.get("severidade")),
+           _rot(r.get("resultado")),
            _esc("%s (PID %s)" % (vistas[r["id"]].get("observado"),
                                  pids_do_cruzamento(vistas[r["id"]]))) if r.get("id") in vistas else "")
         for r in falhas)
@@ -3413,12 +3405,12 @@ def render_conformidade(bloco):
     if oval:
         oval_html = ("<div>OVAL (%s): %s</div>" % (
             _esc(oval.get("arquivo") or ""),
-            _esc(oval.get("motivo") or "%s definicao(oes) verdadeira(s)"
+            _rot(oval.get("motivo") or "%s definicao(oes) verdadeira(s)"
                  % oval.get("total_verdadeiras", 0))))
     # [UX-028] Collapsed like the other blocks, with the summary in the title; it opens
     # by itself when there is a violated rule seen running.
     resumo = ("Conformidade (OpenSCAP): perfil %s, %s"
-              % (_esc((perfil or {}).get("id")), _esc(contagem or "nenhuma regra")))
+              % (_esc((perfil or {}).get("id")), _rot(contagem or "nenhuma regra")))
     return ("<details class='blk-conformidade'%s style='%s'><summary>%s</summary>%s%s%s"
             "</details>"
             % (" open" if cruz else "", estilo % ("#ff4d4d" if cruz else "#4ec9b0"), resumo,
@@ -3437,12 +3429,12 @@ def render_motor_das_sondas(motor, comparacao=None):
     nome = NOME_DO_MOTOR.get(motor.get("motor"), motor.get("motor") or "nenhum")
     linha = ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Motor das sondas: "
              "<b style='color:#ddd'>%s</b> (%s)</div>"
-             % (_esc(nome), _esc(traduzir_frase(motor.get("motivo") or ""))))
+             % (_rot(nome), _esc(traduzir_frase(motor.get("motivo") or ""))))
     if not isinstance(comparacao, dict) or not comparacao.get("por_tipo"):
         return linha
     linhas = "".join(
         "<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (_esc(t), _esc(v.get("principal")), _esc(v.get("secundario")))
+        % (_esc(t), _rot(v.get("principal")), _rot(v.get("secundario")))
         for t, v in sorted(comparacao["por_tipo"].items()))
     dif = comparacao.get("diferencas") or []
     resumo = ("as contagens batem em todos os tipos" if not dif else
@@ -3451,8 +3443,8 @@ def render_motor_das_sondas(motor, comparacao=None):
         "<details style='font-size:11px;color:#a0a0a0;margin:4px 0'><summary>"
         "Comparacao dos motores nesta janela: %s</summary><table class='ctx-tbl'>"
         "<tr><th>tipo</th><th>%s</th><th>%s</th></tr>%s</table></details>"
-        % (_esc(resumo), _esc(NOME_DO_MOTOR.get(comparacao.get("principal"), "principal")),
-           _esc(NOME_DO_MOTOR.get(comparacao.get("secundario"), "secundario")), linhas))
+        % (_rot(resumo), _rot(NOME_DO_MOTOR.get(comparacao.get("principal"), "principal")),
+           _rot(NOME_DO_MOTOR.get(comparacao.get("secundario"), "secundario")), linhas))
 
 
 # [F-233, D-034] Name of the test scenario script. It is the ONLY thing of the
@@ -3715,13 +3707,13 @@ def render_coleta_e_custodia(data):
             "<div class='probe-sig' style='font-style:normal'>"
             "<a href='%s' target='_blank' rel='noopener noreferrer'>%s</a>, %s: "
             "<em>%s</em></div>" % (_esc(r["url"]), _esc(r["nome"]), _esc(t(r["local"])),
-                                   _esc(r["trecho"]))
+                                   _rot(r["trecho"]))
             for r in l["refs"])
         corpo.append(
             "<tr><td>%s</td><td class='col-estado'>%s</td>"
             "<td>%s</td><td>%s</td></tr>"
-            % (_esc(l["fato"]) + (cadeia if l["id"] == "integridade" else ""),
-               _pilula_coleta(l["estado"]), _esc(l["detalhe"]), refs))
+            % (_rot(l["fato"]) + (cadeia if l["id"] == "integridade" else ""),
+               _pilula_coleta(l["estado"]), _rot(l["detalhe"]), refs))
     fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(traduzir_frase(n["titulo"])),
                                                  _esc(traduzir_frase(n["base"])))
                      for n in standards.NORMAS.values())
@@ -3773,7 +3765,7 @@ _TEXTO_DO_ESTADO = {"nao avaliado": "nao avaliado: base nao guardada no servidor
 def _lista_ou_estado(itens, estado, formato, mae=False):
     """Formatted items, or the state sentence when there is no link (D-020)."""
     if not itens:
-        return "<span class='probe-sig'>%s</span>" % _esc(
+        return "<span class='probe-sig'>%s</span>" % _rot(
             _TEXTO_DO_ESTADO.get(estado, estado or "nao avaliado"))
     # [F-430] One item per line: the run-on list with ";" could not be read.
     texto = "".join("<div class='ctl-item'>%s</div>" % formato(i) for i in itens)
@@ -3801,7 +3793,7 @@ def _bloco_operacional(taticas, tid):
             if texto != tatica:
                 texto = "%s (%s)" % (texto, tatica)
             linhas.append("<div class='ctl-op-linha'><b>%s</b>: %s</div>"
-                          % (_esc(texto), _esc(", ".join(nomes))))
+                          % (_rot(texto), _esc(", ".join(nomes))))
     outras = sorted(set("%s (%s)" % (v[0], tatica) for tatica, defs in taticas.items()
                         if tatica not in grupos for v in defs.values() if v[0]))
     if outras:
@@ -3840,9 +3832,9 @@ def _bloco_da_tecnica(linha, subcategorias):
         sentido = dict(TATICAS_D3FEND)
         resposta = "".join(
             "<div class='ctl-tatica'><b>%s</b> <span class='probe-sig'>%s</span></div>%s" % (
-                _esc(tatica), _esc(sentido.get(tatica, "")), "".join(
+                _rot(tatica), _rot(sentido.get(tatica, "")), "".join(
                     "<div class='ctl-item'>%s %s <span class='probe-sig'>%s</span>"
-                    "</div>" % (_esc(d), _esc(v[0]), _esc(t("(pelo artefato %s)") % (", ".join(v[1]) or "-")))
+                    "</div>" % (_rot(d), _rot(v[0]), _esc(t("(pelo artefato %s)") % (", ".join(v[1]) or "-")))
                     for d, v in sorted(defs.items())))
             for tatica, defs in sorted(taticas.items(),
                                        key=lambda kv: (ordem.index(kv[0]) if kv[0] in ordem else 99,
@@ -3870,7 +3862,7 @@ def _bloco_da_tecnica(linha, subcategorias):
     elif not csf:
         via_csf = "<span class='probe-sig'>nenhuma subcategoria ligada aos controles</span>"
     else:
-        subs = "".join("<div>%s %s</div>" % (_esc(s), _esc(((subcategorias or {}).get(s)
+        subs = "".join("<div>%s %s</div>" % (_esc(s), _rot(((subcategorias or {}).get(s)
                                                             or {}).get("texto") or ""))
                        for s in csf)
         via_csf = ("<details class='det-recolhido'><summary>%d subcategoria(s) do CSF 2.0, "
@@ -3956,15 +3948,15 @@ def render_controles(resultado, agent_uuid=None):
         e = (resultado.get("fontes") or {}).get(tipo)
         if e:
             fontes.append("<div><b>%s</b>: conteudo de %s, %s, SHA-256 %s. %s</div>" % (
-                _esc(_NOME_DA_BASE[tipo]), _esc(e.get("conteudo_de") or "-"),
-                _esc(e.get("origem") or ""), _esc((e.get("sha256") or "")[:16]),
-                _esc(e.get("atribuicao") or "")))
+                _rot(_NOME_DA_BASE[tipo]), _esc(e.get("conteudo_de") or "-"),
+                _rot(e.get("origem") or ""), _esc((e.get("sha256") or "")[:16]),
+                _rot(e.get("atribuicao") or "")))
         else:
             fontes.append("<div><b>%s</b>: nao guardada no servidor "
-                          "(--controles-baixar).</div>" % _esc(_NOME_DA_BASE[tipo]))
+                          "(--controles-baixar).</div>" % _rot(_NOME_DA_BASE[tipo]))
     lgpd = resultado.get("lgpd") or controls.referencia_lgpd()
     itens_lgpd = "".join("<div>%s: <em>%s</em>%s</div>" % (
-        _esc(i["local"]), _esc(i["trecho"]), "" if i["literal"] else " (resumo)")
+        _esc(i["local"]), _rot(i["trecho"]), "" if i["literal"] else " (resumo)")
         for i in lgpd["itens"])
     cab = ("<div class='vuln-cab'>Para cada tecnica ATT&amp;CK desta captura: a resposta "
            "(MITRE D3FEND), os controles que a mitigam (NIST SP 800-53 e CIS Controls, pelos "
@@ -3981,7 +3973,7 @@ def render_controles(resultado, agent_uuid=None):
                   "Recolher todas</span></div>")
         tabela = "%s<div class='controles-tab'>%s</div>" % (botoes, corpo)
     else:
-        tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
+        tabela = "<div class='fnd-empty'>%s</div>" % _rot(situacao or "sem tecnica")
     # [F-444] LGPD and sources are explanation: at the top, collapsed; the cards
     # of the techniques (content) come after.
     html = (_como_usar_controles(agent_uuid) + cab
@@ -3990,7 +3982,7 @@ def render_controles(resultado, agent_uuid=None):
               "mapeamento publicado da LGPD a partir do ATT&amp;CK; estes artigos sao a "
               "referencia da propria ferramenta, nao do legislador. Texto em <a href='%s' "
               "target='_blank' rel='noopener noreferrer'>planalto.gov.br</a>.</div>%s</div>"
-              "</details>" % (_esc(lgpd["aplica_se"]), _esc(lgpd["url"]), itens_lgpd)
+              "</details>" % (_rot(lgpd["aplica_se"]), _esc(lgpd["url"]), itens_lgpd)
             + "<details class='det-recolhido'><summary>Fontes e atribuicao (%d)</summary>"
               "<div class='list-box'>%s</div></details>" % (len(fontes), "".join(fontes))
             + tabela)
@@ -4113,7 +4105,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
     contagem = "".join(
         "<span class='ex-sev' style='border-color:%s'><b style='color:%s'>%d</b> %s</span>"
         % (SEVERITY_COLORS.get(s, "#999"), SEVERITY_COLORS.get(s, "#999"),
-           sum(1 for f in findings if f.get("severity") == s), _esc(s))
+           sum(1 for f in findings if f.get("severity") == s), _rot(s))
         for s in ("Critical", "High", "Medium", "Low"))
 
     acionaveis = sorted(
@@ -4125,11 +4117,11 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         linhas += (
             "<tr><td><span class='ex-tag' style='background:%s'>%s</span></td>"
             "<td>%s</td><td>%s%s</td></tr>"
-            % (SEVERITY_COLORS.get(f.get("severity"), "#999"), _esc(f.get("severity")),
-               _esc(f.get("title") or ""),
-               _esc(f.get("recommendation") or t("sem recomendacao registrada no achado")),
+            % (SEVERITY_COLORS.get(f.get("severity"), "#999"), _rot(f.get("severity")),
+               _rot(f.get("title") or ""),
+               _rot(f.get("recommendation") or t("sem recomendacao registrada no achado")),
                ("<div class='ex-impacto'><b>%s:</b> %s</div>"
-                % (_esc(t("O que a acao destroi")), _esc(impacto))) if impacto else ""))
+                % (_esc(t("O que a acao destroi")), _rot(impacto))) if impacto else ""))
     resto = len(acionaveis) - MAX_ACHADOS_EXECUTIVO
     if resto > 0:
         linhas += ("<tr><td colspan='3' class='ex-nota'>%s</td></tr>"
@@ -4171,7 +4163,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         frase_esc = ("<p class='ex-alerta'>%s %s/%s: %s</p>"
                      % (_esc(t("Captura disparada por escalada")),
                         _esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
-                        _esc(_gatilhos_da_escalada(esc))))
+                        _rot(_gatilhos_da_escalada(esc))))
     else:
         frase_esc = ""
     cenario = frase_esc

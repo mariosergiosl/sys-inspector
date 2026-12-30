@@ -26,6 +26,7 @@
 # ==============================================================================
 
 import collections
+import functools
 import html as _html
 import re
 import threading
@@ -181,6 +182,56 @@ def _casar_molde(molde, texto, original=None):
     if pos > len(texto) or (tipos and corte != fim):
         return None
     return tuple(valores)
+
+
+# [F-845] Mark of host data: the first and the last character as numeric references with one and
+# with two leading zeros. The browser shows the same text, and escaped host data cannot forge it,
+# because its "&" is escaped.
+_DADO = re.compile(r"&#0[1-9]\d*;.*?&#00[1-9]\d*;", re.S)
+_NO_LUGAR_DO_DADO = re.compile("\ue000(\\d+)\ue001")
+# Longer texts are looked up every time, so that the memory of the answers has a limit.
+_LEMBRADO_ATE = 200
+
+
+def _seria_traduzido(texto, idioma):
+    """True when the catalogue would change this text on a screen in this language."""
+    novo = _no_catalogo(texto, idioma)
+    if novo is None:
+        novo = _emoldurado(texto, idioma)
+    return (texto if novo is None else novo) != texto or _valor_no_idioma(texto, idioma, 0) != texto
+
+
+_seria_traduzido_lembrado = functools.lru_cache(maxsize=20000)(_seria_traduzido)
+
+
+def esc(valor):
+    """
+    Value escaped for HTML (text or attribute) that stays as it is on the screen. An account
+    called "seguranca" is not a label: when the text is also in the catalogue, it is marked
+    and traduzir_html does not touch it. For text of the product, use esc_rotulo.
+    """
+    texto = "" if valor is None else str(valor)
+    seguro = _html.escape(texto, quote=True)
+    miolo = texto.strip()
+    if len(miolo) < 2 or not _LETRA_ASCII.search(miolo):
+        return seguro
+    if not (_seria_traduzido_lembrado if len(miolo) <= _LEMBRADO_ATE else _seria_traduzido)(miolo, atual()):
+        return seguro
+    marcado = "&#0%d;%s&#00%d;" % (ord(miolo[0]), _html.escape(miolo[1:-1], quote=True), ord(miolo[-1]))
+    inicio = texto.index(miolo)
+    return texto[:inicio] + marcado + texto[inicio + len(miolo):]
+
+
+def esc_rotulo(texto):
+    """Text of the product (label, state, reason) in the language of the request, escaped for HTML."""
+    texto = "" if texto is None else str(texto)
+    novo = _troca(_html.escape(texto.strip(), quote=False), atual())
+    return _html.escape(texto if novo is None else _html.unescape(novo), quote=True)
+
+
+def esc_ou(valor, rotulo):
+    """The value of the host, as esc() does, or the text of the product when there is none."""
+    return esc(valor) if valor else esc_rotulo(rotulo)
 
 
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
@@ -1009,6 +1060,11 @@ MOTIVOS_EM_INGLES = {
 
 def _no_catalogo(chave, idioma):
     """Translation of the key (direct, without accents or by template), or None."""
+    return (_busca_lembrada if len(chave) <= _LEMBRADO_ATE else _busca_no_catalogo)(chave, idioma)
+
+
+def _busca_no_catalogo(chave, idioma):
+    """The search of _no_catalogo, which goes through every template when there is no key."""
     # [AUD-215] Text broken over several lines in the source arrives with breaks and
     # indentation: whitespace is normalized before the lookup.
     if chave in ROTULOS_EM_INGLES:
@@ -1035,6 +1091,10 @@ def _no_catalogo(chave, idioma):
         if novo is not None:
             return novo
     return None
+
+
+# The same label is asked for when the piece is written and again when the page is translated.
+_busca_lembrada = functools.lru_cache(maxsize=20000)(_busca_no_catalogo)
 
 
 # [F-514] The persistence collector appends to the description a sentence about the package of
@@ -1139,6 +1199,15 @@ def _emoldurado(chave, idioma):
 
 def _troca(texto, idioma):
     """Catalogue text in the language, or None if the text is neither a key nor matches a template."""
+    if "&#0" in texto:
+        dados = _DADO.findall(texto)
+        if dados:
+            # With the sign of the placeholder already in the text, the node stays as it came.
+            if texto == dados[0] or "\ue000" in texto:
+                return None
+            ordem = iter(range(len(dados)))
+            novo = _troca(_DADO.sub(lambda m: "\ue000%d\ue001" % next(ordem), texto), idioma)
+            return None if novo is None else _NO_LUGAR_DO_DADO.sub(lambda m: dados[int(m.group(1))], novo)
     chave = _html.unescape(texto)
     novo = _no_catalogo(chave, idioma)
     if novo is None:
@@ -1713,6 +1782,14 @@ def traduzir_frase(texto, idioma=None):
     if not texto:
         return texto
     return _no_catalogo(texto, idioma or atual()) or texto
+
+
+def frase_com_dado(texto, idioma=None):
+    """
+    Text of a capture that is either a sentence of the agent ("aceita de 192.0.2.7 na porta 80")
+    or only what the host wrote (a file, a name): the sentence is translated, the rest stays.
+    """
+    return _valor_no_idioma(texto, idioma or atual(), 0)
 
 
 def lang_html(idioma=None):

@@ -8,6 +8,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import html
 from src.core import i18n
 from src.controllers import tela_relatorios as tela
 from src.reports import catalogo, saidas
@@ -66,10 +67,10 @@ def test_tela_relatorios_em_portugues_e_ingles():
     assert "Diretoria e gest\u00e3o" in pt and "Relat\u00f3rio pericial de uma captura" in pt
     assert "data-recolher='Recolher todos'" in pt
     # The team filter value stays in the base text; only the label changes.
-    assert "<option value='Pericia'>Per\u00edcia</option>" in pt
+    assert "<option value='Pericia'>Per\u00edcia</option>" in html.unescape(pt)
     en = _no_idioma("en", lambda: tela.corpo_do_catalogo(principal, True))
     assert "Board and management" in en and "Forensic report of a capture" in en
-    assert "data-expandir='Expand all'" in en and "<option value='Pericia'>Forensics</option>" in en
+    assert "data-expandir='Expand all'" in en and "<option value='Pericia'>Forensics</option>" in html.unescape(en)
 
 
 def test_todo_texto_do_catalogo_de_relatorios_tem_ingles():

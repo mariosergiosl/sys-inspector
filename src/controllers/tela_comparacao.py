@@ -17,13 +17,13 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import html
 import json
 import urllib.parse as urlparse
 
 from src.core import risk
 from src.exporters.estilo_comum import texto_cortado
 from src.core.i18n import t, traduzir_frase
+from src.core.i18n import esc as _esc, esc_rotulo as _rot
 from src.core.textos_do_agente import motivo_do_coletor, no_idioma
 from src.core.snapshot_diff import (ROTULO_CAMINHO, ROTULO_CRITICO, ROTULO_ORFAO, ROTULO_REDE, ROTULO_ROOT, thread_do_kernel,
                                     classify, summarize_risk, texto_do_criterio)
@@ -93,10 +93,6 @@ aplica();})();
 def _ancora(pid):
     """[F-735] The PID in the fragment of the address: it comes from the agent and is quoted."""
     return "#pid=" + urlparse.quote(str(pid), safe="")
-
-
-def _esc(valor):
-    return html.escape("" if valor is None else str(valor), quote=True)
 
 
 def link_da_captura(agent_uuid, captura, ancora=""):
@@ -179,9 +175,9 @@ def _linha_de_achado(achado, agent_uuid, captura, nao_lida=None):
             "<td style='width:90px'><span style='background:%s;color:#000;border-radius:3px;padding:1px 7px;"
             "font-size:10px;font-weight:bold'>%s</span></td>"
             "<td><a class='cmp-cmd' href='%s' title='%s'><code>%s</code></a>%s</td><td style='width:110px'>%s</td></tr>"
-            % (destino, _COR_SEVERIDADE.get(severidade, "#a0a0a0"), _esc(severidade), destino,
+            % (destino, _COR_SEVERIDADE.get(severidade, "#a0a0a0"), _rot(severidade), destino,
                _esc(t("Abrir este achado na captura #%s") % captura),
-               _esc(no_idioma(achado, "title") or no_idioma(achado, "description")), detalhe, _esc(achado.get("source"))))
+               _esc(no_idioma(achado, "title") or no_idioma(achado, "description")), detalhe, _rot(achado.get("source"))))
 
 
 def _secao(ancora, titulo, explicacao, itens, cor, linha, de_processo):
@@ -286,7 +282,7 @@ def renderizar(agent_uuid, antes, depois, resultado, seletor, fmt, selo):
         for ancora, rotulo, _titulo, _texto, itens, cor, _linha, _proc in secoes)
     todos = processos["appeared"] + processos["changed"] + processos["disappeared"]
     filtros = "".join(
-        "<label><input type='checkbox' data-cmp-filtro='%s'> <span>%s</span></label>" % (chave, _esc(texto))
+        "<label><input type='checkbox' data-cmp-filtro='%s'> <span>%s</span></label>" % (chave, _rot(texto))
         for chave, texto in (
             ("kernel", t("ocultar threads do kernel (%d)") % sum(1 for p in todos if thread_do_kernel(p))),
             ("risco", t("mostrar so o que tem risco ou achado"))))

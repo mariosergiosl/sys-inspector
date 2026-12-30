@@ -96,7 +96,7 @@ def test_afericao_separa_nao_gerado_de_nao_detectado():
     assert estados["artifact_net.py"] == C.NAO_GERADO
     assert [l["artifact"] for l in af["falhas"]] == ["kryptominer"]
     html = C.render_aferimento(af)
-    assert "NAO detectado" in html and "mineracao" in html
+    assert "NAO detectado" in html and "minera\xe7\xe3o" in html
 
 
 def test_rootkit_carregado_tem_de_aparecer_nos_achados():

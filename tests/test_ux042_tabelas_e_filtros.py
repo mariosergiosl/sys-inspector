@@ -21,7 +21,7 @@ def test_celulas_do_host_em_tres_colunas_com_id_curto():
     assert "class='si-ip' data-sort='192.168.56.180'" in html
     assert ">528e7f27</td>" in html and "title='528e7f27-aaaa-bbbb-cccc-0123456789ab'" in html
     sem = estilo_comum.celulas_do_host(None, None, "x" * 36)
-    assert "agente ainda nao identificado" in sem and "&ndash;" in sem
+    assert "agente ainda n\xe3o identificado" in sem and "&ndash;" in sem
 
 
 def test_celulas_do_host_escapam_o_nome():

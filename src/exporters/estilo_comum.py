@@ -13,7 +13,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import html
+from src.core.i18n import esc, esc_ou
 
 ALTURA_DO_MENU = 34
 
@@ -23,9 +23,9 @@ def texto_cortado(texto, limite, dica=True):
     """Escaped text; when it does not fit, it ends in "..." and the whole of it goes in the tooltip."""
     texto = str(texto if texto is not None else "")
     if len(texto) <= limite:
-        return html.escape(texto, quote=True)
-    curto = html.escape(texto[:limite], quote=True) + "..."
-    return "<span title='%s'>%s</span>" % (html.escape(texto[:4000], quote=True), curto) if dica else curto
+        return esc(texto)
+    curto = esc(texto[:limite]) + "..."
+    return "<span title='%s'>%s</span>" % (esc(texto[:4000]), curto) if dica else curto
 
 
 def primeiros(itens, limite, separador=", "):
@@ -41,7 +41,7 @@ def aviso_de_corte(mostrados, total):
         return ""
     from src.core.i18n import t
     return ("<p class='aviso-limite' style='color:#ffd166;font-size:12px'>%s</p>"
-            % html.escape(t("Exibindo %d de %d.") % (mostrados, total)))
+            % esc(t("Exibindo %d de %d.") % (mostrados, total)))
 
 
 CSS_VARIAVEIS = (
@@ -198,18 +198,14 @@ JS_ORDENAVEL = (
     "})();</script>")
 
 
-def celulas_do_host(hostname, ip, uuid, fqdn=None, link=None, esc=None):
+def celulas_do_host(hostname, ip, uuid, fqdn=None, link=None):
     """
     [UX-042] Three machine cells: Host (13px), IP (12px mono) and ID (the
     first 8 characters of the UUID, 11px mono; the full one in the tooltip).
     PARAMETER link: address of the host name, when there is one.
-    PARAMETER esc: escape function (html.escape by default).
     """
-    if esc is None:
-        import html
-        esc = html.escape
     uuid = str(uuid or "")
-    nome = esc(hostname or "agente ainda nao identificado")
+    nome = esc_ou(hostname, "agente ainda nao identificado")
     if link:
         nome = "<a href='%s' style='color:#4ec9b0;text-decoration:none'>%s</a>" % (esc(link), nome)
     return ("<td class='si-host' title='%s'>%s</td><td class='si-ip' data-sort='%s'>%s</td>"

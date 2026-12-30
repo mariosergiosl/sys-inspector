@@ -171,6 +171,7 @@ from src.core.database import MAX_CORPO_BYTES
 from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
 from src.core.provisionamento import PATH_PUBKEY, PATH_AGENT_KEY
 from src.core.snapshot_diff import diff_snapshots, build_timeline
+from src.core.i18n import esc_ou as _esc_ou, esc_rotulo as _rot
 from src.exporters.html_report import _esc
 # [F-062] Interface language per request (see src/core/i18n.py).
 from src.core.textos_do_agente import assunto_do_evento, motivo_do_coletor
@@ -360,13 +361,13 @@ def _linha_de_inferencia(detalhe):
     texto = "%s: %s" % (t(detalhe.get("o_que") or ""), t("entre a captura de %s e a de %s") % (
         _so_texto(antes), _so_texto(depois)))
     if detalhe.get("mudancas"):
-        texto += " (%s)" % ", ".join(_esc(m) for m in detalhe["mudancas"])
+        texto += " (%s)" % ", ".join(_rot(m) for m in detalhe["mudancas"])
     if isinstance(detalhe.get("nao_conferido"), dict):
         texto += ". " + t("O coletor nao terminou a leitura: %s") % motivo_do_coletor(detalhe["nao_conferido"])
     if detalhe.get("criterio") and "nao_conferido" not in detalhe and detalhe.get("pid") is not None:
         texto += ". " + traduzir_frase(str(detalhe["criterio"])).rstrip(".")
     return ("<div style='color:#ce9178;font-size:10px'>&#8644; %s. %s</div>"
-            % (_esc(texto), _esc(t("Inferido pela comparacao das duas capturas, nao medido."))))
+            % (_rot(texto), _esc(t("Inferido pela comparacao das duas capturas, nao medido."))))
 
 
 def _corte_da_lista(item, chave):
@@ -407,7 +408,7 @@ def render_comparacao_referencia(comparacao, captura_id):
                     for a in item["alterados"]), _corte_da_lista(item, "alterados")))
             detalhe = "<details><summary>%s</summary>%s</details>" % (_esc(t("ver a lista")), "".join(blocos))
         linhas.append("<tr><td>%s</td><td style='color:%s'>%s</td><td>%s</td></tr>"
-                      % (_esc(t(nomes[tipo])), cor, _esc(resumo), detalhe))
+                      % (_esc(t(nomes[tipo])), cor, _rot(resumo), detalhe))
     return ("<h3>%s</h3><table class='tabela'><thead><tr><th>%s</th><th>%s</th><th></th></tr></thead>"
             "<tbody>%s</tbody></table>"
             % (_esc(t("Ultima captura deste host (#%s) contra a referencia") % captura_id),
@@ -442,8 +443,8 @@ def _selo_risco(score):
     return ("<span title='%s (score %s): %s' style='background:%s;color:#000;"
             "border-radius:3px;padding:1px 7px;font-size:10px;font-weight:bold'>"
             "%s</span> <span style='color:#949494;font-size:10px'>%s</span>"
-            % (_esc(nivel), _esc(score), _esc(sinais), risk.color(score),
-               _esc(nivel), _esc(score)))
+            % (_rot(nivel), _esc(score), _rot(sinais), risk.color(score),
+               _rot(nivel), _esc(score)))
 
 
 # ------------------------------------------------------------------------------
@@ -752,17 +753,17 @@ def _resumo_valor_probatorio(chave, vivas, tsa):
         texto = (t("Chave de assinatura cadastrada: %s (%s, %s)")
                  % (_esc(chave["impressao"]), _esc(t(TEXTO_DA_ORIGEM.get(chave["origem"], chave["origem"]))),
                     _fmt_ts(chave["registrada_em"])))
-        texto += "<br>" + t("Onde a chave fica, informado pelo agente: %s") % _esc(
+        texto += "<br>" + t("Onde a chave fica, informado pelo agente: %s") % _rot(
             _onde_fica(chave.get("guarda")))
         for antiga in (chave.get("anteriores") or {}).values():
             texto += "<br>" + (
                 t("Chave anterior: %s (%s), de %s a %s; motivo da saida: %s")
-                % (_esc(antiga["impressao"]), _esc(_onde_fica(antiga["guarda"])),
+                % (_esc(antiga["impressao"]), _rot(_onde_fica(antiga["guarda"])),
                    _fmt_ts(antiga["registrada_em"]), _fmt_ts(antiga["substituida_em"]),
                    _esc(t(antiga["motivo"]))))
         for recusa in (chave.get("recusadas") or {}).values():
             texto += "<br>" + (t("Chave recusada: %s (%s), em %s, por %s")
-                               % (_esc(recusa["impressao"]), _esc(_onde_fica(recusa["guarda"])),
+                               % (_esc(recusa["impressao"]), _rot(_onde_fica(recusa["guarda"])),
                                   _fmt_ts(recusa["recusada_em"]), _esc(recusa["recusada_por"])))
             # [F-510] Enrolled after the refusal, with --force: both facts stay on the screen.
             depois = (chave if recusa["impressao"] == chave["impressao"]
@@ -800,7 +801,7 @@ def aviso_de_versao_do_agente(versao_do_agente):
     texto = t("Agente na versao %s e servidor na %s: atualize o agente antes do cenario") % (
         versao_do_agente, __version__)
     return ("<span class='aviso-versao-agente' title='%s' style='margin-left:8px;color:#ffd166;"
-            "font-size:12px'>&#9888; %s</span>" % (_esc(texto), _esc(texto)))
+            "font-size:12px'>&#9888; %s</span>" % (_rot(texto), _rot(texto)))
 
 
 def duracao_do_cenario_para(config, agent_uuid):
@@ -1307,7 +1308,7 @@ def atalhos_de_comparacao(agent_uuid, escolhido, historico, estilo):
     if 0 <= pos < len(ids) - 1:
         dica = t("Comparar esta captura com a imediatamente anterior")
         saida += ("<a class='atalho-comparar' href='/diff/%s?a=%s&amp;b=%s' title='%s' style='%s;margin-left:12px'>"
-                  "&#8646; %s</a>" % (_esc(agent_uuid), ids[pos + 1], escolhido.get("id"), _esc(dica), estilo,
+                  "&#8646; %s</a>" % (_esc(agent_uuid), ids[pos + 1], escolhido.get("id"), _rot(dica), estilo,
                                       _esc(t("Comparar"))))
     antes = captura_antes_do_cenario(historico, escolhido)
     # The same pair as "Comparar" says nothing new (the previous one is already not a scenario one).
@@ -1434,7 +1435,7 @@ def _selo_attck(tecnica, texto=None):
                    "existencia dela nao foi conferida.")
     return ("<a class='attck' target='_blank' rel='noopener' href='%s' "
             "title='%s'>%s</a>"
-            % (_esc(technique_url(tecnica)), _esc(titulo), _esc(texto or tecnica)))
+            % (_esc(technique_url(tecnica)), _rot(titulo), _esc(texto or tecnica)))
 
 
 def _bolha_ajuda(titulo, conteudo):
@@ -1450,7 +1451,7 @@ def _bolha_ajuda(titulo, conteudo):
             "alternarAjuda(this.closest('.ajuda').firstChild, false);}\""
             ">&#10005;</span>"
             "<b style='color:#4ec9b0;font-size:11px'>%s</b>%s</span></span>"
-            % (_esc(titulo), conteudo))
+            % (_rot(titulo), conteudo))
 
 
 # [UX-011] Help bubble functions, delivered together with JS_ACOES_POST on
@@ -1682,7 +1683,7 @@ def cartoes_da_saude(metricas):
 
     def cartao(rotulo, val, det=""):
         return ("<div class='saude-cartao'><div class='rot'>%s</div><div class='val'>%s</div>"
-                "<div class='det'>%s</div></div>" % (_esc(rotulo), val, det))
+                "<div class='det'>%s</div></div>" % (_rot(rotulo), val, det))
     inicio = valor("start_time_seconds")
     versao = next((m.rotulos.get("version") for m in metricas if m.nome == PREFIXO + "build_info"), "")
     saida = cartao(t("Servidor"), _esc(versao or t("nao informada")),
@@ -1750,7 +1751,7 @@ def _celulas_do_agente(info, uuid=""):
     info = info or {}
     uuid = info.get("uuid") or uuid or ""
     return estilo_comum.celulas_do_host(info.get("hostname"), info.get("ip_address"), uuid,
-                                        fqdn=info.get("fqdn"), esc=_esc)
+                                        fqdn=info.get("fqdn"))
 
 
 def _celulas_da_data(epoch):
@@ -1794,7 +1795,7 @@ def _identifica_agente(info, uuid="", compacto=False):
         titulo = " | ".join(x for x in (fqdn, ip, uuid) if x)
         return ("<span title='%s'><b style='color:#4ec9b0'>%s</b>%s "
                 "<code style='color:#949494;font-size:10px'>%s</code></span>"
-                % (_esc(titulo), _esc(host or t("agente ainda nao identificado")),
+                % (_rot(titulo), _esc(host or t("agente ainda nao identificado")),
                    (" <span style='color:#949494;font-size:11px'>&middot; %s</span>" % _esc(ip))
                    if ip else "", _esc(uuid[:8])))
     if not host:
@@ -1832,8 +1833,8 @@ def _legenda_risco():
                   "<span style='color:#bbb;font-size:11px'>%s</span>"
                   "<span style='color:#949494;font-size:11px'>: %s</span>"
                   "</div>"
-                  % (risk.CORES.get(severidade, "#888"), _esc(severidade),
-                     _esc(rotulo), _esc(explicacao)))
+                  % (risk.CORES.get(severidade, "#888"), _rot(severidade),
+                     _rot(rotulo), _rot(explicacao)))
 
     return ("<div style='background:#1a1a1a;border-left:3px solid #333;"
             "padding:12px 16px;margin-top:8px'>"
@@ -2015,7 +2016,7 @@ def estado_do_ultimo_pedido_scap(pedidos):
     detalhe = p.get("result") or ""
     # [AUD-221] Labels and the agent result (in Portuguese) in the request language.
     linha = ("<p style='color:%s'>%s <b>%s</b>%s</p>"
-             % (cor, _esc(t("Ultimo pedido de avaliacao:")), _esc(estado or t("sem estado")),
+             % (cor, _esc(t("Ultimo pedido de avaliacao:")), _rot(estado or t("sem estado")),
                 (": %s" % _esc(_detalhe_scap_no_idioma(detalhe))) if detalhe else ""))
     if estado == "FAILED":
         motivo, _sep, como = detalhe.partition(". Como resolver: ")
@@ -2025,7 +2026,7 @@ def estado_do_ultimo_pedido_scap(pedidos):
                   "%s</b><br>%s%s</div>"
                   % (_esc(t("A avaliacao nao rodou.")),
                      _esc(t("Motivo exato: %s") % (motivo or t("o agente nao informou o motivo"))),
-                     ("<br>%s <code>%s</code>" % (_esc(t("Como resolver:")), _esc(como))) if como else ""))
+                     ("<br>%s <code>%s</code>" % (_esc(t("Como resolver:")), _rot(como))) if como else ""))
     return linha
 
 
@@ -2034,7 +2035,7 @@ def _selo_de_capacidade(ok, texto, titulo):
     cor = "#6bcB77" if ok else "#ff4d4d"
     return ("<span title='%s' style='border:1px solid %s;color:%s;"
             "border-radius:3px;padding:1px 6px;font-size:10px;"
-            "margin-right:4px'>%s</span>" % (_esc(titulo), cor, cor, texto))
+            "margin-right:4px'>%s</span>" % (_rot(titulo), cor, cor, texto))
 
 
 def corpo_da_conformidade_geral(agentes, rodadas, pedidos):
@@ -2088,12 +2089,12 @@ def corpo_da_conformidade_geral(agentes, rodadas, pedidos):
             situacao = ("<span style='color:#ff4d4d'>%s</span><div style='color:#c8d6e5;font-size:10px'>"
                         "%s</div>" % (_esc(t("falhou")), texto_cortado(motivo, 600)))
         elif estado:
-            situacao = "<span style='color:#a0a0a0'>%s</span>" % _esc(estado)
+            situacao = "<span style='color:#a0a0a0'>%s</span>" % _rot(estado)
         else:
             situacao = "<span style='color:#949494'>%s</span>" % _esc(t("nenhum pedido"))
         # Without evaluation, the "nenhuma avaliacao" cell covers date, profile and failures (D-020).
         meio = datas if perfil is None else ("%s<td>%s</td><td style='text-align:right'>%s</td>"
-                                             % (datas, perfil, _esc(celula_falhas)))
+                                             % (datas, perfil, _rot(celula_falhas)))
         linhas += ("<tr class='item'>%s<td style='text-align:right'>%d</td>%s"
                    "<td class='si-quebra'>%s</td>"
                    "<td><a class='btn' href='/conformidade/%s'>%s</a></td></tr>"
@@ -2150,7 +2151,7 @@ def corpo_das_capacidades(agentes, capacidades):
             cenario = ("<span style='color:#ffd166;font-size:11px'>%s</span><ul class='como-instalar' "
                        "style='font-size:10px;color:#c8d6e5;margin:2px 0 0 14px;padding:0'>%s</ul>"
                        % (_esc(t("limitado: falta %s") % ", ".join(faltando)), "".join(
-                           "<li>%s</li>" % _esc(pacotes_requisitos.instrucao(f, a.get("os_info")))
+                           "<li>%s</li>" % _rot(pacotes_requisitos.instrucao(f, a.get("os_info")))
                            for f in faltando)))
         else:
             cenario = "<span style='color:#6bcB77;font-size:11px'>%s</span>" % _esc(t("completo"))
@@ -2215,7 +2216,7 @@ def coletas_com_instalacao(caps, distro):
         else:
             partes.append("<div class='coleta-falta' style='color:#ffd166;font-size:11px'>"
                           "%s<div style='color:#c8d6e5;font-size:10px'>%s"
-                          "</div></div>" % (_esc(t("%s: falta %s") % (coleta, _nome_da_coleta(nome))), _esc(
+                          "</div></div>" % (_esc(t("%s: falta %s") % (coleta, _nome_da_coleta(nome))), _rot(
                               _falta_conteudo_scap((caps or {}).get("scap_conteudo"), distro)
                               if nome == "conteudo-scap" else
                               pacotes_requisitos.instrucao(nome, distro))))
@@ -2288,10 +2289,10 @@ def requisitos_scap_html(distro, coletas=None, caps_scap=None):
         if coletas.get(i) is True:
             return ("<li style='color:#6bcB77'>%s: presente no host (reportado pelo agente)"
                     "</li>" % _esc(i))
-        texto = _esc(pacotes_requisitos.instrucao(i, distro))
+        texto = _rot(pacotes_requisitos.instrucao(i, distro))
         if coletas.get(i) is False:
             if i == "conteudo-scap":
-                texto = "conteudo-scap: %s" % _esc(_falta_conteudo_scap(caps_scap, distro))
+                texto = "conteudo-scap: %s" % _rot(_falta_conteudo_scap(caps_scap, distro))
             return "<li style='color:#ffd166'>Falta no host: %s</li>" % texto
         return "<li>%s</li>" % texto
     itens = "".join(_item(i) for i in ("oscap", "conteudo-scap"))
@@ -2474,7 +2475,7 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None
     filtro_links = " ".join(
         "<a class='btn' style='%s' href='/conformidade/%s%s'>%s</a>"
         % ("background:#1e3a3a" if (p or "") == (filtro_perfil or "") else "",
-           _esc(agent_uuid), ("?perfil=%s" % _esc(p)) if p else "", _esc(p or "todos"))
+           _esc(agent_uuid), ("?perfil=%s" % _esc(p)) if p else "", _esc_ou(p, "todos"))
         for p in [""] + perfis)
     linhas = "".join(
         "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
@@ -2556,16 +2557,16 @@ def _linha_da_fonte(chave, e, agora, mostrar_caminho=False):
             "<td style='white-space:nowrap'><code style='word-break:normal'>%s</code></td>"
             "<td style='font-size:11px;word-break:break-all'>%s%s</td>"
             "<td style='font-size:11px'>%s</td></tr>"
-            % (_esc(chave), _esc("nao informado" if itens is None else itens),
-               _esc(e.get("conteudo_de") or "nao informado"),
+            % (_esc(chave), _rot("nao informado" if itens is None else itens),
+               _esc_ou(e.get("conteudo_de"), "nao informado"),
                _fmt_datahora(obtido) if obtido else "nao informada",
                (" <span style='color:#a0a0a0;font-size:11px'>%s</span>" % (t("(%d dia(s))") % dias))
                if dias is not None else "",
-               _esc((e.get("sha256") or "")[:16]), _esc(e.get("origem") or "nao informada"),
+               _esc((e.get("sha256") or "")[:16]), _rot(e.get("origem") or "nao informada"),
                # [UX-030] Where the base is kept on the server.
                ("<div style='color:#a0a0a0'>no servidor: <code>%s</code></div>"
                 % _esc(e["caminho"])) if mostrar_caminho and e.get("caminho") else "",
-               _esc(e.get("atribuicao") or "")))
+               _rot(e.get("atribuicao") or "")))
 
 
 # Server command installed by the package: each role reads its own file.
@@ -2688,7 +2689,7 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
               "<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>%s<br>%s "
               "<code>%s --vuln-baixar hosts --controles-baixar</code><br>%s <code>%s "
               "--controles-baixar</code></div>"
-              % (_esc(_texto_do_timer(estado_timer)),
+              % (_rot(_texto_do_timer(estado_timer)),
                  _esc(t("Para atualizar ja, vulnerabilidades e controles:")),
                  _esc(COMANDO_DO_SERVIDOR), _esc(t("Somente controles:")),
                  _esc(COMANDO_DO_SERVIDOR))]
@@ -2703,7 +2704,7 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
                          for k in sorted(manifesto))
         presentes = set((e or {}).get("tipo") for e in manifesto.values())
         faltam = [t_ for t_ in tipos if t_ not in presentes]
-        partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _esc(titulo))
+        partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _rot(titulo))
         if linhas:
             partes.append("<table class='si-ordenavel'>%s<tbody>%s</tbody></table>" % (cab, linhas))
             # [UX-031] How to update what is already stored.
@@ -2900,7 +2901,7 @@ def _filtro_de_etiquetas(filtro, valores, ha_etiquetas=True):
         opcoes = CRITICIDADES if campo == "criticidade" else valores.get(campo) or []
         partes.append("%s <select class='si-campo' name='%s' onchange='this.form.submit()'>"
                       "<option value=''>%s</option>%s</select>"
-                      % (_esc(rotulos.get(campo, campo)), campo, _esc(t("todos")),
+                      % (_rot(rotulos.get(campo, campo)), campo, _esc(t("todos")),
                          "".join("<option value='%s'%s>%s</option>"
                                  % (_esc(v), " selected" if filtro.get(campo) == v else "",
                                     _esc(_rotulo_etiqueta(campo, v))) for v in opcoes)))
@@ -3030,17 +3031,17 @@ def _selo_comando(ultimo, compacta=False):
         resultado = _detalhe_scap_no_idioma(resultado)
     elif resultado:
         resultado = traduzir_frase(resultado)
-    titulo = (" title='%s'" % _esc(resultado)) if resultado else ""
+    titulo = (" title='%s'" % _rot(resultado)) if resultado else ""
     linha_result = ""
     if resultado:
         linha_result = ("<div style='color:#949494; font-size:10px'>%s</div>"
-                        % _esc(resultado[:70]))
+                        % _rot(resultado[:70]))
 
     if compacta:
         return ("<span class='cmd-step'%s><span style='color:#949494'>%s</span> %s</span>"
-                % (titulo, _esc(comando), trilha))
+                % (titulo, _rot(comando), trilha))
     return ("<div class='cmd-step'%s>%s<span style='color:#949494'>%s</span> %s%s</div>"
-            % (titulo, frase_do_comando(ultimo), _esc(comando), trilha,
+            % (titulo, frase_do_comando(ultimo), _rot(comando), trilha,
                linha_result))
 
 
@@ -3156,7 +3157,7 @@ def frase_do_comando(ultimo, agora=None):
     # [AUD-215] Each part of the sentence goes through the catalogue: the template of the whole
     # sentence only covered one duration format ("ha 1h 2m", not "ha 0s").
     nome = t(_NOME_DO_PEDIDO.get(ultimo.get("command"),
-                                 _esc(ultimo.get("command") or "pedido")))
+                                 _rot(ultimo.get("command") or "pedido")))
     status = ultimo.get("status", "")
 
     def _hora_e_idade(campo):
@@ -4703,7 +4704,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         try:
             pagina = self._pagina("%s %d" % (t("Erro"), status), corpo)
         except Exception:
-            pagina = "<html><body><p>%s</p></body></html>" % _esc(texto)
+            pagina = "<html><body><p>%s</p></body></html>" % _rot(texto)
         dados = pagina.encode("utf-8")
         self.send_response(status)
         for nome, valor in (cabecalhos or []):
@@ -5230,7 +5231,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # The host name goes after translating, so the catalogue sees the fixed text.
         titulo = (t("Calendario: %s") % nomes.get(agente, agente)
                   if agente else "Calendario: todos os hosts")
-        html_pag = self._pagina(_esc(titulo), corpo)
+        html_pag = self._pagina(_rot(titulo), corpo)
         self.send_response(200)
         self.send_header("Content-type", "text/html; charset=utf-8")
         self.end_headers()
@@ -5275,7 +5276,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         titulo = ("Linha do tempo: %s" % nomes.get(agente, agente)
                   if agente else "Linha do tempo: todos os hosts")
         self._set_headers()
-        self.wfile.write(self._pagina(_esc(titulo), corpo).encode("utf-8"))
+        self.wfile.write(self._pagina(_rot(titulo), corpo).encode("utf-8"))
 
     def _serve_history(self, controller, agent_uuid):
         """
@@ -5494,10 +5495,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 t("%d captura(s) perdida(s) no agente antes da entrega. O registro assinado "
                   "chegou e o elo confere; o conteudo nao existe mais.") % perdas))
         if inicio:
-            resumo += "<p style='color:#bbb'>%s</p>" % _esc(inicio)
+            resumo += "<p style='color:#bbb'>%s</p>" % _rot(inicio)
         if problemas:
             resumo += ("<div style='color:#ff4d4d'>Rupturas na serie:<ul>%s"
-                       "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
+                       "</ul></div>" % "".join("<li>%s</li>" % _rot(p)
                                                for p in problemas[:50])
                        + aviso_de_corte(50, len(problemas)))
 
@@ -5517,7 +5518,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             texto_probs = ("; ".join(probs) if probs
                            else "nada encontrado" if l["check"]
                            else "nao conferida")
-            texto_probs, cor_probs = _esc(texto_probs), "#ff4d4d" if probs else "#777"
+            texto_probs, cor_probs = _rot(texto_probs), "#ff4d4d" if probs else "#777"
             extra = troca_de_chave.problema_da_linha(l["custody"], c, vivas.get(l["id"]), chave,
                                                      _fmt_ts)
             if extra:
@@ -5533,9 +5534,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                    ("conteudo" if l["has_payload"] else
                     _esc(t(MOTIVO_DA_PERDA.get(l["loss"].get("reason"), "perdida no agente")))
                     if l.get("loss") else "lapide"),
-                   _esc(c.get("conteudo", "nao conferida")),
-                   _esc(c.get("elo", "nao conferida")),
-                   _esc(c.get("chave", "nao conferida")),
+                   _rot(c.get("conteudo", "nao conferida")),
+                   _rot(c.get("elo", "nao conferida")),
+                   _rot(c.get("chave", "nao conferida")),
                    _selo_assinatura((vivas.get(l["id"]) or {}).get("assinatura")),
                    _selo_carimbo((vivas.get(l["id"]) or {}).get("carimbo")),
                    cor_probs, texto_probs))
@@ -5861,7 +5862,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "background:transparent;width:max-content'>%s</button>"
             "</form>"
             % (_esc(agente.get("hostname") or agent_uuid),
-               _esc(texto_da_cadencia(atual, ocioso)),
+               _rot(texto_da_cadencia(atual, ocioso)),
                _esc(t("Com o modo ocioso ligado, o agente so conversa com o "
                       "servidor a cada ciclo e faz a captura pesada na cadencia "
                       "abaixo (0 desliga: so por pedido). Com ele desligado, "
@@ -5970,7 +5971,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                               datetime.datetime.utcfromtimestamp(agora - idade)
                               .strftime("%Y-%m-%d %H:%M:%S"),
                               int(max(0.0, idade)), _esc(_human_age(max(0.0, idade))),
-                              ordem, classe, _esc(texto_da_entrega)))
+                              ordem, classe, _rot(texto_da_entrega)))
         except Exception as exc:
             controller.logger.warning("[SAUDE] lista de hosts indisponivel: %s", exc)
         corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela si-ordenavel'>"
@@ -5996,7 +5997,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             rot = ", ".join("%s=%s" % (k, v) for k, v in sorted(m.rotulos.items()))
             tecnicas += ("<tr><td class='saude-mono'>%s</td><td class='saude-fraco'>%s</td>"
                          "<td class='saude-num'>%s</td><td class='saude-fraco'>%s</td></tr>"
-                         % (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda)))
+                         % (_esc(m.nome), _esc(rot), valor, _rot(m.ajuda)))
         corpo += ("<details class='saude-tecnicas'><summary>%s</summary>"
                   "<p class='saude-fraco'>%s</p><table class='saude-tabela si-ordenavel'><thead><tr>"
                   "<th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead>"
@@ -6253,7 +6254,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "<tr class='item'>%s%s<td>%s</td><td>%s</td></tr>"
                 % (_celulas_do_agente(frota_cen.get(c.get("agent_uuid")), c.get("agent_uuid")),
                    _celulas_da_data(c.get("created_at")),
-                   _esc(est["estado"]),
+                   _rot(est["estado"]),
                    render_faixa(est, c.get("agent_uuid"), captura,
                                 compacta=True)))
         if not linhas:
@@ -6583,7 +6584,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 selos += ("<span style='background:%s;color:#000;"
                           "border-radius:3px;padding:1px 7px;font-size:10px;"
                           "font-weight:bold;margin-right:6px'>%s</span>"
-                          % (risk.CORES.get(c.severity, "#888"), _esc(c.severity)))
+                          % (risk.CORES.get(c.severity, "#888"), _rot(c.severity)))
                 selos += _selo_attck(c.technique)
                 # [UX-036] Hosts of the conclusion, each one leading to its
                 # timeline and its most recent capture in this window.
@@ -6616,9 +6617,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           % ((" data-href='%s' title='%s'"
                               % (_esc(destino_c), _esc(t("Abrir a captura deste achado"))))
                              if destino_c else "",
-                             selos, _esc(c.title), _esc(t("Host(s):")),
+                             selos, _rot(c.title), _esc(t("Host(s):")),
                              ", ".join(links_h) or _esc(t("nao identificado")),
-                             _esc(c.description), _esc(c.recommendation)))
+                             _rot(c.description), _rot(c.recommendation)))
             topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>%s</h3>"
                      % _esc(t("Leitura da sequencia"))
                      + "<p class='trecho-analisado' style='color:#949494;font-size:11px;margin:0'>%s</p>"
@@ -6702,7 +6703,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 risco = (("<span style='background:%s;color:#000;"
                           "border-radius:3px;padding:1px 7px;font-size:10px;"
                           "font-weight:bold'>%s</span>")
-                         % (risk.CORES.get(sev, "#888"), _esc(sev))) if sev else ""
+                         % (risk.CORES.get(sev, "#888"), _rot(sev))) if sev else ""
             else:
                 risco = _selo_risco(detalhe.get("score"))
 
@@ -6769,7 +6770,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='width:110px'>%s</td>"
                        "<td style='width:150px'>%s</td>"
                        "<td style='width:60px;text-align:right'>%s %s</td></tr>"
-                       % (momento, delta, cor, _esc(nome_tipo), icone,
+                       % (momento, delta, cor, _rot(nome_tipo), icone,
                           _esc(nomes.get(ev["agent_uuid"], ev["agent_uuid"][:8])),
                           texto_cortado(assunto_do_evento(ev), 150), contexto,
                           attck, risco, pivo, desvio))
@@ -6905,7 +6906,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                          else t("clique para ver so este tipo"),
                          cor, "#000" if ligado else cor,
                          cor if ligado else "transparent",
-                         icone, _esc(nome), quantos))
+                         icone, _rot(nome), quantos))
 
         limpar = ""
         if tipos or agente:
@@ -6999,7 +7000,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if dia_txt or captura_txt:
             titulo += ", " + recorte
         self._set_headers()
-        self.wfile.write(self._pagina(_esc(titulo), corpo).encode("utf-8"))
+        self.wfile.write(self._pagina(_rot(titulo), corpo).encode("utf-8"))
 
     def _serve_capabilities(self, controller):
         """
@@ -7100,7 +7101,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "<span style='font-size:16px;color:%s'>%s</span>"
                     "<span style='color:#a0a0a0;font-size:10px;"
                     "text-transform:uppercase'>%s</span></div>"
-                    % (_esc(titulo), cor, cor, valor, rotulo))
+                    % (_rot(titulo), cor, cor, valor, rotulo))
 
         esgotadas = stats["exhausted"] + stats.get("exhausted_stored", 0)
         painel = ("<div style='display:flex;gap:8px;flex-wrap:wrap;"
@@ -7263,7 +7264,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             icone, explicacao, tecnica = ACOES.get(
                 r["command"], ("&#9881;", "Acao sem descricao nesta versao.", ""))
             acao = ("<span title='%s'>%s %s</span>%s"
-                    % (_esc(explicacao), icone, _esc(r["command"]),
+                    % (_rot(explicacao), icone, _rot(r["command"]),
                        ("<div style='margin-top:3px'>%s</div>"
                         % _selo_attck(tecnica)) if tecnica else ""))
 
@@ -7323,7 +7324,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           _celulas_do_agente(frota.get(r["agent_uuid"]), r["agent_uuid"]),
                           cor, r["status"], _celulas_da_data(r["created_at"]),
                           espera, duracao,
-                          _esc(r.get("requested_by") or "nao registrado"),
+                          _esc_ou(r.get("requested_by"), "nao registrado"),
                           resultado, atalhos))
 
         if not linhas:
@@ -7471,7 +7472,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # Portuguese on the English screen).
                     proximo_html = ("<div style='color:%s; font-size:11px'>%s</div>"
                                     "<div style='color:#a0a0a0; font-size:10px'>%s</div>"
-                                    % (cor, _esc(proximo), _esc(t("ciclo %ss") % ciclo)))
+                                    % (cor, _rot(proximo), _esc(t("ciclo %ss") % ciclo)))
                 else:
                     proximo_html = "<span style='color:#949494'>-</span>"
                 # [F-225] The cadence leads to the window where it is changed.
@@ -7482,7 +7483,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "&#9881; %s</a>"
                     % (_esc(a.get('uuid')),
                        _esc(t("Ver e mudar a cadencia de captura deste agente")),
-                       _esc(texto_da_cadencia(
+                       _rot(texto_da_cadencia(
                         a.get('capture_every'),
                         None if ocioso is None else bool(ocioso)))))
                 # [C-107 to C-115, F-452] Idle agent panel, with the badge
@@ -7697,7 +7698,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # confirmation says so before queueing.
             mudo_attr = ""
             if not is_online:
-                mudo_attr = (" data-mudo='%s'" % _esc(
+                mudo_attr = (" data-mudo='%s'" % _rot(
                     "Este agente esta mudo (ultimo contato: %s). O pedido fica na fila e so "
                     "roda quando ele voltar a falar com o servidor. Enfileirar mesmo assim?"
                     % _so_texto(str(a.get('last_seen') or "nao registrado"))))

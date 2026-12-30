@@ -8,13 +8,12 @@
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
-import html
 import threading
 import time
 
 from src.controllers import troca_de_chave
 from src.core.custody import conferencia_viva_guardada, recebida_em
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 # Captures stored after the last opening are read again, because the check is written
 # after the row; older ones only when the cache expires.
@@ -27,10 +26,6 @@ SITUACOES = {
     SEM_CONFERENCIA: ("sem captura conferida", "#a0a0a0"),
     SEM_PENDENCIA: ("nada pendente", "#6bcB77"),
 }
-
-
-def _esc(valor):
-    return html.escape(str(valor if valor is not None else ""), quote=True)
 
 
 class ProblemasDeCustodia(object):
@@ -139,8 +134,8 @@ def _quadro_das_trocas(hosts, principal, celulas, momento):
             "<td>%s<br><span style='color:%s'>%s</span></td><td>%s</td>%s</tr>"
             % (celulas(h["info"], h["uuid"]), _esc(t("Chave cadastrada")), _esc(chave["impressao"]),
                _esc(t("Chave nova")), _esc(chave["pendente_impressao"]),
-               _esc(troca_de_chave.onde(chave.get("pendente_guarda"))),
-               "#a0a0a0" if chave.get("pendente_assinada") else "#ffd166", _esc(prova),
+               _rot(troca_de_chave.onde(chave.get("pendente_guarda"))),
+               "#a0a0a0" if chave.get("pendente_assinada") else "#ffd166", _rot(prova),
                momento(chave.get("pendente_desde")), decisao))
     return (
         "<div id='trocas' style='border:1px solid #ff8c42;border-radius:4px;padding:10px 14px;"

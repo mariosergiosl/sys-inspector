@@ -793,6 +793,12 @@ Before upgrading:
   `/etc/ld.so.preload` a line of the scenario itself, already without the
   library, and every program of the host printed an error. Each scenario
   now takes out only its own line.
+- **Data of the host translated on the screen.** An account called
+  "administrador" showed as "administrator" in the English report, and a
+  host called "seguranca" gained an accent in the Portuguese one. What
+  the host wrote (program, account, path, unit, container, package, host
+  name, label, reason) now shows as it came, in the two languages. The
+  report after the first one also takes about one fifth of the time.
 - **Menu on the packages and standards pages.** The two pages of a capture
   had no menu, and on the executive page the menu was cut at the reading
   width. The three now have the menu of the other screens, which stays out

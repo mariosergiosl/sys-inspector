@@ -12,6 +12,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.i18n import esc_ou as _esc_ou
 from src.core.i18n import t, traduzir_frase
 from src.exporters.html_report import _esc, _pilula_prioridade
 from src.core.entrada_do_agente import inteiro_tolerante
@@ -128,7 +129,7 @@ def _resumo(linhas, gerenciador):
                   t("%d sem assinatura; por chave: %s") % (sem, por_chave or t("nenhuma")))
     return ("<div class='pk-resumo'><b>%d pacote(s)</b> (%s): %d em uso por algum processo, "
             "%d com CVE de acao ou a conferir, %d com endereco em escuta. Assinatura: %s.</div>"
-            % (len(linhas), _esc(gerenciador or "gerenciador nao informado"),
+            % (len(linhas), _esc_ou(gerenciador, "gerenciador nao informado"),
                sum(1 for l in linhas if l["n_proc"]), sum(1 for l in linhas if l["cves"]),
                sum(1 for l in linhas if l["escuta"]), nota_chave))
 
@@ -161,11 +162,11 @@ def _linha_html(l, link_tecnico):
                _esc(("%s %s %s %s" % (l["nome"], l["versao"], l["fornecedor"],
                                       " ".join(c[0] for c in l["cves"]))).lower()),
                _esc(l["nome"]), _esc(l["versao"]), _esc(l["arch"]),
-               _esc(l["fornecedor"] or "nao informado"),
+               _esc_ou(l["fornecedor"], "nao informado"),
                ("<code>%s</code>" % _esc(l["chave"])) if l["chave"] else "<span class='pk-sub'>sem assinatura</span>", pids or "<span class='pk-sub'>nao</span>",
                _esc(", ".join(l["escuta"])) or "<span class='pk-sub'>nao</span>",
                cves or "<span class='pk-sub'>nenhuma</span>",
-               _esc(l["licenca"] or "nao informada")))
+               _esc_ou(l["licenca"], "nao informada")))
 
 
 _CSS = (

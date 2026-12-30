@@ -399,7 +399,7 @@ def test_reasons_of_a_process_in_the_language():
         assert i18n.traduzir_html("<b>%s</b>" % ingles, i18n.EN) == "<b>%s</b>" % ingles
     # The icon stays out of the node of the text: two symbols before it are not a frame of a label.
     with open("src/exporters/html_report.py", encoding="utf-8") as arquivo:
-        assert "&bull; {prefixo}<span>{_esc(r)}</span>" in arquivo.read()
+        assert "&bull; {prefixo}<span>{_rot(r)}</span>" in arquivo.read()
     # Every reason with an icon has its text in the catalogue.
     textos = list(i18n.FRASES_EM_INGLES) + list(i18n.ROTULOS_EM_INGLES)
     faltam = [trecho for trecho, _tag in _ICONE_POR_TRECHO_DO_MOTIVO if not any(trecho in x for x in textos)]

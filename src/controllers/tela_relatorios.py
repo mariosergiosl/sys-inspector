@@ -19,12 +19,11 @@
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
-import html
 import re
 import time
 
 from src.core import autenticacao as aut
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 from src.reports import catalogo, saidas
 from src.reports.fontes import FontesDoServidor
 from src.reports.modelo import ler_filtros
@@ -45,10 +44,10 @@ def permitido(chave, principal, analista_com_risco=False):
     return aut.pode(perfil, extra, analista_com_risco)
 
 
-def _opcoes(valores, rotulo_vazio="todos"):
-    esc = html.escape
+def _opcoes(valores, rotulo_vazio="todos", texto=_esc):
+    esc = _esc
     return "<option value=''>%s</option>%s" % (esc(t(rotulo_vazio)), "".join(
-        "<option value='%s'>%s</option>" % (esc(v), esc(r)) for v, r in valores))
+        "<option value='%s'>%s</option>" % (esc(v), texto(r)) for v, r in valores))
 
 
 def opcoes_dos_filtros(controller):
@@ -76,7 +75,7 @@ def opcoes_dos_filtros(controller):
 
 def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
     """Catalogue HTML: filter bar and the cards per audience."""
-    esc = html.escape
+    esc = _esc
     hosts, ambientes, criticidades, donos, perfis = opcoes or ([], [], [], [], [])
     # Labels through the catalogue; the values of the filters and teams stay
     # in the base text (the filter and data-times compare by them).
@@ -98,7 +97,7 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
            esc(t("Dono")), _opcoes([(v, v) for v in donos]),
            esc(t("Perfil OpenSCAP")), _opcoes([(v, v) for v in perfis]),
            esc(t("Desde (UTC)")), esc(t("Ate (UTC)")),
-           esc(t("Time")), _opcoes([(v, t(v)) for v in catalogo.TIMES]),
+           esc(t("Time")), _opcoes([(v, v) for v in catalogo.TIMES], texto=_rot),
            esc(t("Os filtros acima valem para o relatorio do botao clicado; o relatorio diz "
                  "quais filtros usou e quais nao se aplicam. O PDF sai do botao Imprimir da "
                  "pagina HTML. Datas e horarios em UTC.")),
@@ -141,7 +140,7 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
                         "<div class='det'>%s%s %s</div></div>%s</div>"
                         % (esc("|".join(times)), esc(t(it.titulo)),
                            esc(t(getattr(it, "para_que", "") or "")), esc(t(it.descricao)),
-                           selos_time, normas, selo, esc(t("Filtros:")), esc(usa), acoes))
+                           selos_time, normas, selo, esc(t("Filtros:")), _rot(usa), acoes))
             quantos += 1
         if cartoes:
             grupos.append("<details open class='si-grupo' data-grupo='%s'><summary>%s"

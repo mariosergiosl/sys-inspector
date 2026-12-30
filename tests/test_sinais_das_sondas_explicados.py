@@ -60,7 +60,7 @@ def test_disparado_continua_no_topo_com_explicacao():
     html = hr._render_probe_signals(_No())
     topo, demais = html.split("<details", 1)
     assert "Exec Mem Grants (mprotect)" in topo and ">8<" in topo
-    assert hr._esc(_explicacao("exec_mem_grant")) in topo
+    assert hr._rot(_explicacao("exec_mem_grant")) in topo
     assert "Demais sinais: 25 sem disparo" in demais
 
 
@@ -158,5 +158,5 @@ def test_detalhe_do_zumbi_uma_linha_e_a_explicacao():
     tree.aggregate_stats()
     html = hr._get_details_html(tree.nodes[4127], {}, tree)
     bloco = html.split("Security Forensics", 1)[1].split("det-blk", 1)[0]
-    assert bloco.count("Process is ZOMBIE/DEFUNCT") == 1
-    assert hr._esc(badges.TAG_MAP["ZOMBIE"][3]) in bloco
+    assert bloco.count("Processo zumbi (defunct)") == 1
+    assert hr._rot(badges.TAG_MAP["ZOMBIE"][3]) in bloco

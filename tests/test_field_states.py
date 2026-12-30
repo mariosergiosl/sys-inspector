@@ -14,6 +14,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.i18n import traduzir_frase
 from src.exporters.html_report import render_os_block, render_net_block
 
 
@@ -39,7 +40,7 @@ def test_campo_coletado_e_vazio_nao_some_da_tela():
     html = render_os_block(dados, HW)
 
     assert "FQDN" in html
-    assert "nao havia valor" in html
+    assert "n\xe3o havia valor" in html
 
 
 def test_campo_nao_coletado_diz_que_nao_foi_coletado():
@@ -68,7 +69,7 @@ def test_os_dois_estados_de_ausencia_nao_se_confundem():
     ausente = render_os_block(sem_chave, HW, agent_uuid="u")
 
     assert "nao capturado" not in vazio
-    assert "nao havia valor" in vazio
+    assert "n\xe3o havia valor" in vazio
     assert "nao capturado" in ausente
 
 
@@ -77,12 +78,12 @@ def test_todo_campo_do_bloco_system_aparece_sempre():
     html = render_os_block({}, {})
     for rotulo in ("Hostname", "FQDN", "Other names", "Agent UUID", "Kernel",
                    "Uptime", "OS", "CPU", "Memory"):
-        assert rotulo in html, rotulo
+        assert traduzir_frase(rotulo) in html, rotulo
 
 
 def test_uuid_ausente_nao_apaga_a_linha():
     html = render_os_block(COMPLETO, HW, agent_uuid=None)
-    assert "Agent UUID" in html
+    assert traduzir_frase("Agent UUID") in html
     assert "nao capturado" in html
 
 
@@ -109,7 +110,7 @@ def test_gateway_e_dns_vazios_nao_somem():
     html = render_net_block({"interfaces": [{"name": "eth0", "ip": "1.2.3.4"}]})
     assert "GW:" in html
     assert "DNS:" in html
-    assert "nao havia valor" in html
+    assert "n\xe3o havia valor" in html
 
 
 def test_interface_sem_endereco_e_declarada():

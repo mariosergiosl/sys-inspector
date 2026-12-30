@@ -49,7 +49,7 @@ def test_faixa_do_pedido_na_fila_e_no_agente():
     for status, cor in (("PENDING", "#7fb3d5"), ("SENT", "#ffd166")):
         faixa = sc.faixa_do_pedido(_pedido(status), "alma103.lab", agora=1000.0)
         assert "class='faixa-pedido'" in faixa and "alma103.lab" in faixa
-        assert "data-status='%s'" % status in faixa and cor in faixa
+        assert "data-status='%s'" % status in html.unescape(faixa) and cor in faixa
         assert "scap" in faixa and "cmd-step" in faixa
 
 
