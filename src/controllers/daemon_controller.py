@@ -27,6 +27,7 @@ from src.core.engine import SysInspectorEngine
 from src.collectors.system_inventory import collect_full_inventory
 from src.collectors.packages import collect_packages
 from src.collectors import conexoes_abertas
+from src.collectors.process_tree import tetos
 from src.collectors.medidas_da_janela import MedidasDaJanela
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
@@ -1467,6 +1468,7 @@ class DaemonController:
             self.logger.error("[CAPTURE] Established connections not read: %s", exc)
             conexoes.update(situacao="falhou", motivo=str(exc)[:200])
         full_data['processes'] = engine.tree.to_json()
+        limites_por_usuario = tetos().limites()
         full_data['capture_duration'] = duracao
         full_data['disk_times'] = medidas_da_janela["discos"]
         if medidas_da_janela["inspecao"]:
@@ -1528,7 +1530,7 @@ class DaemonController:
             full_data['scenario_window'] = janela
 
         # Static findings (persistence), the same set as the other modes.
-        desfecho = [conexoes]
+        desfecho = [conexoes, dict({"coletor": "processes"}, **desfecho_da_leitura([], limites_por_usuario))]
         # Probes that did not load leave the capture without kernel events; that
         # has to show together with the other outcomes, and not only on the console.
         falha_bpf = getattr(engine, "falha_bpf", None)

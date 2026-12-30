@@ -14,6 +14,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import os
 import pwd
 import grp
@@ -28,6 +29,7 @@ import shutil
 from datetime import datetime, timedelta
 
 from src.collectors.md5_do_executavel import MD5DosExecutaveis, NAO_CALCULADO
+from src.collectors.tetos_da_captura import Tetos
 from src.core import badges as badges_reg
 from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_script_de_instalacao,
                                 programa_em_pasta_temporaria)
@@ -36,6 +38,7 @@ from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_script_de_instalacao,
 # CONSTANTS: BITMASK SCORING
 # ------------------------------------------------------------------------------
 SCORE_UNSAFE_LIB = 1
+MAX_MOTIVOS_DE_BIBLIOTECA = 20      # reasons kept one by one; above it, the total
 SCORE_MALWARE = 2
 SCORE_NET_TOOL = 4
 SCORE_DELETED = 8
@@ -163,6 +166,7 @@ except (OSError, ValueError, KeyError, AttributeError):
 # name is asked again after 1 s, because the account may be created during the capture.
 _NOMES = {"vistos": None}
 _EXECUTAVEIS = MD5DosExecutaveis()
+_TETOS = {"atual": Tetos([])}      # replaced at each capture (comecar_captura)
 
 
 def _nome_guardado(tipo, numero, perguntar):
@@ -192,14 +196,20 @@ def get_groupname(gid):
 
 
 def comecar_captura():
-    """New window: the limit of the MD5 starts again and the names are asked again."""
+    """New window: the limits per user start again and the names are asked again."""
     _EXECUTAVEIS.nova_captura()
+    _TETOS["atual"] = Tetos()
     _NOMES["vistos"] = {}
 
 
 def encerrar_captura():
     """The names are not kept from one capture to the next."""
     _NOMES["vistos"] = None
+
+
+def tetos():
+    """Limits per user of the capture in progress (tetos_da_captura.py)."""
+    return _TETOS["atual"]
 
 
 def _eh_sessao_ssh(cmd):
@@ -342,15 +352,21 @@ def _read_security_context(pid):
         return "unconfined"
 
 
-def _check_fanotify(pid):
-    """Parses /proc/PID/fdinfo to find Fanotify flags."""
+def _check_fanotify(pid, descritores=None):
+    """
+    Parses /proc/PID/fdinfo to find Fanotify flags.
+
+    PARAMETER descritores: numbers of the descriptors whose link names fanotify, already found
+        by _ler_descritores. Opening the fdinfo of every descriptor took 1.9 s in a process
+        with 100,000 of them. None: looks in all.
+    """
     try:
         fd_dir = f"/proc/{pid}/fdinfo"
         if not os.path.exists(fd_dir): return False
 
         inspector_details = {"found": False, "mode": "Unknown", "flags": ""}
 
-        for fd_file in os.listdir(fd_dir):
+        for fd_file in os.listdir(fd_dir) if descritores is None else descritores:
             try:
                 with open(os.path.join(fd_dir, fd_file), "r") as f:
                     content = f.read()
@@ -391,35 +407,26 @@ def _check_wchan(pid):
     return False, ""
 
 
-def _scan_open_fds(pid):
+def _ler_descritores(pid, uid=0):
     """
-    Scans /proc/PID/fd to get currently open files.
-    [FIX] Removed incorrect logic that skipped normal configuration files.
+    (names, inspectors) of /proc/PID/fd: what is open, sockets and pipes included, in the
+    order of the descriptors, and the numbers of the ones that are of fanotify.
     """
-    files = set()
+    nomes, inspetores = collections.OrderedDict(), []
     try:
         fd_dir = f"/proc/{pid}/fd"
-        if not os.path.exists(fd_dir): return files
-        for fd in os.listdir(fd_dir):
+        abertos = os.listdir(fd_dir)
+        for fd in abertos[:tetos().descritores(uid, len(abertos))]:
             try:
                 path = os.readlink(os.path.join(fd_dir, fd))
-
-                if path.startswith("/"):
-                    pass
-
-                # Special handling for abstract sockets/pipes often appearing with type prefixes
-                if path.startswith(("socket:", "pipe:", "anon_inode:")):
-                    files.add(path)
-                    continue
-
-                if path == "/dev/null":
-                    files.add(path)
-                    continue
-
-                files.add(path)
-            except Exception: pass
-    except Exception: pass
-    return files
+            except OSError:
+                continue
+            nomes[path] = True
+            if path.startswith("anon_inode:") and "fanotify" in path:
+                inspetores.append(fd)
+    except OSError:
+        pass
+    return list(nomes), inspetores
 
 
 def _check_immutable_path(path):
@@ -844,6 +851,11 @@ class ProcessNode:
         self.libs = []
         self.open_files = set()
         self.file_metadata = {}  # Stores permissions/owner
+        # [F-587] {list: how many values did not fit}, and the size and SHA-256 of a command
+        # line that was cut.
+        self.cut_counts = {}
+        self.cmd_cut = {}
+        self._importantes = 0
         # It was set(), but engine.py writes here with .append() (comment
         # "v0.70 uses List for JSON compat", src/core/engine.py:248) inside
         # a try/except that swallowed the AttributeError silently. Every
@@ -942,8 +954,9 @@ class ProcessNode:
             self.ns_diff = None
 
         # [FIX] Scan FDs correctly now
-        static_files = _scan_open_fds(self.pid)
-        self.open_files.update(static_files)
+        static_files, inspetores = _ler_descritores(self.pid, self.uid)
+        for f in static_files:
+            tetos().guardar(self, "open_files", f)
 
         # Capture Metadata (Owner/Perms) for open files
         for f in self.open_files:
@@ -964,21 +977,30 @@ class ProcessNode:
                 self.detection_reasons.append(f"GPU Hardware Access: {f} [+{SCORE_GPU}]")
                 if "GPU" not in self.context_tags: self.context_tags.append("GPU")
 
-        self.libs = _read_maps(self.pid)
+        self.libs = []
+        for lib in _read_maps(self.pid):
+            tetos().guardar(self, "libs", lib)
         # The executable is in the map too, and it is not a library.
         try:
             proprio = os.readlink(f"/proc/{self.pid}/exe")
         except OSError:
             proprio = None
+        inseguras = 0
         for lib in self.libs:
             if lib != proprio and lib.startswith(UNSAFE_EXEC_PREFIXES):
-                self.detection_reasons.append(f"Unsafe Library Path: {lib} [+{SCORE_UNSAFE_LIB}]")
+                inseguras += 1
+                if inseguras <= MAX_MOTIVOS_DE_BIBLIOTECA:
+                    self.detection_reasons.append(f"Unsafe Library Path: {lib} [+{SCORE_UNSAFE_LIB}]")
                 if "UNSAFE" not in self.context_tags: self.context_tags.append("UNSAFE")
 
             if not self.gpu_usage and ("libnvidia" in lib or "libcuda" in lib):
                 self.gpu_usage = True
                 self.detection_reasons.append(f"GPU Library Loaded: {os.path.basename(lib)} [+{SCORE_GPU}]")
                 if "MINER" not in self.context_tags: self.context_tags.append("MINER")
+
+        if inseguras > MAX_MOTIVOS_DE_BIBLIOTECA:
+            self.detection_reasons.append(
+                f"Unsafe Library Path: {inseguras} in total [+{SCORE_UNSAFE_LIB}]")
 
         # Case-insensitive checks
         miner_names = ["xmrig", "minerd", "kryptominer", "ethminer", "chaos_miner"]
@@ -988,7 +1010,7 @@ class ProcessNode:
             self.detection_reasons.append(f"Heuristic Name Match: '{self.cmd}' [+{SCORE_GPU}]")
             if "MINER" not in self.context_tags: self.context_tags.append("MINER")
 
-        fano_res = _check_fanotify(self.pid)
+        fano_res = _check_fanotify(self.pid, inspetores) if inspetores else False
         if fano_res and fano_res["found"]:
             self.is_inspector = True
             self.inspector_data = fano_res
@@ -1162,17 +1184,23 @@ class ProcessTree:
         node.start_time = node.start_epoch
 
     def add_or_update(self, pid, ppid, cmd, uid, prio, loginuid=None, state="R", duration_str="",
-                      start_ts_abs="", troca_identidade=True):
+                      start_ts_abs="", troca_identidade=True, com_sinal=False):
         """
         Creates the node of a PID or updates it.
 
         troca_identidade: False for an event that is not an execve (REV-047): on a
         node that already exists, the command line and the parent stay as they are,
         because the comm of such an event is the name of the thread that produced it.
+
+        com_sinal: what happened matters for a detection, so the process has a room of its
+        own when its user is over the limit of processes. Returns None when the process is
+        not kept (tetos_da_captura.py).
         """
         if pid == 0: return None
 
         if pid not in self.nodes:
+            if not tetos().processo(pid, uid, com_sinal or bool(unsafe_path_in_cmdline(cmd or ""))):
+                return None
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
             node.first_seen = round(time.time(), 3)
             self._guarda_inicio(node, ticks_de_inicio(pid))
@@ -1269,7 +1297,8 @@ class ProcessTree:
                         agora = f.read().replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
                 except OSError:
                     continue
-                if not agora or agora == no.cmd:
+                if not agora or agora == no.cmd or (
+                        no.cmd_cut.get("tamanho") == len(agora) and agora.startswith(no.cmd)):
                     continue
             if self._ler_processo(path, uptime, meu):
                 if no is None:
@@ -1343,9 +1372,12 @@ class ProcessTree:
                         if full_cmd: name = full_cmd
             except Exception: pass
 
+            name, cortado = tetos().comando(uid, name)
             self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
-            if pid in self.nodes:
-                self._guarda_inicio(self.nodes[pid], starttime_jiffies)
+            if pid not in self.nodes:
+                return 0
+            self.nodes[pid].cmd_cut = cortado
+            self._guarda_inicio(self.nodes[pid], starttime_jiffies)
 
             if 'VmRSS' in info:
                 node = self.nodes.get(pid)
@@ -1656,6 +1688,7 @@ class ProcessTree:
             d = vars(node).copy()
             if 'tags_accumulated' in d: del d['tags_accumulated']
             d.pop('_exec_caminho', None)    # internal to the engine, not part of the capture
+            d.pop('_importantes', None)
             if isinstance(d.get('open_files'), set): d['open_files'] = list(d['open_files'])
             if isinstance(d.get('connections'), set): d['connections'] = list(d['connections'])
             if 'network_drops_details' not in d: d['network_drops_details'] = []

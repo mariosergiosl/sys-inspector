@@ -314,6 +314,16 @@ Before upgrading:
 
 ### Fixed
 
+- **A capture without a limit of size.** One process opening many files,
+  making many connections or starting many programs took the capture from
+  0.5 MB to 48 MB and the agent to its memory limit, where the capture did
+  not end. Each user now has a limit, with room of its own for root and
+  for what matters to a detection, and the report says how much was left
+  out. A command line is kept up to 32 KiB, with the size and the SHA-256
+  of the whole text.
+- **A long chain of processes stopped the capture.** About a thousand
+  processes, each one child of the other, ended the sum of the tree and
+  the drawing of the report with an error.
 - **One rule could use every capture of an escalation chain.** Three
   escalations by programs run from `/tmp` left the load of a kernel module
   without a capture for up to an hour. `daemon.escalation.max_chain` is now

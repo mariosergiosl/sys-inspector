@@ -39,7 +39,7 @@ from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
-from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura
+from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
 # from src.collectors.system_inventory import collect_full_inventory
 
 
@@ -492,6 +492,19 @@ class SysInspectorEngine:
                     self._contar("secundario", tipo)
         return trata
 
+    @staticmethod
+    def _tem_sinal(event):
+        """Whether the event matters for a detection by itself, or by the program it starts."""
+        tipo = event.type_id[:1]
+        if tipo == b'E':
+            return bool(unsafe_path_in_cmdline(event.filename.decode('utf-8', 'replace')))
+        return tipo not in (b'O', b'N', b'R', b'W', b'X', b'D', b'')
+
+    @staticmethod
+    def _guardar(node, campo, valor, repetir=False):
+        """Adds to a list of the process, inside the limits per process and per user."""
+        return tetos().guardar(node, campo, valor, repetir)
+
     def _trata_evento_bpf(self, event):
         """Processes an event of the main channel (called with the lock)."""
         pid = event.pid
@@ -515,7 +528,8 @@ class SysInspectorEngine:
             event.uid,
             event.prio,
             event.loginuid,
-            troca_identidade=(event.type_id[:1] == b'E')
+            troca_identidade=(event.type_id[:1] == b'E'),
+            com_sinal=self._tem_sinal(event)
         )
 
         if node is None: return
@@ -532,7 +546,7 @@ class SysInspectorEngine:
                         and len(node.execveat_calls) < MAX_NOMES_POR_PROCESSO):
                     node.execveat_calls.append(alvo)
                 filename = filename or alvo
-            node.cmd = filename
+            node.cmd, node.cmd_cut = filename, {}
             node._exec_caminho = filename
             node.exec_args = ""
             pendente = self._args_pendentes.pop(pid, None)
@@ -545,15 +559,14 @@ class SysInspectorEngine:
 
         elif ev_type == 'O':  # OpenAt
             if not filename.startswith(("/proc", "/sys", "/dev", "/run")):
-                node.open_files.add(filename)
+                self._guardar(node, "open_files", filename)
             else:
                 # [C-040] Reading /proc/<pid>/mem of another process is access to someone
                 # else's memory, the same signal as ptrace and process_vm_readv.
                 m = _PROC_MEM.match(filename)
                 if m and int(m.group(1)) != int(pid):
                     marca = "leitura de /proc/%s/mem" % m.group(1)
-                    if marca not in node.mem_access:
-                        node.mem_access.append(marca)
+                    self._guardar(node, "mem_access", marca)
 
         elif ev_type == 'N':  # Network Connect
             # It used to be "except: pass": it was THIS block that swallowed for months
@@ -569,8 +582,7 @@ class SysInspectorEngine:
                 conn_str = formata_conexao(
                     getattr(event, "ip_ver", 4), event.daddr,
                     getattr(event, "daddr6", b""), event.dport)
-                if conn_str not in node.connections:  # Avoid duplicates
-                    node.connections.append(conn_str)  # v0.70 uses List for JSON compat
+                self._guardar(node, "connections", conn_str)
             except Exception as exc:
                 print("[!] eBPF: falha ao registrar conexao do PID %s: %s"
                       % (pid, exc))
@@ -590,8 +602,7 @@ class SysInspectorEngine:
                 novo = int(event.new_uid)
                 if anterior != novo:
                     marca = "%d->%d" % (anterior, novo)
-                    if marca not in node.cred_changes:
-                        node.cred_changes.append(marca)
+                    if marca not in node.cred_changes and self._guardar(node, "cred_changes", marca):
                         node.loginuid_at_change = int(event.loginuid)
             except Exception as exc:
                 print("[!] eBPF: falha ao registrar troca de credencial do "
@@ -599,16 +610,15 @@ class SysInspectorEngine:
 
         elif ev_type == 'M':  # Kernel module load
             node.kernel_module_loads += 1
-            if filename and filename not in node.module_args:
-                node.module_args.append(filename)
+            if filename:
+                self._guardar(node, "module_args", filename)
 
         elif ev_type == 'L':  # bind(): socket passando a escutar
             try:
                 escuta = formata_escuta(
                     getattr(event, "ip_ver", 0), event.daddr,
                     getattr(event, "daddr6", b""), event.dport)
-                if escuta not in node.listening:
-                    node.listening.append(escuta)
+                self._guardar(node, "listening", escuta)
             except Exception as exc:
                 print("[!] eBPF: falha ao registrar escuta do PID %s: %s"
                       % (pid, exc))
@@ -618,8 +628,7 @@ class SysInspectorEngine:
                 from src.core.eventfmt import formata_aceita
                 marca = formata_aceita(getattr(event, "ip_ver", 4),
                                        event.daddr, event.daddr6, event.sport)
-                if marca not in node.accepted:
-                    node.accepted.append(marca)
+                self._guardar(node, "accepted", marca)
             except Exception as exc:
                 print("[!] eBPF: falha ao registrar conexao aceita do "
                       "PID %s: %s" % (pid, exc))
@@ -630,13 +639,12 @@ class SysInspectorEngine:
             via = {-1: "process_vm_readv", -2: "process_vm_writev"}.get(
                 int(event.prio), "ptrace")
             marca = "%s -> pid %d" % (via, alvo_pid)
-            if marca not in node.mem_access:
-                node.mem_access.append(marca)
+            self._guardar(node, "mem_access", marca)
 
         elif ev_type == 'G':  # memfd_create (fileless)
             node.memfd_created += 1
-            if filename and filename not in node.memfd_names:
-                node.memfd_names.append(filename)
+            if filename:
+                self._guardar(node, "memfd_names", filename)
 
         elif ev_type == 'Z':  # memoria virando executavel
             node.exec_mem_grants += 1
@@ -675,8 +683,7 @@ class SysInspectorEngine:
             # tree already built.
             alvo = filename or "(destino ilegivel)"
             if int(event.prio) == 1:
-                if alvo not in node.pivot_roots:
-                    node.pivot_roots.append(alvo)
+                self._guardar(node, "pivot_roots", alvo)
             else:
                 # The flags say A LOT about intent: MS_BIND (0x1000) is the
                 # common way to bring a host path into a
@@ -684,8 +691,7 @@ class SysInspectorEngine:
                 # [F-211] The flags come in the valor field; prio separates mount (0)
                 # from pivot_root (1), as commented in base_trace.c.
                 marca = "%s (flags 0x%x)" % (alvo, int(getattr(event, "valor", 0)))
-                if marca not in node.mount_ops:
-                    node.mount_ops.append(marca)
+                self._guardar(node, "mount_ops", marca)
 
         elif ev_type == 'K':  # kexec_load (prio 1: kexec_file_load, F-436)
             node.kexec_calls += 1
@@ -728,7 +734,7 @@ class SysInspectorEngine:
                 drop_msg = f"DROP: {src}:{sport} -> {dst}:{dport} ({proto_name})"
 
                 if hasattr(node, 'network_drops_details'):
-                    node.network_drops_details.append(drop_msg)
+                    self._guardar(node, "network_drops_details", drop_msg, repetir=True)
 
                 node.tcp_drops += 1
                 node.anomaly_score += 5
@@ -793,8 +799,8 @@ class SysInspectorEngine:
                     self._registro_de_nome('Q', evento, nome)
                     return
                 no = self.tree.nodes.get(evento.pid)
-                if no is not None and nome not in no.dns_queries:
-                    no.dns_queries.append(nome)
+                if no is not None:
+                    self._guardar(no, "dns_queries", nome)
         except Exception as exc:
             # A strange datagram cannot interrupt the collection loop, but
             # it cannot vanish without a trace either: that was exactly how this
@@ -820,8 +826,8 @@ class SysInspectorEngine:
                     self._registro_de_nome('Y', evento, nome)
                     return
                 no = self.tree.nodes.get(evento.pid)
-                if no is not None and nome not in no.tls_sni:
-                    no.tls_sni.append(nome)
+                if no is not None:
+                    self._guardar(no, "tls_sni", nome)
         except Exception as exc:
             print("[!] eBPF: falha ao tratar evento TLS/SNI: %s" % exc)
 

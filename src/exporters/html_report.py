@@ -870,11 +870,37 @@ def _texto_do_md5(node):
     return node.md5
 
 
+_NOME_DA_LISTA = {"open_files": "Active Files", "libs": "Loaded Libraries", "connections": "Active Connections",
+                  "network_drops_details": "Blocked Packets", "module_args": "Kernel Modules Loaded",
+                  "memfd_names": "Memfd Created", "deleted_names": "Files Deleted",
+                  "renamed_names": "Files Renamed"}
+
+
+def _cortes_do_processo(node):
+    """[F-587] Rows saying what of this process the capture did not keep, and why."""
+    linhas = []
+    corte = getattr(node, "cmd_cut", None) or {}
+    if corte:
+        linhas.append(t("linha de comando: %s de %s caracteres; SHA-256 do texto inteiro: %s") % (
+            len(node.cmd), corte.get("tamanho"), corte.get("sha256")))
+    nomes = dict((campo, rotulo) for campo, rotulo, _m, _c in _PROBE_SIGNAL_ROWS)
+    nomes.update(_NOME_DA_LISTA)
+    cortes = getattr(node, "cut_counts", None) or {}
+    for campo in sorted(cortes):
+        linhas.append(t("%s: %s registros nao guardados, acima do limite") % (
+            t(nomes.get(campo, campo)), cortes[campo]))
+    if not linhas:
+        return ""
+    return ("<tr><td class='ctx-lbl'>%s:</td><td class='ctx-val' style='color:var(--yel)'>%s</td></tr>"
+            % (_esc(t("Cortado na captura")), "<br>".join(_esc(x) for x in linhas)))
+
+
 def _get_details_html(node, mounts, tree=None):
     """Builds the hidden detail row content."""
     html = "<div class='det-grid'><div><table class='ctx-tbl'>"
     html += f"<tr><td class='ctx-lbl'>Full Command:</td><td class='ctx-val'>{_esc(node.cmd)}</td></tr>"
     html += f"<tr><td class='ctx-lbl'>MD5:</td><td class='ctx-val'>{_esc(_texto_do_md5(node))}</td></tr>"
+    html += _cortes_do_processo(node)
     # [REV-002] Fields the server rejected because the capture carried another type.
     invalidos = getattr(node, "invalid_fields", None)
     if invalidos:

@@ -176,6 +176,7 @@ _COLETOR_DA_TECNICA = {
     "T1037": "startup scripts", "T1547.006": "kernel modules", "T1547": "udev", "T1556.003": "pam",
     "T1098.004": "authorized_keys", "T1548.003": "sudoers", "T1546.004": "user shell init"}
 _SONDAS = "eBPF probes"
+_PROCESSOS = "processes"
 # These say nothing about a finding that does not name its collector.
 _SEM_ACHADO_PROPRIO = ("host state", "OpenSCAP", _SONDAS)
 
@@ -240,7 +241,12 @@ def nao_conferido(achado, payload):
         nome = "persistence: %s" % _COLETOR_DA_TECNICA[achado["technique"]]
     if nome:
         if nome in por_nome:
-            return _resposta(abertos[nome]) if nome in abertos else None
+            if nome in abertos:
+                return _resposta(abertos[nome])
+            # [F-587] The module finished, over a list of processes that was cut.
+            if _PROCESSOS in abertos and "pid:" in str(achado.get("target") or ""):
+                return _resposta(abertos[_PROCESSOS])
+            return None
         # The whole group failed before the outcome of each one.
         grupo = "persistence" if persistencia else "detection modules" if nome.startswith("deteccao ") else None
         if grupo in abertos:

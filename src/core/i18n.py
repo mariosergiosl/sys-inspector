@@ -7807,6 +7807,20 @@ INGLES = {
         'Captures per rule in each chain (the whole chain has twice as many)',
     'Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada (montagem %s).':
         'Not calculated: the time this capture waits for remote mounts for this user had already been used (mount %s).',
+    '%s processos nao guardados, acima do limite por usuario (usuarios: %s)':
+        '%s processes not kept, above the limit per user (users: %s)',
+    '%s registros nao guardados, acima do limite por processo ou por usuario (usuarios: %s)':
+        '%s records not kept, above the limit per process or per user (users: %s)',
+    '%s linhas de comando guardadas so no comeco (usuarios: %s)':
+        '%s command lines kept only at the beginning (users: %s)',
+    'descritores nao lidos em %s processos, acima do limite (usuarios: %s)':
+        'descriptors not read in %s processes, above the limit (users: %s)',
+    'linha de comando: %s de %s caracteres; SHA-256 do texto inteiro: %s':
+        'command line: %s of %s characters; SHA-256 of the whole text: %s',
+    '%s: %s registros nao guardados, acima do limite':
+        '%s: %s records not kept, above the limit',
+    'Cortado na captura':
+        'Cut in the capture',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11338,6 +11352,16 @@ PORTUGUES = {
         'Capturas por regra em cada cadeia (o total da cadeia \xe9 o dobro)',
     'Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada (montagem %s).':
         'N\xe3o calculado: a espera desta captura por montagens remotas para este usu\xe1rio j\xe1 tinha sido usada (montagem %s).',
+    '%s processos nao guardados, acima do limite por usuario (usuarios: %s)':
+        '%s processos n\xe3o guardados, acima do limite por usu\xe1rio (usu\xe1rios: %s)',
+    '%s registros nao guardados, acima do limite por processo ou por usuario (usuarios: %s)':
+        '%s registros n\xe3o guardados, acima do limite por processo ou por usu\xe1rio (usu\xe1rios: %s)',
+    '%s linhas de comando guardadas so no comeco (usuarios: %s)':
+        '%s linhas de comando guardadas s\xf3 no come\xe7o (usu\xe1rios: %s)',
+    'descritores nao lidos em %s processos, acima do limite (usuarios: %s)':
+        'descritores n\xe3o lidos em %s processos, acima do limite (usu\xe1rios: %s)',
+    '%s: %s registros nao guardados, acima do limite':
+        '%s: %s registros n\xe3o guardados, acima do limite',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
