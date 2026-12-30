@@ -295,7 +295,7 @@ def arquivos_em_uso(proc=PROC, cortes=None):
             continue
         try:
             with open(os.path.join(proc, nome, "maps"), "r", encoding="utf-8",
-                      errors="replace") as arq:
+                      errors="replace", newline="\n") as arq:
                 for linha in arq:
                     linhas[dono] = linhas.get(dono, 0) + 1
                     partes = linha.split(None, 5)

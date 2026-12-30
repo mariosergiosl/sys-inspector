@@ -525,7 +525,7 @@ def get_storage_info():
 
     # 2. ENRICHMENT: Fallback to /proc/mounts
     try:
-        with open("/proc/mounts", "r") as f:
+        with open("/proc/mounts", "r", errors="replace", newline="\n") as f:
             for line in f:
                 parts = line.split()
                 if len(parts) < 3: continue

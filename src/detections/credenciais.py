@@ -15,6 +15,7 @@
 import re
 
 from src.core.findings import Finding, SEV_HIGH, SEV_LOW, SEV_MEDIUM, SRC_EBPF, CONF_PROBABLE
+from src.core.linhas_de_texto import campos_da_conta, linhas_de_contas
 from src.detections._comum import (PASTAS_INSEGURAS, caminho, nome_do_programa, descricao_do_processo,
                                    pode_ler, programa_instalado)
 
@@ -59,10 +60,10 @@ def _pastas_de_contas(contexto):
     """Home folders of the accounts of the host, with the final slash."""
     pastas = {"/root/", "/home/"}
     try:
-        with open(caminho(contexto, "/etc/passwd"), "r", errors="replace") as arq:
-            for linha in arq:
-                partes = linha.split(":")
-                if len(partes) >= 7 and partes[5].startswith("/") and partes[5].strip("/"):
+        with open(caminho(contexto, "/etc/passwd"), "r", errors="replace", newline="\n") as arq:
+            for linha in linhas_de_contas(arq.read()):
+                partes = campos_da_conta(linha)
+                if partes and partes[5].startswith("/") and partes[5].strip("/"):
                     pastas.add(partes[5].rstrip("/") + "/")
     except OSError:
         pass

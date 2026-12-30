@@ -37,6 +37,7 @@ from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
                                SEV_HIGH, SEV_CRITICAL, SRC_PERSISTENCE,
                                CONF_CONFIRMED, CONF_PROBABLE, CONF_HEURISTIC,
                                CUSTODY_NONE, CUSTODY_METADATA, make_referral, desfecho_da_leitura, do_coletor)
+from src.core.linhas_de_texto import ate_o_nulo, campos_da_conta, linhas_de_contas
 from src.collectors.integrity import describe_provenance, clear_cache
 
 LOG = logging.getLogger("Persistence")
@@ -73,7 +74,7 @@ def _read_text(path, limit=MAX_ANALISE):
     _ARQUIVOS_CORTADOS, which goes in the outcome of the collector.
     """
     try:
-        with open(path, "r", errors="replace") as handle:
+        with open(path, "r", errors="replace", newline="\n") as handle:     # [F-828] keeps the carriage return
             texto = handle.read(limit + 1)
     except Exception:
         return ""
@@ -483,13 +484,19 @@ ARQUIVOS_SHELL_SISTEMA = ("/etc/bashrc", "/etc/zshrc", "/etc/zprofile",
 
 
 def _nao_e_comentario(linha):
-    return not linha.lstrip().startswith("#")
+    return not linha.lstrip(" \t").startswith("#")
 
 
 def _linhas_efetivas(texto):
-    """Lines that are neither comments nor blank."""
-    return [l.strip() for l in (texto or "").splitlines()
-            if l.strip() and not l.strip().startswith("#")]
+    """
+    Lines that are neither comments nor blank.
+
+    [F-828] Only the line feed ends a line, and only space and tab are skipped: for the
+    shell and cron a carriage return or a form feed before "#" is part of a word, and
+    what comes after it runs.
+    """
+    linhas = (l.strip(" \t") for l in (texto or "").split("\n"))
+    return [l for l in linhas if l and not l.startswith("#")]
 
 
 def _doas_sem_senha_sem_cmd(regra):
@@ -532,13 +539,13 @@ def _collect_sudoers():
         if not os.access(path, os.R_OK):
             ilegiveis.append(path)
         meta = _stat_info(path)
-        content = _read_text(path)
-        regras = _linhas_efetivas(content)
+        bruto = _read_text(path)
+        regras = _linhas_efetivas(ate_o_nulo(bruto))
         unsafe = _has_unsafe_path("\n".join(regras), UNSAFE_PREFIXES_USUARIO)
         livres = [r for r in regras
                   if re.search(r"NOPASSWD\s*:\s*ALL\b", r)
                   or _doas_sem_senha_sem_cmd(r)]
-        severity, reasons = _escalate(meta, base=SEV_INFO)
+        severity, reasons = _escalate(meta, base=SEV_INFO, com_nulo="\0" in bruto)
         if unsafe:
             findings.append(_apply_provenance(Finding(
                 title="Regra de sudo/doas executa comando de caminho inseguro",
@@ -611,6 +618,7 @@ def _collect_user_shell_init():
                 continue
         else:
             content = _read_text(path)
+        com_nulo = "\0" in content
         content = _como_o_shell_le(content)
         lidos += 1
         meta = _stat_info(path)
@@ -618,7 +626,7 @@ def _collect_user_shell_init():
         unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
                                   prefixos)
         severity, reasons = _escalate(meta, base=SEV_INFO,
-                                      nome_oculto_esperado=bool(usuario))
+                                      nome_oculto_esperado=bool(usuario), com_nulo=com_nulo)
         if unsafe:
             finding = Finding(
                 title=(("Arquivo de inicializacao do shell de %s referencia caminho inseguro" % usuario)
@@ -753,8 +761,8 @@ def _unidade_do_netplan(path, conteudo):
     if fixas is None or not _lido_inteiro(conteudo):
         return False
     programas = set()
-    for linha in conteudo.splitlines():
-        linha = linha.strip()
+    for linha in conteudo.split("\n"):
+        linha = linha.strip(" \t")
         espera = _RE_ESPERA_DO_NETPLAN.match(linha) if path.endswith(".conf") else None
         if espera:
             programas.add(espera.group(1))
@@ -775,7 +783,7 @@ def _so_comentarios(texto):
     """
     if not _lido_inteiro(texto):
         return False
-    return all(not l.strip() or l.strip().startswith("#") for l in texto.splitlines())
+    return not [l for l in _linhas_efetivas(texto) if l != "\r"]
 
 
 def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False, com_nulo=False):
@@ -1058,6 +1066,7 @@ def _units_das_contas():
 # Queue of at(1): openSUSE and SLES; Fedora, Oracle and Amazon Linux; Debian and Ubuntu.
 # Crontabs of the users: Red Hat and Fedora; Debian and Ubuntu; openSUSE and SLES.
 PASTAS_DE_USUARIO_DO_CRON = ("/var/spool/cron", "/var/spool/cron/crontabs", "/var/spool/cron/tabs")
+PASTAS_DE_SCRIPT_DO_CRON = ("/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly", "/etc/cron.monthly")
 PASTAS_DO_AT = ("/var/spool/atjobs", "/var/spool/at", "/var/spool/cron/atjobs")
 _VALOR_DO_AT = r"""(?:\\.|"\n"|[^\\"$`;|&<>()\s])*"""
 _RE_AMBIENTE_DO_AT = re.compile(r"^([A-Za-z_]\w*)=(%s); export \1\n" % _VALOR_DO_AT, re.M)
@@ -1090,8 +1099,7 @@ def _collect_cron():
     folders and user crontabs) looking for execution of unsafe paths.
     """
     findings = []
-    targets = ["/etc/crontab", "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily",
-               "/etc/cron.weekly", "/etc/cron.monthly", "/etc/at.allow"]
+    targets = ["/etc/crontab", "/etc/cron.d", "/etc/at.allow"] + list(PASTAS_DE_SCRIPT_DO_CRON)
     targets += list(PASTAS_DE_USUARIO_DO_CRON) + list(PASTAS_DO_AT)
     total = 0
 
@@ -1105,14 +1113,15 @@ def _collect_cron():
             if not os.path.isfile(path):
                 continue
             meta = _stat_info(path)
+            bruto = _read_text(path)
+            # [F-828] The shell skips a null; cron ends the line there.
+            de_shell = target in PASTAS_DO_AT or target in PASTAS_DE_SCRIPT_DO_CRON
+            content = _como_o_shell_le(bruto) if de_shell else ate_o_nulo(bruto)
             if target in PASTAS_DO_AT:
-                content = _read_text(path)
                 if (os.path.basename(path) == ".SEQ" and not meta.get("world_writable")
                         and re.match(r"[0-9a-f]{0,8}\n?\Z", content)):
                     continue        # the job counter of at(1), not a job
                 content = _comandos_do_at(content)
-            else:
-                content = _read_text(path)
             total += 1
             # [F-640] A path in a comment runs nothing. In the crontab of a common user, its own
             # folder is the expected place, and what runs has only the power of that user.
@@ -1121,7 +1130,7 @@ def _collect_cron():
             unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
                                       UNSAFE_PREFIXES_USUARIO if de_usuario else UNSAFE_PREFIXES)
             severity, reasons = _escalate(meta, base=SEV_INFO,
-                                          nome_oculto_esperado=_so_comentarios(content))
+                                          nome_oculto_esperado=_so_comentarios(content), com_nulo="\0" in bruto)
 
             if unsafe:
                 finding = Finding(
@@ -1177,9 +1186,10 @@ def _collect_startup_scripts():
         if not os.path.isfile(path):
             continue
         meta = _stat_info(path)
-        content = _como_o_shell_le(_read_text(path))
+        bruto = _read_text(path)
+        content = _como_o_shell_le(bruto)
         unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)))
-        severity, reasons = _escalate(meta, base=SEV_INFO)
+        severity, reasons = _escalate(meta, base=SEV_INFO, com_nulo="\0" in bruto)
 
         if unsafe:
             findings.append(Finding(
@@ -1223,7 +1233,8 @@ def _collect_kernel_modules():
         if not os.path.isfile(path):
             continue
         meta = _stat_info(path)
-        severity, reasons = _escalate(meta, base=SEV_INFO)
+        content = _read_text(path)
+        severity, reasons = _escalate(meta, base=SEV_INFO, com_nulo="\0" in content)
         if severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
                 title="Configuracao de carga automatica de modulo do kernel alterada",
@@ -1234,7 +1245,7 @@ def _collect_kernel_modules():
                 description=("Kernel module autoload config flagged by: %s. A "
                              "malicious module loaded at boot yields kernel-level "
                              "persistence." % ", ".join(reasons)),
-                evidence=dict(_trecho(_read_text(path)), meta=meta),
+                evidence=dict(_trecho(content), meta=meta),
                 technique="T1547.006",
             ))
     return findings
@@ -1279,9 +1290,10 @@ def _collect_pam_modules():
         if not os.path.isfile(path):
             continue
         meta = _stat_info(path)
-        content = _read_text(path)
+        bruto = _read_text(path)
+        content = ate_o_nulo(bruto)
         unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)))
-        severity, reasons = _escalate(meta, base=SEV_INFO)
+        severity, reasons = _escalate(meta, base=SEV_INFO, com_nulo="\0" in bruto)
 
         if unsafe:
             findings.append(Finding(
@@ -1319,9 +1331,9 @@ def _iter_user_homes():
     content = _read_text("/etc/passwd", limit=MAX_CONTAS)
     if len(content) >= MAX_CONTAS:
         _LIMITES.append((MOTIVO_CONTAS, [MAX_CONTAS]))
-    for line in content.splitlines():
-        parts = line.split(":")
-        if len(parts) >= 7:
+    for line in linhas_de_contas(content):
+        parts = campos_da_conta(line)
+        if parts:
             entries.append((parts[0], parts[5], parts[6]))
     return entries
 
@@ -1348,12 +1360,11 @@ def _collect_authorized_keys():
             if content is None:
                 continue
             meta = _stat_info(path)
-            keys = [ln for ln in content.splitlines()
-                    if ln.strip() and not ln.strip().startswith("#")]
+            keys = _linhas_efetivas(ate_o_nulo(content))
             if not keys:
                 continue
 
-            severity, reasons = _escalate(meta, base=SEV_INFO)
+            severity, reasons = _escalate(meta, base=SEV_INFO, com_nulo="\0" in content)
             # The comment/identity of each key helps to recognize its owner.
             comments = []
             for key in keys:

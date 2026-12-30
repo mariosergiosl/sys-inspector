@@ -20,6 +20,7 @@
 
 import os
 
+from src.core.linhas_de_texto import campos_da_conta, linhas_de_contas
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
                                SEV_INFO, SRC_HEURISTIC, CONF_CONFIRMED)
 
@@ -56,7 +57,7 @@ MAX_BASE_DE_CONTAS = 16 * 1024 * 1024
 def _le(caminho, limite=65536):
     """Text of a file, or None when it cannot be read."""
     try:
-        with open(caminho, "r", errors="replace") as fh:
+        with open(caminho, "r", errors="replace", newline="\n") as fh:
             return fh.read(limite)
     except (IOError, OSError):
         return None
@@ -84,11 +85,9 @@ def _le_base_de_contas(caminho):
 def ler_passwd(texto):
     """Accounts from /etc/passwd: list of dicts nome, uid, home, shell."""
     contas = []
-    for linha in (texto or "").splitlines():
-        if not linha or linha.startswith("#"):
-            continue
-        c = linha.split(":")
-        if len(c) < 7:
+    for linha in linhas_de_contas(texto):
+        c = campos_da_conta(linha)
+        if c is None:
             continue
         try:
             uid = int(c[2])
@@ -109,7 +108,7 @@ def estados_do_shadow(texto):
     "locked" (starts with ! or *) or "set".
     """
     estados = {}
-    for linha in (texto or "").splitlines():
+    for linha in linhas_de_contas(texto):
         c = linha.split(":")
         if len(c) < 2 or not c[0]:
             continue

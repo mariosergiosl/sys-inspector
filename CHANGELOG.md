@@ -330,7 +330,13 @@ Before upgrading:
 - **Command hidden by a null character.** systemd and udev end a line at a
   null, and the shell skips it, so a unit, a rule or a startup file could
   run a program that the report did not show. The files are now read as each
-  one reads them, and a unit with a null is a High finding by itself.
+  one reads them, and a null in a unit, a startup file, a scheduled task, a
+  sudo or PAM rule or a list of SSH keys is a High finding by itself.
+- **Line ends that only the report saw.** A carriage return, a form feed and
+  other separators end no line for cron, the shell and glibc, but ended one
+  here: a command after one of them looked like a comment, and an account
+  with UID 0 and such a character in its description was in no list. An
+  account line with missing fields, which glibc accepts, was left out too.
 - **32-bit programs outside the probes.** A program of 32 bits, or one of 64
   bits that uses `int $0x80`, enters the kernel through other functions, and
   neither engine saw it: it created a file in memory, set the setuid bit,

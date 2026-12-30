@@ -21,6 +21,8 @@ import glob
 import hashlib
 import os
 
+from src.core.linhas_de_texto import campos_da_conta, linhas_de_contas
+
 # [F-571] Until 2026-12-29 the ceilings were 2,000 items and 1 MB per file, with nothing
 # saying when one cut: the account after them did not differ from the reference. Measured
 # that day on nine hosts: up to 36 accounts and tasks of up to 18 KB.
@@ -68,10 +70,10 @@ def contas(raiz="/"):
     """Local accounts from /etc/passwd: name, uid, gid, home and shell. The password field is never read out."""
     saida = []
     try:
-        with open(_caminho(raiz, "etc/passwd"), "r", encoding="utf-8", errors="replace") as arq:
-            for linha in arq:
-                partes = linha.rstrip("\n").split(":")
-                if len(partes) < 7 or not partes[0] or partes[0].startswith(("#", "+", "-")):
+        with open(_caminho(raiz, "etc/passwd"), "r", encoding="utf-8", errors="replace", newline="\n") as arq:
+            for linha in linhas_de_contas(arq.read()):
+                partes = campos_da_conta(linha)
+                if not partes or not partes[0] or partes[0].startswith(("+", "-")):
                     continue
                 try:
                     uid, gid = int(partes[2]), int(partes[3])

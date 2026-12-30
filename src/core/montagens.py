@@ -33,7 +33,7 @@ class Montagens(object):
         for caminho in self._caminhos:
             lidas = {}
             try:
-                with open(caminho, encoding="utf-8", errors="surrogateescape") as fh:
+                with open(caminho, encoding="utf-8", errors="surrogateescape", newline="\n") as fh:
                     for linha in fh:
                         campos = linha.split(" ")
                         lidas.setdefault(campos[2], []).append((_sem_escape(campos[3]), _sem_escape(campos[4])))

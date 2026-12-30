@@ -33,7 +33,7 @@ def _dispositivo(fd, mountinfo):
     try:
         with open("/proc/self/fdinfo/%d" % fd) as f:
             montagem = dict(linha.split(":", 1) for linha in f if ":" in linha)["mnt_id"].strip()
-        with open(mountinfo) as f:
+        with open(mountinfo, errors="replace", newline="\n") as f:
             for linha in f:
                 partes = linha.split(" ", 3)
                 if partes[0] == montagem:

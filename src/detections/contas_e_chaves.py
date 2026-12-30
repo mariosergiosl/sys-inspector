@@ -17,6 +17,7 @@ import stat
 
 from src.core.findings import (Finding, SEV_HIGH, SEV_INFO, SEV_MEDIUM, SRC_HEURISTIC,
                                CONF_CONFIRMED, CONF_HEURISTIC)
+from src.core.linhas_de_texto import ate_o_nulo, campos_da_conta, linhas_de_contas
 from src.detections._comum import NaoExecutado, caminho, ler_estado, gravar_estado
 
 META = {
@@ -51,16 +52,16 @@ def _a_conta_le(st, conta):
 def ler_contas(contexto):
     """{nome: {"uid": int, "gid": int, "home": str}} do /etc/passwd."""
     try:
-        with open(caminho(contexto, "/etc/passwd"), "r", errors="replace") as arq:
+        with open(caminho(contexto, "/etc/passwd"), "r", errors="replace", newline="\n") as arq:
             texto = arq.read(MAX_PASSWD + 1)
     except OSError as exc:
         raise NaoExecutado("/etc/passwd ilegivel: %s" % exc)
     if len(texto) > MAX_PASSWD:
         contexto.limites.append((MOTIVO_PASSWD, [MAX_PASSWD]))
     contas = {}
-    for linha in texto[:MAX_PASSWD].splitlines():
-        partes = linha.split(":")
-        if len(partes) >= 7 and partes[0] and not partes[0].startswith("#"):
+    for linha in linhas_de_contas(texto[:MAX_PASSWD]):
+        partes = campos_da_conta(linha)
+        if partes and partes[0]:
             try:
                 contas[partes[0]] = {"uid": int(partes[2]), "gid": int(partes[3]), "home": partes[5]}
             except ValueError:
@@ -111,7 +112,7 @@ def ler_chaves(contexto, home, conta=None):
                 contexto.cortados.append(arquivo)
         except OSError:
             pass
-        linhas = [l.strip() for l in texto.splitlines()]
+        linhas = [l.strip() for l in ate_o_nulo(texto).split("\n")]
         linhas = [l for l in linhas if l and not l.startswith("#")]
         if len(linhas) > MAX_LINHAS_DE_CHAVE and arquivo not in contexto.cortados:
             contexto.cortados.append(arquivo)

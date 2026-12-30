@@ -99,7 +99,7 @@ def _ler_mapas(pid):
         return _LIDOS["mapas"]
     regioes = []
     try:
-        with open("%s/%d/maps" % (PROC, pid), "r") as fh:
+        with open("%s/%d/maps" % (PROC, pid), "r", errors="replace", newline="\n") as fh:
             for linha in fh:
                 m = LINHA_MAPA.match(linha.strip())
                 if not m:

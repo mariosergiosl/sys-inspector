@@ -348,7 +348,7 @@ def _read_maps(pid):
     """
     libs = set()
     try:
-        with open(f"/proc/{pid}/maps", "r") as f:
+        with open(f"/proc/{pid}/maps", "r", errors="replace", newline="\n") as f:
             for line in f:
                 parts = line.split()
                 if len(parts) > 5:
@@ -525,10 +525,12 @@ def _montagens_remotas(validade=30.0, caminho="/proc/self/mountinfo"):
 def _ler_montagens_remotas(caminho):
     pontos = []
     try:
-        with open(caminho) as arq:
+        # [F-828] The kernel escapes only space, tab, line feed and backslash: any other separator
+        # is part of the name of a folder, which a common user chooses in a FUSE mount.
+        with open(caminho, errors="surrogateescape", newline="\n") as arq:
             for linha in arq:
                 antes, _sep, depois = linha.partition(" - ")
-                campos, tipo = antes.split(), (depois.split() or [""])[0]
+                campos, tipo = antes.split(" "), depois.split(" ")[0]
                 if len(campos) > 4 and (tipo in _FS_REMOTOS or tipo.startswith("fuse")):
                     pontos.append(campos[4].replace("\\040", " "))
     except OSError:
