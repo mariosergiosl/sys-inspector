@@ -240,6 +240,51 @@ def test_partes_em_qualquer_corte_e_ordem():
     assert n.receber(7, 1000, 0, _client_hello("x", com_sni=False)) is None and not n._pendentes
 
 
+def _sem_a_ultima_parte(nome_no_inicio):
+    """ClientHello of four pieces, with the name in the first one or in the last."""
+    nome = _client_hello("exemplo.com")[5 + 4 + 2 + 32 + 33 + 6 + 2 + 2:]
+    enchimento = struct.pack(">HH", 51, 1500) + b"\0" * 1500
+    exts = nome + enchimento if nome_no_inicio else enchimento + nome
+    corpo = b"\3\3" + b"\0" * 33 + struct.pack(">H", 2) + b"\x13\1\1\0" + struct.pack(">H", len(exts)) + exts
+    hello = b"\x16\3\1" + struct.pack(">H", len(corpo) + 4) + b"\1\0" + struct.pack(">H", len(corpo)) + corpo
+    assert nome_sni(hello) == "exemplo.com" and 511 * 3 < len(hello) < NT.TRECHO_TLS
+    return [(i, hello[i:i + 511]) for i in range(0, len(hello), 511)][:-1]
+
+
+def test_ultima_parte_perdida_nao_perde_o_nome_que_chegou():
+    """FAILS on ff28199: the connection was forgotten without a look, and nothing was counted."""
+    agora = [100.0]
+    for quando in ("tempo", "limite", "fim da janela", "fim", "endereco de novo"):
+        for no_inicio in (True, False):
+            n = NT.NomesTls(relogio=lambda: agora[0])
+            quem = NT.Quem(7, 1, 1000, b"curl")
+            for posicao, parte in _sem_a_ultima_parte(no_inicio):
+                assert n.receber(1, 1000, posicao, parte, quem) is None
+            assert n.colher() == []
+            if quando == "tempo":
+                agora[0] += NT.ESPERA_S + 1
+            elif quando == "limite":
+                for i in range(NT.POR_USUARIO):
+                    n.receber(("outra", i), 1000, 0, b"\x16")
+            elif quando == "endereco de novo":
+                n.receber(1, 1000, 0, b"\x16")
+            achados = n.colher(fim=quando.startswith("fim"), continua=quando != "fim")
+            assert achados == ([(quem, "exemplo.com")] if no_inicio else []), (quando, no_inicio)
+            # At the end of a window that goes on, the piece that is missing can still arrive.
+            espera = quando == "fim da janela" and not no_inicio
+            assert n.deixados == ({} if no_inicio or espera else {1000: 1}), (quando, no_inicio)
+            assert (1 in n._pendentes) == (espera or quando == "endereco de novo") and n.colher() == []
+
+
+def test_partes_sem_o_comeco_nao_sao_ditas_como_nome_perdido():
+    """A program that does not speak TLS on port 443 has its first bytes left out by the probe."""
+    agora = [100.0]
+    n = NT.NomesTls(relogio=lambda: agora[0])
+    n.receber(1, 1000, 80, b"GET /")
+    agora[0] += NT.ESPERA_S + 1
+    assert n.colher() == [] and not n.deixados and not n._pendentes and not n._por_usuario
+
+
 def test_conexoes_de_um_usuario_nao_tiram_a_de_outro():
     agora = [100.0]
     n = NT.NomesTls(relogio=lambda: agora[0])

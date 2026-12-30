@@ -42,7 +42,7 @@ from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mk
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns)
-from src.core.nome_tls import NomesTls
+from src.core.nome_tls import NomesTls, Quem
 from src.core.montagens import Montagens
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
 # from src.collectors.system_inventory import collect_full_inventory
@@ -370,6 +370,7 @@ class SysInspectorEngine:
         """Records since the previous capture and the lost events; zeroes both."""
         self._ler_cortes()
         with self.lock:
+            self._guardar_nomes_tls(self._nomes_tls().colher(), self.em_janela)
             bloco = self.vigilancia.recolher(self.modo)
             bloco["eventos_perdidos"] = self.eventos_perdidos
             self.eventos_perdidos = 0
@@ -929,18 +930,23 @@ class SysInspectorEngine:
             with self.lock:
                 self._contar("principal", "tls")
                 trecho = bytes(bytearray(evento.payload))[:int(evento.payload_len)]
-                nome = self._nomes_tls().receber(int(evento.conexao), int(evento.uid), int(evento.posicao), trecho)
-            if not nome:
-                return
-            with self.lock:
-                if not self.em_janela:
-                    self._registro_de_nome('Y', evento, nome)
-                    return
-                no = self._mesmo_processo(evento.pid, evento.inicio, em_ns=True)
-                if no is not None:
-                    self._guardar(no, "tls_sni", nome)
+                # A copy: the event is memory of the channel, and the name may be read later.
+                quem = Quem(int(evento.pid), int(evento.inicio), int(evento.uid), bytes(bytearray(evento.comm)))
+                nomes = self._nomes_tls()
+                nome = nomes.receber(int(evento.conexao), quem.uid, int(evento.posicao), trecho, quem)
+                self._guardar_nomes_tls(nomes.colher() + ([(quem, nome)] if nome else []), self.em_janela)
         except Exception as exc:
             print("[!] eBPF: falha ao tratar evento TLS/SNI: %s" % exc)
+
+    def _guardar_nomes_tls(self, achados, em_janela):
+        """Each (Quem, name) goes to its process, in the window, or to the records outside it."""
+        for quem, nome in achados:
+            if not em_janela:
+                self._registro_de_nome('Y', quem, nome)
+                continue
+            no = self._mesmo_processo(quem.pid, quem.inicio, em_ns=True)
+            if no is not None:
+                self._guardar(no, "tls_sni", nome)
 
     def _registro_de_nome(self, tipo, evento, nome):
         """DNS ('Q') or SNI ('Y') outside the window: a record, in continuous mode."""
@@ -1093,6 +1099,7 @@ class SysInspectorEngine:
             duracao = (time.monotonic() - self._inicio_janela
                        if self._inicio_janela else 0.0)
             self._fecha_comparacao()
+            self._guardar_nomes_tls(self._nomes_tls().colher(fim=True, continua=modo != MODO_CAPTURA), True)
             self._update_cpu_stats(duration=duracao)
             self._collect_network_counters()
             self._collect_io_counters()

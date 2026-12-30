@@ -415,6 +415,32 @@ def test_pid_usado_de_novo_nao_herda_o_que_o_anterior_leu():
     assert m._mesmo_processo(700, 0) is no and m._mesmo_processo(701, 9000) is None
 
 
+def test_nome_tls_sem_a_ultima_parte_chega_ao_processo():
+    """FAILS on ff28199: without the last piece, the name already received was not kept anywhere."""
+    from tests.test_sni_parse import _sem_a_ultima_parte
+
+    class Evento(object):
+        pid, inicio, uid, conexao, comm = 700, 9000 * 10000000, 1000, 5, b"outro\0"
+
+    def manda(m):
+        for Evento.posicao, parte in _sem_a_ultima_parte(True):
+            Evento.payload, Evento.payload_len = parte + b"\0" * (512 - len(parte)), len(parte)
+            m._handle_tls_event(Evento())
+    for modo in ("captura", "continuo"):
+        m, no = _engine()
+        m.modo, m.running, m.poll_thread, m._inicio_janela = modo, True, None, 0
+        manda(m)
+        # Read when the window closes, not left for the next capture.
+        m.stop()
+        assert "exemplo.com" in no.tls_sni, modo
+    m, no = _engine()
+    m.modo, m.em_janela, m.vigilancia = "continuo", False, Vigilancia()
+    m.eventos_perdidos, m._execucoes = 0, E.Execucoes()
+    manda(m)
+    m._nomes_tls()._relogio = lambda: time.time() + 60
+    assert [r["arquivo"] for r in m.recolher_vigilancia()["registros"] if r["tipo"] == "Y"] == ["exemplo.com"]
+
+
 def test_somas_do_modo_continuo_separam_o_pid_usado_de_novo():
     """FAILS on 6a05f87: one sum with what two processes did."""
     v = Vigilancia()
