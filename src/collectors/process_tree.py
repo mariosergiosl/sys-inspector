@@ -29,6 +29,8 @@ import shutil
 from datetime import datetime, timedelta
 
 from src.collectors.md5_do_executavel import MD5DosExecutaveis, NAO_CALCULADO
+from src.collectors.medidas_da_janela import espera_por_inspecao
+from src.collectors.packages import exe_apagado
 from src.collectors.tetos_da_captura import Tetos
 from src.core import badges as badges_reg
 from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_script_de_instalacao,
@@ -414,8 +416,8 @@ def _check_wchan(pid):
     try:
         with open(f"/proc/{pid}/wchan", "r") as f:
             wchan = f.read().strip()
-            # Signatures of AV scanning/interception
-            if any(x in wchan for x in ["fanotify", "fsnotify", "av_scan", "sophos", "falcon"]):
+            # [F-664] Not the function where the inspector itself sleeps waiting for work.
+            if espera_por_inspecao(wchan):
                 return True, wchan
     except (OSError, UnicodeDecodeError):
         pass
@@ -541,6 +543,18 @@ def _ponto_remoto(caminho, pontos=None):
     return None
 
 
+def _raiz_do_processo(pid, ns_diff):
+    """
+    [F-671] (folder through which the files of the process are read, network mounts seen by it).
+
+    A path opened in a container is another file on the host. ("", None) for a process in the
+    mount namespace of the host.
+    """
+    if "mnt" not in (ns_diff or ()):
+        return "", None
+    return "/proc/%d/root" % pid, _ler_montagens_remotas("/proc/%d/mountinfo" % pid)
+
+
 def _em_montagem_remota(caminho, pontos=None):
     """The path sits under a network or FUSE mount."""
     return _ponto_remoto(caminho, pontos) is not None
@@ -605,7 +619,9 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         limites.append((MOTIVO_SEM_LSATTR, ["lsattr"]))
         return []
 
-    deadline = time.time() + budget_s
+    # [F-648] Each folder has its share of the ceilings, and what one does not use goes to
+    # the next: a full /tmp used up the time and the files of /dev/shm and /var/tmp.
+    deadline, max_files = [0.0], [0]
     achados = []
     escaneados, calados, pastas_fora = [0], [0], [0]
 
@@ -659,9 +675,9 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         """The ceiling that stops the search now, or None."""
         if len(achados) >= cap:
             return (MOTIVO_IMUTAVEIS_ACHADOS, [cap])
-        if escaneados[0] >= max_scan:
+        if escaneados[0] >= max_files[0]:
             return (MOTIVO_IMUTAVEIS_ARQUIVOS, [max_scan])
-        if time.time() > deadline:
+        if time.time() > deadline[0]:
             return (MOTIVO_IMUTAVEIS_TEMPO, ["%g" % budget_s])
         return None
 
@@ -676,7 +692,7 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         """
         pilha = [raiz]
         while pilha:
-            if time.time() > deadline:
+            if time.time() > deadline[0]:
                 return _limite()
             try:
                 entradas = os.scandir(pilha.pop())
@@ -688,7 +704,7 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
                     if e.is_symlink():
                         continue
                     if e.is_dir(follow_symlinks=False):
-                        if time.time() > deadline:
+                        if time.time() > deadline[0]:
                             return _limite()
                         _mais_uma(len(pilha), subdirs, e)
                         continue
@@ -706,12 +722,15 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
             pilha.extend(sd for _o, sd in reversed(subdirs))
         return None
 
-    for d in dirs:
-        if not os.path.isdir(d):
-            continue
+    fim, pastas = time.time() + budget_s, [d for d in dirs if os.path.isdir(d)]
+    for i, d in enumerate(pastas):
+        agora = time.time()
+        deadline[0] = agora + (fim - agora) / float(len(pastas) - i)
+        max_files[0] = escaneados[0] + -(-(max_scan - escaneados[0]) // (len(pastas) - i))
         corte = _varrer(d)
-        if corte:
+        if corte and corte not in limites:
             limites.append(corte)
+        if len(achados) >= cap:
             break
     if pastas_fora[0]:
         limites.append((MOTIVO_IMUTAVEIS_PASTAS, [pastas_fora[0]]))
@@ -870,6 +889,7 @@ class ProcessNode:
         # line that was cut.
         self.cut_counts = {}
         self.cmd_cut = {}
+        self.pid_history = []           # [F-670] processes that had this PID before, in this capture
         self._importantes = 0
         # It was set(), but engine.py writes here with .append() (comment
         # "v0.70 uses List for JSON compat", src/core/engine.py:248) inside
@@ -974,14 +994,16 @@ class ProcessNode:
             tetos().guardar(self, "open_files", f)
 
         # Capture Metadata (Owner/Perms) for open files
+        raiz, remotas = _raiz_do_processo(self.pid, self.ns_diff)
         for f in self.open_files:
             if f.startswith("/"):
-                if _em_montagem_remota(f):
+                if _em_montagem_remota(f, remotas):
                     # No stat on a network or FUSE mount (AUD-018B).
                     self.file_metadata[f] = ""
                     continue
                 try:
-                    st = os.stat(f)
+                    # In a container a link may point outside it: only the link itself is read.
+                    st = os.lstat(raiz + f) if raiz else os.stat(f)
                     mode = oct(st.st_mode & 0o777)[2:]
                     self.file_metadata[f] = f"{get_username(st.st_uid)}:{get_groupname(st.st_gid)} {mode}"
                 except (OSError, ValueError, TypeError):
@@ -1067,7 +1089,7 @@ class ProcessNode:
             return
 
         exe = link
-        if link.endswith(" (deleted)"):
+        if link.endswith(" (deleted)") and exe_apagado(link, f"/proc/{self.pid}/exe"):
             self.exe_deleted = True
             exe = link[:-len(" (deleted)")]
         if exe.startswith("/memfd:"):
@@ -1143,6 +1165,11 @@ def _atualiza_alerta_da_arvore(node):
         node.tree_has_alert = True
 
 
+MAX_ANTERIORES = 5          # processes that had the same PID, kept in the node of the present one
+MAX_DO_ANTERIOR = 50        # names of each list kept of one of them
+MOTIVO_PID_REUTILIZADO = "%s PID(s) usados por mais de um processo na captura: o anterior fica resumido no processo atual"
+
+
 def ticks_de_inicio(pid, proc="/proc"):
     """starttime of /proc/<pid>/stat in clock ticks since the boot; None when it cannot be read."""
     try:
@@ -1157,6 +1184,8 @@ class ProcessTree:
     """Manages the hierarchy of processes."""
     def __init__(self):
         self.nodes = {}
+        self.limites = []
+        self.pids_reutilizados = 0
         self.prev_udp_out = 0
         self.first_scan = True
 
@@ -1186,8 +1215,34 @@ class ProcessTree:
         capture, and recomputing it each cycle would only add imprecision.
         """
         self.nodes = {}
+        self.limites = []
+        self.pids_reutilizados = 0
         self.prev_udp_out = 0
         self.first_scan = True
+
+    def _pid_reutilizado(self, pid):
+        """
+        [F-670] Takes out of the tree the process that had this PID before the present one.
+
+        The start the kernel gives tells the two apart. Returns the summary of the one that
+        ended, for the node of the new process, or None when the process is the same.
+        """
+        antes = self.nodes.get(pid)
+        if antes is None or antes.start_ticks is None:
+            return None
+        agora = ticks_de_inicio(pid)
+        if agora is None or agora == antes.start_ticks:
+            return None
+        del self.nodes[pid]
+        self.pids_reutilizados += 1
+        resumo = {"cmd": antes.cmd[:1000], "uid": antes.uid, "ppid": antes.ppid, "exe_path": antes.exe_path,
+                  "start_epoch": antes.start_epoch, "exit_code": antes.exit_code,
+                  "context_tags": list(antes.context_tags)}
+        for campo in ("connections", "listening", "cred_changes", "open_files"):
+            valores = sorted(str(v) for v in getattr(antes, campo))
+            if valores:
+                resumo[campo], resumo["total_" + campo] = valores[:MAX_DO_ANTERIOR], len(valores)
+        return (antes.pid_history + [resumo])[-MAX_ANTERIORES:]
 
     def _guarda_inicio(self, node, ticks):
         """Start of the process from the ticks of the kernel; without them it stays not known."""
@@ -1213,10 +1268,12 @@ class ProcessTree:
         """
         if pid == 0: return None
 
+        anteriores = self._pid_reutilizado(pid) if troca_identidade else None
         if pid not in self.nodes:
             if not tetos().processo(pid, uid, com_sinal or bool(unsafe_path_in_cmdline(cmd or ""))):
                 return None
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
+            node.pid_history = anteriores or []
             node.first_seen = round(time.time(), 3)
             self._guarda_inicio(node, ticks_de_inicio(pid))
             node.state = state
@@ -1423,7 +1480,8 @@ class ProcessTree:
 
         # Besides the attribute of the folder ITSELF, the immutable FILES inside
         # it: it is the common anti-removal case, and it was what went unnoticed.
-        bad_dirs.extend(_immutable_files_in(watch_dirs))
+        self.limites = []       # [F-654] what cut the search, for the outcome of the capture
+        bad_dirs.extend(_immutable_files_in(watch_dirs, limites=self.limites))
 
         self.immutable_alert = bad_dirs if bad_dirs else []
 

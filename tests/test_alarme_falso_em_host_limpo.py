@@ -21,6 +21,13 @@ from src.collectors.process_security import collect_process_security
 from src.detections import utilitario_renomeado
 from src.detections import Contexto
 
+
+@pytest.fixture(autouse=True)
+def _data_do_inode(monkeypatch):
+    """The files of these tests have just been created: only the date of the content is old."""
+    monkeypatch.setattr(P, "_mudou_com_data_antiga", lambda meta: False)
+
+
 COMENTARIO = "# DO NOT EDIT OR REMOVE\n# This file is a simple placeholder\n\n"
 
 
@@ -122,9 +129,11 @@ UNIDADE = "[Service]\nType=oneshot\nExecStart=/usr/sbin/netplan apply --only-ovs
     ("/run/systemd/system/outra.service", UNIDADE, "netplan.io", "Medium")])
 def test_unidade_que_o_netplan_reescreve(monkeypatch, path, texto, dono, gravidade):
     from src.collectors import integrity
+    monkeypatch.setattr(P, "_iter_user_homes", lambda: [])
     monkeypatch.setattr(integrity, "package_owner", lambda p: dono)
     monkeypatch.setattr(P.os.path, "isdir", lambda p: p == os.path.dirname(path))
-    monkeypatch.setattr(P.glob, "glob", lambda p: [path] if os.path.dirname(p) == os.path.dirname(path) else [])
+    monkeypatch.setattr(P.glob, "glob", lambda p: (
+        [path] if os.path.dirname(p) == os.path.dirname(path) and p.endswith("*.service") else []))
     monkeypatch.setattr(P, "_stat_info", lambda p: {"path": p, "mtime": time.time() - 60})
     monkeypatch.setattr(P, "_read_text", lambda p: texto[:P.MAX_ANALISE])
     achados = [f.severity for f in P._collect_systemd_units() if f.target == path]

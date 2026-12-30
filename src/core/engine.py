@@ -422,8 +422,9 @@ class SysInspectorEngine:
     def _get_cpu_ticks(self, pid):
         try:
             with open(f"/proc/{pid}/stat", "r") as f:
-                parts = f.read().split()
-                return int(parts[13]) + int(parts[14])
+                # [F-651] The name may have spaces and parentheses: the fields come after the last one.
+                parts = f.read().rpartition(")")[2].split()
+                return int(parts[11]) + int(parts[12])
         # A process that ended between listing and reading is the COMMON case, not
         # an error: /proc/<pid> vanishes with it. The class is declared (instead
         # of a bare except) so that an error of ANOTHER nature here shows up
@@ -459,7 +460,7 @@ class SysInspectorEngine:
             if "UNSAFE" not in ja_tinha: score += 10
             if "UNSAFE" not in node.context_tags: node.context_tags.append("UNSAFE")
 
-        if "(deleted)" in node.cmd:
+        if node.exe_deleted:        # [F-652] what the kernel says, never the text of the command
             if "DELETED" not in ja_tinha: score += 5
             if "DELETED" not in node.context_tags: node.context_tags.append("DELETED")
 

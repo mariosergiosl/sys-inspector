@@ -26,6 +26,8 @@ ESPERAS_DO_PROPRIO_INSPETOR = ("fanotify_read",)
 # Ceiling of one reading of the threads: the agent does not weigh on a busy host.
 MAX_SEGUNDOS_POR_LEITURA = 0.2
 MAX_DISCOS = 2000
+# [F-646] Of one process with thousands of threads, this many are read each time, in turns.
+MAX_FIOS_POR_PROCESSO = 200
 
 IGNORADOS = re.compile(r"^(loop|ram|zram|sr|fd)\d+$")
 
@@ -120,6 +122,8 @@ class MedidasDaJanela(object):
         self._discos = {}
         self._inspetores = []
         self._esperas = {}
+        self._proximo = 0           # PID where the next reading starts, after one that did not end
+        self._volta = {}
         self.leituras = 0
         self.incompletas = 0
 
@@ -139,12 +143,16 @@ class MedidasDaJanela(object):
         self.leituras += 1
         proc = os.path.join(self.raiz, "proc")
         try:
-            pids = [p for p in os.listdir(proc) if p.isdigit()]
+            pids = sorted((p for p in os.listdir(proc) if p.isdigit()), key=int)
         except OSError:
             return
+        # [F-646] The reading that ran out of time goes on, in the next one, from where it stopped.
+        pids = [p for p in pids if int(p) >= self._proximo] + [p for p in pids if int(p) < self._proximo]
+        self._proximo = 0
         for pid in pids:
             if self._relogio() - inicio > MAX_SEGUNDOS_POR_LEITURA:
                 self.incompletas += 1
+                self._proximo = int(pid)
                 break
             if int(pid) in self._inspetores:
                 continue
@@ -152,6 +160,10 @@ class MedidasDaJanela(object):
                 fios = os.listdir(os.path.join(proc, pid, "task"))
             except OSError:
                 continue
+            if len(fios) > MAX_FIOS_POR_PROCESSO:
+                partida = self._volta.get(pid, 0) % len(fios)
+                self._volta[pid] = partida + MAX_FIOS_POR_PROCESSO
+                fios = (fios[partida:] + fios[:partida])[:MAX_FIOS_POR_PROCESSO]
             # [AUD-309] One read of wchan per thread (it was read once per pattern).
             presos = sum(1 for f in fios
                          if espera_por_inspecao(_ler(os.path.join(proc, pid, "task", f, "wchan"), 128)))

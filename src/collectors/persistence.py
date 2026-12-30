@@ -966,7 +966,8 @@ def _units_das_contas():
         for path in caminhos[:MAX_UNITS_POR_CONTA]:
             if os.path.islink(path):
                 # "systemctl --user enable" links to a unit of the system; mask, to /dev/null.
-                if not os.path.realpath(path).startswith(("/usr/lib/systemd/", "/lib/systemd/", "/dev/null")):
+                if not os.path.realpath(path).startswith((
+                        "/usr/lib/systemd/", "/lib/systemd/", "/etc/systemd/", "/dev/null")):
                     achados.append(_user_link_finding(usuario, path, "T1543.002"))
                 continue
             content = _read_user_text(path, conta=conta)

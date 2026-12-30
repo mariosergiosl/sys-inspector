@@ -29,7 +29,7 @@ from src.core.engine import SysInspectorEngine
 from src.collectors.system_inventory import collect_full_inventory
 from src.collectors.packages import collect_packages
 from src.collectors import conexoes_abertas
-from src.collectors.process_tree import tetos
+from src.collectors.process_tree import MOTIVO_PID_REUTILIZADO, tetos
 from src.collectors.medidas_da_janela import MedidasDaJanela
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
@@ -1541,7 +1541,9 @@ class DaemonController:
             self.logger.error("[CAPTURE] Established connections not read: %s", exc)
             conexoes.update(situacao="falhou", motivo=str(exc)[:200])
         full_data['processes'] = engine.tree.to_json()
-        limites_por_usuario = tetos().limites()
+        limites_por_usuario = tetos().limites() + engine.tree.limites
+        if engine.tree.pids_reutilizados:
+            limites_por_usuario.append((MOTIVO_PID_REUTILIZADO, [engine.tree.pids_reutilizados]))
         full_data['capture_duration'] = duracao
         full_data['disk_times'] = medidas_da_janela["discos"]
         if medidas_da_janela["inspecao"]:

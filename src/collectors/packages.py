@@ -224,7 +224,7 @@ def _apagado(alvo, *do_processo):
     return (st.st_dev, st.st_ino) != tuple(do_processo)
 
 
-def _exe_apagado(alvo, link):
+def exe_apagado(alvo, link):
     """The same, from the link /proc/PID/exe, which reaches the file even after it left the disk."""
     try:
         st = os.stat(link)
@@ -283,7 +283,7 @@ def arquivos_em_uso(proc=PROC, cortes=None):
             alvo = os.readlink(os.path.join(proc, nome, "exe"))
             apagado = alvo.endswith(" (deleted)")
             if apagado:
-                apagado = _exe_apagado(alvo, os.path.join(proc, nome, "exe"))
+                apagado = exe_apagado(alvo, os.path.join(proc, nome, "exe"))
             if apagado:
                 alvo = alvo[:-len(" (deleted)")]
             if alvo.startswith("/"):

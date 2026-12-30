@@ -7905,6 +7905,12 @@ INGLES = {
         'open connections not read in %s processes: limit of %s seconds per user',
     'arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario':
         'files in use: %d processes of common users not read, above the limit per user',
+    '%s PID(s) usados por mais de um processo na captura: o anterior fica resumido no processo atual':
+        '%s PID(s) used by more than one process in the capture: the earlier one is summarized in the present process',
+    'modulos escondidos nao conferidos, lista ilegivel: %s':
+        'hidden modules not checked, unreadable list: %s',
+    'mapa de memoria de %s processo(s) nao conferido: limite de linhas por usuario':
+        'memory map of %s process(es) not checked: limit of lines per user',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11486,6 +11492,10 @@ PORTUGUES = {
         'conex\xf5es abertas sem ler em %s processos: limite de %s segundos por usu\xe1rio',
     'arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario':
         'arquivos em uso: %d processos de usu\xe1rios comuns n\xe3o lidos, acima do limite por usu\xe1rio',
+    'modulos escondidos nao conferidos, lista ilegivel: %s':
+        'm\xf3dulos escondidos n\xe3o conferidos, lista ileg\xedvel: %s',
+    'mapa de memoria de %s processo(s) nao conferido: limite de linhas por usuario':
+        'mapa de mem\xf3ria de %s processo(s) n\xe3o conferido: limite de linhas por usu\xe1rio',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
