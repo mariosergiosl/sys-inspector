@@ -455,6 +455,9 @@ Before upgrading:
   report, instead of stopping the screen, the export or the list of
   packages. The stored capture does not change, and the custody check
   still reads it as it was delivered.
+- **Alerts per host.** The same finding in two hosts is announced for
+  both. The window that avoids repeated alerts is of one agent, and what
+  is past it leaves the memory.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

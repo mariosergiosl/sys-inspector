@@ -112,7 +112,7 @@ class DepoisDeGravar(object):
         if itens:
             self.c.notifier.enfileirar(
                 self._nome(agent_uuid, payload), itens, url="%s/agent/%s" % (self.c.public_url, agent_uuid),
-                origem=origem_da_escalada(self._dados(snap_id, payload)))
+                origem=origem_da_escalada(self._dados(snap_id, payload)), agente=agent_uuid)
 
     def enviar_ao_siem(self, snap_id, agent_uuid, payload):
         """Own queue too: a slow or down receiver does not hold up ingestion."""
@@ -171,4 +171,4 @@ class DepoisDeGravar(object):
         self.c.notifier.enfileirar(
             self._nome(agent_uuid, payload),
             [{"severity": severidade, "fingerprint": "%s:%s" % (marca, agent_uuid), "title": titulo}],
-            url="%s/saude" % self.c.public_url)
+            url="%s/saude" % self.c.public_url, agente=agent_uuid)

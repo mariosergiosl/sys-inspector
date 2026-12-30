@@ -248,7 +248,7 @@ Control external timestamping, retention policies, vulnerability priority thresh
 | `exports.destinations` | list | `[]` | Outputs with a queue in the database (signed webhook, Splunk, Elasticsearch, OpenTelemetry, e-mail, syslog, Graylog, TAXII). See section 2.1 of `api-and-integrations.md`. |
 | `exports.repeat_window` / `max_age_hours` | int | `86400` / `72` | Time in which the same finding of the same host is not sent again (seconds) and deadline to give up on what was not delivered (hours). |
 | `notify.enabled` | bool | `false` | Turns on the alerts by Telegram or webhook. |
-| `notify.min_severity` / `repeat_window` | string / int | `"High"` / `3600` | Minimum severity of an alert and time, in seconds, in which the same finding is not alerted again. |
+| `notify.min_severity` / `repeat_window` | string / int | `"High"` / `3600` | Minimum severity of an alert and time, in seconds, in which the same finding of the same host is not alerted again. |
 | `notify.max_per_round` / `quiet` | int / bool | `3` / `false` | Maximum number of findings named per capture and silent delivery on Telegram. |
 | `notify.telegram_token_file` / `telegram_chat_file` | string | `""` | Mode `0600` files with the bot token and the chat identifier. They win over `telegram_token` and `telegram_chat`. |
 | `notify.telegram_token` / `telegram_chat` | string | `""` | The same values written in this file (avoid). |

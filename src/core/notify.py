@@ -168,11 +168,16 @@ class Notifier(object):
         minimo = SEVERITY_ORDER.get(self.min_severity, 3)
         return atual >= minimo
 
+    @staticmethod
+    def _chave(host, f):
+        """[F-676] A finding is of one host: the same one in another host is another alert."""
+        return str(host or ""), str(f.get("fingerprint") or f.get("title"))
+
     def _ja_avisado(self, chave, agora):
         anterior = self._avisados.get(chave)
         return anterior is not None and (agora - anterior) < self.janela
 
-    def select(self, findings, agora=None):
+    def select(self, findings, agora=None, host=""):
         """
         Chooses what will be notified, applying the three rules.
 
@@ -185,7 +190,7 @@ class Notifier(object):
 
         novos = []
         for f in candidatos:
-            chave = f.get("fingerprint") or f.get("title")
+            chave = self._chave(host, f)
             if self._ja_avisado(chave, agora):
                 continue
             novos.append(f)
@@ -197,9 +202,12 @@ class Notifier(object):
                 "suppressed": max(0, len(novos) - self.maximo),
                 "total_matching": len(candidatos)}
 
-    def _registrar(self, enviados, agora):
+    def _registrar(self, enviados, agora, host=""):
         for f in enviados:
-            self._avisados[f.get("fingerprint") or f.get("title")] = agora
+            self._avisados[self._chave(host, f)] = agora
+        # [F-690] What is past the window no longer decides anything.
+        for chave in [c for c, quando in list(self._avisados.items()) if agora - quando >= self.janela]:
+            self._avisados.pop(chave, None)
 
     # --------------------------------------------------------------------------
     # MENSAGEM
@@ -306,7 +314,7 @@ class Notifier(object):
             return False
 
     # --------------------------------------------------------------------------
-    def enfileirar(self, host, findings, url="", origem=""):
+    def enfileirar(self, host, findings, url="", origem="", agente=""):
         """
         [F-026] Background notice: ingestion only enqueues. Measured on 2026-12-22
         in the lab: a webhook that accepted the connection and never answered held
@@ -321,7 +329,7 @@ class Notifier(object):
                                                      name="aviso", daemon=True)
                 self._trabalhador.start()
         try:
-            self._fila.put_nowait((host, list(findings), url, origem))
+            self._fila.put_nowait((host, list(findings), url, origem, agente))
             return True
         except queue.Full:
             with self._trava:
@@ -332,9 +340,9 @@ class Notifier(object):
 
     def _esvaziar(self):
         while True:
-            host, findings, url, origem = self._fila.get()
+            host, findings, url, origem, agente = self._fila.get()
             try:
-                r = self.notify(host, findings, url=url, origem=origem)
+                r = self.notify(host, findings, url=url, origem=origem, agente=agente)
                 if r.get("sent"):
                     LOG.info("[NOTIFY] %s", r)
             except Exception as exc:
@@ -343,7 +351,7 @@ class Notifier(object):
             finally:
                 self._fila.task_done()
 
-    def notify(self, host, findings, url="", agora=None, origem=""):
+    def notify(self, host, findings, url="", agora=None, origem="", agente=""):
         """
         Evaluates the findings and notifies, if there is anything to notify.
 
@@ -354,14 +362,14 @@ class Notifier(object):
         # The copy shares the queue and what was already notified.
         with self._trava:
             fixo = copy.copy(self)
-        return fixo._notificar(host, findings, url, agora, origem)
+        return fixo._notificar(host, findings, url, agora, origem, agente or host)
 
-    def _notificar(self, host, findings, url, agora, origem):
+    def _notificar(self, host, findings, url, agora, origem, agente):
         if not self.enabled:
             return {"sent": 0, "reason": "disabled"}
 
         agora = agora or time.time()
-        selecao = self.select(findings, agora)
+        selecao = self.select(findings, agora, agente)
         if not selecao["send"]:
             return {"sent": 0, "reason": "nothing new above threshold"}
 
@@ -371,7 +379,7 @@ class Notifier(object):
         entregue = self._webhook(texto, host, selecao) or entregue
 
         if entregue:
-            self._registrar(selecao["send"], agora)
+            self._registrar(selecao["send"], agora, agente)
             LOG.info("[NOTIFY] %d finding(s) reported for %s",
                      len(selecao["send"]), host)
         return {"sent": len(selecao["send"]) if entregue else 0,

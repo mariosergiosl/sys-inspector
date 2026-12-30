@@ -248,7 +248,7 @@ Controlam carimbo de tempo externo, política de retenção, limiares de prioriz
 | `exports.destinations` | lista | `[]` | Saídas com fila no banco (webhook assinado, Splunk, Elasticsearch, OpenTelemetry, e-mail, syslog, Graylog, TAXII). Ver a seção 2.1 de `api-e-integracoes.md`. |
 | `exports.repeat_window` / `max_age_hours` | int | `86400` / `72` | Intervalo em que o mesmo achado do mesmo host não é enviado de novo (segundos) e prazo para desistir do que não foi entregue (horas). |
 | `notify.enabled` | bool | `false` | Liga os alertas por Telegram ou webhook. |
-| `notify.min_severity` / `repeat_window` | string / int | `"High"` / `3600` | Severidade mínima do alerta e intervalo, em segundos, em que o mesmo achado não é avisado de novo. |
+| `notify.min_severity` / `repeat_window` | string / int | `"High"` / `3600` | Severidade mínima do alerta e intervalo, em segundos, em que o mesmo achado do mesmo host não é avisado de novo. |
 | `notify.max_per_round` / `quiet` | int / bool | `3` / `false` | Número máximo de achados citados por captura e envio sem som no Telegram. |
 | `notify.telegram_token_file` / `telegram_chat_file` | string | `""` | Arquivos `0600` com o token do robô e o identificador da conversa. Prevalecem sobre `telegram_token` e `telegram_chat`. |
 | `notify.telegram_token` / `telegram_chat` | string | `""` | Os mesmos valores escritos neste arquivo (evite). |
