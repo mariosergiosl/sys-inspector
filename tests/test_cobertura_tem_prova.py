@@ -123,8 +123,12 @@ def _prova_t1014(tmp):
 
 
 def _prova_t1547_006(tmp):
-    assert "T1547.006" not in _kernel(tmp, 0, AGORA + 5)
-    assert "T1547.006" in _kernel(tmp, 0, AGORA + 80000)
+    """Two captures of the same boot: the module is absent in the first and present in the second."""
+    from py.path import local
+    from tests.test_modulos_do_kernel import BOOT, Host
+    host = Host(local(tmp))
+    assert not host.captura(["xfs"], BOOT + 1000)
+    assert "T1547.006" in _tecnicas(host.captura(["xfs", "tarde"], BOOT + 2000).values())
 
 
 def _ev(segundos, tipo, assunto, host="h1", **detalhe):
