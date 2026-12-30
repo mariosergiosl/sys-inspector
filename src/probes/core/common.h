@@ -181,6 +181,8 @@ struct args_event_t {
  * @comm:        Originating process short name.
  * @payload:     First up to 127 bytes of the DNS query (128 is a power of two for verifier mask).
  * @payload_len: Actual number of bytes copied into @payload.
+ * @incompleto:  Non-zero when part of what was sent could not be read, or when it continues a
+ *               datagram begun by another call: without a name, the query is counted as not read.
  */
 struct dns_event_t {
     __u32 pid;
@@ -189,12 +191,13 @@ struct dns_event_t {
     char  comm[TASK_COMM_LEN];
     __u8  payload[128];
     __u16 payload_len;
+    __u16 incompleto;
 };
 
 /* [F-701] Pieces of a ClientHello: the first SI_TLS_MAX bytes of the connection, SI_TLS_TRECHO in each. */
 #define SI_TLS_TRECHO 511
 #define SI_TLS_MAX    (SI_TLS_TRECHO * 4)
-#define SI_TLS_VOLTAS 6
+#define SI_TLS_VOLTAS 6     /* buffers of one call that are read, also of a DNS query */
 
 /**
  * struct tls_event_t - Raw piece of a TLS ClientHello for userspace SNI extraction (C-022, D-030).

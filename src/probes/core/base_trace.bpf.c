@@ -172,6 +172,18 @@ struct {
     __type(value, struct event_data_t);
 } accept_scratch SEC(".maps");
 
+/** Per-CPU scratch buffer for a DNS query; the room after it is for the bound the verifier sees. */
+struct si_dns_area_t {
+    struct dns_event_t ev;
+    __u8 folga[128];
+};
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct si_dns_area_t);
+} dns_scratch SEC(".maps");
+
 /** Per-thread VFS entry timestamps (key: pid_tgid, value: ktime_ns) for latency (C-175). */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
@@ -1736,7 +1748,13 @@ int BPF_KPROBE(si_sys_kexec_load) {
  * PROBES 25..26: DNS & TLS/SNI METADATA CAPTURE (C-022, D-030)
  * ============================================================================ */
 
-/** Body of the two DNS probes; the port has the same offset in sockaddr_in and sockaddr_in6. */
+/**
+ * Body of the two DNS probes; the port has the same offset in sockaddr_in and sockaddr_in6.
+ *
+ * The program chooses in how many buffers it sends: each one is read only up to its own size.
+ * With the size of the whole send, what came after the first buffer in memory was recorded as
+ * the name asked for (F-814).
+ */
 static __always_inline int si_dns_query(struct sock *sk, struct msghdr *msg, size_t size) {
     __u16 dport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
     if (dport != 53) {
@@ -1749,35 +1767,62 @@ static __always_inline int si_dns_query(struct sock *sk, struct msghdr *msg, siz
             return 0;
     }
 
-    struct dns_event_t dns = {};
-    dns.pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
-    if (si_do_agente(dns.pid))
+    __u32 idx = 0;
+    struct si_dns_area_t *area = bpf_map_lookup_elem(&dns_scratch, &idx);
+    if (!area)
         return 0;
-    dns.uid = (__u32)bpf_get_current_uid_gid();
-    dns.inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
-    bpf_get_current_comm(&dns.comm, sizeof(dns.comm));
-
-    void *iter_ptr = msg_iter_ptr(msg);
-    if (!iter_ptr)
+    struct dns_event_t *dns = &area->ev;
+    __builtin_memset(dns, 0, sizeof(*dns));
+    dns->pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(dns->pid))
         return 0;
+    dns->uid = (__u32)bpf_get_current_uid_gid();
+    dns->inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
+    bpf_get_current_comm(&dns->comm, sizeof(dns->comm));
 
-    __u32 n = (__u32)size;
-    if (n > sizeof(dns.payload) - 1)
-        n = sizeof(dns.payload) - 1;
-    dns.payload_len = (__u16)n;
-
-    int has_ubuf = bpf_core_enum_value_exists(enum iter_type___ubuf, ITER_UBUF___ubuf);
-    if (!has_ubuf || bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), iter_ptr) != 0) {
-        void *base = NULL;
-        if (bpf_probe_read_kernel(&base, sizeof(base),
-                                  &((const struct iovec *)iter_ptr)->iov_base) != 0 || !base)
-            return 0;
-        if (bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), base) != 0)
-            return 0;
+    void *base = msg_iter_ptr(msg);
+    __u64 quer = size, no_buffer = size, pos = 0;
+    if (quer > sizeof(dns->payload) - 1)
+        quer = sizeof(dns->payload) - 1;
+    /* MSG_MORE and UDP_CORK: these bytes go after the ones of another call, and are not a header. */
+    if (BPF_CORE_READ((struct udp_sock *)sk, pending))
+        base = NULL;
+    const struct iovec *proximo = (const struct iovec *)base;
+    __u8 primeiro = 0;
+    int vetor = 0;
+    if (!bpf_core_enum_value_exists(enum iter_type___ubuf, ITER_UBUF___ubuf)
+        || bpf_probe_read_user(&primeiro, sizeof(primeiro), base) != 0) {
+        vetor = 1;
+        no_buffer = 0;
     }
+#pragma unroll
+    for (int i = 0; i < SI_TLS_VOLTAS; i++) {
+        if (!proximo || pos >= quer)
+            break;
+        if (vetor) {
+            struct iovec v = {};
+            if (bpf_probe_read_kernel(&v, sizeof(v), proximo) != 0)
+                break;
+            proximo++;
+            base = v.iov_base;
+            no_buffer = v.iov_len;
+        }
+        __u64 n = quer - pos < no_buffer ? quer - pos : no_buffer;
+        if (!n)
+            continue;
+        barrier_var(pos);
+        barrier_var(n);
+        pos &= sizeof(dns->payload) - 1;
+        n &= sizeof(dns->payload) - 1;
+        if (bpf_probe_read_user((__u8 *)dns->payload + pos, n, base) != 0)
+            break;
+        pos += n;
+    }
+    dns->payload_len = (__u16)pos;
+    dns->incompleto = pos < quer;
 
     if (si_cabe(SI_COTA_NOME))
-        si_saida(&dns_events, SI_CANAL_DNS, &dns, sizeof(dns));
+        si_saida(&dns_events, SI_CANAL_DNS, dns, sizeof(*dns));
     return 0;
 }
 

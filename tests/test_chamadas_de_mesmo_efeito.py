@@ -18,6 +18,7 @@ import time
 import pytest
 
 from src.core import engine as E
+from src.core.eventfmt import nome_dns
 from src.probes.backend_core import DnsT, EventoT
 
 COMECO = """
@@ -45,6 +46,44 @@ assert sc(431, fs, 7, None, None, 0) == 0
 sc(431, os.open("/etc/passwd", os.O_RDONLY), 7, None, None, 0)   # not a context: refused
 attr = struct.pack("QQQQ", 1, 0, 0, 0)                           # MOUNT_ATTR_RDONLY
 print("setattr", sc(442, -100, pasta, 0, attr, 32), flush=True)
+"""
+CONSULTAS = COMECO + """
+import mmap
+def consulta(*rotulos):
+    return b"\\1\\2\\1\\0\\0\\1\\0\\0\\0\\0\\0\\0" + b"".join(bytes([len(r)]) + r for r in rotulos) + b"\\0\\0\\1\\0\\1"
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("127.0.0.1", 53))
+def manda(*partes):
+    try:
+        s.sendmsg(partes)
+    except OSError:
+        s.recv
+dois = consulta(b"em-dois", b"exemplo", b"test")
+um = bytearray(dois[:20] + b"FALSO".ljust(40, b"X"))
+manda(memoryview(um)[:20], dois[20:])                   # after the first piece, other bytes in memory
+manda(consulta(b"inteira", b"exemplo", b"test"))
+tres = consulta(b"em-tres", b"exemplo", b"test")
+manda(tres[:3], b"", tres[3:13], tres[13:])
+longa = consulta(b"longa" * 12, b"b" * 60, b"c" * 60, b"test")
+manda(longa[:50], longa[50:])
+picada = consulta(b"picada", b"exemplo", b"test")
+manda(*[picada[i:i + 2] for i in range(0, len(picada), 2)])       # more pieces than the probe reads
+class Vet(ctypes.Structure):
+    _fields_ = [("base", ctypes.c_void_p), ("tam", ctypes.c_size_t)]
+class Msg(ctypes.Structure):
+    _fields_ = [("n", ctypes.c_void_p), ("nl", ctypes.c_uint), ("v", ctypes.c_void_p), ("vl", ctypes.c_size_t),
+                ("c", ctypes.c_void_p), ("cl", ctypes.c_size_t), ("f", ctypes.c_int)]
+bom = ctypes.create_string_buffer(dois[:20], 20)
+vet = (Vet * 2)(Vet(ctypes.addressof(bom), 20), Vet(8, 20))       # the second piece cannot be read
+msg = Msg(None, 0, ctypes.addressof(vet), 2, None, 0, 0)
+sc(46, s.fileno(), ctypes.addressof(msg), 0)
+def tenta(dados, flags):
+    try:
+        s.send(dados, flags)
+    except OSError:
+        pass
+mais = consulta(b"primeira", b"exemplo", b"test")
+tenta(mais, 0x8000)                                     # MSG_MORE: the next bytes follow these
+tenta(consulta(b"continuacao", b"exemplo", b"test"), 0)
 """
 def _motor(nome):
     if not sys.platform.startswith("linux") or os.geteuid() != 0 or platform.machine() != "x86_64":
@@ -158,6 +197,16 @@ def test_montagem_pelo_comando_da_distribuicao(sondas, tmp_path):
     assert [e for e in sondas.recebidos if e.type_id == b"T" and _nome(e) == ponto and e.prio in (0, 2)]
 
 
+def test_consulta_dns_em_mais_de_um_buffer(sondas):
+    pid, _s = _roda(sondas, CONSULTAS)
+    vistas = [(nome_dns(e.payload, e.payload_len), bool(e.incompleto)) for e in sondas.consultas if e.pid == pid]
+    longa = vistas[3][0]
+    assert vistas == [
+        ("em-dois.exemplo.test", False), ("inteira.exemplo.test", False), ("em-tres.exemplo.test", False),
+        (longa, False), (None, True), (None, True), ("primeira.exemplo.test", False), (None, True)]
+    assert longa.startswith("longa" * 12 + "." + "b" * 40)
+
+
 class _Vigia(object):
     def __init__(self):
         self.vistos = []
@@ -172,3 +221,17 @@ def _evento(**campos):
     for nome, valor in campos.items():
         setattr(e, nome, valor)
     return e
+
+
+def test_consulta_que_nao_se_leu_e_contada_por_usuario():
+    import threading
+    m = _agente()
+    m.lock, m.em_janela, m.backend = threading.RLock(), True, type("B", (), {"medidas_perdidas": lambda s: {}})()
+    m._contar = lambda *_a: None
+    for uid, incompleto, n in ((1000, 1, 3), (0, 1, 1), (33, 0, 5)):
+        for _ in range(n):
+            e = DnsT()
+            e.uid, e.incompleto = uid, incompleto
+            m._handle_dns_event(e)
+    assert m._medidas_perdidas() == {"UID 1000": 3, "UID 0": 1}
+    assert m._medidas_perdidas() == {}

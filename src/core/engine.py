@@ -313,9 +313,10 @@ class SysInspectorEngine:
         ler = getattr(getattr(self, "backend", None), "medidas_perdidas", None)
         try:
             totais = dict(ler()) if ler is not None else {}
-            for uid, n in self._nomes_tls().deixados.items():
-                nome = "UID %d" % uid
-                totais[nome] = totais.get(nome, 0) + n
+            for sem_nome in (self._nomes_tls().deixados, self.__dict__.get("_consultas_sem_nome") or {}):
+                for uid, n in sem_nome.items():
+                    nome = "UID %d" % uid
+                    totais[nome] = totais.get(nome, 0) + n
         except Exception as exc:
             print("[!] eBPF: falha ao ler as medidas nao contadas: %s" % exc)
             return {}
@@ -917,6 +918,11 @@ class SysInspectorEngine:
                 self._contar("principal", "dns")
             nome = nome_dns(evento.payload, evento.payload_len)
             if not nome:
+                if int(getattr(evento, "incompleto", 0)):
+                    # [F-814] Part of the query was not read: counted by user, never guessed.
+                    with self.lock:
+                        sem_nome = self.__dict__.setdefault("_consultas_sem_nome", {})
+                        sem_nome[int(evento.uid)] = sem_nome.get(int(evento.uid), 0) + 1
                 return
             with self.lock:
                 # [AUD-074] Outside the window the tree is not touched (the agent

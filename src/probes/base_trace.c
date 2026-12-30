@@ -245,8 +245,15 @@ struct dns_event_t {
     // is worth what was asked.
     u8  payload[128];
     u16 payload_len;
+    u16 incompleto;     // part of what was sent was not read, or it continues another call
 };
 BPF_PERF_OUTPUT(dns_events);
+// Off the stack; the room after the event is for the bound the verifier sees.
+struct si_dns_area_t {
+    struct dns_event_t ev;
+    u8 folga[128];
+};
+BPF_PERCPU_ARRAY(dns_rascunho, struct si_dns_area_t, 1);
 
 // TLS ClientHello event, to extract the SNI (C-022).
 //
@@ -268,7 +275,7 @@ BPF_PERF_OUTPUT(dns_events);
 // [F-701] Pieces of a ClientHello: the first SI_TLS_MAX bytes of the connection.
 #define SI_TLS_TRECHO 511
 #define SI_TLS_MAX    (SI_TLS_TRECHO * 4)
-#define SI_TLS_VOLTAS 6
+#define SI_TLS_VOLTAS 6      // buffers of one call that are read, also of a DNS query
 struct tls_event_t {
     u32 pid;
     u32 uid;
@@ -1657,12 +1664,16 @@ static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
         if (porta_msg != 53) return 0;
     }
 
-    struct dns_event_t dns = {};
-    dns.pid = bpf_get_current_pid_tgid() >> 32;
-    if (dns.pid == FILTER_PID) return 0;
-    dns.uid = bpf_get_current_uid_gid();
-    dns.inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
-    bpf_get_current_comm(&dns.comm, sizeof(dns.comm));
+    int zero = 0;
+    struct si_dns_area_t *area = dns_rascunho.lookup(&zero);
+    if (!area) return 0;
+    struct dns_event_t *dns = &area->ev;
+    __builtin_memset(dns, 0, sizeof(*dns));
+    dns->pid = bpf_get_current_pid_tgid() >> 32;
+    if (dns->pid == FILTER_PID) return 0;
+    dns->uid = bpf_get_current_uid_gid();
+    dns->inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
+    bpf_get_current_comm(&dns->comm, sizeof(dns->comm));
 
     // Where the datagram bytes are.
     //
@@ -1683,8 +1694,7 @@ static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
     // ages, the result of the read itself is used as the discriminant: if reading
     // from the pointer as a user buffer works, it was ITER_UBUF. That holds in
     // any version, with no table to maintain.
-    void *ponteiro = ponteiro_do_msg_iter(msg);
-    if (!ponteiro) return 0;
+    void *base = ponteiro_do_msg_iter(msg);
 
     // [2026-08-19] The read size now comes from the SEND, no longer fixed
     // at sizeof(payload). The previous version always read 96 bytes; a short
@@ -1694,27 +1704,48 @@ static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
     // delivering, which is indistinguishable from "no query happened", the same
     // outcome as the original defect of this probe. The mask exists because the
     // verifier only accepts a variable size with a proven bound.
-    u32 n = (u32)tamanho;
-    if (n > sizeof(dns.payload) - 1) n = sizeof(dns.payload) - 1;
-    dns.payload_len = (u16)n;
-
+    //
+    // [F-814] The program chooses in how many buffers it sends: each one is read only up to its
+    // own size. With the size of the whole send, what came after the first buffer in memory was
+    // recorded as the name asked for.
+    u64 quer = tamanho, no_buffer = tamanho, pos = 0;
+    if (quer > sizeof(dns->payload) - 1) quer = sizeof(dns->payload) - 1;
+    // MSG_MORE and UDP_CORK: these bytes go after the ones of another call, and are not a header.
+    int pendente = 0;
+    SAFE_KREAD_N(&pendente, sizeof(pendente), &((struct udp_sock *)sk)->pending);
+    if (pendente) base = NULL;
+    const struct iovec *proximo = (const struct iovec *)base;
     // USER read: the buffer belongs to the process, not to the kernel. Before
-    // 6.0 there is only the array (SI_SO_VETOR).
-    if (SI_SO_VETOR || SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1),
-                                    ponteiro)) {
-        // It was not a direct buffer: treat it as an array and fetch the first segment.
-        void *base = NULL;
-        // [AUD-075] Through the macro: bpf_probe_read_kernel only exists from 5.5
-        // on. The iovec array was already copied by the kernel, the read is a kernel read.
-        if (SAFE_KREAD_N(&base, sizeof(base),
-                         &((const struct iovec *)ponteiro)->iov_base))
-            return 0;
-        if (!base) return 0;
-        if (SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1), base))
-            return 0;
+    // 6.0 there is only the array (SI_SO_VETOR), already copied by the kernel.
+    u8 primeiro = 0;
+    int vetor = 0;
+    if (SI_SO_VETOR || SAFE_UREAD_N(&primeiro, sizeof(primeiro), base)) {
+        vetor = 1;
+        no_buffer = 0;
     }
+    #pragma unroll
+    for (int i = 0; i < SI_TLS_VOLTAS; i++) {
+        if (!proximo || pos >= quer) break;
+        if (vetor) {
+            struct iovec v = {};
+            if (SAFE_KREAD_N(&v, sizeof(v), proximo)) break;
+            proximo++;
+            base = v.iov_base;
+            no_buffer = v.iov_len;
+        }
+        u64 n = quer - pos < no_buffer ? quer - pos : no_buffer;
+        if (!n) continue;
+        asm volatile("" : "+r"(pos));
+        asm volatile("" : "+r"(n));
+        pos &= sizeof(dns->payload) - 1;
+        n &= sizeof(dns->payload) - 1;
+        if (SAFE_UREAD_N((u8 *)dns->payload + pos, n, base)) break;
+        pos += n;
+    }
+    dns->payload_len = (u16)pos;
+    dns->incompleto = pos < quer;
 
-    if (si_cabe(SI_COTA_NOME)) dns_events.perf_submit(ctx, &dns, sizeof(dns));
+    if (si_cabe(SI_COTA_NOME)) dns_events.perf_submit(ctx, dns, sizeof(*dns));
     return 0;
 }
 

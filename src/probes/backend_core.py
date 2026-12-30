@@ -90,7 +90,7 @@ class DnsT(ctypes.Structure):
     """struct dns_event_t."""
     _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("inicio", ctypes.c_uint64),
                 ("comm", ctypes.c_char * TASK_COMM_LEN),
-                ("payload", ctypes.c_uint8 * 128), ("payload_len", ctypes.c_uint16)]
+                ("payload", ctypes.c_uint8 * 128), ("payload_len", ctypes.c_uint16), ("incompleto", ctypes.c_uint16)]
 
 
 class TlsT(ctypes.Structure):
