@@ -337,6 +337,11 @@ Before upgrading:
   here: a command after one of them looked like a comment, and an account
   with UID 0 and such a character in its description was in no list. An
   account line with missing fields, which glibc accepts, was left out too.
+- **Process with any bytes in its name.** A process chooses its own name, and
+  one that was not valid UTF-8 was left out of the tree with nothing said; so
+  was a name the kernel cut in the middle of an accented letter. The bytes
+  are now shown (`\xff`), and a process that could not be read is counted in
+  the report. Present since the first versions.
 - **32-bit programs outside the probes.** A program of 32 bits, or one of 64
   bits that uses `int $0x80`, enters the kernel through other functions, and
   neither engine saw it: it created a file in memory, set the setuid bit,

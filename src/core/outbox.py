@@ -296,7 +296,7 @@ class Outbox(object):
         # (Sources screen), without decrypting any capture.
         os_id = os_version_id = None
         try:
-            with open("/etc/os-release", "r") as handle:
+            with open("/etc/os-release", "r", errors="replace") as handle:
                 for line in handle:
                     chave, _, valor = line.strip().partition("=")
                     valor = valor.strip().strip('"')
@@ -368,7 +368,7 @@ class Outbox(object):
         # usual agent versus an agent restarted on an old host.
         host_uptime = None
         try:
-            with open("/proc/uptime", "r") as handle:
+            with open("/proc/uptime", "r", errors="replace") as handle:
                 host_uptime = int(float(handle.readline().split()[0]))
         except Exception:
             host_uptime = None

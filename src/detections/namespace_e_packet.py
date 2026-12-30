@@ -65,7 +65,7 @@ def inodes_de_packet(contexto, pid):
     """Inodes of the AF_PACKET sockets of the net namespace of the process."""
     inodes = set()
     try:
-        with open(caminho(contexto, "proc", str(pid), "net", "packet")) as arq:
+        with open(caminho(contexto, "proc", str(pid), "net", "packet"), errors="replace") as arq:
             next(arq, None)
             for linha in arq:
                 campos = linha.split()

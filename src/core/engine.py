@@ -367,7 +367,7 @@ class SysInspectorEngine:
         # the same rule stays for the event that arrived at the window turn.
         if int(event.ppid) == os.getpid() or int(event.pid) == os.getpid():
             return
-        comm = event.comm.decode('utf-8', 'replace')
+        comm = event.comm.decode('utf-8', 'backslashreplace')
         tipos = TIPOS_REGISTRO_CONTINUO if self.modo == MODO_CONTINUO else TIPOS_SEGURANCA
         if ev_type == 'O':
             if self.modo == MODO_CONTINUO:
@@ -570,7 +570,7 @@ class SysInspectorEngine:
 
     def _get_cpu_ticks(self, pid):
         try:
-            with open(f"/proc/{pid}/stat", "r") as f:
+            with open(f"/proc/{pid}/stat", "r", errors="replace") as f:
                 # [F-651] The name may have spaces and parentheses: the fields come after the last one.
                 parts = f.read().rpartition(")")[2].split()
                 return int(parts[11]) + int(parts[12])
@@ -683,7 +683,7 @@ class SysInspectorEngine:
         node = self.tree.add_or_update(
             pid,
             event.ppid,
-            event.comm.decode('utf-8', 'replace'),
+            event.comm.decode('utf-8', 'backslashreplace'),
             event.uid,
             event.prio,
             event.loginuid,
@@ -1015,7 +1015,7 @@ class SysInspectorEngine:
         """DNS ('Q') or SNI ('Y') outside the window: a record, in continuous mode."""
         if self.modo != MODO_CONTINUO or int(evento.pid) == os.getpid():
             return
-        comm = bytes(bytearray(evento.comm)).split(b"\0", 1)[0].decode("utf-8", "replace")
+        comm = bytes(bytearray(evento.comm)).split(b"\0", 1)[0].decode("utf-8", "backslashreplace")
         self.vigilancia.registrar(registro_do_evento(tipo, evento.pid, 0, int(evento.uid), comm, nome))
 
     def _poll_loop(self):

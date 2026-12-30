@@ -108,7 +108,7 @@ def ler_status_seguranca(texto):
     if texto is None:
         return None
     campos = {}
-    for linha in texto.splitlines():
+    for linha in texto.split("\n"):
         if ":" in linha:
             chave, valor = linha.split(":", 1)
             campos[chave.strip()] = valor.strip()
@@ -138,8 +138,9 @@ def ler_status_seguranca(texto):
 def _le(caminho, binario=False):
     """Content of a /proc file, or None when it cannot be read."""
     try:
-        with open(caminho, "rb" if binario else "r") as fh:
-            return fh.read(MAX_ENVIRON) if binario else fh.read()
+        # [F-829] Always as bytes: the name of the process, inside status, is any bytes.
+        with open(caminho, "rb") as fh:
+            return fh.read(MAX_ENVIRON) if binario else fh.read().decode("utf-8", "backslashreplace")
     except (IOError, OSError):
         return None
 

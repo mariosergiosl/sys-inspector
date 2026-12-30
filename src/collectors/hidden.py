@@ -73,7 +73,7 @@ def _pids_listados():
 def _le_inteiro(caminho):
     """Integer from a /proc/sys file, or None."""
     try:
-        with open(caminho) as fh:
+        with open(caminho, errors="replace") as fh:
             return int(fh.read().strip())
     except (IOError, OSError, ValueError):
         return None
@@ -224,7 +224,7 @@ def find_hidden_pids(pid_max=None, confirmacoes=CONFIRMACOES):
 def _divergencia_de_threads(pid):
     """(declared, listed) when Threads: and task/ diverge; else None."""
     try:
-        with open("%s/%d/status" % (PROC, pid), "r") as fh:
+        with open("%s/%d/status" % (PROC, pid), "r", errors="replace") as fh:
             declarado = 0
             for linha in fh:
                 if linha.startswith("Threads:"):

@@ -70,7 +70,7 @@ def summarize_metrics(processes):
     mem_used = 0
     try:
         info = {}
-        with open("/proc/meminfo", "r") as f:
+        with open("/proc/meminfo", "r", errors="replace") as f:
             for line in f:
                 parts = line.split(":")
                 if len(parts) == 2:

@@ -79,7 +79,7 @@ def ler_saidas(textos):
 def _linhas(arquivo, limites):
     """Lines of a table, up to MAX_LINHAS; nothing when it cannot be read."""
     try:
-        with open(arquivo, "r") as arq:
+        with open(arquivo, "r", errors="replace") as arq:
             for n, linha in enumerate(arq):
                 if n >= MAX_LINHAS:
                     limites.append((MOTIVO_LINHAS, [arquivo, MAX_LINHAS]))

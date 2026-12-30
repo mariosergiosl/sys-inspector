@@ -56,7 +56,7 @@ def chave(no):
 
 def _memoria_livre(contexto):
     try:
-        with open(caminho(contexto, "/proc/meminfo"), "r") as arq:
+        with open(caminho(contexto, "/proc/meminfo"), "r", errors="replace") as arq:
             for linha in arq:
                 if linha.startswith("MemAvailable:"):
                     return int(linha.split()[1]) * 1024

@@ -63,7 +63,7 @@ MAX_TRIPWIRES = 64
 
 def _ler(caminho):
     try:
-        with open(caminho, "r") as arq:
+        with open(caminho, "r", errors="replace") as arq:
             return arq.read()
     except Exception:
         return None

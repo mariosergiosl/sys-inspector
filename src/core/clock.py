@@ -62,7 +62,7 @@ def _from_chrony():
         proc = subprocess.Popen(["chronyc", "tracking"],
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL,
-                                universal_newlines=True)
+                                universal_newlines=True, errors="replace")
         out, _ = proc.communicate(timeout=3)
     except Exception:
         if proc:

@@ -78,7 +78,7 @@ def _boot_id():
     even with a tampered clock.
     """
     try:
-        with open("/proc/sys/kernel/random/boot_id", "r") as handle:
+        with open("/proc/sys/kernel/random/boot_id", "r", errors="replace") as handle:
             return handle.read().strip()
     except Exception:
         return ""
@@ -88,7 +88,7 @@ def _machine_id():
     """Stable host identity, independent of hostname (which changes)."""
     for path in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
         try:
-            with open(path, "r") as handle:
+            with open(path, "r", errors="replace") as handle:
                 value = handle.read().strip()
                 if value:
                     return value

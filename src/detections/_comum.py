@@ -103,7 +103,7 @@ def _so_de_usuario_comum(contexto, no, caps):
 def _grupos(contexto, pid, no):
     """Groups of the process, from /proc or, when it ended, those of the account; None when not known."""
     try:
-        with open(caminho(contexto, "/proc", str(pid), "status")) as arq:
+        with open(caminho(contexto, "/proc", str(pid), "status"), errors="replace", newline="\n") as arq:
             linhas = dict(l.split(":", 1) for l in arq if l.startswith(("Gid:", "Groups:")))
         return set(int(g) for g in (linhas["Gid"] + linhas["Groups"]).split())
     except (OSError, KeyError, ValueError):
@@ -166,7 +166,7 @@ def ler_estado(contexto, nome, padrao):
         return padrao
     arquivo = os.path.join(contexto.estado_dir, "deteccao_%s.json" % nome)
     try:
-        with open(arquivo, "r") as arq:
+        with open(arquivo, "r", errors="replace") as arq:
             valor = json.load(arq)
         return valor if isinstance(valor, type(padrao)) else padrao
     except Exception:

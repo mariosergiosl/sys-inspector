@@ -79,7 +79,7 @@ def ler_os_release(caminho="/etc/os-release"):
     """/etc/os-release fields in lowercase, without quotes."""
     campos = {}
     try:
-        with open(caminho) as arq:
+        with open(caminho, errors="replace") as arq:
             for linha in arq:
                 chave, sep, valor = linha.strip().partition("=")
                 if sep:
@@ -235,7 +235,7 @@ def _rodar(cmd, timeout):
     # [AUD-136] Its own process group: on timeout the signal goes to the
     # whole group (oscap and the probes it opened), not only to the first.
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            universal_newlines=True, start_new_session=True)
+                            universal_newlines=True, start_new_session=True, errors="replace")
     try:
         saida, erro = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:

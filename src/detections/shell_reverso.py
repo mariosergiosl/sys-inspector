@@ -55,7 +55,7 @@ def inodes_de_rede(contexto, pid=None):
     inodes, leu = set(), False
     for tabela in ("tcp", "tcp6", "udp", "udp6"):
         try:
-            with open(caminho(contexto, pasta, tabela), "r") as arq:
+            with open(caminho(contexto, pasta, tabela), "r", errors="replace") as arq:
                 # [F-571] Line by line: a ceiling of 8 MB left out the last connections.
                 next(arq, None)
                 leu = True

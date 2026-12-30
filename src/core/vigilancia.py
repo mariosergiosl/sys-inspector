@@ -287,7 +287,7 @@ def virou_root(registro):
 def troca_sem_oficio(event):
     """[F-594] True when only the effective uid became root, and not by a setuid program of the system."""
     registro = dict(fatos_do_evento("S", event), uid=int(event.uid), ppid=int(event.ppid),
-                    comm=event.comm.decode("utf-8", "replace"))
+                    comm=event.comm.decode("utf-8", "backslashreplace"))
     return virou_root(registro) and not _troca_por_oficio(registro)
 
 
@@ -805,7 +805,7 @@ class CargaNoKernel(object):
     def _ler(self):
         """({module: its letters}, images loaded by kexec); a part that cannot be read is None."""
         try:
-            with open(self._modulos, "r") as arq:
+            with open(self._modulos, "r", errors="replace") as arq:
                 nomes = {}
                 for linha in arq:
                     campos = linha.split()
@@ -816,7 +816,7 @@ class CargaNoKernel(object):
         imagens = set()
         for caminho in self.ARQUIVOS_DO_KEXEC:
             try:
-                with open(caminho, "r") as arq:
+                with open(caminho, "r", errors="replace") as arq:
                     if arq.read(8).strip() not in ("", "0"):
                         imagens.add(os.path.basename(caminho))
             except (IOError, OSError):

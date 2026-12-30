@@ -104,7 +104,7 @@ TAINT_BITS = {
 def _ler(caminho):
     """Content of a file, or None. Absence is not an error in this analysis."""
     try:
-        with open(caminho, "r") as fh:
+        with open(caminho, "r", errors="replace") as fh:
             return fh.read()
     except (IOError, OSError):
         return None
@@ -270,7 +270,7 @@ def _pacote_dono(caminho):
             r = subprocess.run(["rpm", "-qf", "--qf", "%{NAME}-%{VERSION}\\n",
                                 caminho], stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, universal_newlines=True,
-                               timeout=10)
+                               timeout=10, errors="replace")
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode == 0:
@@ -303,7 +303,7 @@ def _modinfo(campo, alvo):
     try:
         r = subprocess.run(["modinfo", "-F", campo, alvo],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           universal_newlines=True, timeout=10)
+                           universal_newlines=True, timeout=10, errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None

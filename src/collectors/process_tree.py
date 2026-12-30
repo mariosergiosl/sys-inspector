@@ -290,7 +290,7 @@ def _get_container_info(pid):
     """Parses cgroup to find Docker/K8s/Podman IDs."""
     c_id, c_type = None, "host"
     try:
-        with open(f"/proc/{pid}/cgroup", "r") as f:
+        with open(f"/proc/{pid}/cgroup", "r", encoding="utf-8", errors="backslashreplace", newline="\n") as f:
             for line in f:
                 line = line.strip()
                 # [F-616] Below user@<uid>.service the user names the groups: the name alone
@@ -331,7 +331,7 @@ def _get_raw_cgroups(pid):
     """Reads all cgroup entries for detail display."""
     cgroups = []
     try:
-        with open(f"/proc/{pid}/cgroup", "r") as f:
+        with open(f"/proc/{pid}/cgroup", "r", encoding="utf-8", errors="backslashreplace", newline="\n") as f:
             for line in f:
                 cgroups.append(line.strip())
     except Exception: pass
@@ -365,7 +365,7 @@ def _read_maps(pid):
 def _read_security_context(pid):
     """Reads SELinux/AppArmor context."""
     try:
-        with open(f"/proc/{pid}/attr/current", "r") as f:
+        with open(f"/proc/{pid}/attr/current", "r", encoding="utf-8", errors="backslashreplace", newline="\n") as f:
             return f.read().strip().replace('\x00', '')
     except (OSError, UnicodeDecodeError):
         return "unconfined"
@@ -387,7 +387,7 @@ def _check_fanotify(pid, descritores=None):
 
         for fd_file in os.listdir(fd_dir) if descritores is None else descritores:
             try:
-                with open(os.path.join(fd_dir, fd_file), "r") as f:
+                with open(os.path.join(fd_dir, fd_file), "r", errors="replace") as f:
                     content = f.read()
                     if "fanotify" in content:
                         inspector_details["found"] = True
@@ -416,7 +416,7 @@ def _check_wchan(pid):
     Returns: True if blocked by security tool.
     """
     try:
-        with open(f"/proc/{pid}/wchan", "r") as f:
+        with open(f"/proc/{pid}/wchan", "r", errors="replace") as f:
             wchan = f.read().strip()
             # [F-664] Not the function where the inspector itself sleeps waiting for work.
             if espera_por_inspecao(wchan):
@@ -454,8 +454,8 @@ def _check_immutable_path(path):
     proc = None
     try:
         cmd = ["lsattr", "-d", path]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
-        out, _ = proc.communicate(timeout=0.5)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        out = proc.communicate(timeout=0.5)[0].decode("utf-8", "backslashreplace")
         if out:
             attrs = out.split()[0]
             if 'i' in attrs or 'a' in attrs:
@@ -644,14 +644,13 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         try:
             proc = subprocess.Popen(
                 ["lsattr", "-d", caminho],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                universal_newlines=True)
-            out, _ = proc.communicate(timeout=1)
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            out = proc.communicate(timeout=1)[0].decode("utf-8", "backslashreplace")
         except Exception:
             _encerra(proc)
             calados[0] += 1
             return
-        for line in (out or "").splitlines():
+        for line in out.split("\n"):
             partes = line.split(None, 1)
             if len(partes) != 2:
                 continue
@@ -747,7 +746,7 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
 def _get_udp_stats():
     """Reads global UDP OutDatagrams from /proc/net/snmp."""
     try:
-        with open("/proc/net/snmp", "r") as f:
+        with open("/proc/net/snmp", "r", errors="replace") as f:
             for line in f:
                 if line.startswith("Udp:"):
                     parts = line.split()
@@ -1178,13 +1177,14 @@ def _atualiza_alerta_da_arvore(node):
 
 MAX_ANTERIORES = 5          # processes that had the same PID, kept in the node of the present one
 MAX_DO_ANTERIOR = 50        # names of each list kept of one of them
+MOTIVO_PROCESSO_SEM_LEITURA = "%s processo(s) fora da arvore, porque o /proc deles nao foi lido: PID %s"
 MOTIVO_PID_REUTILIZADO = "%s PID(s) usados por mais de um processo na captura: o anterior fica resumido no processo atual"
 
 
 def ticks_de_inicio(pid, proc="/proc"):
     """starttime of /proc/<pid>/stat in clock ticks since the boot; None when it cannot be read."""
     try:
-        with open("%s/%d/stat" % (proc, int(pid)), "r") as arq:
+        with open("%s/%d/stat" % (proc, int(pid)), "r", errors="replace") as arq:
             # The name of the program may have spaces and parentheses: the fields come after the last one.
             return int(arq.read().rpartition(")")[2].split()[19])
     except (OSError, ValueError, IndexError):
@@ -1196,13 +1196,14 @@ class ProcessTree:
     def __init__(self):
         self.nodes = {}
         self.limites = []
+        self._sem_leitura = set()       # numbers of the processes not read, as in /proc
         self.pids_reutilizados = 0
         self.prev_udp_out = 0
         self.first_scan = True
 
         # Get System Boot Time for absolute timestamps
         try:
-            with open('/proc/uptime', 'r') as f:
+            with open('/proc/uptime', 'r', errors="replace") as f:
                 uptime_seconds = float(f.readline().split()[0])
                 self.boot_time = datetime.now() - timedelta(seconds=uptime_seconds)
         except (OSError, ValueError, IndexError):
@@ -1227,6 +1228,7 @@ class ProcessTree:
         """
         self.nodes = {}
         self.limites = []
+        self._sem_leitura = set()       # numbers of the processes not read, as in /proc
         self.pids_reutilizados = 0
         self.prev_udp_out = 0
         self.first_scan = True
@@ -1357,7 +1359,7 @@ class ProcessTree:
     def _uptime():
         """Seconds since boot; 0 when it cannot be read."""
         try:
-            with open('/proc/uptime', 'r') as uf:
+            with open('/proc/uptime', 'r', errors="replace") as uf:
                 return float(uf.readline().split()[0])
         except Exception:
             return 0
@@ -1379,7 +1381,7 @@ class ProcessTree:
             if no is not None:
                 try:
                     with open(os.path.join(path, 'cmdline'), 'rb') as f:
-                        agora = f.read().replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
+                        agora = f.read().replace(b'\0', b' ').decode('utf-8', 'backslashreplace').strip()
                 except OSError:
                     continue
                 if not agora or agora == no.cmd or (
@@ -1390,6 +1392,10 @@ class ProcessTree:
                     novos.append(pid)
                 else:
                     self.nodes[pid].update_static_info()
+        # [F-829] A process that ended has no folder; one that is still there was not read.
+        fora = [p for p in self._sem_leitura if int(p) not in self.nodes and os.path.exists("/proc/%s/status" % p)]
+        if fora:
+            self.limites.append((MOTIVO_PROCESSO_SEM_LEITURA, [len(fora), ", ".join(sorted(fora, key=int)[:20])]))
         return novos
 
     def _ler_processo(self, path, sys_uptime, my_pid):
@@ -1401,11 +1407,11 @@ class ProcessTree:
             if pid == my_pid: return 0
 
             info = {}
-            try:
-                with open(os.path.join(path, 'status'), 'r') as f:
-                    s = f.read()
-                info = {l.split(':')[0]: l.split(':', 1)[1].strip() for l in s.splitlines() if ':' in l}
-            except Exception: return 0
+            # [F-829] The process chooses its name (PR_SET_NAME), any bytes: a strict read left it out
+            # of the tree. The name cut by the kernel in the middle of a letter had the same end.
+            with open(os.path.join(path, 'status'), 'r', encoding="utf-8", errors="backslashreplace", newline="\n") as f:
+                s = f.read()
+            info = {l.split(':')[0]: l.split(':', 1)[1].strip() for l in s.split("\n") if ':' in l}
 
             prio_val = 120  # Default
             duration_str = ""
@@ -1413,7 +1419,7 @@ class ProcessTree:
             starttime_jiffies = None
 
             try:
-                with open(os.path.join(path, 'stat'), 'r') as f:
+                with open(os.path.join(path, 'stat'), 'r', errors="replace") as f:
                     stat_content = f.read().strip()
                     last_paren_idx = stat_content.rfind(')')
                     if last_paren_idx != -1:
@@ -1444,7 +1450,7 @@ class ProcessTree:
             try:
                 luid_path = os.path.join(path, 'loginuid')
                 if os.path.exists(luid_path):
-                    with open(luid_path, 'r') as f:
+                    with open(luid_path, 'r', errors="replace") as f:
                         val = f.read().strip()
                         if val: luid = int(val)
             except Exception: luid = None
@@ -1453,7 +1459,7 @@ class ProcessTree:
                 with open(os.path.join(path, 'cmdline'), 'rb') as f:
                     raw = f.read()
                     if raw:
-                        full_cmd = raw.replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
+                        full_cmd = raw.replace(b'\0', b' ').decode('utf-8', 'backslashreplace').strip()
                         if full_cmd: name = full_cmd
             except Exception: pass
 
@@ -1470,7 +1476,9 @@ class ProcessTree:
                     try: node.rss = int(info['VmRSS'].replace('kB', '')) * 1024
                     except Exception: pass
             return 1
-        except Exception: return 0
+        except Exception:
+            self._sem_leitura.add(os.path.basename(path))
+            return 0
 
     def _check_global_anomalies(self):
         """Runs global environment checks (Network & File System)."""

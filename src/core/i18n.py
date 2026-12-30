@@ -7926,6 +7926,8 @@ INGLES = {
         'open connections not read in %s processes: limit of %s seconds per user',
     'arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario':
         'files in use: %d processes of common users not read, above the limit per user',
+    '%s processo(s) fora da arvore, porque o /proc deles nao foi lido: PID %s':
+        '%s process(es) out of the tree, because their /proc was not read: PID %s',
     '%s PID(s) usados por mais de um processo na captura: o anterior fica resumido no processo atual':
         '%s PID(s) used by more than one process in the capture: the earlier one is summarized in the present process',
     'modulos escondidos nao conferidos, lista ilegivel: %s':
