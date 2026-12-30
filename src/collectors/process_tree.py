@@ -645,20 +645,18 @@ def _varrer_imutaveis(dirs, cap=IMUTAVEIS_ACHADOS, max_scan=IMUTAVEIS_ARQUIVOS, 
         try:
             proc = subprocess.Popen(
                 ["lsattr", "-d", caminho],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                universal_newlines=True, errors="backslashreplace")
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             out, _ = proc.communicate(timeout=1)
         except Exception:
             _encerra(proc)
             calados[0] += 1
             return
-        for line in (out or "").split("\n"):
-            partes = line.split(None, 1)
-            if len(partes) != 2:
-                continue
-            attrs, achado = partes[0], partes[1]
-            if 'i' in attrs or 'a' in attrs:
-                achados.append("%s (%s)" % (achado, attrs))
+        # Only the attributes come from the output, and only from the first line: whoever creates the
+        # file chooses the name, which may have a line break and text like the output of lsattr.
+        partes = (out or b"").split(b"\n", 1)[0].split(None, 1)
+        attrs = partes[0].decode("ascii", "replace") if len(partes) == 2 else ""
+        if 'i' in attrs or 'a' in attrs:
+            achados.append("%s (%s)" % (os.fsencode(caminho).decode("utf-8", "backslashreplace"), attrs))
 
     def _ordem(entrada):
         """Folders of root first, then the most recently changed."""

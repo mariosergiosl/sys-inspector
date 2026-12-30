@@ -64,7 +64,7 @@ class _FakeProc(object):
         self._saida = saida
 
     def communicate(self, timeout=None):
-        return (self._saida, "")
+        return (self._saida, b"")
 
     def kill(self):
         pass
@@ -92,7 +92,7 @@ def lab(monkeypatch):
         for c in caminhos:
             a = estado["attrs"].get(c, "--------------e----")
             linhas.append("%s %s" % (a, c))
-        return _FakeProc("\n".join(linhas))
+        return _FakeProc("\n".join(linhas).encode("utf-8"))
 
     monkeypatch.setattr(pt.os, "scandir", _scandir)
     monkeypatch.setattr(pt.subprocess, "Popen", _popen)

@@ -133,6 +133,35 @@ def test_saida_do_lsattr_com_nome_em_bytes(tmp_path, monkeypatch):
     assert "i" in (T._check_immutable_path("/tmp") or "")
 
 
+VARRE = """
+import os, sys
+from src.collectors import process_tree as T
+T._sem_atributo = lambda _c: False
+pasta = sys.argv[1]
+nomes = [b"a\\rb", b"c\\n----i---- /etc/passwd", b"x\\xffy", b"a\\xc3\\xa7\\xc3\\xa3o"]
+for n in nomes:
+    arquivo = os.path.join(os.fsencode(pasta), n)
+    os.makedirs(os.path.dirname(arquivo), exist_ok=True)
+    os.close(os.open(arquivo, os.O_CREAT | os.O_WRONLY))
+print(ascii(sorted(a[len(pasta) + 1:] if a.startswith(pasta) else a for a in T._immutable_files_in([pasta]))))
+"""
+
+
+@so_linux
+@pytest.mark.parametrize("local", ["C", "en_US.UTF-8"])
+def test_arquivo_imutavel_sai_com_o_nome_que_tem(tmp_path, local):
+    """FAILS on c8923ce: the name was cut at the return, and one with a line break accused /etc/passwd."""
+    pasta, falso = tmp_path / "alvo", tmp_path / "lsattr"
+    pasta.mkdir()
+    falso.write_bytes(b"#!/bin/sh\nprintf '%s %s\\n' ----i---- \"$2\"\n")
+    falso.chmod(0o755)
+    ambiente = dict(os.environ, LC_ALL=local, PYTHONCOERCECLOCALE="0", PYTHONUTF8="0", PYTHONPATH=RAIZ,
+                    PATH=str(tmp_path) + ":" + os.environ["PATH"])
+    saida = subprocess.check_output([sys.executable, "-c", VARRE, str(pasta)], env=ambiente, cwd=RAIZ)
+    assert ast.literal_eval(saida.decode("ascii")) == [
+        n + " (----i----)" for n in ("a\rb", u"a\u00e7\u00e3o", "c\n----i---- /etc/passwd", "x\\xffy")]
+
+
 def _leituras_estritas(fonte):
     """Lines that read text, from a file or a command, and fail with any invalid byte."""
     for no in ast.walk(ast.parse(fonte)):
