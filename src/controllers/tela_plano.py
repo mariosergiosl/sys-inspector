@@ -167,13 +167,14 @@ def _um_plano(controller, p, conhecidos, comanda, agora):
 def corpo(controller, comanda, agora=None, erro=""):
     agora = time.time() if agora is None else agora
     conhecidos = _hosts(controller)
-    planos = controller.planos.listar()
+    planos = controller.planos.listar(limite=51)
+    corte = ("<p class='pl-f'>%s</p>" % _esc(t("Exibindo os 50 planos mais recentes."))) if len(planos) > 50 else ""
     return "<style>%s</style>%s%s<h3 class='pl-s'>%s</h3>%s<p class='pl-f'>%s</p>" % (
         CSS, "<p class='pl-erro'>%s</p>" % _esc(erro) if erro else "",
         "<h3 class='pl-s'>%s</h3>%s" % (_esc(t("Novo plano")), _formulario(conhecidos, controller.db.get_agent_labels()))
         if comanda else "",
-        _esc(t("Planos")), "".join(_um_plano(controller, p, conhecidos, comanda, agora) for p in planos)
-        or "<p class='pl-f'>%s</p>" % _esc(t("Nenhum plano criado.")),
+        _esc(t("Planos")), "".join(_um_plano(controller, p, conhecidos, comanda, agora) for p in planos[:50])
+        + corte or "<p class='pl-f'>%s</p>" % _esc(t("Nenhum plano criado.")),
         _esc(t("A captura que nao saiu na hora fica como perdida e nao e refeita depois.")))
 
 

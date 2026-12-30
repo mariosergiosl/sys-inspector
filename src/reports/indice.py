@@ -134,7 +134,7 @@ class IndiceDeVulnerabilidades(object):
         try:
             return int(conn.execute(
                 "SELECT COUNT(*) FROM snapshots s WHERE (s.capture_type IS NULL OR "
-                "s.capture_type <> 'idle') AND " + _COM_CONTEUDO + " AND NOT EXISTS "
+                "s.capture_type IN ('full', 'chaos', 'escalation')) AND " + _COM_CONTEUDO + " AND NOT EXISTS "
                 "(SELECT 1 FROM vuln_index v WHERE v.capture_id = s.id)").fetchone()[0])
         except Exception:
             feitas = self.indexadas()

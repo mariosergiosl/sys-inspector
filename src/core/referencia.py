@@ -77,7 +77,8 @@ def _programa_do_pid(payload, pid):
 def _programas_cortados(payload):
     """[F-571] Programs whose list of ports was cut: 10 per process on the older agents."""
     teto = _bloco(payload, "packages").get("listening_max")
-    teto = teto if isinstance(teto, int) else 10
+    # [F-789] The value comes from the agent: False, zero or a negative one is no ceiling.
+    teto = teto if isinstance(teto, int) and not isinstance(teto, bool) and teto > 0 else 10
     return set(_programa_do_pid(payload, pid) for pid, lista in (_escuta(payload) or {}).items()
                if len(lista or []) >= teto)
 
@@ -176,6 +177,11 @@ def comparar(referencia, atual):
                            "falta_na": "referencia" if corte_a else "captura"}
             continue
         saida[tipo] = {"situacao": "diferente" if contagem else "igual", "contagem": contagem,
+                       # [F-787, F-788] What the lists below do not have, and why.
+                       "total": {"acrescentados": len(acrescentados), "retirados": len(retirados),
+                                 "alterados": len(alterados)},
+                       "sem_conferir": [k for k, corte in (("acrescentados", corte_a), ("retirados", corte_b))
+                                        if corte],
                        "acrescentados": acrescentados[:MAX_LISTADOS], "retirados": retirados[:MAX_LISTADOS],
                        "alterados": [{"item": k, "referencia": a[k], "captura": b[k]}
                                      for k in alterados[:MAX_LISTADOS]]}

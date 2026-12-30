@@ -207,7 +207,11 @@ def _parametros(consulta):
     filtros = {}
     for chave, valores in consulta.items():
         if chave.startswith("match[") and chave.endswith("]") and chave[6:-1] in _FILTROS:
-            filtros[chave[6:-1]] = [v for texto in valores for v in texto.split(",") if v][:100]
+            lista = [v for texto in valores for v in texto.split(",") if v]
+            if len(lista) > 100:
+                # [F-784] Answering for the first 100 would look like the whole answer.
+                raise _Erro(400, "%s takes at most 100 values" % chave)
+            filtros[chave[6:-1]] = lista
     limite = (consulta.get("limit") or [str(LIMITE)])[0]
     if not limite.isdigit() or int(limite) < 1:
         raise _Erro(400, "limit must be a positive integer")

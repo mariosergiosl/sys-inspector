@@ -22,6 +22,7 @@ import json
 import urllib.parse as urlparse
 
 from src.core import risk
+from src.exporters.estilo_comum import texto_cortado
 from src.core.i18n import t, traduzir_frase
 from src.core.textos_do_agente import motivo_do_coletor, no_idioma
 from src.core.snapshot_diff import (ROTULO_CAMINHO, ROTULO_CRITICO, ROTULO_ORFAO, ROTULO_REDE, ROTULO_ROOT, thread_do_kernel,
@@ -89,6 +90,11 @@ aplica();})();
 </script>"""
 
 
+def _ancora(pid):
+    """[F-735] The PID in the fragment of the address: it comes from the agent and is quoted."""
+    return "#pid=" + urlparse.quote(str(pid), safe="")
+
+
 def _esc(valor):
     return html.escape("" if valor is None else str(valor), quote=True)
 
@@ -125,14 +131,14 @@ def _linha_de_processo(proc, agent_uuid, captura, pais, selo, outra=None):
 
     PARAMETER outra: the older capture, for a process that changed and exists in both.
     """
-    destino = link_da_captura(agent_uuid, captura, "#pid=%s" % proc.get("pid"))
+    destino = link_da_captura(agent_uuid, captura, _ancora(proc.get("pid")))
     detalhe = ""
     pai = pais.get(proc.get("ppid"))
     if pai:
         detalhe += ("<div class='cmp-det' style='color:#6a9955'>&#8627; <span>%s</span> <a href='%s'>[%s] "
                     "<code>%s</code></a></div>"
-                    % (_esc(t("criado por")), _esc(link_da_captura(agent_uuid, captura, "#pid=%s" % proc.get("ppid"))),
-                       _esc(proc.get("ppid")), _esc(pai[:110])))
+                    % (_esc(t("criado por")), _esc(link_da_captura(agent_uuid, captura, _ancora(proc.get("ppid")))),
+                       _esc(proc.get("ppid")), texto_cortado(pai, 110)))
     elif proc.get("ppid"):
         detalhe += ("<div class='cmp-det' style='color:#e070b0'>&#8627; %s</div>"
                     % _esc(t("pai [%s] nao esta nesta captura: a origem se perdeu") % proc.get("ppid")))
@@ -146,7 +152,7 @@ def _linha_de_processo(proc, agent_uuid, captura, pais, selo, outra=None):
                     % (_esc(t(_CAMPO.get(campo, campo))), _valor(valor.get("antes")), _valor(valor.get("depois"))))
     if outra is not None:
         detalhe += ("<div class='cmp-det'><a href='%s'>%s</a></div>"
-                    % (_esc(link_da_captura(agent_uuid, outra, "#pid=%s" % proc.get("pid"))),
+                    % (_esc(link_da_captura(agent_uuid, outra, _ancora(proc.get("pid")))),
                        _esc(t("ver como era na captura #%s") % outra)))
     return ("<tr class='item' data-href='%s' data-kernel='%d' data-risco='%d'>"
             "<td class='cmp-pid'><a href='%s'>%s</a></td>"

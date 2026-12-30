@@ -247,8 +247,11 @@ def _medir_metodo(data):
         return NAO_MEDIDO, "versao do coletor nao registrada"
     caso = (registro or {}).get("case_id")
     operador = (registro or {}).get("operator")
-    return ATENDIDO, "versao do coletor %s%s%s" % (
-        versao, "; caso %s" % caso if caso else "", "; operador %s" % operador if operador else "")
+    # [F-767] The fact is "version, case and operator": the version alone does not attend it.
+    faltam = [n for n, v in (("caso", caso), ("operador", operador)) if not v]
+    return ATENCAO if faltam else ATENDIDO, "versao do coletor %s%s%s%s" % (
+        versao, "; caso %s" % caso if caso else "", "; operador %s" % operador if operador else "",
+        "; nao registrado: %s" % " e ".join(faltam) if faltam else "")
 
 
 def _medir_alteracao(data):

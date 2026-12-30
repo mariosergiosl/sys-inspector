@@ -492,6 +492,11 @@ Before upgrading:
   the ones of others, a change of settings that waits stays on the
   screen, and the copy of the settings leaves out the path of webhook
   addresses.
+- **What the reports leave out.** The reports, the comparison with the
+  reference host, the TAXII filters and the messages to other systems
+  say how many items were cut. The method of the capture is only met
+  with version, case and operator, and a capture that detected nothing
+  no longer declares the detection check as gauged.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

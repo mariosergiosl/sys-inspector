@@ -12,6 +12,7 @@
 # ==============================================================================
 import calendar
 import datetime
+import math
 import time
 
 
@@ -148,7 +149,8 @@ def data_do_filtro(texto, fim_do_dia=False):
     in UTC; in "ate", up to the end of the day). Unreadable text returns None.
     """
     try:
-        return float(texto)
+        # [F-766] "nan" and "inf" are numbers for float() and no date at all.
+        return float(texto) if math.isfinite(float(texto)) else None
     except (TypeError, ValueError):
         pass
     try:

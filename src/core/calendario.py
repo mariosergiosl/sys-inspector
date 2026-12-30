@@ -100,6 +100,14 @@ NOMES_MES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho",
 DIAS_SEMANA = ("seg", "ter", "qua", "qui", "sex", "sab", "dom")
 
 
+def _local(ts):
+    """[F-775] Local time of an instant; one the system cannot represent goes to the start of the epoch."""
+    try:
+        return datetime.datetime.fromtimestamp(ts)
+    except (OverflowError, OSError, ValueError, TypeError):
+        return datetime.datetime.fromtimestamp(0)
+
+
 def _end(url):
     """[F-768] Address ready for an attribute, whatever the function that built it received."""
     return html.escape(str(url), quote=True)
@@ -204,7 +212,7 @@ def preparar(linhas, nomes=None):
 
 
 def _dia(ts):
-    return datetime.datetime.fromtimestamp(ts).date()
+    return _local(ts).date()
 
 
 def resumir_dias(itens):
@@ -273,7 +281,7 @@ def _faixa(composicao, largura=100, contexto=""):
 
 
 def _fmt_hora(ts):
-    return datetime.datetime.fromtimestamp(ts).strftime("%H:%M:%S")
+    return _local(ts).strftime("%H:%M:%S")
 
 
 def fmt_atraso(seg):
@@ -581,7 +589,7 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
     PARAMETER link_hora: function(hour or None) -> URL; None goes back to the whole day.
     """
     horas = _resumir_achados(
-        eventos_do_dia, lambda ts: datetime.datetime.fromtimestamp(ts).hour)
+        eventos_do_dia, lambda ts: _local(ts).hour)
     saida = ("<div class='cal-titulo' style='margin-top:6px'><b>Horas do "
              "dia</b> %s</div><div class='cal-horas'>"
              % bolha("Horas do dia", "Cada coluna e uma hora: quantos eventos "
@@ -640,8 +648,8 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                  % len(r["hosts"])) if geral else ""
         marcas = ""
         if r["novos"]:
-            marcas += ("<span class='cal-marca cal-delta' title='Achados que "
-                       "apareceram pela primeira vez neste dia'>novos %d"
+            marcas += ("<span class='cal-marca cal-delta' title='Achados que nao "
+                       "tinham aparecido antes no mes exibido'>novos %d"
                        "</span>" % r["novos"])
         if r["descobertas"]:
             marcas += ("<span class='cal-marca' style='color:#888' "
@@ -660,8 +668,8 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                 "eventos do dia")
     legenda = (LEGENDA_CORES + "Aqui a faixa conta os achados distintos do "
                "dia (o mesmo achado do mesmo host conta uma vez). "
-               "<span class='cal-delta'>novos</span> achados vistos pela "
-               "primeira vez. Clique no dia para a lista completa de eventos.")
+               "<span class='cal-delta'>novos</span> achados que nao "
+               "tinham aparecido antes no mes exibido. Clique no dia para a lista completa de eventos.")
     # The Timeline counts EVENTS: a day without events may have had a capture
     # (idle, nothing new), and "no capture" there asserted what was not
     # measured (pointed out on 2026-11-20). Captures stay on the other screen.
@@ -670,7 +678,7 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
 
 
 def _hora(ts):
-    return datetime.datetime.fromtimestamp(ts).hour
+    return _local(ts).hour
 
 
 def render_horas(do_dia, link_hora, hora_sel=None):

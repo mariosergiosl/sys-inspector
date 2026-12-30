@@ -27,6 +27,7 @@ import time
 from contextlib import closing
 
 from src.core import sqldb
+from src.exporters.estilo_comum import primeiros
 from src.core.custody import compute_digest, conferir_serie, registros_na_ordem
 from src.core.database import HAS_PAYLOAD, TOMBSTONE, apagar_detalhe_do_indice
 from src.core.tar_seguro import TETO_DO_MANIFESTO, ErroDeTar, conferir_membros, ler_membro
@@ -285,7 +286,7 @@ def restaurar(destino_banco, caminho, decifrar=None):
     resultado = conferir(destino_banco, caminho, decifrar)
     if resultado["problemas_do_arquivo"]:
         raise ErroDeArquivo("Conferencia do arquivo reprovou; nada foi restaurado: %s"
-                            % "; ".join(resultado["problemas_do_arquivo"][:5]))
+                            % primeiros(resultado["problemas_do_arquivo"], 5, "; "))
     nome = os.path.basename(caminho)
     voltaram = 0
     with closing(sqldb.conectar(destino_banco)) as conn:

@@ -369,6 +369,11 @@ def _linha_de_inferencia(detalhe):
             % (_esc(texto), _esc(t("Inferido pela comparacao das duas capturas, nao medido."))))
 
 
+def _corte_da_lista(item, chave):
+    """[F-787] Notice of a list with more items than the comparison keeps."""
+    return aviso_de_corte(len(item[chave]), (item.get("total") or {}).get(chave) or 0)
+
+
 def render_comparacao_referencia(comparacao, captura_id):
     """[C-049] One line per kind of data, with the count and the lists inside."""
     nomes = {"pacotes": "Pacotes", "portas": "Portas em escuta (programa e porta)",
@@ -391,12 +396,15 @@ def render_comparacao_referencia(comparacao, captura_id):
             blocos = []
             for chave, rotulo in (("acrescentados", "so nesta captura"), ("retirados", "so na referencia")):
                 if item.get(chave):
-                    blocos.append("<div><b>%s</b>: %s</div>" % (_esc(t(rotulo)), ", ".join(
-                        "<code>%s</code>" % _esc(x) for x in item[chave])))
+                    blocos.append("<div><b>%s</b>: %s%s</div>" % (_esc(t(rotulo)), ", ".join(
+                        "<code>%s</code>" % _esc(x) for x in item[chave]), _corte_da_lista(item, chave)))
+                elif chave in (item.get("sem_conferir") or ()):
+                    blocos.append("<div><b>%s</b>: %s</div>" % (_esc(t(rotulo)), _esc(t(
+                        "nao da para dizer: a lista do outro lado foi cortada na captura"))))
             if item.get("alterados"):
-                blocos.append("<div><b>%s</b>: %s</div>" % (_esc(t("diferente")), ", ".join(
+                blocos.append("<div><b>%s</b>: %s%s</div>" % (_esc(t("diferente")), ", ".join(
                     "<code>%s</code> (%s &rarr; %s)" % (_esc(a["item"]), _esc(a["referencia"]), _esc(a["captura"]))
-                    for a in item["alterados"])))
+                    for a in item["alterados"]), _corte_da_lista(item, "alterados")))
             detalhe = "<details><summary>%s</summary>%s</details>" % (_esc(t("ver a lista")), "".join(blocos))
         linhas.append("<tr><td>%s</td><td style='color:%s'>%s</td><td>%s</td></tr>"
                       % (_esc(t(nomes[tipo])), cor, _esc(resumo), detalhe))

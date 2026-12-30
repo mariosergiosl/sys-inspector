@@ -71,9 +71,10 @@ class Recusado(Exception):
 
 
 def _uma_linha(texto, maximo=MAXIMO_TEXTO):
-    """Host text in a single line, without control characters."""
+    """Host text in a single line, without control characters; "..." at the end when it was cut."""
     texto = "" if texto is None else str(texto)
-    return "".join(c if c.isprintable() else " " for c in texto)[:maximo]
+    texto = "".join(c if c.isprintable() else " " for c in texto)
+    return texto if len(texto) <= maximo else texto[:max(maximo - 3, 0)] + "..."
 
 
 def desta_maquina(host):
