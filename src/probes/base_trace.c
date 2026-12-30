@@ -40,6 +40,10 @@
 #include <linux/udp.h>
 // [PATCH] Include Version to handle Kernel 6.x logic
 #include <linux/version.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
+#include <linux/xarray.h>
+#include <linux/fs_context.h>
+#endif
 // Credentials: needed to read the new set in commit_creds.
 #include <linux/cred.h>
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,11,0)
@@ -1925,6 +1929,111 @@ static __always_inline void si_caminho_do_fd(int fd, struct event_data_t *data) 
     }
     if (!completo && de && de == raiz_mnt && de == raiz_proc) completo = 1;
     data->proto = SI_FD_PATH | (completo ? 0 : SI_FD_PATH_CUT);
+}
+
+// [F-813] move_mount: where a file system made by the newer calls, fsopen, or open_tree for a bind,
+// comes to have a place (kernel 5.2 and newer). mount(8) uses only these since util-linux 2.40.
+#define SI_MOVE_MOUNT_T_EMPTY_PATH 0x40
+#define SI_FSCONFIG_CMD_RECONFIGURE 7
+#define SI_ANON_INODE_FS_MAGIC     0x09041934
+static __always_inline int si_c_move_mount(struct pt_regs *ctx, int dfd, const char __user *destino,
+        unsigned int flags) {
+    if (!si_pode_enviar('T')) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'T';
+    data->prio = 2;
+    data->valor = (u64)flags;
+    long lido = 0;
+    if (destino) lido = SAFE_UREAD_STR(&data->filename, sizeof(data->filename), destino);
+    if (lido <= 1 && (flags & SI_MOVE_MOUNT_T_EMPTY_PATH)) si_caminho_do_fd(dfd, data);
+    si_envia(ctx, data);
+    return 0;
+}
+
+int syscall__move_mount(struct pt_regs *ctx, int de_dfd, const char __user *de, int para_dfd,
+        const char __user *para, unsigned int flags) {
+    return si_c_move_mount(ctx, para_dfd, para, flags);
+}
+
+// mount_setattr: valor holds what is turned on (kernel 5.12 and newer). Without a path, the mount
+// may still have no place: nothing to name.
+static __always_inline int si_c_mount_setattr(struct pt_regs *ctx, const char __user *caminho,
+        const void __user *atributos) {
+    if (!si_pode_enviar('T')) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'T';
+    data->prio = 3;
+    SAFE_UREAD_N(&data->valor, sizeof(data->valor), atributos);
+    if (caminho) SAFE_UREAD_STR(&data->filename, sizeof(data->filename), caminho);
+    si_envia(ctx, data);
+    return 0;
+}
+
+int syscall__mount_setattr(struct pt_regs *ctx, int dfd, const char __user *caminho, unsigned int flags,
+        const void __user *atributos) {
+    return si_c_mount_setattr(ctx, caminho, atributos);
+}
+
+// fsconfig(FSCONFIG_CMD_RECONFIGURE): a file system mounted again with other options; valor holds
+// its device, whose mount point the agent looks up. The descriptor is only followed when it is of a
+// context of fsopen or fspick: with another one the kernel refuses the call.
+static __always_inline int si_c_fsconfig(struct pt_regs *ctx, int fd, unsigned int comando) {
+    if (comando != SI_FSCONFIG_CMD_RECONFIGURE) return 0;
+    if (!si_pode_enviar('T')) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'T';
+    data->prio = 4;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
+    struct task_struct *t = (struct task_struct *)bpf_get_current_task();
+    struct files_struct *arquivos = NULL;
+    struct fdtable *fdt = NULL;
+    struct file **vetor = NULL, *f = NULL;
+    struct dentry *de = NULL;
+    struct super_block *sb = NULL;
+    struct qstr nome = {};
+    unsigned int max_fds = 0;
+    unsigned long magico = 0;
+    char lido[12] = {};
+    SAFE_KREAD(&arquivos, &t->files);
+    if (arquivos) SAFE_KREAD(&fdt, &arquivos->fdt);
+    if (fdt) SAFE_KREAD(&max_fds, &fdt->max_fds);
+    if (fd >= 0 && (unsigned int)fd < max_fds) {
+        SAFE_KREAD(&vetor, &fdt->fd);
+        SAFE_KREAD(&f, &vetor[fd]);
+    }
+    if (f) SAFE_KREAD(&de, &f->f_path.dentry);
+    if (de) {
+        SAFE_KREAD(&nome, &de->d_name);
+        SAFE_KREAD(&sb, &de->d_sb);
+        SAFE_KREAD_STR(&lido, sizeof(lido), nome.name);
+        if (sb) SAFE_KREAD(&magico, &sb->s_magic);
+    }
+    if (magico == SI_ANON_INODE_FS_MAGIC && lido[0] == '[' && lido[1] == 'f' && lido[2] == 's'
+        && lido[3] == 'c' && lido[4] == 'o' && lido[5] == 'n' && lido[6] == 't' && lido[7] == 'e'
+        && lido[8] == 'x' && lido[9] == 't' && lido[10] == ']' && !lido[11]) {
+        struct fs_context *fc = NULL;
+        struct dentry *raiz = NULL;
+        dev_t dev = 0;
+        SAFE_KREAD_N(&fc, sizeof(fc), &f->private_data);
+        if (fc) SAFE_KREAD(&raiz, &fc->root);
+        sb = NULL;
+        if (raiz) SAFE_KREAD(&sb, &raiz->d_sb);
+        if (sb) SAFE_KREAD(&dev, &sb->s_dev);
+        data->valor = dev;
+    }
+#endif
+    si_envia(ctx, data);
+    return 0;
+}
+
+int syscall__fsconfig(struct pt_regs *ctx, int fd, unsigned int comando) {
+    return si_c_fsconfig(ctx, fd, comando);
 }
 
 // [C-170] File anti-forensics: changing the date (utimensat: touch -d, cp -p),

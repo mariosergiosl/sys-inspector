@@ -704,8 +704,9 @@ static __always_inline void read_dentry_name(struct dentry *de,
  * d_parent and, at the root of a mounted file system, mnt_mountpoint of the
  * parent mount (a separate /home keeps its /home). Measured on 2026-12-22 on
  * kernel 6.4: 3,000 of 3,000 names right, 2 to 2.6 microseconds per event.
+ * A function of its own, not repeated inside each probe, for the size of the object.
  */
-static __always_inline void read_fd_path(int fd, struct event_data_t *data) {
+static __noinline void read_fd_path(int fd, struct event_data_t *data) {
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     struct files_struct *files = BPF_CORE_READ(task, files);
     if (!files)
@@ -755,6 +756,18 @@ static __always_inline void read_fd_path(int fd, struct event_data_t *data) {
         completo = (de == raiz) && (!pai || pai == mnt);
     }
     data->proto = SI_FD_PATH | (completo ? 0 : SI_FD_PATH_CUT);
+}
+
+/** si_arquivo_do_fd() - File behind a descriptor of the current task, or NULL. */
+static __always_inline struct file *si_arquivo_do_fd(int fd) {
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    struct fdtable *fdt = BPF_CORE_READ(task, files, fdt);
+    struct file *file = NULL;
+    if (!fdt || fd < 0 || (unsigned int)fd >= BPF_CORE_READ(fdt, max_fds))
+        return NULL;
+    struct file **vetor = BPF_CORE_READ(fdt, fd);
+    bpf_probe_read_kernel(&file, sizeof(file), &vetor[fd]);
+    return file;
 }
 
 /** si_chave_do_processo() - PID and start of the current process, the key of its measures. */
@@ -1914,6 +1927,89 @@ int BPF_KPROBE_SYSCALL(si_sys_mount, const char *source, const char *target,
     data->prio = 0;
     data->valor = (__u64)flags;
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), target);
+    si_envia(data);
+    return 0;
+}
+
+/* include/uapi/linux/{mount,magic}.h */
+#define SI_MOVE_MOUNT_T_EMPTY_PATH 0x40
+#define SI_FSCONFIG_CMD_RECONFIGURE 7
+#define SI_ANON_INODE_FS_MAGIC     0x09041934
+
+/**
+ * move_mount() syscall -> emits 'T' (prio=2) with the target path, valor=flags (kernel 5.2 and newer).
+ *
+ * With fsopen(), or with open_tree() for a bind, it is where a file system made by the newer
+ * calls comes to have a place; mount(8) uses only these since util-linux 2.40 (F-813).
+ */
+SEC("ksyscall/move_mount")
+int BPF_KPROBE_SYSCALL(si_sys_move_mount, int from_dfd, const char *from, int to_dfd, const char *to,
+                       unsigned int flags) {
+    (void)from_dfd;
+    (void)from;
+    if (!si_should_emit('T'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'T';
+    data->prio = 2;
+    data->valor = (__u64)flags;
+    long lido = to ? bpf_probe_read_user_str(&data->filename, sizeof(data->filename), to) : 0;
+    if (lido <= 1 && (flags & SI_MOVE_MOUNT_T_EMPTY_PATH))
+        read_fd_path(to_dfd, data);
+    si_envia(data);
+    return 0;
+}
+
+/** mount_setattr() syscall -> emits 'T' (prio=3), valor=what is turned on (kernel 5.12 and newer). */
+SEC("ksyscall/mount_setattr")
+int BPF_KPROBE_SYSCALL(si_sys_mount_setattr, int dfd, const char *path, unsigned int flags, const void *attr) {
+    (void)dfd;              /* without a path, the mount may still have no place: nothing to name */
+    (void)flags;
+    if (!si_should_emit('T'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'T';
+    data->prio = 3;
+    bpf_probe_read_user(&data->valor, sizeof(data->valor), attr);
+    if (path)
+        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), path);
+    si_envia(data);
+    return 0;
+}
+
+/**
+ * fsconfig(FSCONFIG_CMD_RECONFIGURE) -> emits 'T' (prio=4): a file system mounted again with other
+ * options; valor=device, whose mount point the agent looks up (kernel 5.2 and newer).
+ *
+ * The descriptor is only followed when it is of a context of fsopen() or fspick(): with another
+ * one the kernel refuses the call, and what is behind it is not a file system.
+ */
+SEC("ksyscall/fsconfig")
+int BPF_KPROBE_SYSCALL(si_sys_fsconfig, int fd, unsigned int cmd) {
+    if (cmd != SI_FSCONFIG_CMD_RECONFIGURE || !si_should_emit('T'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'T';
+    data->prio = 4;
+    struct file *file = si_arquivo_do_fd(fd);
+    struct dentry *de = BPF_CORE_READ(file, f_path.dentry);
+    char nome[12] = {};
+    const char certo[12] = "[fscontext]";
+    bpf_probe_read_kernel_str(&nome, sizeof(nome), BPF_CORE_READ(de, d_name.name));
+    int igual = BPF_CORE_READ(de, d_sb, s_magic) == SI_ANON_INODE_FS_MAGIC;
+#pragma unroll
+    for (int i = 0; i < 12; i++)
+        igual &= nome[i] == certo[i];
+    if (igual) {
+        struct fs_context *fc = (struct fs_context *)BPF_CORE_READ(file, private_data);
+        data->valor = BPF_CORE_READ(fc, root, d_sb, s_dev);
+    }
     si_envia(data);
     return 0;
 }

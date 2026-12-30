@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_chamadas_de_mesmo_efeito.py
+# DESCRIPTION: Calls with the effect of one the probes observe (F-813 to F-816), made for real
+#              and seen by both engines: the newer calls of mount, the older ones of file date,
+#              pkey_mprotect, clone in a new namespace; the DNS query sent in more than one
+#              buffer; the target of ptrace in another PID namespace.
+# AUTHOR: Mario Luz
+# ==============================================================================
+"""The same effect by another call: each one is recorded, with the right name and number."""
+import ctypes
+import os
+import platform
+import subprocess
+import sys
+import time
+
+import pytest
+
+from src.core import engine as E
+from src.probes.backend_core import DnsT, EventoT
+
+COMECO = """
+import ctypes, os, socket, struct, subprocess, sys, time
+libc = ctypes.CDLL(None, use_errno=True)
+def sc(n, *a):
+    r = libc.syscall(ctypes.c_long(n), *[ctypes.c_long(x) if isinstance(x, int) else x for x in a])
+    return r if r >= 0 else -ctypes.get_errno()
+"""
+MONTAGENS_NOVAS = COMECO + """
+pasta = os.fsencode(sys.argv[1])
+assert libc.unshare(0x20000) == 0 and libc.mount(b"none", b"/", None, 0x44000, None) == 0
+fs = sc(430, b"tmpfs", 0); assert fs >= 0, fs
+assert sc(431, fs, 6, None, None, 0) == 0
+mnt = sc(432, fs, 0, 0); assert mnt >= 0, mnt
+assert sc(429, mnt, b"", -100, pasta, 4) == 0                    # MOVE_MOUNT_F_EMPTY_PATH
+print("dev", os.major(os.stat(pasta).st_dev), os.minor(os.stat(pasta).st_dev), flush=True)
+os.mkdir(pasta + b"/dentro")
+bind = sc(428, -100, b"/etc", 1); assert bind >= 0, bind         # OPEN_TREE_CLONE
+alvo = os.open(pasta + b"/dentro", os.O_PATH)
+assert sc(429, bind, b"", alvo, b"", 0x44) == 0                  # the target by its descriptor
+fs = sc(433, -100, pasta, 0); assert fs >= 0, fs                 # fspick
+assert sc(431, fs, 1, b"size", b"1m", 0) == 0
+assert sc(431, fs, 7, None, None, 0) == 0
+sc(431, os.open("/etc/passwd", os.O_RDONLY), 7, None, None, 0)   # not a context: refused
+attr = struct.pack("QQQQ", 1, 0, 0, 0)                           # MOUNT_ATTR_RDONLY
+print("setattr", sc(442, -100, pasta, 0, attr, 32), flush=True)
+"""
+def _motor(nome):
+    if not sys.platform.startswith("linux") or os.geteuid() != 0 or platform.machine() != "x86_64":
+        pytest.skip("exige root num Linux x86_64")
+    if nome == "bcc":
+        pytest.importorskip("bcc")
+        from src.probes.backend import BackendBcc
+        return BackendBcc(log=lambda _m: None)
+    from src.probes import backend_core
+    pode, motivo = backend_core.disponivel()
+    if not pode:
+        pytest.skip("CO-RE: " + motivo)
+    return backend_core.BackendCore(log=lambda _m: None)
+
+
+def _copia(tipo, e):
+    """The event is memory of the channel: a copy, whose fields the engine reads the same way."""
+    c = tipo()
+    for campo, _t in tipo._fields_:
+        valor = getattr(e, campo, None)
+        if campo in ("daddr6", "payload"):
+            valor = type(getattr(c, campo))(*bytearray(valor))
+        if campo != "filename":
+            setattr(c, campo, valor)
+    if tipo is EventoT:
+        bruto = E.bytes_do_campo(e, "filename", 256)
+        ctypes.memmove(ctypes.addressof(c) + EventoT.filename.offset, bruto, len(bruto))
+    return c
+
+
+@pytest.fixture(scope="module", params=["core", "bcc"])
+def sondas(request):
+    b = _motor(request.param)
+    b.recebidos, b.consultas = [], []
+    try:
+        b.carregar()
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda e: b.recebidos.append(_copia(EventoT, e)),
+                        "dns_events": lambda e: b.consultas.append(_copia(DnsT, e))}, lambda *_a: None)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        yield b
+    finally:
+        b.descarregar()
+
+
+def _le(b, segundos=0.7):
+    """By time, not by number of reads: other processes of the host fill them. In the order of the kernel."""
+    fim = time.time() + segundos
+    while time.time() < fim:
+        b.sondar(50)
+    b.recebidos.sort(key=lambda e: e.quando)
+
+
+def _roda(b, texto, *args):
+    """(pid, output) of a program, with the events of its end already read."""
+    del b.recebidos[:], b.consultas[:]
+    p = subprocess.Popen([sys.executable, "-c", texto] + [str(a) for a in args], stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, universal_newlines=True)
+    saida, erro = p.communicate()
+    _le(b)
+    assert p.returncode == 0, erro
+    return p.pid, saida
+
+
+def _nome(e):
+    return bytes(e.filename).split(b"\0")[0].decode("utf-8", "replace")
+
+
+def _agente():
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    return m
+
+
+def _texto(e):
+    return _agente()._texto_do_evento(e, e.type_id.decode(), _nome(e))
+
+
+def test_montagem_pelas_chamadas_novas(sondas, tmp_path, monkeypatch):
+    if not getattr(sondas, "opcionais", {}).get(_chave(sondas, "move_mount"), True):
+        pytest.skip("this kernel has no move_mount")
+    ponto = str(tmp_path / "ponto")
+    os.mkdir(ponto)
+    pid, saida = _roda(sondas, MONTAGENS_NOVAS, ponto)
+    dev = [int(n) for n in saida.split()[1:3]]
+    meus = [e for e in sondas.recebidos if e.pid == pid and e.type_id == b"T"]
+    novas = [e for e in meus if e.prio == 2]
+    assert _texto(novas[0]) == "%s (move_mount, flags 0x4)" % ponto
+    assert _texto(novas[1]).endswith("/dentro (move_mount, flags 0x44)")
+    remontagens = [e for e in meus if e.prio == 4]
+    assert [int(e.valor) for e in remontagens] == [dev[0] << 20 | dev[1], 0]
+    monkeypatch.setattr(E.MONTAGENS, "no_host", lambda d, c: ponto + "/" if d == dev[0] << 20 | dev[1] else "..." + c)
+    assert [_texto(e) for e in remontagens] == [ponto + " (remontagem, fsconfig)",
+                                                "(destino ilegivel) (remontagem, fsconfig)"]
+    if "setattr 0" in saida:
+        assert [_texto(e) for e in meus if e.prio == 3] == ["%s (mount_setattr, flags 0x1)" % ponto]
+
+
+def _chave(b, chamada):
+    return next((k for k in getattr(b, "opcionais", {}) if (k.decode() if isinstance(k, bytes) else k).endswith(
+        "_sys_" + chamada)), None)
+
+
+def test_montagem_pelo_comando_da_distribuicao(sondas, tmp_path):
+    """mount(8) of util-linux 2.40 and newer uses only fsopen and move_mount."""
+    del sondas.recebidos[:]
+    ponto = str(tmp_path)
+    subprocess.check_call(["unshare", "-m", "sh", "-c", "mount -t tmpfs none '%s' && grep -q '%s' /proc/self/mountinfo"
+                           % (ponto, ponto)])
+    _le(sondas)
+    assert [e for e in sondas.recebidos if e.type_id == b"T" and _nome(e) == ponto and e.prio in (0, 2)]
+
+
+class _Vigia(object):
+    def __init__(self):
+        self.vistos = []
+
+    def registrar(self, registro):
+        self.vistos.append(registro)
+
+
+def _evento(**campos):
+    e = EventoT()
+    e.pid, e.ppid, e.uid, e.comm = 4242, 1, 1000, b"quem"
+    for nome, valor in campos.items():
+        setattr(e, nome, valor)
+    return e

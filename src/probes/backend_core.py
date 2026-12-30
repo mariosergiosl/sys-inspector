@@ -159,6 +159,10 @@ PROGRAMAS = (
     ("si_kp_udpv6_sendmsg", "udpv6_sendmsg", "consulta DNS a servidor IPv6", False),
     ("si_kp_tcp_sendmsg", "tcp_sendmsg", "SNI do ClientHello TLS (nome do destino)", False),
     ("si_sys_mount", "sys:mount", "montagem de sistema de arquivos", False),
+    # [F-813] The newer calls: mount(8) uses only these since util-linux 2.40.
+    ("si_sys_move_mount", "sys:move_mount", "montagem de sistema de arquivos", False),
+    ("si_sys_mount_setattr", "sys:mount_setattr", "opcoes de montagem alteradas", False),
+    ("si_sys_fsconfig", "sys:fsconfig", "remontagem de sistema de arquivos", False),
     ("si_sys_utimensat", "sys:utimensat", "data de arquivo alterada", False),
     ("si_sys_truncate", "sys:truncate", "arquivo zerado ou cortado", False),
     ("si_sys_ftruncate", "sys:ftruncate", "arquivo zerado ou cortado por descritor", False),

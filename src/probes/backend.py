@@ -55,6 +55,10 @@ SYSCALLS_OPCIONAIS = (
     # switches its own root.
     ("mount", "syscall__mount", "montagem de sistema de arquivos"),
     ("pivot_root", "syscall__pivot_root", "troca da raiz do sistema de arquivos"),
+    # [F-813] The newer calls: mount(8) uses only these since util-linux 2.40.
+    ("move_mount", "syscall__move_mount", "montagem de sistema de arquivos"),
+    ("mount_setattr", "syscall__mount_setattr", "opcoes de montagem alteradas"),
+    ("fsconfig", "syscall__fsconfig", "remontagem de sistema de arquivos"),
     # [C-170] File anti-forensics.
     ("utimensat", "syscall__utimensat", "data de arquivo alterada"),
     ("truncate", "syscall__truncate", "arquivo zerado ou cortado"),

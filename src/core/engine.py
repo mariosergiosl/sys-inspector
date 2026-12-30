@@ -43,7 +43,7 @@ from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mk
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns)
 from src.core.nome_tls import NomesTls, Quem
-from src.core.montagens import Montagens
+from src.core.montagens import LOCAL_DESCONHECIDO, Montagens
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
 # from src.collectors.system_inventory import collect_full_inventory
 
@@ -190,11 +190,26 @@ class SysInspectorEngine:
                             or "descritor %d" % int(event.prio))
             return "%s (modo %o)" % (filename or "(caminho ilegivel)",
                                      int(getattr(event, "valor", 0)) & 0o7777)
+        if ev_type == 'T' and int(event.prio) > 1:
+            return self._texto_da_montagem(event, filename)
         if ev_type == 'I':
             valor = int(getattr(event, "valor", 0))
             return ("userfaultfd (flags 0x%x)" % valor if int(event.prio) == 1
                     else "io_uring_setup (%d entradas)" % valor)
         return filename
+
+    def _texto_da_montagem(self, event, filename):
+        """[F-813] The calls that came after mount(2): move_mount (2), mount_setattr (3), fsconfig (4)."""
+        prio, valor = int(event.prio), int(getattr(event, "valor", 0))
+        if prio == 4:
+            ponto = MONTAGENS.no_host(valor, "/") if valor else ""
+            if ponto.startswith(LOCAL_DESCONHECIDO):
+                ponto = ""
+            return "%s (remontagem, fsconfig)" % (ponto.rstrip("/") or ponto or "(destino ilegivel)")
+        if int(getattr(event, "proto", 0) or 0) & MARCA_CAMINHO_DO_FD:
+            filename = caminho_do_descritor(self._filename_bruto(event), event.proto)
+        return "%s (%s, flags 0x%x)" % (filename or "(destino ilegivel)",
+                                        "mount_setattr" if prio == 3 else "move_mount", valor)
 
     def _handle_args_event(self, ev):
         """
@@ -329,7 +344,7 @@ class SysInspectorEngine:
         if ev_type not in tipos:
             return
         extra = {}
-        if ev_type in ('U', 'H', 'J', 'V', 'F', 'I'):
+        if ev_type in ('U', 'H', 'J', 'V', 'F', 'I', 'T'):
             filename = self._texto_do_evento(event, ev_type, filename)
         if ev_type == 'U' and temporario_do_servidor(event.pid, filename, uid=int(event.uid)):
             self.vigilancia.contar_temporario()
@@ -784,7 +799,7 @@ class SysInspectorEngine:
         elif ev_type == 'C':  # namespace (fuga de conteiner)
             node.ns_changes += 1
 
-        elif ev_type == 'T':  # mount / pivot_root (C-023)
+        elif ev_type == 'T':  # mount / pivot_root (C-023), and the newer calls (F-813)
             # COLLECTION only, as in the credential case: mounting and switching root
             # are legitimate routine operations (systemd, autofs, container
             # runtime). What separates routine from escape is the CONTEXT: the process
@@ -794,6 +809,8 @@ class SysInspectorEngine:
             alvo = filename or "(destino ilegivel)"
             if int(event.prio) == 1:
                 self._guardar(node, "pivot_roots", alvo)
+            elif int(event.prio) > 1:
+                self._guardar(node, "mount_ops", self._texto_do_evento(event, ev_type, filename))
             else:
                 # The flags say A LOT about intent: MS_BIND (0x1000) is the
                 # common way to bring a host path into a
