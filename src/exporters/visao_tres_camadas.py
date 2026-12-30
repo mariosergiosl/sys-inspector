@@ -208,7 +208,7 @@ def _camada_resposta(findings, vulns, controles):
         partes.append(_estado("Nenhum achado traz recomendacao ou encaminhamento."))
     partes.append("<h3>Correcao das vulnerabilidades</h3>")
     if isinstance(vulns, dict):
-        linhas, _resto = _vulns_de_acao(vulns)
+        linhas, resto = _vulns_de_acao(vulns)
         for l in linhas:
             corr = "; ".join(
                 "%s: de %s para %s" % (p.get("nome") or "?", p.get("instalado") or "?", p["corrigido_em"])
@@ -222,6 +222,8 @@ def _camada_resposta(findings, vulns, controles):
                                    _esc(corr))))
         if not linhas:
             partes.append(_estado("Nenhuma correcao com prioridade de acao."))
+        if resto:
+            partes.append(_estado("e mais %d na aba Vulnerabilidades do relatorio." % resto))
     else:
         partes.append(_estado("Nao avaliada (sem fontes de vulnerabilidade)."))
     partes.append("<h3>NIST SP 800-61</h3>")

@@ -1685,7 +1685,7 @@ def avaliar_oval(indice, itens, kernel=None):
             vistos = set()
             for _nome, casados, corrigido in sorted(evidencia, key=lambda e: e[2] is None):
                 for item in casados:
-                    chave = (item[0], item[4])
+                    chave = (item[0], item[4], evr_do_pacote(item))   # [F-742] several versions installed
                     if chave in vistos:
                         continue
                     vistos.add(chave)

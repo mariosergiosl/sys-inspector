@@ -476,6 +476,11 @@ Before upgrading:
   and the timeline no longer get slower with the number of requests and
   captures kept. An old scenario or OpenSCAP request no longer
   disappears behind newer requests of other kinds.
+- **What the screens leave out.** Commands, lists and results cut to fit
+  end in "..." with the whole text in the tooltip, or say how many items
+  were left out. Processes whose parents form a circle and the second
+  installed version of a package, such as the kernel, now show in the
+  report. Texts that said more than the data proves were rewritten.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

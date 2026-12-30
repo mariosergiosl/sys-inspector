@@ -43,23 +43,35 @@ def _cvss(linha):
 
 
 def _cves_por_pacote(vulns):
-    """{package name: [(cve, priority, cvss)]}, from the server evaluation."""
+    """
+    {package name: {version: [(cve, priority, cvss)]}}, from the server evaluation. The version is
+    "" when the evaluation does not say it.
+    """
     saida = {}
     for l in ((vulns or {}).get("linhas") or []) if isinstance(vulns, dict) else []:
         for p in l.get("pacotes") or []:
             nome = p.get("nome")
             if nome and l.get("cve"):
-                lista = saida.setdefault(nome, [])
+                lista = saida.setdefault(nome, {}).setdefault(str(p.get("instalado") or "").split(":", 1)[-1], [])
                 item = (l["cve"], l.get("prioridade"), _cvss(l))
                 if item not in lista:
                     lista.append(item)
     return saida
 
 
+def _cves_da_versao(cves, versao, versoes):
+    """CVEs of one installed version, plus the ones whose version is not in the inventory."""
+    saida = []
+    for avaliada, lista in cves.items():
+        if avaliada == versao or avaliada not in versoes:
+            saida.extend(c for c in lista if c not in saida)
+    return saida
+
+
 def linhas_do_inventario(bloco, vulns):
     """
-    One row per package (dicts), in inventory order, without repeating
-    name and architecture. Also used by the tests.
+    One row per package (dicts), in inventory order, without repeating name, version and
+    architecture: two versions of the kernel are two packages (F-742). Also used by the tests.
     """
     campos = list((bloco or {}).get("fields") or [])
     uso = (bloco or {}).get("in_use") or {}
@@ -68,27 +80,32 @@ def linhas_do_inventario(bloco, vulns):
     for item in (bloco or {}).get("items") or []:
         nome = _valor(item, campos, "name")
         arch = _valor(item, campos, "arch")
-        if not nome or (nome, arch) in vistos:
-            continue
-        vistos.add((nome, arch))
         versao = _valor(item, campos, "version")
         release = _valor(item, campos, "release")
+        if not nome or (nome, arch, versao, release) in vistos:
+            continue
+        vistos.add((nome, arch, versao, release))
+        inteira = ("%s-%s" % (versao, release)) if release else versao
         # [REV-002] packages.in_use comes from the agent: a value of another type
         # becomes empty instead of stopping the page.
         u = uso.get(nome) if isinstance(uso, dict) else None
         if not isinstance(u, dict):
             u = {}
         linhas.append({
-            "nome": nome, "versao": ("%s-%s" % (versao, release)) if release else versao,
+            "nome": nome, "versao": inteira,
             "arch": arch, "fornecedor": _valor(item, campos, "vendor"),
             "chave": _valor(item, campos, "sigkey"),
             "licenca": _valor(item, campos, "license"),
             "pids": _lista(u.get("pids")), "n_proc": inteiro_tolerante(u.get("n")),
-            "escuta": _lista(u.get("escuta")),
-            # Priority first, then the highest score (UX-024).
-            "cves": sorted(cves.get(nome, []), key=lambda c: (
-                ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9,
-                -(c[2] if c[2] is not None else -1), c[0]))})
+            "escuta": _lista(u.get("escuta"))})
+    versoes = {}
+    for l in linhas:
+        versoes.setdefault(l["nome"], set()).add(l["versao"])
+    for l in linhas:
+        # Priority first, then the highest score (UX-024).
+        l["cves"] = sorted(_cves_da_versao(cves.get(l["nome"], {}), l["versao"], versoes[l["nome"]]), key=lambda c: (
+            ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9,
+            -(c[2] if c[2] is not None else -1), c[0]))
     return linhas
 
 

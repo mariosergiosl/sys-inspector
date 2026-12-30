@@ -13,7 +13,36 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import html
+
 ALTURA_DO_MENU = 34
+
+
+# [F-718 to F-724, F-751 to F-755] What a screen leaves out is always said, in one way only.
+def texto_cortado(texto, limite, dica=True):
+    """Escaped text; when it does not fit, it ends in "..." and the whole of it goes in the tooltip."""
+    texto = str(texto if texto is not None else "")
+    if len(texto) <= limite:
+        return html.escape(texto, quote=True)
+    curto = html.escape(texto[:limite], quote=True) + "..."
+    return "<span title='%s'>%s</span>" % (html.escape(texto[:4000], quote=True), curto) if dica else curto
+
+
+def primeiros(itens, limite, separador=", "):
+    """The first items of a list, with how many were left out: "a, b (+3)". Not escaped."""
+    itens = [str(i) for i in itens or []]
+    fora = len(itens) - limite
+    return separador.join(itens[:limite]) + (" (+%d)" % fora if fora > 0 else "")
+
+
+def aviso_de_corte(mostrados, total):
+    """Line that says how many items of the list the screen shows, or "" when it shows them all."""
+    if total <= mostrados:
+        return ""
+    from src.core.i18n import t
+    return ("<p class='aviso-limite' style='color:#ffd166;font-size:12px'>%s</p>"
+            % html.escape(t("Exibindo %d de %d.") % (mostrados, total)))
+
 
 CSS_VARIAVEIS = (
     ":root{--bg:#121212;--fg:#e0e0e0;--acc:#0078d4;--red:#ff6b6b;--grn:#51cf66;"

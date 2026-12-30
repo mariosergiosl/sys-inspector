@@ -7935,6 +7935,20 @@ INGLES = {
         'differences left out of the timeline',
     'O horario informado pelo host ficava depois do recebimento: o evento mostra o horario do servidor.':
         'The time given by the host was later than the reception: the event shows the time of the server.',
+    'Ha outros processos acima deste na cadeia.':
+        'There are other processes above this one in the chain.',
+    'Nenhum achado foi produzido nesta captura, e ela nao comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de leitura.':
+        'No finding came out of this capture, and it does not prove that all the collectors finished: the absence here may be a lack of reading.',
+    'Exibindo os %d pedidos mais recentes. Escolha um estado, ou a fila de um host, para ver os outros.':
+        'Showing the %d most recent requests. Choose a state, or the queue of one host, to see the others.',
+    'Ultima vez em que o agente falou com o servidor, com ou sem captura, hora local e UTC':
+        'Last time the agent talked to the server, with or without a capture, local time and UTC',
+    'Baixar este relatorio como arquivo, para anexar. Vem sempre completo, com o detalhe de todos os processos, inclusive os que esta tela mostra sem detalhe.':
+        'Download this report as a file, to attach. It always comes complete, with the detail of every process, including the ones this screen shows without detail.',
+    'Exibindo as %d rodadas mais recentes; ha outras mais antigas.':
+        'Showing the %d most recent runs; there are older ones.',
+    'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persistencia ativa): compare o PID e o inicio dele entre duas capturas. Aparecer uma vez so sugere acao pontual.':
+        'The %d most recent captures, from the oldest (left) to the newest (right). Each mark is a capture in which the command was present. Being in all of them may be a process that never stopped, or one that comes back after being killed (active persistence): compare its PID and its start between two captures. Appearing only once suggests a one-off action.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11534,6 +11548,18 @@ PORTUGUES = {
         'diferen\xe7as fora da linha do tempo',
     'O horario informado pelo host ficava depois do recebimento: o evento mostra o horario do servidor.':
         'O hor\xe1rio informado pelo host ficava depois do recebimento: o evento mostra o hor\xe1rio do servidor.',
+    'Ha outros processos acima deste na cadeia.':
+        'H\xe1 outros processos acima deste na cadeia.',
+    'Nenhum achado foi produzido nesta captura, e ela nao comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de leitura.':
+        'Nenhum achado foi produzido nesta captura, e ela n\xe3o comprova que todos os coletores terminaram: a aus\xeancia aqui pode ser falta de leitura.',
+    'Ultima vez em que o agente falou com o servidor, com ou sem captura, hora local e UTC':
+        '\xdaltima vez em que o agente falou com o servidor, com ou sem captura, hora local e UTC',
+    'Baixar este relatorio como arquivo, para anexar. Vem sempre completo, com o detalhe de todos os processos, inclusive os que esta tela mostra sem detalhe.':
+        'Baixar este relat\xf3rio como arquivo, para anexar. Vem sempre completo, com o detalhe de todos os processos, inclusive os que esta tela mostra sem detalhe.',
+    'Exibindo as %d rodadas mais recentes; ha outras mais antigas.':
+        'Exibindo as %d rodadas mais recentes; h\xe1 outras mais antigas.',
+    'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persistencia ativa): compare o PID e o inicio dele entre duas capturas. Aparecer uma vez so sugere acao pontual.':
+        'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca \xe9 uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persist\xeancia ativa): compare o PID e o in\xedcio dele entre duas capturas. Aparecer uma vez s\xf3 sugere a\xe7\xe3o pontual.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

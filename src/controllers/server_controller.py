@@ -40,6 +40,7 @@ import urllib.parse as urlparse
 from src.exporters.html_report import generate_report, ANCORA_EXECUTIVO, MARCA_BARRAS_DA_CAPTURA
 from src.exporters.web_assets import JS_COLUNAS_AJUSTAVEIS
 from src.exporters import estilo_comum
+from src.exporters.estilo_comum import aviso_de_corte, texto_cortado
 from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.entrada_do_agente import (inteiro_tolerante, reconstruir_arvore, real_tolerante,
                                         sanear_host, sanear_resumo_achados)
@@ -236,7 +237,7 @@ def destino_do_log(caminho):
 def outros_gatilhos(esc):
     """[F-585] The other rules an escalation capture answered; the block came from the agent."""
     outros = esc.get("outros_gatilhos")
-    return [g for g in outros if isinstance(g, dict)][:10] if isinstance(outros, list) else []
+    return [g for g in outros if isinstance(g, dict)] if isinstance(outros, list) else []
 
 
 def limpar_fora_do_pedido(controller):
@@ -265,7 +266,8 @@ def origem_da_escalada(dados):
     esc = (dados or {}).get("escalation") or {}
     if not esc:
         return ""
-    regra = ", ".join(str(g.get("regra") or "?") for g in [esc.get("gatilho") or {}] + outros_gatilhos(esc))
+    regra = estilo_comum.primeiros(
+        [g.get("regra") or "?" for g in [esc.get("gatilho") or {}] + outros_gatilhos(esc)], 11)
     return "captura de escalada (regra %s, %s de %s)" % (
         regra, esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))
 
@@ -2002,7 +2004,7 @@ def estado_do_ultimo_pedido_scap(pedidos):
     estado = str(p.get("status") or "")
     cor = {"PENDING": "#ffd166", "SENT": "#4ec9b0", "DONE": "#6bcb77",
            "FAILED": "#ff4d4d"}.get(estado, "#a0a0a0")
-    detalhe = (p.get("result") or "")[:1500]
+    detalhe = p.get("result") or ""
     # [AUD-221] Labels and the agent result (in Portuguese) in the request language.
     linha = ("<p style='color:%s'>%s <b>%s</b>%s</p>"
              % (cor, _esc(t("Ultimo pedido de avaliacao:")), _esc(estado or t("sem estado")),
@@ -2074,9 +2076,9 @@ def corpo_da_conformidade_geral(agentes, rodadas, pedidos):
             perfil = celula_falhas = None
         if estado == "FAILED":
             falhou += 1
-            motivo = _detalhe_scap_no_idioma((pedido.get("result") or "")[:600])
+            motivo = _detalhe_scap_no_idioma(pedido.get("result") or "")
             situacao = ("<span style='color:#ff4d4d'>%s</span><div style='color:#c8d6e5;font-size:10px'>"
-                        "%s</div>" % (_esc(t("falhou")), _esc(motivo)))
+                        "%s</div>" % (_esc(t("falhou")), texto_cortado(motivo, 600)))
         elif estado:
             situacao = "<span style='color:#a0a0a0'>%s</span>" % _esc(estado)
         else:
@@ -3191,7 +3193,7 @@ def selo_da_distribuicao(os_info):
     [F-443] Badge with the name and version of the agent distribution (PRETTY_NAME
     from /etc/os-release), text only: a distribution logo is not free to use.
     """
-    texto = " ".join(str(os_info or "").split())[:48]
+    texto = " ".join(str(os_info or "").split())
     if not texto or texto.lower() == "linux":
         return ("<div><span class='selo-distro' title='Distribuicao nao informada pelo "
                 "agente' style='color:#949494;font-size:10px'>distribuicao nao informada"
@@ -3199,7 +3201,7 @@ def selo_da_distribuicao(os_info):
     return ("<div><span class='selo-distro' title='Distribuicao do host (/etc/os-release)' "
             "style='display:inline-block;margin-top:3px;padding:1px 6px;border:1px solid "
             "#3a5f7a;border-radius:8px;color:#9cdcfe;font-size:10px'>%s</span></div>"
-            % _esc(texto))
+            % texto_cortado(texto, 48))
 
 
 def ler_segredo(arquivo, padrao=""):
@@ -4475,8 +4477,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # forensic tool the report is the piece attached to the case.
                     + ("<a href=\"/download/%s?capture=%s\" "
                        "title=\"Baixar este relatorio como arquivo, para anexar. "
-                       "Vem sempre completo e identico ao que esta na tela, "
-                       "sem a barra de navegacao.\" "
+                       "Vem sempre completo, com o detalhe de todos os processos, "
+                       "inclusive os que esta tela mostra sem detalhe.\" "
                        "style=\"color:#4ec9b0; padding:4px 6px; "
                        "margin-left:12px; opacity:0.75; "
                        "text-decoration:none; font-size:17px\">&#128190;</a>"
@@ -5046,7 +5048,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         linhas_tl = build_timeline(payloads)
         # Only what deserves attention: listing everything that repeats would turn the screen
         # into a system inventory, and the noise would hide the signal.
-        linhas_tl = [r for r in linhas_tl if r["max_score"] > 0][:25]
+        linhas_tl = [r for r in linhas_tl if r["max_score"] > 0]
+        aviso = aviso_de_corte(25, len(linhas_tl))
+        linhas_tl = linhas_tl[:25]
         if not linhas_tl:
             return ""
 
@@ -5075,7 +5079,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='width:170px'>%s</td>"
                        "<td><code>%s</code></td></tr>"
                        % (faixa, leitura, _selo_risco(r["max_score"]),
-                          _esc(r["cmd"][:150])))
+                          texto_cortado(r["cmd"], 150)))
 
         # Without a header, the three columns (presence, risk, command) were only
         # identified by deduction, and the middle one was a loose number.
@@ -5088,12 +5092,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
                 "As %d capturas mais recentes, da mais antiga (esquerda) para a "
                 "mais nova (direita). Cada marca e uma captura em que o comando "
-                "estava presente. Reaparecer sempre indica persistencia ativa: o "
-                "artefato volta depois de morto. Aparecer uma vez so sugere acao "
-                "pontual. Sao incidentes diferentes.</p>"
+                "estava presente. Estar em todas pode ser um processo que nunca parou "
+                "ou um que volta depois de encerrado (persistencia ativa): compare o PID "
+                "e o inicio dele entre duas capturas. Aparecer uma vez so sugere acao "
+                "pontual.</p>%s"
                 "<table>%s<tbody>%s</tbody></table>"
                 "<hr style='border:none;border-top:1px solid #2a2a2a;margin:26px 0'>"
-                % (total, cabecalho, linhas))
+                % (total, aviso, cabecalho, linhas))
 
     _RE_MES = re.compile(r"^(\d{4})-(\d{2})\Z")
     _RE_DIA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\Z")
@@ -5485,7 +5490,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if problemas:
             resumo += ("<div style='color:#ff4d4d'>Rupturas na serie:<ul>%s"
                        "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
-                                               for p in problemas[:50]))
+                                               for p in problemas[:50])
+                       + aviso_de_corte(50, len(problemas)))
 
         consulta = urlparse.parse_qs(urlparse.urlparse(self.path).query)
         resumo = troca_de_chave.quadro(agent_uuid, chave, getattr(self, "principal", None), _fmt_ts,
@@ -6554,7 +6560,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             itens = ""
             # [F-260] The same conclusion, repeated on each capture, becomes one card
             # with the count: eight equal cards are one fact seen eight times.
-            for c, vezes in agrupar_conclusoes(conclusoes)[:10]:
+            conclusoes = agrupar_conclusoes(conclusoes)
+            for c, vezes in conclusoes[:10]:
                 # The conclusion carries severity and technique; showing them here avoids
                 # the analyst having to open the report just to know the weight and which
                 # technique the reading corresponds to.
@@ -6612,7 +6619,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                      "<hr style='border:none;border-top:1px solid #2a2a2a;margin:22px 0'>"
                      % (_esc(t("Sinais que isolados nao justificariam acao e que, juntos, descrevem uma so "
                                "coisa. Nenhuma destas afirmacoes conclui comprometimento: dizem o que foi "
-                               "observado e o que verificar.")), itens))
+                               "observado e o que verificar.")), itens + aviso_de_corte(10, len(conclusoes))))
 
         linhas = ""
         anterior = None
@@ -6712,7 +6719,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if detalhe.get("target"):
                 contexto += ("<div style='color:#949494;font-size:10px'>"
                              "&#8627; <code>%s</code></div>"
-                             % _esc(str(detalhe["target"])[:160]))
+                             % texto_cortado(detalhe["target"], 160))
             if detalhe.get("start_unknown"):
                 contexto += ("<div style='color:#ce9178;font-size:10px'>%s</div>"
                              % _esc(t("inicio nao conhecido: a data e a de quando o processo foi visto")))
@@ -6755,7 +6762,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='width:60px;text-align:right'>%s %s</td></tr>"
                        % (momento, delta, cor, _esc(nome_tipo), icone,
                           _esc(nomes.get(ev["agent_uuid"], ev["agent_uuid"][:8])),
-                          _esc(assunto_do_evento(ev)[:150]), contexto,
+                          texto_cortado(assunto_do_evento(ev), 150), contexto,
                           attck, risco, pivo, desvio))
             if destino_linha:
                 linhas = linhas.replace(
@@ -7143,14 +7150,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         filtro_estado = (consulta.get("estado") or [""])[0]
         estados_do_filtro = {"pendentes": ("PENDING", "SENT"), "concluidos": ("DONE",),
                              "falhas": ("FAILED", "CANCELLED")}
-        registros = commands.list_for(agente_filtro or None, limit=200,
+        registros = commands.list_for(agente_filtro or None, limit=201,
                                       status_in=estados_do_filtro.get(filtro_estado))
+        aviso_log = ("<p class='aviso-limite' style='color:#ffd166;font-size:12px'>%s</p>"
+                     % _esc(t("Exibindo os %d pedidos mais recentes. Escolha um estado, ou a fila de um host, "
+                              "para ver os outros.") % 200)) if len(registros) > 200 else ""
+        registros = registros[:200]
         base_filtro = "/log?" + (("agent=%s&amp;" % _esc(urlparse.quote(agente_filtro, safe="")))
                                  if agente_filtro else "")
         chips_html = (
             "<div style='color:#a0a0a0;font-size:12px;margin:0 0 8px'>Todos os pedidos "
             "enviados do servidor aos agentes (captura, cenario de teste, OpenSCAP, cadencia, "
-            "reinicio), com quem pediu e o desfecho.</div><div style='margin:0 0 10px'>"
+            "reinicio), com quem pediu e o desfecho.</div>" + aviso_log + "<div style='margin:0 0 10px'>"
             + " ".join("<a class='btn' href='%sestado=%s' style='%s'>%s</a>"
                        % (base_filtro, v, "background:#333;" if filtro_estado == v else "",
                           r) for v, r in (("", "Todos"), ("pendentes", "Pendentes"),
@@ -7253,7 +7264,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # it, the record says something happened and forces the analyst to
             # look for the effect on another screen, by hand.
             # [F-514] Translated before the cut, like in the queue.
-            resultado = _esc(_resultado_do_comando(r)[:120]) or (
+            resultado = texto_cortado(_resultado_do_comando(r), 120) or (
                 "<span style='color:#949494'>sem resultado</span>")
             atalhos = ""
             if r.get("agent_uuid"):
@@ -7940,7 +7951,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <th data-ordem="ip" tabindex="0" title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
                 <th data-ordem="fqdn" tabindex="0" title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
                 <th data-ordem="sev" tabindex="0" title="Achados da ultima captura, por severidade">Severidade{rotulos_de_severidade()}<span class="col-grip" data-col="--m-w-sev"></span></th>
-                <th class="col-agente" data-ordem="seen" tabindex="0" title="Momento da ultima captura recebida, hora local e UTC">Ultimo contato<span class="col-grip" data-col="--m-w-seen"></span></th>
+                <th class="col-agente" data-ordem="seen" tabindex="0" title="Ultima vez em que o agente falou com o servidor, com ou sem captura, hora local e UTC">Ultimo contato<span class="col-grip" data-col="--m-w-seen"></span></th>
                 <th class="col-agente" data-ordem="next" tabindex="0" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Proxima / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
                 <th class="col-agente" data-ordem="uptime" tabindex="0" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Tempo ligado<span class="col-grip" data-col="--m-w-up"></span></th>
                 <th class="col-agente" data-ordem="status" tabindex="0" title="Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar">Status do agente<span class="col-grip" data-col="--m-w-stat"></span></th>

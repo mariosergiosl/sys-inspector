@@ -27,6 +27,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                CONF_CONFIRMED,
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
 from src.core import marca
+from src.exporters.estilo_comum import primeiros, texto_cortado
 from src.core import risk
 from src.core.scap import pids_do_cruzamento
 from src.core.entrada_do_agente import numero_finito
@@ -42,7 +43,7 @@ from src.core.attack import describe, technique_url, tecnica_valida, used_techni
 def format_bytes(size):
     """Converts bytes to human readable string."""
     if size < 1024:
-        return "0"
+        return "%dB" % size if size > 0 else "0"
     for unit in ['K', 'M', 'G', 'T']:
         size /= 1024
         if size < 1024:
@@ -582,6 +583,7 @@ def _render_ancestry(node, tree):
         if parent is None or parent.pid == current.pid:
             break
         current = parent
+    acima = (tree.get(getattr(chain[-1], "ppid", 0)) if len(chain) == 32 and hasattr(tree, "get") else None)
 
     # [D-020] A single-element chain is an answer too: it means
     # this process has no captured ancestor in this window.
@@ -591,13 +593,15 @@ def _render_ancestry(node, tree):
 
     chain.reverse()
     parts = []
+    if acima is not None and acima.pid not in seen:
+        parts.append("<span title='%s'>...</span> &rarr; " % _esc(t("Ha outros processos acima deste na cadeia.")))
     for depth, item in enumerate(chain):
         is_self = (item.pid == node.pid)
         style = ("color:var(--acc-txt); font-weight:bold"
                  if is_self else "color:#bbb")
         arrow = "" if depth == 0 else "<span style='color:#949494'> &rarr; </span>"
         parts.append(f"{arrow}<span style='{style}' title='PID {item.pid}'>"
-                     f"{_esc(item.cmd[:60])} <span style='color:#949494'>[{item.pid}]</span></span>")
+                     f"{texto_cortado(item.cmd, 60)} <span style='color:#949494'>[{item.pid}]</span></span>")
 
     return ("<div class='det-blk'><span class='det-title'>Process Ancestry</span>"
             "<div class='list-box' style='line-height:1.8'>" + "".join(parts) + "</div></div>")
@@ -1513,7 +1517,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
     roots = [n for pid, n in tree.nodes.items() if n.ppid not in all_pids]
     roots.sort(key=lambda x: x.pid)
 
-    if not roots:
+    if not tree.nodes:
         return "<tr><td colspan='11' style='text-align:center; padding:20px; color:#a0a0a0'>No process data captured. Check permissions or BPF status.</td></tr>"
 
     system_root = None
@@ -1638,13 +1642,20 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
     # longer than the recursion limit of Python, and the whole report was lost.
     vistos = set()
     a_escrever = [(root, 0, False) for root in reversed(render_roots)]
-    while a_escrever:
-        node, level, is_adopted = a_escrever.pop()
-        if id(node) in vistos:
-            continue
-        vistos.add(id(node))
-        a_escrever.extend((child, level + 1, node.pid == 1 and id(child) in adotados)
-                          for child in reversed(linha(node, level, is_adopted)))
+    # [F-744] Processes whose parents form a circle are under no root: they go last, as roots.
+    em_circulo = iter(sorted(tree.nodes.values(), key=lambda x: x.pid))
+    while True:
+        while a_escrever:
+            node, level, is_adopted = a_escrever.pop()
+            if id(node) in vistos:
+                continue
+            vistos.add(id(node))
+            a_escrever.extend((child, level + 1, node.pid == 1 and id(child) in adotados)
+                              for child in reversed(linha(node, level, is_adopted)))
+        fora = next((n for n in em_circulo if id(n) not in vistos), None)
+        if fora is None:
+            break
+        a_escrever.append((fora, 0, False))
 
     return "".join(linhas)
 
@@ -2130,7 +2141,7 @@ def render_apontamento_aquisicao(findings):
         pids = _pids_do_achado(f)
         ev = f.get("evidence") or {}
         regioes = []
-        for r in (ev.get("regions") or [])[:3]:
+        for r in ev.get("regions") or []:
             if isinstance(r, dict) and r.get("start"):
                 regioes.append("%s-%s" % (r.get("start"), r.get("end", "?")))
         motivos.append((pids, f.get("title", ""), regioes))
@@ -2141,7 +2152,7 @@ def render_apontamento_aquisicao(findings):
     for pids, titulo, regioes in motivos:
         todos_pids.update(pids)
         alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else "processo sem PID no achado"
-        reg = (" | regiao: " + ", ".join(regioes)) if regioes else ""
+        reg = (" | regiao: " + primeiros(regioes, 3)) if regioes else ""
         itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(titulo), _esc(reg)))
     # [UX-037] Collapsible block: with more than 3 reasons it is born collapsed, so as
     # not to push the findings off the screen. The summary says what to do and
@@ -2162,7 +2173,7 @@ def render_apontamento_aquisicao(findings):
                "motivo" if len(itens) == 1 else "motivos", "".join(itens)))
 
 
-def render_findings_panel(findings):
+def render_findings_panel(findings, desfecho=None):
     """
     Builds the Findings tab: summary by severity and the ranked list of findings.
 
@@ -2171,6 +2182,11 @@ def render_findings_panel(findings):
     severe it is, WHO found it (source) and the raw evidence that supports the
     conclusion, so the analyst can redo the reasoning.
     """
+    if not findings and (not desfecho or any((d or {}).get("situacao") != "concluido" for d in desfecho)):
+        # [F-758] Empty with a collector that did not finish, or without the record of them, proves nothing.
+        return ("<div class='fnd-empty'>Nenhum achado foi produzido nesta captura, e ela nao "
+                "comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de "
+                "leitura.</div>")
     if not findings:
         return ("<div class='fnd-empty'>Nenhum achado foi produzido nesta "
                 "captura. Ausencia aqui e uma leitura, nao uma falha: os "
@@ -2530,7 +2546,7 @@ def _linha_vuln(linha, escutando):
     if apagado:
         marcas.append(t("usa copia apagada"))
     if rede:
-        marcas.append(t("escuta na rede") + (" (%s)" % _esc(", ".join(enderecos[:3])) if enderecos else ""))
+        marcas.append(t("escuta na rede") + (" (%s)" % _esc(primeiros(enderecos, 3)) if enderecos else ""))
     if n_proc:
         uso_txt = ((t("%d processo(s)") if lista_inteira else t("pelo menos %d processo(s)")) % n_proc
                    + ((": " + ", ".join(marcas)) if marcas else ""))
@@ -2539,7 +2555,7 @@ def _linha_vuln(linha, escutando):
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
                         "this.dataset.pids); event.stopPropagation();\" title='%s'>&#9654; Ver processo</span>"
                         % (_esc(",".join(str(p) for p in pids)),
-                           _esc(t("Leva ao processo na arvore (PID %s)") % ", ".join(str(p) for p in pids[:5]))))
+                           _esc(t("Leva ao processo na arvore (PID %s)") % primeiros(pids, 5))))
             # [F-428] Back to the findings of these processes.
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"filterFindingsByPids("
                         "this.dataset.pids); event.stopPropagation();\" title='%s'>&#9664; Ver achados</span>"
@@ -3020,13 +3036,13 @@ def _gatilhos_da_escalada(esc):
     """[F-585] Every rule the capture answered, each one with its process."""
     outros = esc.get("outros_gatilhos")
     frases = []
-    for gat in [esc.get("gatilho") or {}] + (outros[:10] if isinstance(outros, list) else []):
+    for gat in [esc.get("gatilho") or {}] + (outros if isinstance(outros, list) else []):
         if not isinstance(gat, dict):
             continue
         reg = gat.get("registro") or {}
         frases.append(_gatilho_no_idioma(gat) + (" (PID %s, %s %s)" % (
             reg.get("pid"), reg.get("comm") or "", reg.get("arquivo") or "") if reg else ""))
-    return "; ".join(frases)
+    return primeiros(frases, 11, "; ")
 
 
 def render_escalada(esc):
@@ -3401,7 +3417,7 @@ def aviso_cenario_em_execucao(process_tree):
             "feita com o cenario de teste (%s) em execucao, PID %s. Os achados "
             "podem misturar artefatos plantados pelo teste com o que mais "
             "acontecia no host; o relatorio nao separa uns dos outros.</div>"
-            % (NOME_DO_CENARIO, ", ".join(str(p) for p in pids[:5])))
+            % (NOME_DO_CENARIO, primeiros(pids, 5)))
 
 
 def aviso_cenario_encerrado(janela):
@@ -3487,7 +3503,7 @@ def generate_report(inventory, process_tree, output_file, version,
                                       inventory.get('probe_engine_comparison'))
             + render_mecanismos(inventory.get('detections'))
             + render_conformidade(inventory.get('scap'))
-            + render_findings_panel(findings))
+            + render_findings_panel(findings, inventory.get('collector_outcome')))
         # Count of findings that require attention, shown on the tab itself.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)
         findings_badge = _contador_de_findings(actionable, len(findings) - actionable)
@@ -4074,7 +4090,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
     cor_cust, texto_cust = _custodia_executiva(inventory.get("custody_capture"))
 
     desfecho = inventory.get("collector_outcome")
-    if desfecho is None:
+    if not desfecho:
         medido = "<p>%s</p>" % _esc(t("Desfecho dos coletores nao registrado nesta captura."))
     else:
         ruins = [d for d in desfecho if d.get("situacao") != "concluido"]
