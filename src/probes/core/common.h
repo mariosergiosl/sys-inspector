@@ -266,7 +266,8 @@ struct io_uring_nome_t {
 /*
  * Events per second of each user, counted before the event leaves the kernel (F-695, F-702,
  * F-706). One user that repeats a call is cut alone, and what is cut is counted and reported.
- * Root of the host has no quota. Packets dropped have one for the whole host, because the
+ * Root of the host has no quota, only a limit in the rare channel, above which its events go
+ * to the common one (F-830). Packets dropped have one for the whole host, because the
  * process that is running when a packet is dropped is not the one that caused it.
  */
 #define SI_COTA_OUTROS   0
@@ -283,6 +284,11 @@ struct io_uring_nome_t {
 #define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
+#define SI_RAROS_DE_ROOT 100     /* events of root per second, of each type, in the rare channel */
+#define SI_ROOT_NO_COMUM 2000    /* the ones above it, per second and class, in the common channel */
+/* Counts of si_raros_de_root apart from the letters of the types, which are 1 to 26. */
+#define SI_CONTA_CAPACIDADE  0   /* becomes root holding only CAP_SETUID: never cut */
+#define SI_CONTA_PROG_SETUID 31  /* change made by a setuid program, up to 500 per second */
 
 struct si_cota_t {
     __u64 inicio;                /* start of the second in progress */

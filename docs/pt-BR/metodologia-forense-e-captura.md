@@ -173,13 +173,13 @@ O código em `src/probes/base_trace.c` utiliza diretivas de compilação condici
 
 ### 2.3 Arquitetura dos mapas BPF e contabilidade de perdas
 
-Os mapas BPF, 22 no BCC e 25 no CO-RE, separam transporte de eventos, contadores agregados e controle de filtragem dentro do próprio kernel:
+Os mapas BPF, 23 no BCC e 26 no CO-RE, separam transporte de eventos, contadores agregados e controle de filtragem dentro do próprio kernel:
 
-- **5 buffers `BPF_PERF_OUTPUT`:** `events`, `events_raros`, `args_events`, `dns_events` e `tls_events`. O `events_raros` recebe a carga de módulo e o `kexec` com permissão, o módulo aceito pelo kernel, a troca para root e os eventos pouco frequentes do root: uma rajada de um usuário comum não tira o lugar deles. Os cinco canais registram o callback `_evento_perdido` (`lost_cb` em `src/core/engine.py`) protegido por trava de concorrência para contabilizar qualquer evento descartado pelo kernel em rajadas. O motor retorna o contador temporariamente no dicionário de vigilância e `src/controllers/daemon_controller.py` transfere-o (`bloco.pop("eventos_perdidos", 0)`) para o campo raiz `eventos_perdidos` do payload da captura seguinte, zerando o acumulador após o recolhimento. Quando `eventos_perdidos > 0`, o analista sabe que houve saturação pontual do buffer `perf` e que a ausência de um evento específico naquele intervalo não pode ser interpretada como inatividade.
+- **5 buffers `BPF_PERF_OUTPUT`:** `events`, `events_raros`, `args_events`, `dns_events` e `tls_events`. O `events_raros` recebe a carga de módulo e o `kexec` com permissão, o módulo aceito pelo kernel, a troca para root e os eventos pouco frequentes do root, com limite para os que ele repete (seção 2.5): uma rajada não tira o lugar deles. Os cinco canais registram o callback `_evento_perdido` (`lost_cb` em `src/core/engine.py`) protegido por trava de concorrência para contabilizar qualquer evento descartado pelo kernel em rajadas. O motor retorna o contador temporariamente no dicionário de vigilância e `src/controllers/daemon_controller.py` transfere-o (`bloco.pop("eventos_perdidos", 0)`) para o campo raiz `eventos_perdidos` do payload da captura seguinte, zerando o acumulador após o recolhimento. Quando `eventos_perdidos > 0`, o analista sabe que houve saturação pontual do buffer `perf` e que a ausência de um evento específico naquele intervalo não pode ser interpretada como inatividade.
 - **9 tabelas `BPF_HASH`:** `io_start` e `io_start_root` (operações em andamento, com chave `u64 pid_tgid`; as de root ficam à parte), `io_async` (operações que terminam fora do processo), `io_soma` (leitura e gravação por processo), `net_bytes_sent`, `net_bytes_recv`, `tcp_retrans_map`, `tcp_drop_map` e `si_lugares` (posições que cada usuário ocupa nas outras). As somas são guardadas por PID e início do processo: um PID reutilizado não recebe o que outro processo fez. Cada mapa tem 32.768 posições; um usuário comum ocupa até um quarto, e todos eles juntos até três quartos. O que ficou sem posição é contado por usuário em `medidas_perdidas`.
 - **1 tabela LRU:** `si_cota`, a contagem de eventos de cada usuário no segundo corrente (seção 2.5).
 - **4 mapas `BPF_PERCPU_ARRAY`:** `args_rascunho`, `dns_rascunho`, `tls_rascunho` e `evento_rascunho`, usados como áreas de trabalho por CPU para respeitar o limite de pilha de 512 bytes do verificador eBPF.
-- **3 mapas `BPF_ARRAY`:** `si_nivel` (posições `u32`), que define no kernel quais eventos podem ser emitidos fora da janela de captura; `si_sem_lugar`, a contagem do que não teve posição nenhuma; e `si_raiz`, a pasta raiz do host, que o agente mostra às sondas ao iniciar.
+- **4 mapas `BPF_ARRAY`:** `si_raros_de_root`, a contagem por tipo dos eventos de root no canal reservado (seção 2.5); `si_nivel` (posições `u32`), que define no kernel quais eventos podem ser emitidos fora da janela de captura; `si_sem_lugar`, a contagem do que não teve posição nenhuma; e `si_raiz`, a pasta raiz do host, que o agente mostra às sondas ao iniciar.
 - **Só no CO-RE:** `accept_scratch`, área por CPU da conexão aceita; `io_uring_nome`, para kernels anteriores ao 5.19; e `si_perdidos`, os eventos perdidos de cada canal.
 
 ### 2.4 Modos de operação das sondas e escalada por gatilho
@@ -211,11 +211,11 @@ Ao disparar uma regra, o controlador `Escalada` agenda uma captura completa de d
 
 ### 2.5 Cota de eventos por usuário e limites conhecidos das sondas
 
-Até a 2.0.3, um usuário comum que repetisse uma chamada centenas de milhares de vezes por segundo enchia o canal das sondas, e os eventos dos outros se perdiam. Agora cada usuário comum tem um número de eventos por segundo, contado no kernel antes de o evento ser montado. O root do host não tem cota. Num espaço de nomes de usuário, quem responde é o usuário que o criou.
+Até a 2.0.3, um usuário comum que repetisse uma chamada centenas de milhares de vezes por segundo enchia o canal das sondas, e os eventos dos outros se perdiam. Agora cada usuário comum tem um número de eventos por segundo, contado no kernel antes de o evento ser montado. O root do host, e quem troca de usuário mantendo os privilégios dele, tem só o limite das chamadas raras, descrito depois da tabela. Num espaço de nomes de usuário, quem responde é o usuário que o criou.
 
 | Classe | Eventos por segundo e por usuário | O que o corte gera |
 | --- | :---: | --- |
-| Troca para root sem programa setuid; carga de módulo e `kexec` com permissão; módulo aceito | sem cota | nada é cortado |
+| Troca para root sem programa setuid e sem privilégio antes; módulo aceito pelo kernel | sem cota | nada é cortado |
 | `credencial` (outras trocas de credencial) e `setuid` (trocas para root por programa setuid) | 200 cada | achado `Medium` |
 | `rara` (memfd, `bpf`, namespaces, montagens, arquivos especiais, bit setuid, `io_uring`, módulo e `kexec` recusados, `PTRACE_ATTACH`, `PTRACE_SEIZE` e `process_vm_writev`) | 500 | achado `Medium` |
 | `execucao` (programas executados) | 1.000 | achado `Info` |
@@ -228,11 +228,13 @@ Até a 2.0.3, um usuário comum que repetisse uma chamada centenas de milhares d
 | Arquivos abertos, remoções, conexões e as demais chamadas | 2.000 | contagem |
 
 O corte aparece na captura com o usuário, a classe e o número de eventos (`cortados_por_usuario`). As classes informativas são as que o uso comum alcança: um laço no shell executa de 2.400 a 3.400 programas por segundo, e um depurador faz mais de 170.000 chamadas `ptrace`.
+**Chamadas raras do root.** Root também repete à vontade uma chamada, mesmo recusada pelo kernel, e enchia o canal reservado: a carga de um módulo se perdia (medido em 2026-12-30, de 26 a 39 cargas vistas de 40). Cada tipo de evento raro do root tem 100 por segundo no canal reservado. O que passa vai para o canal comum, até 2.000 por segundo e por classe, para não tirar o lugar das execuções dos outros usuários, e o resto é contado no nome do root (achado `Info`). O limite segue o privilégio, e não o UID: um root que troca de UID e mantém as capacidades não ganha uma cota nova a cada um. A troca feita por programa setuid, que um usuário comum também provoca, tem contagem própria. O módulo aceito pelo kernel e a troca para root sem privilégio anterior nunca são cortados; se quem troca tem `CAP_SETUID` e repete, o que passa de 100 por segundo vai para o canal comum.
+
 
 O que estas sondas não provam, ou não veem:
 
 - **Um usuário pode esconder os próprios eventos do mesmo segundo** atrás de uma rajada da mesma classe. O corte fica no nome dele, sem o detalhe de cada chamada.
-- **O root não é limitado.** Um processo de root em laço ainda pode encher os canais; a perda é contada por canal na captura. O mesmo vale para o root de um contêiner sem espaço de nomes de usuário.
+- **O root só é limitado nas chamadas raras.** Um processo de root em laço de outras chamadas, como a abertura de arquivos, ainda pode encher o canal comum; a perda é contada por canal na captura. O mesmo vale para o root de um contêiner sem espaço de nomes de usuário.
 - **O nome do processo (`comm`) é escolhido pelo processo**, e os argumentos de um programa são lidos na memória dele antes de o kernel copiá-los. Nenhum dos dois é usado sozinho como prova.
 - **Caminho relativo não é resolvido na sonda.** O agente o resolve enquanto o processo está vivo.
 - **Credencial escrita direto na memória do kernel**, sem `commit_creds`, não gera o evento `S`.

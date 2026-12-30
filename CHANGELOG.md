@@ -337,6 +337,13 @@ Before upgrading:
   here: a command after one of them looked like a comment, and an account
   with UID 0 and such a character in its description was in no list. An
   account line with missing fields, which glibc accepts, was left out too.
+- **Rare events of root.** A loop of root, even of a call the kernel
+  refuses, filled the channel kept for the rare events, and the load of a
+  module could be lost. Each type now has 100 per second there; the others
+  go to the common channel, up to 2,000 per second, and what is above that
+  is counted. The limit follows the privilege, not the UID, so changing the
+  UID does not escape it. A module the kernel accepted and a change to root
+  without previous privilege have no limit.
 - **Tasks of anacron.** `/etc/anacrontab` runs as root and was only compared
   with the reference host. A command, a `PATH` or a `SHELL` in a folder any
   user can write to is now a finding, with the lines read as anacron reads

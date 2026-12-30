@@ -849,6 +849,8 @@ FRASES_EM_INGLES = {
         'Este usu\xe1rio fez mais chamadas em um segundo do que as sondas registram de um usu\xe1rio. O uso comum n\xe3o chega a esses n\xfameros: as chamadas cortadas n\xe3o t\xeam detalhe na captura, e uma rajada assim esconde as chamadas que antecedem uma explora\xe7\xe3o.',
     'This user made more calls in one second than the probes record for one user. A shell loop, a debugger or a DNS resolver reaches these numbers. The calls that were cut have no detail in the capture.':
         'Este usu\xe1rio fez mais chamadas em um segundo do que as sondas registram de um usu\xe1rio. Um la\xe7o de shell, um depurador ou um resolvedor de DNS chega a esses n\xfameros. As chamadas cortadas n\xe3o t\xeam detalhe na captura.',
+    'A process of root repeated these calls more often than the probes record in one second. A tool that reads the maps of the BPF programs reaches these numbers. The calls that were cut have no detail in the capture.':
+        'Um processo de root repetiu estas chamadas mais vezes do que as sondas registram em um segundo. Uma ferramenta que l\xea os mapas dos programas BPF chega a esses n\xfameros. As chamadas cortadas n\xe3o t\xeam detalhe na captura.',
     'Identify the process of this user that repeats the calls (processes of the capture, system log of the same minute) and look at what else the user did in the interval.':
         'Identificar o processo deste usu\xe1rio que repete as chamadas (processos da captura, log do sistema do mesmo minuto) e ver o que mais o usu\xe1rio fez no intervalo.',
     'Compare the start of each process with the agent log (restarts, probes detached) and with the system log of the same minute; a process with no explanation goes to memory acquisition.':

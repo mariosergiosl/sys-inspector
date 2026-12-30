@@ -173,13 +173,13 @@ The code in `src/probes/base_trace.c` uses conditional compilation directives (`
 
 ### 2.3 Architecture of the BPF Maps and Loss Accounting
 
-The BPF maps, 22 in BCC and 25 in CO-RE, separate event transport, aggregated counters, and filtering control inside the kernel itself:
+The BPF maps, 23 in BCC and 26 in CO-RE, separate event transport, aggregated counters, and filtering control inside the kernel itself:
 
-- **5 `BPF_PERF_OUTPUT` buffers:** `events`, `events_raros`, `args_events`, `dns_events`, and `tls_events`. `events_raros` has the module loads and `kexec` with permission, the modules the kernel accepted, the changes to root and the infrequent events of root: a burst of a common user does not take their place. All five channels register the `_evento_perdido` callback (`lost_cb` in `src/core/engine.py`) protected by a concurrency lock to count any event dropped by the kernel during bursts. The engine temporarily returns the counter in the surveillance dictionary and `src/controllers/daemon_controller.py` moves it (`bloco.pop("eventos_perdidos", 0)`) to the root `eventos_perdidos` field of the next capture payload, resetting the accumulator after collection. When `eventos_perdidos > 0`, the analyst knows transient `perf` buffer saturation occurred and that the absence of a specific event in that interval cannot be interpreted as inactivity.
+- **5 `BPF_PERF_OUTPUT` buffers:** `events`, `events_raros`, `args_events`, `dns_events`, and `tls_events`. `events_raros` has the module loads and `kexec` with permission, the modules the kernel accepted, the changes to root and the infrequent events of root, with a limit for the ones root repeats (section 2.5): a burst does not take their place. All five channels register the `_evento_perdido` callback (`lost_cb` in `src/core/engine.py`) protected by a concurrency lock to count any event dropped by the kernel during bursts. The engine temporarily returns the counter in the surveillance dictionary and `src/controllers/daemon_controller.py` moves it (`bloco.pop("eventos_perdidos", 0)`) to the root `eventos_perdidos` field of the next capture payload, resetting the accumulator after collection. When `eventos_perdidos > 0`, the analyst knows transient `perf` buffer saturation occurred and that the absence of a specific event in that interval cannot be interpreted as inactivity.
 - **9 `BPF_HASH` tables:** `io_start` and `io_start_root` (operations in progress, keyed by `u64 pid_tgid`; the ones of root are apart), `io_async` (operations that end outside the process), `io_soma` (reads and writes per process), `net_bytes_sent`, `net_bytes_recv`, `tcp_retrans_map`, `tcp_drop_map`, and `si_lugares` (places each user takes in the others). The sums are kept by PID and start of the process: a PID used again does not receive what another process did. Each map has 32,768 positions; a common user takes up to a quarter, and all of them together up to three quarters. What had no place is counted by user in `medidas_perdidas`.
 - **1 LRU table:** `si_cota`, the count of events of each user in the current second (section 2.5).
 - **4 `BPF_PERCPU_ARRAY` maps:** `args_rascunho`, `dns_rascunho`, `tls_rascunho` and `evento_rascunho`, used as per-CPU scratch buffers to stay within the eBPF verifier's 512-byte stack limit.
-- **3 `BPF_ARRAY` maps:** `si_nivel` (`u32` slots), defining in the kernel which events may be emitted outside capture windows; `si_sem_lugar`, the count of what had no place at all; and `si_raiz`, the root folder of the host, which the agent shows the probes when it starts.
+- **4 `BPF_ARRAY` maps:** `si_raros_de_root`, the count by type of the events of root in the reserved channel (section 2.5); `si_nivel` (`u32` slots), defining in the kernel which events may be emitted outside capture windows; `si_sem_lugar`, the count of what had no place at all; and `si_raiz`, the root folder of the host, which the agent shows the probes when it starts.
 - **Only in CO-RE:** `accept_scratch`, the per-CPU area of the accepted connection; `io_uring_nome`, for kernels before 5.19; and `si_perdidos`, the lost events of each channel.
 
 ### 2.4 Probe Operating Modes and Trigger-Based Escalation
@@ -211,11 +211,11 @@ When a rule fires, the `Escalada` controller schedules a full capture with a def
 
 ### 2.5 Quota of Events per User and Known Limits of the Probes
 
-Until 2.0.3, a common user that repeated a call hundreds of thousands of times per second filled the channel of the probes, and the events of the others were lost. Each common user now has a number of events per second, counted in the kernel before the event is assembled. Root of the host has no quota. In a user namespace, who answers is the user that created it.
+Until 2.0.3, a common user that repeated a call hundreds of thousands of times per second filled the channel of the probes, and the events of the others were lost. Each common user now has a number of events per second, counted in the kernel before the event is assembled. Root of the host, and whoever changes the user and keeps the privileges of root, has only the limit of the rare calls, described after the table. In a user namespace, who answers is the user that created it.
 
 | Class | Events per second and per user | What a cut generates |
 | --- | :---: | --- |
-| Change to root without a setuid program; module load and `kexec` with permission; module accepted | no quota | nothing is cut |
+| Change to root without a setuid program and without privilege before; module the kernel accepted | no quota | nothing is cut |
 | `credencial` (other credential changes) and `setuid` (changes to root by a setuid program) | 200 each | `Medium` finding |
 | `rara` (memfd, `bpf`, namespaces, mounts, special files, setuid bit, `io_uring`, module and `kexec` refused, `PTRACE_ATTACH`, `PTRACE_SEIZE` and `process_vm_writev`) | 500 | `Medium` finding |
 | `execucao` (programs executed) | 1,000 | `Info` finding |
@@ -228,11 +228,13 @@ Until 2.0.3, a common user that repeated a call hundreds of thousands of times p
 | Files opened, removals, connections and the other calls | 2,000 | count |
 
 A cut appears in the capture with the user, the class and the number of events (`cortados_por_usuario`). The informative classes are the ones common use reaches: a shell loop executes 2,400 to 3,400 programs per second, and a debugger makes over 170,000 `ptrace` calls.
+**Rare calls of root.** Root can repeat a call at will too, even one the kernel refuses, and filled the reserved channel: the load of a module was lost (measured on 2026-12-30, 26 to 39 loads seen out of 40). Each type of rare event of root has 100 per second in the reserved channel. What is above it goes to the common channel, up to 2,000 per second and class, so that it does not take the place of the executions of other users, and the rest is counted for root (`Info` finding). The limit follows the privilege, not the UID: root that changes its UID and keeps the capabilities does not get a new quota with each one. The change made by a setuid program, which a common user causes too, has a count of its own. A module the kernel accepted and a change to root without previous privilege are never cut; if whoever changes holds `CAP_SETUID` and repeats it, what is above 100 per second goes to the common channel.
+
 
 What these probes do not prove, or do not see:
 
 - **A user can hide its own events of the same second** behind a burst of the same class. The cut stays in its name, without the detail of each call.
-- **Root is not limited.** A process of root in a loop can still fill the channels; the loss is counted by channel in the capture. The same goes for root in a container without a user namespace.
+- **Root is limited only in the rare calls.** A process of root in a loop of other calls, such as the opening of files, can still fill the common channel; the loss is counted by channel in the capture. The same goes for root in a container without a user namespace.
 - **The name of the process (`comm`) is chosen by the process**, and the arguments of a program are read in its memory before the kernel copies them. Neither is used alone as proof.
 - **A relative path is not resolved in the probe.** The agent resolves it while the process is alive.
 - **Credentials written directly in the memory of the kernel**, without `commit_creds`, do not generate the event `S`.

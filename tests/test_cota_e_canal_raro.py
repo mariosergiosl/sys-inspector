@@ -82,7 +82,8 @@ def test_rajada_de_um_usuario_nao_tira_a_execucao_de_root(nome, chamada, monkeyp
     assert len(com_args) == 60, dict((k, v) for k, v in bloco.items() if "perdid" in k or "cortad" in k)
     cortes = [c for c in bloco["cortados_por_usuario"] if c["uid"] == COMUM]
     assert cortes[0]["tipo"] == {"pedido": "pedido", "abre": "outros"}[chamada] and cortes[0]["quantos"] > 1000
-    assert not [c for c in bloco["cortados_por_usuario"] if c["uid"] == 0]
+    # Another program of root may repeat a rare call, as an installed agent that reads its maps.
+    assert not [c for c in bloco["cortados_por_usuario"] if c["uid"] == 0 and c["tipo"] != "rara"]
 
 
 @SO_ROOT
@@ -323,6 +324,34 @@ def test_quem_vira_root_sem_programa_setuid_nao_tem_cota(nome):
 
 @SO_ROOT
 @pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_volta_a_root_so_com_a_capacidade_nunca_e_cortada(nome):
+    """It is the state of an exploit too (F-800): a loop takes it out of the reserved channel, and no quota cuts it."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    b.carregar()
+    vistos, perdidos = [], []
+    laco = ("import ctypes, time\nl = ctypes.CDLL(None)\nassert l.prctl(28, 4, 0, 0, 0) == 0\ntime.sleep(0.5)\n"
+            "for i in range(6000):\n    l.setresuid(20000, 20000, 7)\n    l.setresuid(0, 0, 0)\n"
+            "    if i % 20 == 0: time.sleep(0.005)\n")
+    filhos = []
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda e: vistos.append(e.pid) if e.type_id == b"S" and e.uid == 20000 else None},
+                       lambda *a: perdidos.append(a))
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        filhos = [subprocess.Popen([sys.executable, "-c", laco])]
+        _le_ate_o_fim(b, filhos)
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+        b.descarregar()
+    assert (vistos.count(filhos[0].pid), perdidos) == (6000, [])
+
+
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
 def test_abertura_de_arquivos_nao_esconde_chamada_rara(nome):
     """FAILS on d00d923: memfd_create was in the same quota as the opening of files."""
     from tests.test_programas_de_32_bits import _motor as sondas
@@ -386,6 +415,122 @@ def test_laco_de_ptrace_nao_esconde_quem_toma_outro_processo(nome):
     assert not cortes.get((8, COMUM)) and not cortes.get((0, COMUM)), cortes
     esperados = set(range(900000, 900020)) | set(range(910000, 910020)) | set(range(920000, 920020))
     assert esperados <= set(vistos), sorted(esperados - set(vistos))
+
+
+# Calls root can repeat without a pause, all of the rare channel, most of them refused by the kernel.
+DE_ROOT = {"bpf reading a map": "l.syscall(321, 4, a, 128)", "bpf unknown command": "l.syscall(321, 9999, a, 128)",
+           "bpf asking for data": "l.syscall(321, 15, a, 128)", "setns refused": "l.setns(-1, 0)",
+           "finit_module refused": "l.syscall(313, -1, b'', 0)", "ptrace refused": "l.ptrace(16, 0x7ffffff0, 0, 0)"}
+# Root that changes its uid and keeps the privilege: a quota for each uid did not limit it.
+# The first two FAIL on 74e159c; in the third, no uid is 0 before the return, only CAP_SETUID.
+UIDS_DE_ROOT = {
+    "uids with the capabilities": "u += 1; l.setresuid(u, u, u)\n    for _ in range(400): l.syscall(313, -1, b'', 0)",
+    "return to root by the saved uid": "u += 1; l.setresuid(u % 30000 + 1, u % 30000 + 1, 0); l.setresuid(0, 0, 0)",
+    "return to root by CAP_SETUID": "u += 1; l.setresuid(u % 30000 + 1, u % 30000 + 1, 7); l.setresuid(0, 0, 0)"}
+CARGAS_POR_LACO = 40
+
+
+@SO_ROOT
+@pytest.mark.skipif(not hasattr(os, "uname") or os.uname().machine != "x86_64", reason="numbers of the calls of x86_64")
+@pytest.mark.parametrize("lacos", [DE_ROOT, UIDS_DE_ROOT], ids=["calls", "uids"])
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_laco_de_root_nao_esconde_modulo_aceito(nome, lacos):
+    """FAILS on 28be20d (F-830): loads the kernel accepted were lost, because the loop filled the rare channel."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    if subprocess.call(["modprobe", "-n", "dummy"], stderr=subprocess.DEVNULL):
+        pytest.skip("module dummy not available")
+    subprocess.call(["modprobe", "-r", "dummy"], stderr=subprocess.DEVNULL)
+    b = sondas(nome)
+    b.carregar()
+    aceitos, memorias, perdidos, resultado = [0], [], {}, {}
+    laco = ("import ctypes\nl = ctypes.CDLL(None)\na = ctypes.create_string_buffer(128)\nu = 20000\n"
+            "assert l.prctl(28, 4, 0, 0, 0) == 0          # SECBIT_NO_SETUID_FIXUP\nwhile 1:\n    %s\n")
+    carrega = ("import ctypes, subprocess, time\nl = ctypes.CDLL(None)\nfeitas = 0\ntime.sleep(0.7)\n"
+               "for i in range(%d):\n    feitas += subprocess.call(['modprobe', 'dummy', 'numdummies=0']) == 0\n"
+               "    subprocess.call(['modprobe', '-r', 'dummy'])\n    l.syscall(319, b'raro-%%d' %% i, 0)\n"
+               "raise SystemExit(feitas)\n" % CARGAS_POR_LACO)
+
+    def evento(e):
+        if e.type_id == b"M" and e.marcas & 32:
+            aceitos[0] += 1
+        elif e.type_id == b"G" and e.filename.startswith(b"raro-"):
+            memorias.append(e.filename)
+
+    def perda(quantos, canal="events", *_a):
+        perdidos[canal] = perdidos.get(canal, 0) + int(quantos)
+    filhos = []
+    try:
+        b.definir_filtro(os.getpid())
+        b.abrir_canais({"events": evento, "args_events": lambda *_a: None}, perda)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        for chamada, codigo in lacos.items():
+            aceitos[0], memorias[:] = 0, []
+            perdidos.clear()
+            filhos = [subprocess.Popen([sys.executable, "-c", c]) for c in (laco % codigo, carrega)]
+            while filhos[1].poll() is None:
+                b.sondar(50)
+            filhos[0].kill()
+            filhos[0].wait()
+            for _ in range(5):
+                b.sondar(50)
+            resultado[chamada] = (filhos[1].returncode, aceitos[0], len(set(memorias)), perdidos.get("events_raros", 0))
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        b.descarregar()
+        subprocess.call(["modprobe", "-r", "dummy"], stderr=subprocess.DEVNULL)
+    assert resultado == dict.fromkeys(lacos, (CARGAS_POR_LACO,) * 3 + (0,))
+
+
+@SO_ROOT
+@pytest.mark.skipif(not hasattr(os, "uname") or os.uname().machine != "x86_64", reason="numbers of the calls of x86_64")
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_laco_de_root_nao_esconde_execucao_de_outro(nome):
+    """What does not fit in the rare channel goes to the common one with a limit, counted for root."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    b.carregar()
+    vistos, perdidos, filhos = [], {}, []
+    laco = "import ctypes\nl = ctypes.CDLL(None)\na = ctypes.create_string_buffer(128)\nwhile 1:\n    %s\n"
+    executa = ("import os, subprocess, time\nos.setgid({0})\nos.setuid({0})\ntime.sleep(0.7)\nfor i in range(100):\n"
+               "    subprocess.call(['/bin/true'])\n    time.sleep(0.01)\n").format(COMUM)
+
+    def perda(quantos, canal="events", *_a):
+        perdidos[canal] = perdidos.get(canal, 0) + int(quantos)
+    try:
+        b.definir_filtro(os.getpid())
+        b.abrir_canais({"events": lambda e: vistos.append(e.uid) if e.type_id == b"E" and e.uid == COMUM else None,
+                        "args_events": lambda *_a: None}, perda)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        for chamada in ("bpf reading a map", "ptrace refused"):
+            del vistos[:]
+            filhos = [subprocess.Popen([sys.executable, "-c", c]) for c in (laco % DE_ROOT[chamada], executa)]
+            while filhos[1].poll() is None:
+                b.sondar(50)
+            filhos[0].kill()
+            filhos[0].wait()
+            for _ in range(5):
+                b.sondar(50)
+            assert (chamada, len(vistos), perdidos) == (chamada, 100, {})
+        assert b.cortes().get((8, 0), 0) > 1000, b.cortes()
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        b.descarregar()
+
+
+def test_corte_de_root_e_informativo():
+    """The tools of root that read the maps of the BPF programs reach the limit."""
+    from src.core.cota_das_sondas import DESCRICAO_ROOT, achados_da_cota
+    achados = achados_da_cota({"cortados_por_usuario": [{"tipo": "rara", "uid": 0, "quantos": 9000}]})
+    assert [(a.severity, a.target, a.description) for a in achados] == [("Info", "UID 0", DESCRICAO_ROOT)]
+    assert i18n.FRASES_EM_INGLES[DESCRICAO_ROOT].startswith("Um processo de root")
 
 
 def test_corte_pequeno_de_chamada_rara_fica_na_lista(monkeypatch):

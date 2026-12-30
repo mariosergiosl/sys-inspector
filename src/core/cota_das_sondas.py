@@ -42,6 +42,9 @@ DESCRICAO = (
 DESCRICAO_COMUM = (
     "This user made more calls in one second than the probes record for one user. A shell loop, a debugger or a "
     "DNS resolver reaches these numbers. The calls that were cut have no detail in the capture.")
+DESCRICAO_ROOT = (
+    "A process of root repeated these calls more often than the probes record in one second. A tool that reads the "
+    "maps of the BPF programs reaches these numbers. The calls that were cut have no detail in the capture.")
 RECOMENDACAO = (
     "Identify the process of this user that repeats the calls (processes of the capture, system log of the same "
     "minute) and look at what else the user did in the interval.")
@@ -53,14 +56,15 @@ def achados_da_cota(bloco):
     juntos = {}
     for linha in linhas if isinstance(linhas, list) else []:
         if isinstance(linha, dict) and linha.get("tipo") in CLASSES and isinstance(linha.get("uid"), int):
-            severidade = CLASSES[linha["tipo"]][0]
+            # [F-830] Root is limited only in the rare calls, which its own tools repeat.
+            severidade = CLASSES[linha["tipo"]][0] if linha["uid"] else SEV_INFO
             juntos.setdefault((severidade, linha["uid"]), {})[linha["tipo"]] = int(linha.get("quantos") or 0)
     achados = []
     for (severidade, uid), tipos in sorted(juntos.items(), key=lambda i: (i[0][0] != SEV_MEDIUM, -sum(i[1].values()))):
         medio = severidade == SEV_MEDIUM
         achados.append(Finding(
             title=TITULO if medio else TITULO_COMUM, severity=severidade, source=SRC_EBPF, category="process",
-            target="UID %d" % uid, description=DESCRICAO if medio else DESCRICAO_COMUM,
+            target="UID %d" % uid, description=DESCRICAO if medio else DESCRICAO_COMUM if uid else DESCRICAO_ROOT,
             evidence={"uid": uid, "cortados": tipos, "o_que": [CLASSES[t][1] for t in sorted(tipos)],
                       "intervalo": [bloco.get("desde"), bloco.get("ate")]},
             confidence=CONF_HEURISTIC, recommendation=RECOMENDACAO))

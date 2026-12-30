@@ -641,6 +641,11 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 #define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
+#define SI_RAROS_DE_ROOT 100     /* events of root per second, of each type, in the rare channel */
+#define SI_ROOT_NO_COMUM 2000    /* the ones above it, per second and class, in the common channel */
+/* Counts of si_raros_de_root apart from the letters of the types, which are 1 to 26. */
+#define SI_CONTA_CAPACIDADE  0   /* becomes root holding only CAP_SETUID: never cut */
+#define SI_CONTA_PROG_SETUID 31  /* change made by a setuid program, up to 500 per second */
 
 struct si_cota_t {
     u64 inicio;                /* start of the second in progress */
@@ -650,6 +655,7 @@ struct si_cota_t {
 };
 
 BPF_TABLE("lru_hash", u64, struct si_cota_t, si_cota, 10240);
+BPF_ARRAY(si_raros_de_root, struct si_cota_t, 32);  // the ones of root in the rare channel; index: type_id & 31
 
 /**
  * si_dono() - User of the host that answers for the current process.
@@ -692,11 +698,9 @@ static __always_inline u32 si_limite_por_segundo(int classe) {
     return 2000;
 }
 
-/** si_cabe() - One more event of this user in this second; when it does not fit, it is counted. */
-static __always_inline int si_cabe(int classe) {
-    u32 dono = classe == SI_COTA_DESCARTE ? SI_COTA_DO_HOST : si_dono();
-    if (!dono) return 1;
-    u64 chave = ((u64)classe << 32) | dono, agora = bpf_ktime_get_ns();
+/** si_cabe_ate() - One more event of this class and user in this second; above the limit, it is counted. */
+static __always_inline int si_cabe_ate(u64 chave, u32 limite) {
+    u64 agora = bpf_ktime_get_ns();
     struct si_cota_t *c = si_cota.lookup(&chave);
     if (!c) {
         struct si_cota_t nova = {};
@@ -709,12 +713,19 @@ static __always_inline int si_cabe(int classe) {
         c->inicio = agora;
         c->usados = 0;
     }
-    if (c->usados >= si_limite_por_segundo(classe)) {
+    if (c->usados >= limite) {
         __sync_fetch_and_add(&c->cortados, 1);
         return 0;
     }
     __sync_fetch_and_add(&c->usados, 1);
     return 1;
+}
+
+/** si_cabe() - The same with the limit of the class; root of the host has none. */
+static __always_inline int si_cabe(int classe) {
+    u32 dono = classe == SI_COTA_DESCARTE ? SI_COTA_DO_HOST : si_dono();
+    if (!dono) return 1;
+    return si_cabe_ate(((u64)classe << 32) | dono, si_limite_por_segundo(classe));
 }
 
 /**
@@ -753,7 +764,7 @@ static __always_inline int si_classe(struct event_data_t *data) {
         if ((data->new_uid && data->new_euid) || (data->marcas & SI_M_PRIVILEGIADO)) return SI_COTA_TROCA;
         return (data->marcas & SI_M_PROG_SETUID) ? SI_COTA_SETUID : SI_SEM_COTA;
     case 'M': case 'K':
-        return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) ? SI_SEM_COTA : SI_COTA_RARA;
+        return (data->marcas & SI_M_ACEITO) ? SI_SEM_COTA : SI_COTA_RARA;
     case 'P':
         // The request that takes another process, or writes in it, apart from the ones that a
         // debugger repeats afterwards: a loop of those does not hide it (F-805).
@@ -767,11 +778,65 @@ static __always_inline int si_classe(struct event_data_t *data) {
     return SI_COTA_OUTROS;
 }
 
+/**
+ * si_conta_de_root() - Which count of si_raros_de_root a rare event of root is in, or -1.
+ *
+ * Decided by the privilege, not by the uid: root that changes its uid and keeps the
+ * capabilities had a new quota with each uid (F-830). The changes made by a setuid program
+ * have a count of their own, because a common user makes them too, with sudo.
+ */
+static __always_inline int si_conta_de_root(struct event_data_t *data, int raro) {
+    if (data->type_id == 'S') {
+        if (data->marcas & SI_M_PROG_SETUID)
+            return SI_CONTA_PROG_SETUID;
+        return (data->marcas & SI_M_PRIVILEGIADO) ? 'S' & 31 : -1;
+    }
+    if ((data->type_id == 'M' || data->type_id == 'K') && (data->marcas & SI_M_PERMITIDO))
+        return data->type_id & 31;
+    return raro && !data->uid ? data->type_id & 31 : -1;
+}
+
+/**
+ * si_cabe_no_raro() - One more event of this count in the rare channel in this second.
+ *
+ * Root repeats a call at will too, even one the kernel refuses (F-830): without a limit, a
+ * loop of any of them took the place of the others. Above it the event goes to the common
+ * channel, up to SI_ROOT_NO_COMUM: without that one, a loop took there the place of the
+ * executions of everybody. One count for each type, so one does not take the place of another.
+ */
+static __always_inline int si_cabe_no_raro(int conta) {
+    int tipo = conta & 31;
+    u64 agora = bpf_ktime_get_ns();
+    struct si_cota_t *c = si_raros_de_root.lookup(&tipo);
+    if (!c) return 1;
+    if (agora - c->inicio >= 1000000000ULL) {
+        c->inicio = agora;
+        c->usados = 0;
+    }
+    if (c->usados >= (tipo == SI_CONTA_PROG_SETUID ? 500 : SI_RAROS_DE_ROOT)) {
+        __sync_fetch_and_add(&c->cortados, 1);
+        return 0;
+    }
+    __sync_fetch_and_add(&c->usados, 1);
+    return 1;
+}
+
 /** si_envia() - The only way out of an event: quota of the user, and the channel. */
 static __always_inline void si_envia(void *ctx, struct event_data_t *data) {
     int classe = si_classe(data);
-    if (classe != SI_SEM_COTA && !si_cabe(classe)) return;
-    if (si_raro(data)) events_raros.perf_submit(ctx, data, sizeof(*data));
+    int raro = si_raro(data);
+    if (classe != SI_SEM_COTA) {
+        int conta = si_conta_de_root(data, raro);
+        // The user pays first for what is not root by itself.
+        if ((conta < 0 || conta == SI_CONTA_PROG_SETUID) && !si_cabe(classe)) return;
+        if (conta >= 0 && (!raro || !si_cabe_no_raro(conta))) {
+            if (!si_cabe_ate((u64)classe << 32, SI_ROOT_NO_COMUM)) return;
+            raro = 0;
+        }
+    } else if (data->type_id == 'S' && (data->marcas & SI_M_CAP_SETUID) && !si_cabe_no_raro(SI_CONTA_CAPACIDADE)) {
+        raro = 0;       // repeated at will by who holds CAP_SETUID: changes channel, and is never cut
+    }
+    if (raro) events_raros.perf_submit(ctx, data, sizeof(*data));
     else events.perf_submit(ctx, data, sizeof(*data));
 }
 
@@ -1746,6 +1811,7 @@ int syscall__kexec_load(struct pt_regs *ctx) {
 // look like the hardest one on the list.
 //
 // The port sits at the same offset in sockaddr_in and sockaddr_in6.
+
 static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
                                            struct msghdr *msg, size_t tamanho) {
     // Only name resolution traffic matters. The destination port lives in the socket
