@@ -16,6 +16,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import io
 import logging
 import os
@@ -394,7 +395,7 @@ def _agente(relogio=None):
     d.escalada = V.Escalada({"daemon": {"escalation": {"min_interval": 30}}},
                             **({"agora": (lambda: relogio[0])} if relogio else {}))
     d._acorda = threading.Event()
-    d._achados_conhecidos = set()
+    d._achados_conhecidos = collections.OrderedDict()
     d.shutdown_event = threading.Event()
     d.idle_mode, d.capture_every, d._ultima_captura = True, 3600, 0.0
     d._cenario_ate = 0
@@ -502,7 +503,7 @@ def test_gatilho_durante_o_cenario_de_teste_e_ignorado():
 def test_achado_novo_na_escalada_pede_a_seguinte_e_sem_novo_a_cadeia_acaba():
     relogio = [1000.0]
     d = _agente(relogio)
-    d._achados_conhecidos = {("velho", "t")}
+    d._achados_conhecidos = collections.OrderedDict([(("velho", "t"), True)])
     d.escalada.pedir({"regra": "modulo_de_kernel"})
     info = d.escalada.iniciar()
     dados = {"escalation": dict(info)}

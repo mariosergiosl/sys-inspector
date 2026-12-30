@@ -1169,7 +1169,8 @@ class DatabaseManager:
         """
         # [AUD-111 to AUD-113] Only the known structure, with checked types:
         # the stored JSON is never cut and the screen never receives a wrong type.
-        from src.core.heartbeat import sanear_heartbeat, MAX_TRIPWIRES
+        from src.core.heartbeat import sanear_heartbeat, sanear_sugestoes, MAX_TRIPWIRES
+        from src.core.vigilancia import juntar_por_regra
         heartbeat = sanear_heartbeat(heartbeat)
         if heartbeat is None:
             return False
@@ -1194,17 +1195,15 @@ class DatabaseManager:
                     atual["mudanca"] = mudanca
                     atual["quando"] = float(item.get("quando") or agora)
                     atual["existe"] = mudanca != "sumiu"
-                    atual["vezes"] = int(atual.get("vezes") or 0) + 1
+                    atual["vezes"] = int(atual.get("vezes") or 0) + int(item.get("vezes") or 1)
                     alarmes[caminho] = atual
                 # Key ceiling: what changed last stays (AUD-111).
                 if len(alarmes) > MAX_TRIPWIRES:
                     ordem = sorted(alarmes, key=lambda c: (alarmes[c] or {}).get(
                         "quando") or (alarmes[c] or {}).get("base") or 0, reverse=True)
                     alarmes = dict((c, alarmes[c]) for c in ordem[:MAX_TRIPWIRES])
-                for sug in heartbeat.get("sugestoes") or []:
-                    sugestoes.append({"quando": float(sug.get("quando") or agora),
-                                      "regra": sug["regra"], "descricao": sug["descricao"]})
-                sugestoes = sugestoes[-20:]
+                sugestoes = juntar_por_regra(sanear_sugestoes(sugestoes), [
+                    dict(sug, quando=float(sug.get("quando") or agora)) for sug in heartbeat.get("sugestoes") or []])
                 # What goes to the clear column is what the agent sent,
                 # without the deltas (which already went to the accumulated state).
                 ultimo = dict(heartbeat)

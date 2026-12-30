@@ -36,6 +36,9 @@ MAX_LISTADOS = 20
 NAO_OBSERVADO = "nao_observado"
 CONFERIDO = "conferido"
 COM_PERDA = "com_perda"
+REGRAS_DE_EXECUCAO = ("executavel_inseguro", "conta_alterada")
+OUTROS_USUARIOS = -1           # as in src/core/vigilancia.py
+SEM_LOGIN = 4294967295
 
 
 def _num(valor):
@@ -47,6 +50,37 @@ def _num(valor):
 
 def _kernel_thread(proc):
     return proc.get("pid") == 2 or proc.get("ppid") == 2 or not (proc.get("exe_path") or "").strip()
+
+
+def _quem_perdeu(bloco):
+    """
+    [F-596] The users whose execution records the agent left out, or None when it is not
+    known. Until 2026-12-29 one record left out, of any kind and user, suspended the check of
+    the whole host: a program run in a loop was enough.
+    """
+    fora = _inteiro(bloco.get("descartados"))
+    por = [d for d in (bloco.get("descartados_por") or []) if isinstance(d, dict)] \
+        if isinstance(bloco.get("descartados_por"), list) else []
+    if sum(_inteiro(d.get("quantos")) for d in por) != fora:
+        return None
+    return set(d.get("uid") if isinstance(d.get("uid"), int) else OUTROS_USUARIOS for d in por
+               if d.get("tipo") == "E" or d.get("regra") in REGRAS_DE_EXECUCAO)
+
+
+def _inteiro(valor):
+    numero = _num(valor)
+    return int(numero) if numero is not None and abs(numero) < 1e15 else 0
+
+
+def _sem_conclusao(proc, perderam):
+    """Whether the record of this process may be one of those left out."""
+    if perderam is None:
+        return True
+    # The login user too: the program that became root was recorded with the user that ran it.
+    donos = [u for u in (proc.get("uid"), proc.get("loginuid")) if isinstance(u, int) and u != SEM_LOGIN]
+    # Left out under a shared place, or an address of a user namespace, counted for its owner.
+    comuns = any(u != 0 for u in perderam)
+    return any(u in perderam or (comuns and u != 0 and (u >= 65536 or OUTROS_USUARIOS in perderam)) for u in donos)
 
 
 def reconciliar(payload, margem=MARGEM):
@@ -63,17 +97,21 @@ def reconciliar(payload, margem=MARGEM):
     if desde is None or ate is None:
         return {"situacao": NAO_OBSERVADO}, []
     fim = ate - duracao
+    # [F-605] While the agent was stopped nothing was recorded, and there is nothing to check.
+    paradas = [(p[0], p[1]) for p in (bloco.get("interrupcoes") or []) if isinstance(p, list) and len(p) == 2
+               and _num(p[0]) is not None and _num(p[1]) is not None] \
+        if isinstance(bloco.get("interrupcoes"), list) else []
     registros = [r for r in (bloco.get("registros") or []) if isinstance(r, dict) and r.get("tipo") == "E"]
     pids_com_registro = set(str(r.get("pid")) for r in registros)
     exes_com_registro = set(str(r.get("arquivo") or "") for r in registros)
     processos = payload.get("processes") or {}
     por_pid = dict((str(p.get("pid", k)), p) for k, p in processos.items() if isinstance(p, dict))
-    avaliados, sem_registro = 0, []
+    avaliados, sem_registro, donos = 0, [], {}
     for pid, proc in sorted(por_pid.items(), key=lambda i: int(i[0]) if i[0].isdigit() else 0):
         inicio = _num(proc.get("start_epoch"))
         if inicio is None or proc.get("exited") or _kernel_thread(proc):
             continue
-        if not (desde + margem < inicio < fim - margem):
+        if not (desde + margem < inicio < fim - margem) or any(a - margem < inicio < b + margem for a, b in paradas):
             continue
         avaliados += 1
         if pid in pids_com_registro:
@@ -84,25 +122,33 @@ def reconciliar(payload, margem=MARGEM):
             continue
         sem_registro.append({"pid": pid, "ppid": proc.get("ppid"), "cmd": (proc.get("cmd") or "")[:200],
                              "exe_path": exe, "inicio": inicio})
-    try:
-        perdidos = int(payload.get("eventos_perdidos") or 0) + int(bloco.get("descartados") or 0)
-    except (TypeError, ValueError):
-        perdidos = 0
-    resumo = {"situacao": COM_PERDA if perdidos else CONFERIDO, "desde": desde, "ate": fim,
+        donos[pid] = proc
+    perdidos = _inteiro(payload.get("eventos_perdidos"))
+    # Events the kernel lost may be of anybody; a record the agent left out has an owner.
+    perderam = None if perdidos else _quem_perdeu(bloco)
+    perdidos += _inteiro(bloco.get("descartados"))
+    grupos = [[s for s in sem_registro if _sem_conclusao(donos[s["pid"]], perderam) is bool(incerto)]
+              for incerto in (0, 1)] if perdidos else [sem_registro, []]
+    parcial = perdidos and perderam is not None
+    resumo = {"situacao": COM_PERDA if perdidos and not parcial else CONFERIDO, "desde": desde, "ate": fim,
               "avaliados": avaliados, "sem_registro": sem_registro[:MAX_LISTADOS],
               "total_sem_registro": len(sem_registro), "perdidos": perdidos}
-    if not sem_registro:
-        return resumo, []
-    alvo = ", ".join("%s (%s)" % (s["pid"], s["exe_path"].rsplit("/", 1)[-1]) for s in sem_registro[:5])
-    achado = Finding(
-        title=("Processes started between captures with no kernel record" if not perdidos
-               else "Processes started between captures not reconcilable (kernel dropped events)"),
-        severity=SEV_INFO if perdidos else SEV_LOW, source=SRC_EBPF, category="process",
-        target=alvo, description=DESCRICAO_COM_PERDA if perdidos else DESCRICAO,
-        evidence={"processos": sem_registro[:MAX_LISTADOS], "total": len(sem_registro), "avaliados": avaliados,
-                  "perdidos": perdidos, "intervalo": [desde, fim]},
-        confidence=CONF_HEURISTIC, recommendation=RECOMENDACAO)
-    return resumo, [achado]
+    if parcial and perderam:
+        resumo["usuarios_sem_conclusao"] = sorted(perderam)[:MAX_LISTADOS]
+    achados = []
+    for incerto, lista in enumerate(grupos):
+        if not lista:
+            continue
+        achados.append(Finding(
+            title=("Processes started between captures not reconcilable (kernel dropped events)" if incerto
+                   else "Processes started between captures with no kernel record"),
+            severity=SEV_INFO if incerto else SEV_LOW, source=SRC_EBPF, category="process",
+            target=", ".join("%s (%s)" % (s["pid"], s["exe_path"].rsplit("/", 1)[-1]) for s in lista[:5]),
+            description=DESCRICAO_COM_PERDA if incerto else DESCRICAO,
+            evidence={"processos": lista[:MAX_LISTADOS], "total": len(lista), "avaliados": avaliados,
+                      "perdidos": perdidos if incerto else 0, "intervalo": [desde, fim]},
+            confidence=CONF_HEURISTIC, recommendation=RECOMENDACAO))
+    return resumo, achados
 
 
 DESCRICAO = (
@@ -111,7 +157,7 @@ DESCRICAO = (
     "see the launch: they were detached at that moment, or the program was started in a way that avoided them.")
 DESCRICAO_COM_PERDA = (
     "These processes started between the previous capture and this window with no execution record, but the "
-    "kernel dropped events in the same interval, so the missing record may be one of them. The check cannot "
+    "kernel or the agent left events out in the same interval, so the missing record may be one of them. The check cannot "
     "conclude.")
 RECOMENDACAO = (
     "Compare the start of each process with the agent log (restarts, probes detached) and with the system log "

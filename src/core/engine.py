@@ -273,7 +273,7 @@ class SysInspectorEngine:
         extra = {}
         if ev_type in ('U', 'H', 'J', 'V', 'F', 'I', 'E'):
             filename = self._texto_do_evento(event, ev_type, filename)
-        if ev_type == 'U' and temporario_do_servidor(event.pid, filename):
+        if ev_type == 'U' and temporario_do_servidor(event.pid, filename, uid=int(event.uid)):
             self.vigilancia.contar_temporario()
             return
         if ev_type == 'E':

@@ -3132,7 +3132,8 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
         % (" style='color:#ff8c42'" if r.get("gatilho") else "",
            _esc(_fmt_epoch(r.get("ts"))), _esc(traduzir_frase(r.get("descricao")) or r.get("tipo")),
            _celula_pid_fora_da_janela(r.get("pid"), pids_da_arvore), _esc(r.get("comm") or ""),
-           _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()))
+           _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()
+                + (" (%s)" % r["executavel"] if r.get("executavel") else "")))
         for r in sorted(regs, key=lambda r: (not r.get("gatilho"), r.get("ts") or 0)
                         )[:MAX_REGISTROS_NA_TELA])
     resto = len(regs) - MAX_REGISTROS_NA_TELA
@@ -3152,6 +3153,10 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     if int(numero_finito(bloco.get("somados_descartados")) or 0):
         notas.append(t("%d medida(s) de processos acima do limite de processos somados, nao guardadas")
                      % int(numero_finito(bloco["somados_descartados"])))
+    for parada in (bloco.get("interrupcoes") if isinstance(bloco.get("interrupcoes"), list) else [])[:3]:
+        if isinstance(parada, list) and len(parada) == 2:
+            notas.append(t("agente parado de %s a %s: nada foi observado nesse periodo")
+                         % (_fmt_epoch(numero_finito(parada[0])), _fmt_epoch(numero_finito(parada[1]))))
     if int(numero_finito(bloco.get("argumentos_perdidos")) or 0):
         notas.append(t("argumentos de %d execucao(oes) sem o registro correspondente, descartados")
                      % int(numero_finito(bloco["argumentos_perdidos"])))
@@ -3188,6 +3193,10 @@ def render_reconciliacao(resumo):
               "%d sem registro de execucao.") % (int(resumo.get("avaliados") or 0), faltam)
     if resumo.get("situacao") == "com_perda":
         texto += " " + t("O kernel descartou eventos no intervalo; a conferencia nao conclui.")
+    uids = resumo.get("usuarios_sem_conclusao")
+    if isinstance(uids, list) and uids:
+        texto += " " + t("O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.") % (
+            ", ".join(t("outros usuarios") if u == -1 else "UID %s" % u for u in uids[:20]))
     return ("<div style='color:%s;font-size:11px;margin:4px 0'>%s</div>"
             % ("#ff8c42" if faltam else "#a0a0a0", _esc(texto)))
 

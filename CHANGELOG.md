@@ -345,6 +345,19 @@ Before upgrading:
   counted and shown. The names asked to the DNS and seen in TLS were
   recorded as if of root; they now carry the user of the process, or
   none when it has already ended.
+- **What one user did that hid or erased the records of others.**
+  Records left out of one user no longer suspend the check of the kernel
+  records for the whole host. Suggestions of capture keep one line per
+  rule, with the count. Changes of watched files and vitals triggers
+  seen with the server down are joined and counted, instead of leaving
+  the queue. The list of known findings loses only the oldest ones. A
+  program in `/tmp` called by `//tmp`, by a relative path or by a link
+  starts an escalation. Only the account that owns the database of the
+  server has its temporary files left out of the records.
+- **Records lost when the agent stops.** What the probes saw between the
+  last capture and the stop was lost. It now waits on disk, next to the
+  local database, and goes in the first capture after the start, which
+  also says for how long the agent was stopped.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

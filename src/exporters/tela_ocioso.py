@@ -230,13 +230,21 @@ def bloco_rede(serie):
                        len(pontos)))))
 
 
+def _vezes(sugestao):
+    """[F-598] How many times the rule asked for it, and the last one."""
+    if not _numero(sugestao.get("quantos")):
+        return ""
+    return " <span style='color:#999'>(%s %s)</span>" % (
+        _esc(t("%d vezes, a ultima em") % int(sugestao["quantos"])), _quando(sugestao.get("ultima")))
+
+
 def bloco_sugestoes(uuid, sugestoes):
     """Capture suggestions of the suggest mode (C-113), with the capture request."""
     if not sugestoes:
         return "<p style='color:#999'>%s</p>" % _esc(t("Nenhuma sugestao pendente."))
     linhas = "".join(
         "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%s</td></tr>"
-        % (_quando(s.get("quando")), _esc(s.get("regra")), _esc(s.get("descricao")))
+        % (_quando(s.get("quando")), _esc(s.get("regra")), _esc(s.get("descricao")) + _vezes(s))
         for s in reversed(sugestoes))
     return ("<table>%s</table><div style='display:flex;gap:10px;margin-top:8px'>"
             "<form method='post' action='/cmd/collect/%s'><button class='btn' "

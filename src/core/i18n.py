@@ -838,6 +838,8 @@ FRASES_EM_INGLES = {
         'Estes processos est\xe3o vivos nesta captura e come\xe7aram entre a captura anterior e esta janela, mas as sondas n\xe3o guardaram registro de execu\xe7\xe3o para eles, e o kernel n\xe3o declarou eventos perdidos. As sondas n\xe3o viram o in\xedcio: estavam desligadas naquele momento, ou o programa foi iniciado de um modo que as evitou.',
     'These processes started between the previous capture and this window with no execution record, but the kernel dropped events in the same interval, so the missing record may be one of them. The check cannot conclude.':
         'Estes processos come\xe7aram entre a captura anterior e esta janela sem registro de execu\xe7\xe3o, mas o kernel descartou eventos no mesmo intervalo, ent\xe3o o registro que falta pode ser um deles. A confer\xeancia n\xe3o conclui.',
+    'These processes started between the previous capture and this window with no execution record, but the kernel or the agent left events out in the same interval, so the missing record may be one of them. The check cannot conclude.':
+        'Estes processos come\xe7aram entre a captura anterior e esta janela sem registro de execu\xe7\xe3o, mas o kernel ou o agente deixou eventos de fora no mesmo intervalo, ent\xe3o o registro que falta pode ser um deles. A confer\xeancia n\xe3o conclui.',
     'Compare the start of each process with the agent log (restarts, probes detached) and with the system log of the same minute; a process with no explanation goes to memory acquisition.':
         'Compare o in\xedcio de cada processo com o log do agente (rein\xedcios, sondas desligadas) e com o log do sistema no mesmo minuto; processo sem explica\xe7\xe3o vai para aquisi\xe7\xe3o de mem\xf3ria.',
     'This file carries the setuid or setgid bit and belongs to no installed package. Whoever runs it gets the identity of its owner or group, so a setuid copy of a shell or of an interpreter outside the packages is a ready way back to root. Software installed by hand (in /opt, for example) may need it; then it is known to the administrator.':
@@ -7841,6 +7843,12 @@ INGLES = {
         'arguments of %d execution(s) without the matching record, dropped',
     'e mais %d na captura':
         'and %d more in the capture',
+    '%d vezes, a ultima em':
+        '%d times, the last one on',
+    'agente parado de %s a %s: nada foi observado nesse periodo':
+        'agent stopped from %s to %s: nothing was observed in that period',
+    'O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.':
+        'The agent left execution records out; the check does not conclude for: %s.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11396,6 +11404,12 @@ PORTUGUES = {
         '%d medida(s) de processos acima do limite de processos somados, n\xe3o guardadas',
     'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
         'argumentos de %d execu\xe7\xe3o(\xf5es) sem o registro correspondente, descartados',
+    '%d vezes, a ultima em':
+        '%d vezes, a \xfaltima em',
+    'agente parado de %s a %s: nada foi observado nesse periodo':
+        'agente parado de %s a %s: nada foi observado nesse per\xedodo',
+    'O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.':
+        'O agente deixou registros de execu\xe7\xe3o de fora; a confer\xeancia n\xe3o conclui para: %s.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

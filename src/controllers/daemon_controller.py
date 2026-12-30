@@ -15,7 +15,9 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import os
+import stat
 import time
 import logging
 import threading
@@ -49,6 +51,7 @@ ESPERA_DA_ENTREGA_NA_PARADA = 5
 
 # Ceiling of the set of known findings (what defines a "new finding").
 MAX_ACHADOS_CONHECIDOS = 5000
+MAX_GATILHOS_IGUAIS = 5         # vitals triggers of one rule kept apart while the server does not answer
 from src.core.executed import ExecutionLedger
 
 
@@ -350,7 +353,7 @@ class DaemonController:
             self.escalada = Escalada(self.config)
             self._acorda = threading.Event()
             self._carga_no_kernel = CargaNoKernel()
-            self._achados_conhecidos = set()
+            self._achados_conhecidos = collections.OrderedDict()
             self._iniciar_entrega()
             # Engine without surveillance (previous version, or test engine): the
             # loop goes on without a trigger, instead of the agent not coming up.
@@ -358,6 +361,7 @@ class DaemonController:
                 engine.vigilancia.regras = self.escalada.regras
                 engine.vigilancia.escalada = self.escalada
                 engine.ao_gatilho = self._gatilho
+                self._retomar_registros(engine)
             self.logger.info("[PROBES] Modo das sondas: %s; escalada %s (intervalo "
                              "minimo %ss, cadeia ate %d, duracao %ss)",
                              getattr(engine, "modo", "?"),
@@ -466,6 +470,7 @@ class DaemonController:
                 engine.cleanup()
         except Exception as exc:
             self.logger.error("[CORE] Engine cleanup failed: %s", exc)
+        self._guardar_registros(engine)
         # [C-111] Clean shutdown recorded: the next boot without this mark is an
         # unexpected reboot (power loss, hang).
         estado = getattr(self, "estado", None)
@@ -574,20 +579,35 @@ class DaemonController:
         # An undelivered change (server down) stays for the next check-in:
         # the alarm only reports the delta, and losing a delta is losing the fact.
         if not base:
-            self._mudancas_nao_entregues.extend(dict(m, quando=time.time())
-                                                for m in mudancas)
-            del self._mudancas_nao_entregues[:-200]
+            for mudanca in mudancas:
+                self._juntar_ao_nao_entregue(self._mudancas_nao_entregues, dict(mudanca, quando=time.time()),
+                                             ("caminho", "mudanca"), "alarmes", 0)
         escalada = getattr(self, "escalada", None)
         for gatilho in self.gatilhos_vitais.avaliar(vitais, mudancas, boot):
             self.logger.warning("[HEARTBEAT] Gatilho dos vitais: %s", gatilho["descricao"])
             # [F-452] Goes to the server as a timeline event.
-            self._gatilhos_nao_entregues = (getattr(self, "_gatilhos_nao_entregues", [])
-                                            + [dict(gatilho, quando=time.time())])[-50:]
+            self._gatilhos_nao_entregues = getattr(self, "_gatilhos_nao_entregues", None) or []
+            self._juntar_ao_nao_entregue(self._gatilhos_nao_entregues, dict(gatilho, quando=time.time()),
+                                         ("regra",), "gatilhos", MAX_GATILHOS_IGUAIS)
             if escalada is not None and escalada.pedir(gatilho):
                 acorda = getattr(self, "_acorda", None)
                 if acorda is not None:
                     acorda.set()
         self._medida = {"momento": time.time(), "vitais": vitais}
+
+    def _juntar_ao_nao_entregue(self, guardados, novo, campos, parte, iguais):
+        """
+        [F-601] Keeps a change for the next heartbeat. Above `iguais` of the same kind, the last
+        one is replaced by the new one, which counts how many it stands for (vezes): with the
+        server down, the oldest ones used to leave without a word. What is in a heartbeat on its
+        way is not touched, because it leaves the list by identity when it arrives.
+        """
+        em_voo = set(id(x) for x in (getattr(self, "_bloco", None) or {}).get(parte) or [])
+        mesmos = [x for x in guardados if id(x) not in em_voo and all(x.get(c) == novo.get(c) for c in campos)]
+        if len(mesmos) > iguais:
+            guardados[:] = [x for x in guardados if x is not mesmos[-1]]
+            novo["vezes"] = mesmos[-1].get("vezes", 1) + 1
+        guardados.append(novo)
 
     def _montar_heartbeat(self, outbox):
         """
@@ -724,6 +744,33 @@ class DaemonController:
                 if escalada is not None and escalada.tem_pendente():
                     return
             self.shutdown_event.wait(min(1.0, max(0.0, limite - time.time())))
+
+    def _arquivo_de_registros(self):
+        """[F-605] Next to the local database; None when the database is not a file."""
+        banco = getattr(self.db, "db_path", "") or ""
+        return os.path.join(os.path.dirname(banco), "registros-entre-capturas.json") if os.path.isabs(banco) else None
+
+    def _guardar_registros(self, engine):
+        """What the probes saw after the last capture waits on disk for the next run of the agent."""
+        caminho = self._arquivo_de_registros()
+        if self.run_once or not caminho or getattr(engine, "vigilancia", None) is None:
+            return
+        try:
+            with engine.lock:
+                if engine.vigilancia.guardar_em(caminho, engine.modo):
+                    self.logger.info("[PROBES] Registros posteriores a ultima captura guardados em %s", caminho)
+        except Exception as exc:
+            self.logger.error("[PROBES] Registros posteriores a ultima captura nao guardados: %s", exc)
+
+    def _retomar_registros(self, engine):
+        caminho = self._arquivo_de_registros()
+        try:
+            quantos = engine.vigilancia.retomar(caminho) if caminho else 0
+        except Exception as exc:
+            self.logger.error("[PROBES] Registros da execucao anterior nao lidos: %s", exc)
+            return
+        if quantos:
+            self.logger.info("[PROBES] %d registro(s) da execucao anterior vao na proxima captura", quantos)
 
     def _conferir_carga_no_kernel(self):
         """[F-585] An attempt to load a module, or a kexec, that did change the kernel becomes a trigger of root."""
@@ -920,9 +967,12 @@ class DaemonController:
                 self.escalada.encerrar_cadeia()
             full_data['escalation']['achados_novos'] = len(novos)
             self._avisar_da_escalada()
-        if len(conhecidos) > MAX_ACHADOS_CONHECIDOS:
-            conhecidos.clear()
-        conhecidos.update(chave_do_achado(a) for a in achados or [])
+        for achado in achados or []:
+            chave = chave_do_achado(achado)
+            conhecidos.pop(chave, None)
+            conhecidos[chave] = True
+        while len(conhecidos) > max(MAX_ACHADOS_CONHECIDOS, len(achados or [])):
+            conhecidos.popitem(last=False)       # [F-606] the one not seen for the longest time
 
     def _porque_nao_capturou(self):
         """
@@ -1356,10 +1406,14 @@ class DaemonController:
         """Keeps only the most recent run logs."""
         import glob
         try:
-            logs = sorted(glob.glob(os.path.join(self.CHAOS_LOG_DIR,
-                                                 "si_chaos_*.log")),
-                          key=os.path.getmtime)
-            for velho in logs[:-self.CHAOS_LOGS_MANTIDOS]:
+            # [F-608] Only what the agent created: with files of its own in /tmp, dated in the
+            # future, any user made it erase its own logs.
+            logs = []
+            for caminho in glob.glob(os.path.join(self.CHAOS_LOG_DIR, "si_chaos_*.log")):
+                st = os.lstat(caminho)
+                if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid():
+                    logs.append((st.st_mtime, caminho))
+            for _quando, velho in sorted(logs)[:-self.CHAOS_LOGS_MANTIDOS]:
                 try:
                     os.unlink(velho)
                 except OSError:

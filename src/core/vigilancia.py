@@ -30,6 +30,7 @@
 # ==============================================================================
 
 import collections
+import json
 import os
 import stat
 import threading
@@ -94,7 +95,7 @@ SUFIXOS_DO_BANCO = ("-journal", "-wal", "-shm")
 # once per interval. Read on every removal, the YAML took 46 ms of the event thread each time.
 INTERVALO_DE_CONSULTA_S = 1.0
 _relogio = time.monotonic
-_banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None}
+_banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None, "arquivo": None}
 
 # Programs that switch to root by trade (rule "root without sudo").
 TROCADORES_CONHECIDOS = frozenset((
@@ -211,6 +212,40 @@ REGRAS = {
 TENTATIVA_DE = {"modulo_de_kernel": "tentativa_de_modulo", "kexec": "tentativa_de_kexec"}
 
 
+def em_pasta_insegura(registro):
+    """
+    [F-595] True when the program of the execution is in a folder anybody can write to.
+
+    The path of the event is the text the program gave to execve: it may be relative, have
+    "//" or "..", or be a link. While the process is alive, the kernel tells the program it
+    runs and the folder it is in, and what they show goes along in the record (executavel).
+    LIMIT: of a process that has already ended, only the text of the event is known, and a
+    script reached by a link shows its interpreter.
+    """
+    arquivo = str(registro.get("arquivo") or "")
+    if normalizar(arquivo).startswith(DIRS_INSEGUROS):
+        return True
+    pid = registro.get("pid")
+    if arquivo and not arquivo.startswith("/"):
+        try:
+            completo = normalizar(os.path.join(os.readlink("/proc/%d/cwd" % int(pid)), arquivo))
+        except (OSError, TypeError, ValueError):
+            completo = ""
+        if completo.startswith(DIRS_INSEGUROS):
+            registro["executavel"] = completo[:256]
+            return True
+    programa = _programa(pid) or ""
+    if programa.startswith(DIRS_INSEGUROS):
+        registro["executavel"] = programa[:256]
+        return True
+    return False
+
+
+def normalizar(caminho):
+    """The path without "//", "." and ".."; os.path.normpath keeps two slashes at the start."""
+    return "/" + os.path.normpath(caminho).lstrip("/") if caminho.startswith("/") else caminho
+
+
 def modo_da_config(config):
     """Probe mode in the agent configuration; the default when missing or invalid."""
     valor = str(((config or {}).get("daemon") or {}).get("probe_mode") or "").strip().lower()
@@ -241,7 +276,7 @@ def regra_disparada(registro, ligadas=None, isencao=ISENCAO_PADRAO):
                 and not _troca_por_oficio(registro, isencao):
             candidatos.append("root_sem_trocador")
     elif tipo == "E":
-        if arquivo.startswith(DIRS_INSEGUROS):
+        if em_pasta_insegura(registro):
             candidatos.append("executavel_inseguro")
         if os.path.basename(arquivo) in FERRAMENTAS_DE_CONTA:
             candidatos.append("conta_alterada")
@@ -336,6 +371,8 @@ class Vigilancia(object):
         self._somados = {}
         self._somados_descartados = 0
         self._desde = agora()
+        self._interrupcoes = []
+        self._guardado_em = None
 
     def _novos_registros(self):
         """An empty room. The ranges of /etc/subuid are read again: accounts come and go."""
@@ -387,6 +424,45 @@ class Vigilancia(object):
         """[F-400] A temporary file of the server database: counted, not recorded."""
         self._temporarios_do_servidor += 1
 
+    def guardar_em(self, caminho, modo):
+        """
+        [F-605] Writes what no capture has taken yet, when the agent stops. Without it, the
+        records between the last capture and the stop were lost with the process.
+        """
+        if not self._registros.quantos and not self._registros.descartados and not self._somados:
+            return False
+        texto = json.dumps(self.recolher(modo))
+        provisorio = "%s.%d" % (caminho, os.getpid())
+        with os.fdopen(os.open(provisorio, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as arq:
+            arq.write(texto)
+        os.replace(provisorio, caminho)
+        return True
+
+    def retomar(self, caminho):
+        """
+        [F-605] Brings back what guardar_em left; it goes in the next capture, which removes the
+        file. The time without the agent goes along, as an interruption.
+        """
+        try:
+            with open(caminho, "r") as arq:
+                bloco = json.load(arq)
+            registros = [r for r in bloco["registros"] if isinstance(r, dict)]
+            desde, ate = float(bloco["desde"]), float(bloco["ate"])
+        except (IOError, OSError, ValueError, TypeError, KeyError):
+            return 0
+        for registro in registros:
+            self._registros.guardar(registro, "gatilho" in registro, registro.get("gatilho") or registro.get("tipo"))
+        for perda in bloco.get("descartados_por") or []:
+            chave = (bool(perda.get("regra")), perda.get("regra") or perda.get("tipo"), perda.get("uid"))
+            por = self._registros.descartados_por
+            por[chave] = por.get(chave, 0) + int(perda.get("quantos") or 0)
+        self._registros.descartados += int(bloco.get("descartados") or 0)
+        self._somados = dict((int(pid), v) for pid, v in (bloco.get("somados_por_processo") or {}).items())
+        self._somados_descartados = int(bloco.get("somados_descartados") or 0)
+        self._interrupcoes = list(bloco.get("interrupcoes") or []) + [[ate, self._desde]]
+        self._desde, self._guardado_em = desde, caminho
+        return len(registros)
+
     def recolher(self, modo):
         """Block that goes in the next capture; resets the accumulated data."""
         agora = self._agora()
@@ -404,6 +480,15 @@ class Vigilancia(object):
             bloco["somados_descartados"] = self._somados_descartados
         if self._temporarios_do_servidor:
             bloco["temporarios_do_servidor"] = self._temporarios_do_servidor
+        if self._interrupcoes:
+            bloco["interrupcoes"] = self._interrupcoes
+        self._interrupcoes = []
+        if self._guardado_em:
+            try:
+                os.unlink(self._guardado_em)
+            except OSError:
+                pass
+            self._guardado_em = None
         self._temporarios_do_servidor = 0
         self._registros = self._novos_registros()
         self._ultimas_execucoes.clear()
@@ -452,10 +537,11 @@ def _ler_banco_do_servidor(caminho_config):
     if str(guarda.get("type") or "sqlite").lower() != "sqlite" or not guarda.get("sqlite_path"):
         return None
     pasta, nome = os.path.split(str(guarda["sqlite_path"]))
+    _banco_guardado["arquivo"] = str(guarda["sqlite_path"])
     return "%s/%s" % (os.path.basename(pasta), nome)
 
 
-def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc"):
+def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc", uid=0):
     """
     [F-400] True when the removed file is a SQLite temporary of the server database
     and the process is the sys-inspector server.
@@ -464,11 +550,17 @@ def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc"
     interval were these removals. The name is compared first, with the one kept in
     memory, so nothing is read for any other file, whoever removes it; in doubt, the
     event stays as a record.
+
+    [F-599] The command line is written by the process itself, and the event brings only
+    the last folder of the path: the removal by any user but the one that owns the database
+    of the server, known by the kernel, is always a record.
     """
     nome = str(arquivo or "")
     if not nome.endswith(SUFIXOS_DO_BANCO) or nome.rsplit("-", 1)[0] != _banco_do_servidor(config):
         return False
     try:
+        if uid != 0 and uid != os.stat(_banco_guardado["arquivo"]).st_uid:
+            return False
         with open("%s/%d/cmdline" % (proc, int(pid)), "rb") as fh:
             args = fh.read(4096).split(b"\0")
     except (IOError, OSError, ValueError):
@@ -506,6 +598,30 @@ def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **ext
 REGRAS_DE_ROOT = ("modulo_de_kernel", "kexec")
 # Captures of a whole chain: this many times max_chain, plus the first one of each rule.
 FATOR_DO_GERAL = 2
+
+
+MAX_REGRAS_SUGERIDAS = 20
+
+
+def juntar_por_regra(antigas, novas):
+    """
+    [F-598] The suggestions with one line per rule: the first instant and description, how many
+    times it was asked for (quantos) and the last instant (ultima). Until 2026-12-29 only the
+    last 20 were kept, and a program run in a loop erased the ones of the other rules.
+    """
+    por_regra = collections.OrderedDict()
+    for sugestao in list(antigas or []) + list(novas or []):
+        gatilho = sugestao.get("gatilho") if isinstance(sugestao.get("gatilho"), dict) else sugestao
+        regra = str(gatilho.get("regra") or "?")
+        vezes = _inteiro(sugestao.get("quantos"), 1, 1, 10 ** 9)
+        ultima = sugestao.get("ultima") or sugestao.get("quando")
+        if regra in por_regra:
+            junta = por_regra[regra]
+            junta["quantos"] = junta.get("quantos", 1) + vezes
+            junta["ultima"] = max(ultima or 0, junta.get("ultima") or junta.get("quando") or 0)
+        elif len(por_regra) < MAX_REGRAS_SUGERIDAS:
+            por_regra[regra] = dict(sugestao, **({"quantos": vezes, "ultima": ultima} if vezes > 1 else {}))
+    return list(por_regra.values())
 
 
 class CargaNoKernel(object):
@@ -689,8 +805,7 @@ class Escalada(object):
             if self.modo == "suggest":
                 # [C-113] Nothing is captured on its own: the request stays as a
                 # suggestion, sent in the heartbeat, and the operator decides.
-                self.sugestoes.append({"quando": agora, "gatilho": gatilho})
-                del self.sugestoes[:-20]
+                self.sugestoes = juntar_por_regra(self.sugestoes, [{"quando": agora, "gatilho": gatilho}])
                 return False
             self._vencer_cadeia(agora)
             regra = str(gatilho.get("regra") or "?")
@@ -740,10 +855,9 @@ class Escalada(object):
         return saida
 
     def devolver_sugestoes(self, sugestoes):
-        """[AUD-116] Undelivered suggestions go back to the front of the queue, under the lock."""
+        """[AUD-116] Undelivered suggestions go back to the queue, under the lock."""
         with self._trava:
-            self.sugestoes[:0] = list(sugestoes or [])
-            del self.sugestoes[:-20]
+            self.sugestoes = juntar_por_regra(sugestoes, self.sugestoes)
 
     def tem_pendente(self, regra=None):
         """There is an escalation waiting, of any rule or of this one (read under the lock)."""

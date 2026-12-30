@@ -536,7 +536,7 @@ def sanear_alarmes(lista, base=False):
     saida = []
     if not isinstance(lista, list):
         return saida
-    for item in lista[:MAX_TRIPWIRES]:
+    for item in lista[:MAX_TRIPWIRES * len(MUDANCAS)]:
         if not isinstance(item, dict):
             continue
         caminho = _texto(item.get("caminho"), 256)
@@ -546,8 +546,8 @@ def sanear_alarmes(lista, base=False):
             saida.append({"caminho": caminho, "existe": bool(item.get("existe"))})
         elif item.get("mudanca") in MUDANCAS:
             quando = _num(item.get("quando"))
-            saida.append({"caminho": caminho, "mudanca": item["mudanca"],
-                          "quando": quando})
+            saida.append(dict({"caminho": caminho, "mudanca": item["mudanca"], "quando": quando},
+                              **_repeticoes(item, "vezes")))
     return saida
 
 
@@ -559,10 +559,19 @@ def sanear_sugestoes(lista):
         if not isinstance(s, dict):
             continue
         g = s.get("gatilho") if isinstance(s.get("gatilho"), dict) else s
-        saida.append({"quando": _num(s.get("quando")),
-                      "regra": _texto(g.get("regra"), 40) or "",
-                      "descricao": _texto(g.get("descricao"), 200) or ""})
+        saida.append(dict({"quando": _num(s.get("quando")),
+                           "regra": _texto(g.get("regra"), 40) or "",
+                           "descricao": _texto(g.get("descricao"), 200) or ""},
+                          **dict(_repeticoes(s, "vezes"), **_repeticoes(s, "quantos"))))
+        if "quantos" in saida[-1]:
+            saida[-1]["ultima"] = _num(s.get("ultima"))
     return saida
+
+
+def _repeticoes(item, campo):
+    """{campo: n} when the line stands for more than one, else {}."""
+    vezes = _num(item.get(campo))
+    return {campo: int(min(vezes, 10 ** 9))} if vezes and vezes >= 2 else {}
 
 
 def sanear_heartbeat(bruto):

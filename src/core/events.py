@@ -100,15 +100,16 @@ def events_from_heartbeat(hb, agent_uuid, clock_offset=0.0, agora=None):
         eventos.append(make_event(
             m.get("quando") or agora, EV_HOST, agent_uuid,
             subject="arquivo vigiado %s: %s" % (m["mudanca"], m["caminho"]),
-            detail={"origem": "alarme de arquivo", "caminho": m["caminho"],
-                    "mudanca": m["mudanca"]},
+            detail=dict({"origem": "alarme de arquivo", "caminho": m["caminho"], "mudanca": m["mudanca"]},
+                        **({"vezes": m["vezes"]} if m.get("vezes") else {})),
             severity="High" if grave else "Medium", clock_offset=clock_offset,
             observed_at=observado))
     for g in hb.get("gatilhos") or []:
         eventos.append(make_event(
             g.get("quando") or agora, EV_HOST, agent_uuid,
             subject="gatilho dos vitais: %s" % g.get("descricao"),
-            detail={"origem": "vitais do host", "regra": g.get("regra")},
+            detail=dict({"origem": "vitais do host", "regra": g.get("regra")},
+                        **({"vezes": g["vezes"]} if g.get("vezes") else {})),
             severity="Medium", clock_offset=clock_offset, observed_at=observado))
     if hb.get("boot") == "reboot_inesperado":
         boot = ((hb.get("vitais") or {}).get("boot")) or agora
