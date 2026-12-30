@@ -269,6 +269,7 @@ struct io_uring_nome_t {
 #define SI_COTA_RARA     8      /* calls that come before an exploit, apart from the opening of files */
 #define SI_COTA_PTRACE   9      /* a debugger repeats it: apart, so it does not take the place of the rare ones */
 #define SI_COTA_ESCUTA  10      /* port bound: a DNS resolver binds one for each query */
+#define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
 

@@ -305,6 +305,43 @@ def test_abertura_de_arquivos_nao_esconde_chamada_rara(nome):
     assert len(set(v for v in vistos if v.startswith(b"raro-"))) == 20
 
 
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_laco_de_ptrace_nao_esconde_quem_toma_outro_processo(nome):
+    """FAILS on 90eaf46 (F-805, F-806): the 20 requests were in the same quota as the loop of a debugger."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    b.carregar()
+    vistos, filhos = [], []
+    base = "import ctypes, os, time\nos.setgid({0})\nos.setuid({0})\nl = ctypes.CDLL(None)\n".format(COMUM)
+    # PTRACE_PEEKDATA of a process that is not being traced: refused, and recorded.
+    laco = base + "fim = time.time() + 3\nwhile time.time() < fim:\n    l.ptrace(2, 1, 0, 0)\n"
+    datas = base + "fim = time.time() + 3\nwhile time.time() < fim:\n    l.truncate(b'/nao/existe', 0)\n"
+    escreve = {"aarch64": 271}.get(os.uname().machine, 311)
+    toma = base + ("time.sleep(1)\nfor i in range(20):\n"
+                   "    l.ptrace(16, 900000 + i, 0, 0)\n    l.ptrace(0x4206, 910000 + i, 0, 0)\n"
+                   "    l.syscall(%d, 920000 + i, 0, 0, 0, 0, 0)\n") % escreve
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda e: vistos.append(e.inspector_pid) if e.type_id == b"P" else None},
+                       lambda *_a: None)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        filhos = [subprocess.Popen([sys.executable, "-c", c]) for c in (laco, datas, toma)]
+        _le_ate_o_fim(b, filhos)
+        cortes = b.cortes()
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        b.descarregar()
+    assert cortes.get((9, COMUM), 0) > 1000 and cortes.get((11, COMUM), 0) > 1000, cortes
+    assert not cortes.get((8, COMUM)) and not cortes.get((0, COMUM)), cortes
+    esperados = set(range(900000, 900020)) | set(range(910000, 910020)) | set(range(920000, 920020))
+    assert esperados <= set(vistos), sorted(esperados - set(vistos))
+
+
 def test_corte_de_programa_setuid_pede_captura(monkeypatch):
     m = _motor(monkeypatch, _Cotas({(V.COTA_SETUID, 1000): 7}, {(V.COTA_SETUID, 1000): 7, (4, 1000): 9}))
     m.em_janela, avisos = False, []

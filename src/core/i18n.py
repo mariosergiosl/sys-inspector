@@ -8058,8 +8058,6 @@ INGLES = {
         'dropped packets',
     'trocas para root por programa setuid':
         'changes to root by a setuid program',
-    'chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado)':
-        'rare calls (memfd, bpf, namespaces, mounts, refused module load)',
     'ptrace e memoria de outro processo':
         'ptrace and memory of another process',
     'portas em escuta':
@@ -8072,6 +8070,10 @@ INGLES = {
         'Functions with the kernel limit of simultaneous calls: %s',
     'mapa cheio':
         'map full',
+    'chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado, acesso a outro processo)':
+        'rare calls (memfd, bpf, namespaces, mounts, refused module, access to another process)',
+    'data de arquivo alterada e arquivo cortado':
+        'date of a file changed and file cut',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11750,6 +11752,8 @@ PORTUGUES = {
         '%d medida(s) de leitura, grava\xe7\xe3o, rede ou conex\xe3o aceita n\xe3o contada(s)',
     'Funcoes com o limite de chamadas simultaneas do kernel: %s':
         'Fun\xe7\xf5es com o limite de chamadas simult\xe2neas do kernel: %s',
+    'chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado, acesso a outro processo)':
+        'chamadas raras (memfd, bpf, namespaces, montagem, m\xf3dulo recusado, acesso a outro processo)',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

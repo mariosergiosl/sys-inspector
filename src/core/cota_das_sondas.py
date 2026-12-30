@@ -24,10 +24,12 @@ from src.core.findings import Finding, SEV_INFO, SEV_MEDIUM, SRC_EBPF, CONF_HEUR
 CLASSES = {
     "setuid": (SEV_MEDIUM, "changes to root by a setuid program"),
     "credencial": (SEV_MEDIUM, "changes of credentials"),
-    "rara": (SEV_MEDIUM, "memfd, bpf, namespaces, mounts, io_uring, special files and refused module loads"),
+    "rara": (SEV_MEDIUM, "memfd, bpf, namespaces, mounts, io_uring, special files, refused module loads and requests "
+                         "to take or write in another process"),
     "execucao": (SEV_INFO, "programs executed"),
     "ptrace": (SEV_INFO, "ptrace and memory of another process"),
     "escuta": (SEV_INFO, "ports bound"),
+    "data": (SEV_INFO, "dates of files changed and files cut"),
 }
 MAX_USUARIOS = 20
 

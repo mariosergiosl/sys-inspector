@@ -618,6 +618,7 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 #define SI_COTA_RARA     8      /* calls that come before an exploit, apart from the opening of files */
 #define SI_COTA_PTRACE   9      /* a debugger repeats it: apart, so it does not take the place of the rare ones */
 #define SI_COTA_ESCUTA  10      /* port bound: a DNS resolver binds one for each query */
+#define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
 
@@ -715,6 +716,11 @@ static __always_inline int si_raro(struct event_data_t *data) {
     return 0;
 }
 
+// include/uapi/linux/ptrace.h; and the prio of the process_vm_writev event.
+#define SI_PTRACE_ATTACH 16
+#define SI_PTRACE_SEIZE  0x4206
+#define SI_VM_WRITEV     -2
+
 /** si_classe() - Quota an event counts in, or SI_SEM_COTA. */
 static __always_inline int si_classe(struct event_data_t *data) {
     switch (data->type_id) {
@@ -728,8 +734,13 @@ static __always_inline int si_classe(struct event_data_t *data) {
         return (data->marcas & SI_M_PROG_SETUID) ? SI_COTA_SETUID : SI_SEM_COTA;
     case 'M': case 'K':
         return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) ? SI_SEM_COTA : SI_COTA_RARA;
-    case 'P': return SI_COTA_PTRACE;
+    case 'P':
+        // The request that takes another process, or writes in it, apart from the ones that a
+        // debugger repeats afterwards: a loop of those does not hide it (F-805).
+        return (data->prio == SI_PTRACE_ATTACH || data->prio == SI_PTRACE_SEIZE || data->prio == SI_VM_WRITEV)
+            ? SI_COTA_RARA : SI_COTA_PTRACE;
     case 'L': return SI_COTA_ESCUTA;
+    case 'H': case 'J': return SI_COTA_DATA;
     case 'G': case 'B': case 'C': case 'T': case 'V': case 'F': case 'I':
         return SI_COTA_RARA;
     }
