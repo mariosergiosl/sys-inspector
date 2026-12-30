@@ -844,6 +844,12 @@ FRASES_EM_INGLES = {
         'Estes processos come\xe7aram entre a captura anterior e esta janela sem registro de execu\xe7\xe3o, mas o kernel descartou eventos no mesmo intervalo, ent\xe3o o registro que falta pode ser um deles. A confer\xeancia n\xe3o conclui.',
     'These processes started between the previous capture and this window with no execution record, but the kernel or the agent left events out in the same interval, so the missing record may be one of them. The check cannot conclude.':
         'Estes processos come\xe7aram entre a captura anterior e esta janela sem registro de execu\xe7\xe3o, mas o kernel ou o agente deixou eventos de fora no mesmo intervalo, ent\xe3o o registro que falta pode ser um deles. A confer\xeancia n\xe3o conclui.',
+    'This user made more calls in one second than the probes record for one user. Common use does not reach these numbers: the calls that were cut have no detail in the capture, and a burst like this one hides the calls that come before an exploit.':
+        'Este usu\xe1rio fez mais chamadas em um segundo do que as sondas registram de um usu\xe1rio. O uso comum n\xe3o chega a esses n\xfameros: as chamadas cortadas n\xe3o t\xeam detalhe na captura, e uma rajada assim esconde as chamadas que antecedem uma explora\xe7\xe3o.',
+    'This user made more calls in one second than the probes record for one user. A shell loop, a debugger or a DNS resolver reaches these numbers. The calls that were cut have no detail in the capture.':
+        'Este usu\xe1rio fez mais chamadas em um segundo do que as sondas registram de um usu\xe1rio. Um la\xe7o de shell, um depurador ou um resolvedor de DNS chega a esses n\xfameros. As chamadas cortadas n\xe3o t\xeam detalhe na captura.',
+    'Identify the process of this user that repeats the calls (processes of the capture, system log of the same minute) and look at what else the user did in the interval.':
+        'Identificar o processo deste usu\xe1rio que repete as chamadas (processos da captura, log do sistema do mesmo minuto) e ver o que mais o usu\xe1rio fez no intervalo.',
     'Compare the start of each process with the agent log (restarts, probes detached) and with the system log of the same minute; a process with no explanation goes to memory acquisition.':
         'Compare o in\xedcio de cada processo com o log do agente (rein\xedcios, sondas desligadas) e com o log do sistema no mesmo minuto; processo sem explica\xe7\xe3o vai para aquisi\xe7\xe3o de mem\xf3ria.',
     'This file carries the setuid or setgid bit and belongs to no installed package. Whoever runs it gets the identity of its owner or group, so a setuid copy of a shell or of an interpreter outside the packages is a ready way back to root. Software installed by hand (in /opt, for example) may need it; then it is known to the administrator.':
@@ -975,6 +981,10 @@ FRASES_EM_INGLES = {
         'Vari\xe1vel de inje\xe7\xe3o de biblioteca no ambiente do processo (PID %s)',
     'Processes started between captures with no kernel record':
         'Processos iniciados entre capturas sem registro do kernel',
+    'Calls of a user above the quota of the probes':
+        'Chamadas de um usu\xe1rio acima da cota das sondas',
+    'Repeated calls of a user above the quota of the probes, within reach of common use':
+        'Chamadas repetidas de um usu\xe1rio acima da cota das sondas, ao alcance do uso comum',
     'Processes started between captures not reconcilable (kernel dropped events)':
         'Processos iniciados entre capturas sem como conciliar (o kernel descartou eventos)',
 }
@@ -8048,6 +8058,12 @@ INGLES = {
         'dropped packets',
     'trocas para root por programa setuid':
         'changes to root by a setuid program',
+    'chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado)':
+        'rare calls (memfd, bpf, namespaces, mounts, refused module load)',
+    'ptrace e memoria de outro processo':
+        'ptrace and memory of another process',
+    'portas em escuta':
+        'listening ports',
     'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
         'changes to root by a setuid program above the quota of the user, not examined',
     'pasta(s) nao lida(s): %s':
@@ -11720,6 +11736,8 @@ PORTUGUES = {
         'pedidos de execu\xe7\xe3o',
     'arquivos, conexoes e outras chamadas':
         'arquivos, conex\xf5es e outras chamadas',
+    'ptrace e memoria de outro processo':
+        'ptrace e mem\xf3ria de outro processo',
     'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
         'trocas para root por programa setuid acima da cota do usu\xe1rio, n\xe3o examinadas',
     'pasta(s) nao lida(s): %s':

@@ -77,11 +77,14 @@ COTA_EXECUTA = 2
 COTA_SETUID = 7
 COTA_DO_HOST = 0xffffffff
 CLASSES_DA_COTA = {0: "outros", 1: "pedido", COTA_EXECUTA: "execucao", 3: "fim", 4: "credencial", 5: "nome",
-                   6: "descarte", COTA_SETUID: "setuid"}
+                   6: "descarte", COTA_SETUID: "setuid", 8: "rara", 9: "ptrace",
+                   10: "escuta"}
 NOME_DA_CLASSE = {
     "outros": "arquivos, conexoes e outras chamadas", "pedido": "pedidos de execucao", "execucao": "programa executado",
     "fim": "fim de processo", "credencial": "troca de credencial", "nome": "nomes de DNS e TLS",
     "descarte": "pacotes descartados", "setuid": "trocas para root por programa setuid",
+    "rara": "chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado)", "ptrace": "ptrace e memoria de outro processo",
+    "escuta": "portas em escuta",
 }
 
 # Ceiling of records kept between two captures. Above it, what was discarded

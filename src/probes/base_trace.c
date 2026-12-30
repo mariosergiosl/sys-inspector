@@ -570,6 +570,9 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 #define SI_COTA_NOME     5      /* DNS query, TLS name */
 #define SI_COTA_DESCARTE 6      /* packet dropped */
 #define SI_COTA_SETUID   7      /* change to root by a setuid program */
+#define SI_COTA_RARA     8      /* calls that come before an exploit, apart from the opening of files */
+#define SI_COTA_PTRACE   9      /* a debugger repeats it: apart, so it does not take the place of the rare ones */
+#define SI_COTA_ESCUTA  10      /* port bound: a DNS resolver binds one for each query */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
 
@@ -618,6 +621,7 @@ static __always_inline u32 si_limite_por_segundo(int classe) {
     case SI_COTA_PEDIDO: case SI_COTA_NOME: return 500;
     case SI_COTA_EXECUTA: case SI_COTA_FIM: return 1000;
     case SI_COTA_TROCA: case SI_COTA_DESCARTE: case SI_COTA_SETUID: return 200;
+    case SI_COTA_RARA: case SI_COTA_ESCUTA: return 500;
     }
     return 2000;
 }
@@ -677,6 +681,12 @@ static __always_inline int si_classe(struct event_data_t *data) {
         // no quota can hide it (F-800).
         if ((data->new_uid && data->new_euid) || (data->marcas & SI_M_PRIVILEGIADO)) return SI_COTA_TROCA;
         return (data->marcas & SI_M_PROG_SETUID) ? SI_COTA_SETUID : SI_SEM_COTA;
+    case 'M': case 'K':
+        return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) ? SI_SEM_COTA : SI_COTA_RARA;
+    case 'P': return SI_COTA_PTRACE;
+    case 'L': return SI_COTA_ESCUTA;
+    case 'G': case 'B': case 'C': case 'T': case 'V': case 'F': case 'I':
+        return SI_COTA_RARA;
     }
     return SI_COTA_OUTROS;
 }

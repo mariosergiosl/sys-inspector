@@ -344,6 +344,7 @@ static __always_inline __u32 si_limite_por_segundo(int classe) {
     case SI_COTA_PEDIDO: case SI_COTA_NOME: return 500;
     case SI_COTA_EXECUTA: case SI_COTA_FIM: return 1000;
     case SI_COTA_TROCA: case SI_COTA_DESCARTE: case SI_COTA_SETUID: return 200;
+    case SI_COTA_RARA: case SI_COTA_ESCUTA: return 500;
     }
     return 2000;
 }
@@ -402,6 +403,12 @@ static __always_inline int si_classe(struct event_data_t *data) {
          * no quota can hide it (F-800). */
         if ((data->new_uid && data->new_euid) || (data->marcas & SI_M_PRIVILEGIADO)) return SI_COTA_TROCA;
         return (data->marcas & SI_M_PROG_SETUID) ? SI_COTA_SETUID : SI_SEM_COTA;
+    case 'M': case 'K':
+        return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) ? SI_SEM_COTA : SI_COTA_RARA;
+    case 'P': return SI_COTA_PTRACE;
+    case 'L': return SI_COTA_ESCUTA;
+    case 'G': case 'B': case 'C': case 'T': case 'V': case 'F': case 'I':
+        return SI_COTA_RARA;
     }
     return SI_COTA_OUTROS;
 }

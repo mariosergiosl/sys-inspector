@@ -219,7 +219,7 @@ def test_execucoes_em_sequencia_nao_repetem_a_leitura_dos_arquivos(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# [F-800] What a user cannot hide behind its own quota
+# [F-800, F-801] What a user cannot hide behind its own quota
 # ------------------------------------------------------------------------------
 def _le_ate_o_fim(b, filhos, limite=20):
     """Reads until every program of the test ended by itself, and one second more."""
@@ -275,6 +275,36 @@ def test_quem_vira_root_sem_programa_setuid_nao_tem_cota(nome):
     assert (root["uid_novo"], root["euid_novo"]) == (0, 0) and V.regra_disparada(root) == "root_sem_trocador"
 
 
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_abertura_de_arquivos_nao_esconde_chamada_rara(nome):
+    """FAILS on d00d923: memfd_create was in the same quota as the opening of files."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    b.carregar()
+    vistos, filhos = [], []
+    base = "import ctypes, os, time\nos.setgid({0})\nos.setuid({0})\nl = ctypes.CDLL(None)\n".format(COMUM)
+    abre = base + "fim = time.time() + 3\nwhile time.time() < fim:\n    l.open(b'/nao/existe', 0)\n"
+    raro = base + "time.sleep(1)\nfor i in range(20):\n    l.syscall(%d, b'raro-%%d' %% i, 0)\n    time.sleep(0.05)\n" \
+        % {"aarch64": 279}.get(os.uname().machine, 319)
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda e: vistos.append(e.filename) if e.type_id == b"G" else None}, lambda *_a: None)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        filhos = [subprocess.Popen([sys.executable, "-c", c]) for c in (abre, abre, raro)]
+        _le_ate_o_fim(b, filhos)
+        cortes = b.cortes()
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        b.descarregar()
+    assert cortes.get((0, COMUM), 0) > 1000
+    assert len(set(v for v in vistos if v.startswith(b"raro-"))) == 20
+
+
 def test_corte_de_programa_setuid_pede_captura(monkeypatch):
     m = _motor(monkeypatch, _Cotas({(V.COTA_SETUID, 1000): 7}, {(V.COTA_SETUID, 1000): 7, (4, 1000): 9}))
     m.em_janela, avisos = False, []
@@ -287,3 +317,71 @@ def test_corte_de_programa_setuid_pede_captura(monkeypatch):
     assert registro["gatilho"] == "setuid_acima_da_cota"
     assert V.regra_disparada(registro, {"root_sem_trocador"}) == "setuid_acima_da_cota"
     assert V.regra_disparada(registro, {"kexec"}) is None
+
+
+def test_corte_vira_achado_com_o_usuario():
+    from src.core.cota_das_sondas import CLASSES, MAX_USUARIOS, achados_da_cota
+    assert set(CLASSES) <= set(V.CLASSES_DA_COTA.values()) and set(V.NOME_DA_CLASSE) == set(V.CLASSES_DA_COTA.values())
+    bloco = {"cortados_por_usuario": [
+        {"tipo": "outros", "uid": 1000, "quantos": 900}, {"tipo": "rara", "uid": 1000, "quantos": 5},
+        {"tipo": "credencial", "uid": 1000, "quantos": 6}, {"tipo": "execucao", "uid": 1000, "quantos": 50},
+        {"tipo": "descarte", "uid": None, "quantos": 3}, "x", {"tipo": "rara", "uid": "a"}]}
+    achados = achados_da_cota(bloco)
+    assert [(a.severity, a.target, a.evidence["cortados"]) for a in achados] == [
+        ("Medium", "UID 1000", {"rara": 5, "credencial": 6}), ("Info", "UID 1000", {"execucao": 50})]
+    for ruim in (None, {}, {"cortados_por_usuario": 3}, "x"):
+        assert achados_da_cota(ruim) == []
+    muitos = achados_da_cota({"cortados_por_usuario": [
+        {"tipo": "rara", "uid": u, "quantos": u} for u in range(1, 60)]})
+    assert len(muitos) == MAX_USUARIOS and muitos[0].target == "UID 59"
+    assert muitos[-1].evidence["outros_usuarios"] == 59 - MAX_USUARIOS
+
+
+# ------------------------------------------------------------------------------
+# The rare channel is read before the common one: the load arrives before the program
+# ------------------------------------------------------------------------------
+@SO_ROOT
+@pytest.mark.parametrize("janela", [True, False])
+def test_carga_de_modulo_lida_antes_do_programa_que_a_pediu(monkeypatch, janela):
+    """The two channels of the CO-RE engine read only after the load ended."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    if subprocess.call(["modprobe", "-n", "dummy"], stderr=subprocess.DEVNULL):
+        pytest.skip("module dummy not available")
+    b = sondas("core")
+    b.carregar()
+    m = _motor(monkeypatch, b)
+    m.em_janela, m._probes_opcionais, ordem = janela, dict(b.opcionais), []
+    trata = m._trata_evento_bpf
+    monkeypatch.setattr(m, "_trata_evento_bpf", lambda e: ordem.append((e.pid, e.type_id)) or trata(e))
+    subprocess.call(["modprobe", "-r", "dummy"], stderr=subprocess.DEVNULL)
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": m._handle_bpf_event, "args_events": m._handle_args_event}, m._evento_perdido)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        # Adopted by init: outside the window the children of the agent are left out.
+        subprocess.check_call(["setsid", "-f", "sh", "-c", "exec modprobe dummy numdummies=1"])
+        time.sleep(1.5)
+        # poll() reads first the channel that got data first; consume() reads them in the order they
+        # were opened, the rare one first: the worst case for the load.
+        b.lib.ring_buffer__consume.argtypes = [ctypes.c_void_p]
+        assert b.lib.ring_buffer__consume(b._rings[0]) > 0
+        pid = [p for p, t in ordem if t == b"M"][0]
+        m._recolher_recusadas()
+        bloco = m.recolher_vigilancia()
+    finally:
+        b.descarregar()
+        subprocess.call(["modprobe", "-r", "dummy"], stderr=subprocess.DEVNULL)
+    tipos = [t for p, t in ordem if p == pid]
+    assert tipos.index(b"M") < tipos.index(b"E"), "the rare channel was not read first"
+    if janela:
+        no = m.tree.nodes[pid]
+        assert no.cmd.endswith("/modprobe dummy numdummies=1") and no.exec_args.startswith("dummy numdummies=1")
+        assert no.kernel_module_loads == 1 and no.modules_loaded[0].startswith("dummy")
+        return
+    registros = [r for r in bloco["registros"] if r["pid"] == pid]
+    programa = [r for r in registros if r["tipo"] == "E" and r["arquivo"].endswith("/modprobe")][-1]
+    assert programa["args"].startswith("dummy numdummies=1")
+    cargas = [r for r in registros if r["tipo"] == "M"]
+    assert [r.get("gatilho") for r in cargas] == ["modulo_de_kernel", None]
+    assert cargas[0]["comm"] == "modprobe" and cargas[1]["arquivo"] == "dummy"

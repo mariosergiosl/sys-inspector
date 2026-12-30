@@ -1681,6 +1681,12 @@ class DaemonController:
             findings.extend(do_coletor(achados_rec, "eBPF probes"))
         except Exception as exc:
             full_data['reconciliacao'] = {"situacao": "falhou", "motivo": str(exc)[:200]}
+        # [F-801] A user that went over the quota of the probes is a finding, not only a count.
+        try:
+            from src.core.cota_das_sondas import achados_da_cota
+            findings.extend(do_coletor(achados_da_cota(full_data.get('eventos_entre_capturas')), "eBPF probes"))
+        except Exception as exc:
+            self.logger.warning("[PROBES] Achados da cota das sondas nao gerados: %s", exc)
         serialized = [f.to_dict() for f in findings]
         # Links the static finding to runtime, as in snapshot mode: without it the
         # agent capture never offers the shortcut from the finding to the process

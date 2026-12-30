@@ -244,6 +244,9 @@ struct io_uring_nome_t {
 #define SI_COTA_NOME     5      /* DNS query, TLS name */
 #define SI_COTA_DESCARTE 6      /* packet dropped */
 #define SI_COTA_SETUID   7      /* change to root by a setuid program */
+#define SI_COTA_RARA     8      /* calls that come before an exploit, apart from the opening of files */
+#define SI_COTA_PTRACE   9      /* a debugger repeats it: apart, so it does not take the place of the rare ones */
+#define SI_COTA_ESCUTA  10      /* port bound: a DNS resolver binds one for each query */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
 
