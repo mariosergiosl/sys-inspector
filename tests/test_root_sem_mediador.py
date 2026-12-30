@@ -9,6 +9,8 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import os
+
 import pytest
 
 from src.core.findings import SEV_HIGH, SEV_INFO
@@ -158,3 +160,37 @@ def test_regra_deixou_de_ser_dita_como_nao_implementada():
     import inspect
     assert "ainda nao implementada" not in inspect.getsource(badges)
     assert not [k for k in i18n.INGLES if "AM-" in k and "ainda nao implementada" in k]
+
+
+@pytest.mark.parametrize("pai", [
+    {"exe_path": "/tmp/systemd"}, {"exe_path": "", "cmd": "systemd --user"},
+    {"exe_path": "/usr/lib/systemd/systemd"},                       # installed, started by the user
+    {"exe_path": "/usr/lib/systemd/systemd", "exe_deleted": True}])
+def test_pai_que_se_chama_systemd_nao_rebaixa_a_escalada(tmp_path, pai):
+    """[F-609] FAILS on 6a05f87: the name of the parent was enough for Info."""
+    no = _p(650, 600, "x", cmd="systemd")
+    no.update(pai)
+    a = _achados(tmp_path, [no, _p(700, 650, "/usr/bin/bash", uid=0)])
+    assert [(f.severity, f.evidence["desfecho"]) for f in a] == [(SEV_HIGH, "login")]
+
+
+def test_systemd_do_usuario_iniciado_pelo_pid_1_continua_adotando(tmp_path):
+    a = _achados(tmp_path, [_p(650, 1, "/usr/lib/systemd/systemd", cmd="/usr/lib/systemd/systemd --user"),
+                            _p(700, 650, "/usr/bin/bash", uid=0)])
+    assert [(f.severity, f.evidence["desfecho"]) for f in a] == [(SEV_INFO, "adotado")]
+
+
+def test_programa_apagado_nao_e_mediador(tmp_path):
+    """[F-635] FAILS on 6a05f87: the path without the suffix passed for the installed program."""
+    sudo = _p(700, 600, "/usr/bin/sudo", uid=0, exe_deleted=True)
+    assert [(f.evidence["pid"], f.severity) for f in _achados(tmp_path, [sudo])] == [("700", SEV_HIGH)]
+
+
+@pytest.mark.parametrize("dono,achados", [(0, 0), (1000, 1)])
+def test_programa_trocado_por_atualizacao_continua_reconhecido(tmp_path, monkeypatch, dono, achados):
+    """The sudo of an open session whose package was updated: the image in execution is of root."""
+    from types import SimpleNamespace
+    original = os.stat
+    monkeypatch.setattr(R.os, "stat", lambda c, **k: SimpleNamespace(st_uid=dono) if str(c).endswith("/proc/700/exe")
+                        else original(c, **k))
+    assert len(_achados(tmp_path, [_p(700, 600, "/usr/bin/sudo", uid=0, exe_deleted=True)])) == achados

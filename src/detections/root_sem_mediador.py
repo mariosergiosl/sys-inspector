@@ -70,13 +70,27 @@ def _nome(no):
 
 
 def _instalado(contexto, no, cache):
-    """Executable path when it sits in a system folder, is on disk and belongs to a package; else ""."""
+    """
+    Executable path when it sits in a system folder, is on disk and belongs to a package; else "".
+
+    [F-635] A program whose file is no longer the one it runs (an update of the package
+    replaced it) counts only when the image in execution belongs to root.
+    """
     exe = (no.get("exe_path") or "").strip()
     if not exe or exe.endswith(" (deleted)") or not exe.startswith(DIRS_DO_SISTEMA):
+        return ""
+    if no.get("exe_deleted") and not _imagem_do_root(contexto, no.get("pid")):
         return ""
     if exe not in cache:
         cache[exe] = bool(os.path.exists(caminho(contexto, exe)) and _dono_de_pacote(exe))
     return exe if cache[exe] else ""
+
+
+def _imagem_do_root(contexto, pid):
+    try:
+        return os.stat(caminho(contexto, "/proc", str(pid), "exe")).st_uid == 0
+    except OSError:
+        return False
 
 
 def _setuid_root(contexto, exe):
@@ -138,9 +152,17 @@ def cadeia(processos, no):
     return saida
 
 
-def _adotado(pid, no):
-    """Reached PID 1 or a user systemd without passing the login: the original parent is gone."""
-    return pid == 1 or (no is not None and _nome(no) == "systemd")
+def _adotado(contexto, pid, no, cache):
+    """
+    Reached PID 1 or a user systemd without passing the login: the original parent is gone.
+
+    [F-609] The user systemd is the installed program started by PID 1; any process can
+    call itself systemd.
+    """
+    if pid == 1:
+        return True
+    return (_uid(no.get("ppid")) == 1 and _nome(no) == "systemd"
+            and bool(_instalado(contexto, no, cache)))
 
 
 def detectar(contexto):
@@ -165,7 +187,7 @@ def detectar(contexto):
             if funcao == "login":
                 desfecho = "login"
                 break
-            if _adotado(ppid, pai):
+            if _adotado(contexto, ppid, pai, cache):
                 break
         if desfecho == "mediador":
             continue

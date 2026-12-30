@@ -362,6 +362,11 @@ Before upgrading:
   user called `chaos_maker.sh` had every capture marked as a test: out
   of the usual pattern of the host and under the retention of test
   captures. Only a process of root counts as the scenario now.
+- **Parent process that calls itself systemd.** An escalation to root
+  whose parent only had the name `systemd` went from High to Info. The
+  user systemd is now the installed program started by PID 1. A program
+  whose file was deleted no longer passes for the installed one, unless
+  the image in execution belongs to root.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.
