@@ -41,7 +41,8 @@ from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mk
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
-                               decodifica_saida, nome_dns, nome_sni)
+                               decodifica_saida, nome_dns)
+from src.core.nome_tls import NomesTls
 from src.core.montagens import Montagens
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
 # from src.collectors.system_inventory import collect_full_inventory
@@ -290,7 +291,10 @@ class SysInspectorEngine:
         """[F-697] {function or map: measures not counted} since the last capture."""
         ler = getattr(getattr(self, "backend", None), "medidas_perdidas", None)
         try:
-            totais = ler() if ler is not None else {}
+            totais = dict(ler()) if ler is not None else {}
+            for uid, n in self._nomes_tls().deixados.items():
+                nome = "UID %d" % uid
+                totais[nome] = totais.get(nome, 0) + n
         except Exception as exc:
             print("[!] eBPF: falha ao ler as medidas nao contadas: %s" % exc)
             return {}
@@ -905,18 +909,21 @@ class SysInspectorEngine:
             # probe stayed "attached and delivering zero" without anyone noticing.
             print("[!] eBPF: falha ao tratar evento DNS: %s" % exc)
 
+    def _nomes_tls(self):
+        return self.__dict__.setdefault("_nomes_de_tls", NomesTls())
+
     def _handle_tls_event(self, evento):
         """
         TLS ClientHello: the kernel delivered raw bytes, the name (SNI) comes out here.
 
-        Same division of work as DNS (D-030). A cut ClientHello, or a
-        send on port 443 that is not TLS, simply returns None: it is not an error, it is the
-        answer "this carries no name".
+        Same division of work as DNS (D-030). A send on port 443 that is not TLS, or a
+        ClientHello with pieces still to come, gives no name: it is not an error.
         """
         try:
             with self.lock:
                 self._contar("principal", "tls")
-            nome = nome_sni(evento.payload, evento.payload_len)
+                trecho = bytes(bytearray(evento.payload))[:int(evento.payload_len)]
+                nome = self._nomes_tls().receber(int(evento.conexao), int(evento.uid), int(evento.posicao), trecho)
             if not nome:
                 return
             with self.lock:

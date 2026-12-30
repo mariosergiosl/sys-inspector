@@ -187,17 +187,28 @@ struct dns_event_t {
     __u16 payload_len;
 };
 
+/* [F-701] Pieces of a ClientHello: the first SI_TLS_MAX bytes of the connection, SI_TLS_TRECHO in each. */
+#define SI_TLS_TRECHO 511
+#define SI_TLS_MAX    (SI_TLS_TRECHO * 4)
+#define SI_TLS_VOLTAS 6
+
 /**
- * struct tls_event_t - Raw TLS ClientHello prefix for userspace SNI extraction (C-022, D-030).
+ * struct tls_event_t - Raw piece of a TLS ClientHello for userspace SNI extraction (C-022, D-030).
  * @pid:         Originating process ID.
+ * @uid:         User of the process.
+ * @inicio:      Start of the process.
+ * @conexao:     Address of the socket, that joins the pieces of a connection.
+ * @posicao:     Place of the piece in what the connection has sent.
  * @comm:        Originating process short name.
  * @payload_len: Actual number of bytes copied into @payload.
- * @payload:     First up to 511 bytes of the ClientHello record (512 is a power of two).
+ * @payload:     Up to SI_TLS_TRECHO bytes (512 is a power of two).
  */
 struct tls_event_t {
     __u32 pid;
     __u32 uid;
     __u64 inicio;
+    __u64 conexao;
+    __u32 posicao;
     char  comm[TASK_COMM_LEN];
     __u16 payload_len;
     __u8  payload[512];

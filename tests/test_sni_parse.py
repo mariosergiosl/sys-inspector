@@ -25,6 +25,7 @@
 import struct
 
 from src.core.eventfmt import nome_sni
+from src.core import nome_tls as NT
 
 
 def _client_hello(nome, com_sni=True, extensoes_antes=0, tipo_registro=0x16,
@@ -175,3 +176,46 @@ def test_lista_de_cifras_gigante_nao_leva_o_parser_para_fora_do_buffer():
     hello = bytearray(_client_hello("exemplo.com"))
     hello[43 + 1 + 32] = 0xFF  # first byte of the cipher list length
     assert nome_sni(bytes(hello)) is None
+
+
+# ------------------------------------------------------------------------------
+# F-701: ClientHello in pieces
+# ------------------------------------------------------------------------------
+def test_clienthello_em_varios_registros():
+    """FAILS on 6a05f87: the header of the second record was read as part of the message."""
+    hello = _client_hello("exemplo.com")
+    corpo = hello[5:]
+    partido = b"".join(b"\x16\x03\x01" + struct.pack(">H", len(p)) + p for p in (corpo[:20], corpo[20:60], corpo[60:]))
+    assert nome_sni(partido) == "exemplo.com"
+
+
+def test_pedacos_juntados_pela_posicao():
+    hello = _client_hello("exemplo.com")
+    n = NT.NomesTls()
+    # Out of order, as two CPUs can deliver them; the rest of the connection is not kept.
+    assert n.receber(7, 1000, 60, hello[60:]) is None
+    assert n.receber(7, 1000, 5, hello[5:60]) is None
+    assert n.receber(7, 1000, 0, hello[:5]) == "exemplo.com"
+    assert n.receber(7, 1000, len(hello), b"dados") is None and not n._pendentes
+    # The address of the socket is used again.
+    assert n.receber(7, 1000, 0, hello) == "exemplo.com"
+    assert n.receber(8, 1000, 0, b"GET / HTTP/1.1") is None and not n._pendentes
+
+
+def test_conexoes_de_um_usuario_nao_tiram_a_de_outro():
+    agora = [100.0]
+    n = NT.NomesTls(relogio=lambda: agora[0])
+    hello = _client_hello("exemplo.com")
+    n.receber("root", 0, 0, hello[:30])
+    n.receber("outro", 2000, 0, hello[:30])
+    for i in range(500):
+        n.receber(i, 1000, 0, hello[:30])
+    assert n.deixados == {1000: 500 - NT.POR_USUARIO}
+    for uid in range(3000, 3040):
+        for i in range(NT.POR_USUARIO):
+            n.receber((uid, i), uid, 0, hello[:30])
+    assert len(n._pendentes) <= NT.DE_COMUNS + 1
+    assert n.receber("root", 0, 30, hello[30:]) == n.receber("outro", 2000, 30, hello[30:]) == "exemplo.com"
+    agora[0] += NT.ESPERA_S + 1
+    n.receber("novo", 1000, 0, hello[:30])
+    assert list(n._pendentes) == ["novo"] and n._por_usuario == {1000: 1}

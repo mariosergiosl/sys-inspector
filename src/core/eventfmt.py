@@ -111,7 +111,7 @@ _MAX_ROTULOS = 40
 # with this mark at the end: a long name is just what a tunnel over DNS uses, and it used to
 # vanish. The mark keeps the piece from passing for a whole name.
 TRECHO_DNS = 127
-TRECHO_TLS = 511
+TRECHO_TLS = 511 * 4        # SI_TLS_MAX: the pieces of a connection, joined (F-701)
 MARCA_DE_CORTE = "..."
 
 
@@ -228,6 +228,16 @@ def _u16(dados, i):
     return (dados[i] << 8) | dados[i + 1]
 
 
+def _junta_registros(dados):
+    """[F-701] A handshake message can come in several TLS records: only the header of the first stays."""
+    junto, i = dados[:5], 0
+    while i + 5 <= len(dados) and dados[i] == _TLS_HANDSHAKE:
+        tamanho = _u16(dados, i + 3)
+        junto += dados[i + 5:i + 5 + tamanho]
+        i += 5 + tamanho
+    return junto
+
+
 def nome_sni(payload, tamanho=None):
     """
     Extracts the SNI (server name) from a TLS ClientHello.
@@ -251,6 +261,7 @@ def nome_sni(payload, tamanho=None):
     if tamanho is not None:
         dados = dados[:int(tamanho)]
 
+    dados = _junta_registros(dados)
     # Record header (5) + handshake header (4) + version (2) +
     # random (32) + session_id size (1) = 44 bytes minimum.
     if len(dados) < 44:

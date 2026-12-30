@@ -9,6 +9,7 @@
 """Maps with one entry per process: places by user, start of the process, losses counted."""
 import ctypes
 import os
+import struct
 import subprocess
 import sys
 import threading
@@ -18,6 +19,7 @@ import pytest
 
 from src.core import engine as E
 from src.collectors.process_tree import ProcessTree
+from src.core.nome_tls import NomesTls
 from src.core.vigilancia import Vigilancia
 from src.probes.backend import MAPAS_EM_ANDAMENTO, Recusas, COMUNS, separa_chave
 
@@ -97,11 +99,12 @@ def _espera(b, chegou, segundos=15):
 def sondas(request):
     """The engine loaded once for all the cases, each one with the maps and the lists empty."""
     b = _motor(request.param)
-    b.recebidos, b.consultas = [], []
+    b.recebidos, b.consultas, b.trechos = [], [], []
     try:
         b.carregar()
         b.definir_filtro(2 ** 31 - 1)
-        b.abrir_canais({"events": b.recebidos.append, "dns_events": b.consultas.append}, lambda *_a: None)
+        b.abrir_canais({"events": b.recebidos.append, "dns_events": b.consultas.append,
+                        "tls_events": b.trechos.append}, lambda *_a: None)
         yield b
     finally:
         b.descarregar()
@@ -112,7 +115,7 @@ def b(sondas):
     sondas.ajustar(1, 1)
     sondas.ajustar(0, 2)
     sondas.zerar("io_soma", *(REDES + MAPAS_EM_ANDAMENTO))
-    del sondas.recebidos[:], sondas.consultas[:]
+    del sondas.recebidos[:], sondas.consultas[:], sondas.trechos[:]
     yield sondas
     sondas.ajustar(0, 0)
     sondas.sondar(200)
@@ -205,6 +208,15 @@ def test_operacao_assincrona_devolve_o_lugar(b):
     assert lugares.get((5, COMUM)) == 0, lugares
 
 
+def test_fora_da_janela_nada_e_somado(b):
+    """Reads, writes and packets outside the window do not enter the sums of the next one."""
+    b.ajustar(0, 1)
+    b.ajustar(1, 0)
+    p = subprocess.Popen([sys.executable, "-c", DESCARTE_E_CHMOD.split("pasta =")[0] + "open('/etc/hostname').read()"])
+    assert p.wait() == 0
+    assert not list(b.somas_de_io()) and not [x for mapa in REDES for x in b.por_pid(mapa)]
+
+
 def test_esvaziar_mapas_cheios_e_rapido(b):
     """The maps are emptied at the start of each window: with every entry in use it takes under 2 s."""
     for mapa in REDES:
@@ -243,6 +255,55 @@ def test_remocao_traz_o_caminho_inteiro(b, tmp_path):
         assert vistos() == [nomes[0], raso + "/" + "m" * 127 + "...", ".../c/d/e/f/x", nomes[3]]
     finally:
         subprocess.call(["umount", pasta])
+
+
+CLIENTE_TLS = """
+import socket, sys, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.43", 443))
+s.listen(5)
+hello = bytes(bytearray.fromhex(sys.argv[1]))
+for modo in ("inteiro", "cabecalho", "vetor", "pedacos"):
+    c = socket.create_connection(("127.0.0.43", 443))
+    c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    if modo == "inteiro":
+        c.sendall(hello)
+    elif modo == "cabecalho":
+        c.sendall(hello[:5])
+        time.sleep(0.05)
+        c.sendall(hello[5:])
+    elif modo == "vetor":
+        c.sendmsg([hello[:5], hello[5:40], hello[40:]])
+    else:
+        for i in range(0, len(hello), 100):
+            c.sendall(hello[i:i + 100])
+    c.sendall(b"y" * 9000)
+    c.close()
+"""
+
+
+def test_nome_tls_de_um_clienthello_em_varios_envios(b):
+    """FAILS on 6a05f87 (F-701): only the first bytes of each send were read, and only of a whole one."""
+    nome = b"nome.do.servidor.example"
+    sni = struct.pack(">HBH", len(nome) + 3, 0, len(nome)) + nome
+    ext = struct.pack(">HH", 51, 1300) + b"\0" * 1300 + struct.pack(">HH", 0, len(sni)) + sni
+    corpo = b"\3\3" + b"\0" * 32 + b"\0" + struct.pack(">H", 2) + b"\x13\1\1\0" + struct.pack(">H", len(ext)) + ext
+    hello = b"\x16\3\1" + struct.pack(">H", len(corpo) + 4) + b"\1\0" + struct.pack(">H", len(corpo)) + corpo
+    p = subprocess.Popen([sys.executable, "-c", CLIENTE_TLS, "".join("%02x" % x for x in bytearray(hello))])
+    juntos, nomes = NomesTls(), []
+
+    def lidos():
+        for e in b.trechos:
+            if e.pid == p.pid:
+                achado = juntos.receber(int(e.conexao), int(e.uid), int(e.posicao),
+                                        bytes(bytearray(e.payload))[:e.payload_len])
+                nomes.extend([achado] if achado else [])
+        del b.trechos[:]
+        return len(nomes) >= 4
+    _espera(b, lidos)
+    assert p.wait() == 0
+    assert nomes == [nome.decode()] * 4
 
 
 class _Motor(object):

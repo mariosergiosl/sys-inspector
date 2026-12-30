@@ -50,11 +50,11 @@ def _hello(nome, enchimento):
 
 def test_nome_de_tls_maior_que_a_copia():
     """[F-639] FAILS on 6a05f87."""
-    inteiro = _hello(b"um.nome.comprido.example", 430)
+    inteiro = _hello(b"um.nome.comprido.example", F.TRECHO_TLS - 81)
     assert F.nome_sni(inteiro) == "um.nome.comprido.example"
-    nome = F.nome_sni(inteiro[:511], 511)
+    nome = F.nome_sni(inteiro[:F.TRECHO_TLS], F.TRECHO_TLS)
     assert nome and nome.endswith("...") and "um.nome.comprido.example".startswith(nome[:-3]) and len(nome) > 5
-    assert F.nome_sni(inteiro[:510], 510) is None
+    assert F.nome_sni(inteiro[:F.TRECHO_TLS - 1]) is None
 
 
 def test_argumento_e_caminho_cortados_levam_a_marca():

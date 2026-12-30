@@ -258,10 +258,16 @@ BPF_PERF_OUTPUT(dns_events);
 //    partial read) and the probe delivers nothing, indistinguishable from "there
 //    was no ClientHello". The mask "& (tamanho - 1)" exists because the kernel
 //    verifier only accepts a variable size when it can prove the bound.
+// [F-701] Pieces of a ClientHello: the first SI_TLS_MAX bytes of the connection.
+#define SI_TLS_TRECHO 511
+#define SI_TLS_MAX    (SI_TLS_TRECHO * 4)
+#define SI_TLS_VOLTAS 6
 struct tls_event_t {
     u32 pid;
     u32 uid;
     u64 inicio;
+    u64 conexao;             // address of the socket: joins the pieces of a connection
+    u32 posicao;             // place of the piece in what the connection has sent
     char comm[TASK_COMM_LEN];
     u16 payload_len;
     u8  payload[512];
@@ -1732,74 +1738,89 @@ int si_kp_udpv6_sendmsg(struct pt_regs *ctx, struct sock *sk,
 // Nothing is decoded here, it only delivers bytes (D-030). Parsing the ClientHello,
 // which is a chain of variable-size fields, stays in Python.
 //
-// tcp_sendmsg is one of the hottest functions in the kernel, so filtering happens
-// in three steps, from the cheapest to the most expensive:
-//   1. destination port 443, read straight from the socket (without touching user
-//      memory);
-//   2. three bytes from the start of the buffer, enough to recognize a TLS
-//      handshake record (0x16) of version 3.x: this discards ALL already encrypted
-//      data traffic, which is the vast majority of sends on a connection;
-//   3. only then the copy of the larger block, and even so into the scratch map.
+// tcp_sendmsg is one of the hottest functions in the kernel, so the filter goes from the
+// cheapest step to the most expensive: destination port 443, read from the socket; place in the
+// connection, which leaves out everything after its first SI_TLS_MAX bytes; and the first byte
+// of the connection, 0x16 in a TLS handshake record.
+//
+// [F-701] The program chooses in how many writes and buffers it sends, and a large key can come
+// before the name: each piece goes with its place, and the agent joins them. The place comes from
+// the sequence numbers of the socket: what was acknowledged, less the SYN, plus what is in
+// flight. Each buffer is read only up to its own size.
 int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
                         struct msghdr *msg, size_t tamanho) {
     if (!si_pode_enviar('Y')) return 0;   // SNI: only at level 2 (AUD-076)
+    if (!tamanho) return 0;
     u16 dport = sk->__sk_common.skc_dport;
     dport = ((dport >> 8) | (dport << 8));   // network order -> host order
     if (dport != 443) return 0;
-
-    // A ClientHello does not fit in less than this (5 record + 4 handshake
-    // + 2 version + 32 random). Below that there is nothing to parse.
-    if (tamanho < 44) return 0;
+    struct tcp_sock *tp = (struct tcp_sock *)sk;
+    u32 escrito = 0, sem_resposta = 0;
+    u64 confirmados = 0;
+    SAFE_KREAD_N(&escrito, sizeof(escrito), &tp->write_seq);
+    SAFE_KREAD_N(&sem_resposta, sizeof(sem_resposta), &tp->snd_una);
+    SAFE_KREAD_N(&confirmados, sizeof(confirmados), &tp->bytes_acked);
+    u32 pos = escrito - sem_resposta + (u32)confirmados - 1;
+    if (pos >= SI_TLS_MAX) return 0;
 
     void *ponteiro = ponteiro_do_msg_iter(msg);
     if (!ponteiro) return 0;
-
-    // Resolves the actual buffer. Same lesson as the DNS probe: the union member may
-    // already BE the buffer (single segment) or be an array. Here the attempt costs
-    // three bytes, so filter step 2 is the discriminant itself.
-    void *base = ponteiro;
-    u8 cabeca[3] = {};
-    if (SI_SO_VETOR || SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) {
-        // [AUD-075] Through the macro: bpf_probe_read_kernel only exists from 5.5
-        // on. The iovec array was already copied by the kernel, the read is a kernel read.
-        if (SAFE_KREAD_N(&base, sizeof(base),
-                         &((const struct iovec *)ponteiro)->iov_base))
-            return 0;
-        if (!base) return 0;
-        if (SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) return 0;
-    }
-    // 0x16 = handshake record; 0x03 = TLS 1.x family at the record
-    // layer (every version, 1.3 included, presents itself as 3.x here).
-    if (cabeca[0] != 0x16 || cabeca[1] != 0x03) return 0;
-
     int zero = 0;
     struct tls_event_t *ev = tls_rascunho.lookup(&zero);
     if (!ev) return 0;
-
     ev->pid = bpf_get_current_pid_tgid() >> 32;
     if (ev->pid == FILTER_PID) return 0;
+    bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
     ev->uid = bpf_get_current_uid_gid();
     ev->inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
-    bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
-    // The scratch area is reused between sends: without clearing it, what is left past
-    // the size of this ClientHello is the end of the previous one, from another connection (C-178).
-    // Only from 5.2 on (1 million instruction limit in the verifier):
-    // on old kernels and LLVM the 512 bytes could turn into a memset call or
-    // exceed the limit and take down the load of ALL probes (AUD-056). Without
-    // the clearing, the rest of the buffer does not reach the report: the Python
-    // side cuts at payload_len.
+    ev->conexao = (u64)sk;
+    // Without the clearing, what is past payload_len is the end of another connection (C-178).
+    // Only from 5.2 on (1 million instruction limit in the verifier): on old kernels and LLVM
+    // the 512 bytes could turn into a memset call and take down the load of ALL probes
+    // (AUD-056). There the agent cuts at payload_len.
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
     __builtin_memset(ev->payload, 0, sizeof(ev->payload));
 #endif
 
-    // Size taken from the SEND, never fixed: see the comment of the struct.
-    u32 n = (u32)tamanho;
-    if (n > sizeof(ev->payload) - 1) n = sizeof(ev->payload) - 1;
-    ev->payload_len = (u16)n;
-    if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base))
-        return 0;
-
-    if (si_cabe(SI_COTA_NOME)) tls_events.perf_submit(ctx, ev, sizeof(*ev));
+    // One buffer, or an array of them: a read of the pointer as user memory tells which, as in
+    // the DNS probe.
+    void *base = ponteiro;
+    u64 no_buffer = tamanho, resta = tamanho;
+    u8 primeiro = 0;
+    int vetor = 0, coube = 0;
+    if (SI_SO_VETOR || SAFE_UREAD_N(&primeiro, sizeof(primeiro), base)) {
+        vetor = 1;
+        no_buffer = 0;
+    }
+    const struct iovec *proximo = (const struct iovec *)ponteiro;
+#pragma unroll
+    for (int i = 0; i < SI_TLS_VOLTAS; i++) {
+        if (!resta || pos >= SI_TLS_MAX) break;
+        if (!no_buffer) {
+            struct iovec v = {};
+            if (!vetor || SAFE_KREAD_N(&v, sizeof(v), proximo)) break;
+            proximo++;
+            base = (void *)v.iov_base;
+            no_buffer = v.iov_len;
+            if (!no_buffer) continue;
+        }
+        u64 n = resta < no_buffer ? resta : no_buffer;
+        if (n > SI_TLS_TRECHO) n = SI_TLS_TRECHO;
+        if (n > SI_TLS_MAX - pos) n = SI_TLS_MAX - pos;
+        if (!pos && (SAFE_UREAD_N(&primeiro, sizeof(primeiro), base) || primeiro != 0x16)) break;
+        ev->posicao = pos;
+        ev->payload_len = (u16)n;
+        // Keeps the compiler from dropping the mask below, that the verifier needs.
+        asm volatile("" : "=r"(n) : "0"(n));
+        if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base)) break;
+        if (!coube && !si_cabe(SI_COTA_NOME)) break;
+        coube = 1;
+        tls_events.perf_submit(ctx, ev, sizeof(*ev));
+        pos += n;
+        resta -= n;
+        no_buffer -= n;
+        base += n;
+    }
     return 0;
 }
 

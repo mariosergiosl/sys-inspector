@@ -1758,34 +1758,29 @@ int BPF_KPROBE(si_kp_udpv6_sendmsg, struct sock *sk, struct msghdr *msg, size_t 
     return si_dns_query(sk, msg, size);
 }
 
-/** Probe 26: tcp_sendmsg() -> captures TLS ClientHello prefix on port 443 into tls_events. */
+/**
+ * Probe 26: tcp_sendmsg() -> captures the pieces of a TLS ClientHello on port 443 into tls_events.
+ *
+ * The program chooses in how many writes and buffers it sends, and a large key can come before
+ * the name: the first SI_TLS_MAX bytes of the connection are copied, each piece with its place
+ * (F-701). The place comes from the sequence numbers of the socket: what was acknowledged, less
+ * the SYN, plus what is in flight. Each buffer is read only up to its own size.
+ */
 SEC("kprobe/tcp_sendmsg")
 int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t size) {
-    if (!si_should_emit('Y'))
+    if (!si_should_emit('Y') || !size)
         return 0;
-
-    __u16 dport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
-    if (dport != 443 || size < 44)
+    if (bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport)) != 443)
+        return 0;
+    struct tcp_sock *tp = (struct tcp_sock *)sk;
+    __u32 pos = BPF_CORE_READ(tp, write_seq) - BPF_CORE_READ(tp, snd_una)
+                + (__u32)BPF_CORE_READ(tp, bytes_acked) - 1;
+    if (pos >= SI_TLS_MAX)
         return 0;
 
     void *iter_ptr = msg_iter_ptr(msg);
     if (!iter_ptr)
         return 0;
-
-    void *base = iter_ptr;
-    __u8 hdr[3] = {};
-    int has_ubuf = bpf_core_enum_value_exists(enum iter_type___ubuf, ITER_UBUF___ubuf);
-    if (!has_ubuf || bpf_probe_read_user(&hdr, sizeof(hdr), base) != 0) {
-        if (bpf_probe_read_kernel(&base, sizeof(base),
-                                  &((const struct iovec *)iter_ptr)->iov_base) != 0 || !base)
-            return 0;
-        if (bpf_probe_read_user(&hdr, sizeof(hdr), base) != 0)
-            return 0;
-    }
-    /* 0x16 = TLS handshake record; 0x03 = TLS 1.x record layer version prefix. */
-    if (hdr[0] != 0x16 || hdr[1] != 0x03)
-        return 0;
-
     __u32 idx = 0;
     struct tls_event_t *ev = bpf_map_lookup_elem(&tls_scratch, &idx);
     if (!ev)
@@ -1796,23 +1791,61 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
      * which no kernel resolves, and the object no longer loads (Fedora 45).
      */
     __builtin_memset(ev, 0, sizeof(*ev));
-
     ev->pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
     if (si_do_agente(ev->pid))
         return 0;
+    bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
     ev->uid = (__u32)bpf_get_current_uid_gid();
     ev->inicio = si_inicio_do_processo((struct task_struct *)bpf_get_current_task());
-    bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
+    ev->conexao = (__u64)sk;
 
-    __u32 n = (__u32)size;
-    if (n > sizeof(ev->payload) - 1)
-        n = sizeof(ev->payload) - 1;
-    ev->payload_len = (__u16)n;
-    if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base) != 0)
-        return 0;
-
-    if (si_cabe(SI_COTA_NOME))
+    /* One buffer, or an array of them: a read of the pointer as user memory tells which. */
+    void *base = iter_ptr;
+    __u64 no_buffer = size, resta = size;
+    __u8 primeiro = 0;
+    int vetor = 0, coube = 0;
+    if (!bpf_core_enum_value_exists(enum iter_type___ubuf, ITER_UBUF___ubuf)
+        || bpf_probe_read_user(&primeiro, sizeof(primeiro), base) != 0) {
+        vetor = 1;
+        no_buffer = 0;
+    }
+    const struct iovec *proximo = (const struct iovec *)iter_ptr;
+#pragma unroll
+    for (int i = 0; i < SI_TLS_VOLTAS; i++) {
+        if (!resta || pos >= SI_TLS_MAX)
+            break;
+        if (!no_buffer) {
+            struct iovec v = {};
+            if (!vetor || bpf_probe_read_kernel(&v, sizeof(v), proximo) != 0)
+                break;
+            proximo++;
+            base = v.iov_base;
+            no_buffer = v.iov_len;
+            if (!no_buffer)
+                continue;
+        }
+        __u64 n = resta < no_buffer ? resta : no_buffer;
+        if (n > SI_TLS_TRECHO)
+            n = SI_TLS_TRECHO;
+        if (n > SI_TLS_MAX - pos)
+            n = SI_TLS_MAX - pos;
+        /* 0x16 = TLS handshake record: what a connection of another protocol begins with is left out. */
+        if (!pos && (bpf_probe_read_user(&primeiro, sizeof(primeiro), base) != 0 || primeiro != 0x16))
+            break;
+        ev->posicao = pos;
+        ev->payload_len = (__u16)n;
+        barrier_var(n);
+        if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base) != 0)
+            break;
+        if (!coube && !si_cabe(SI_COTA_NOME))
+            break;
+        coube = 1;
         si_saida(&tls_events, SI_CANAL_TLS, ev, sizeof(*ev));
+        pos += n;
+        resta -= n;
+        no_buffer -= n;
+        base += n;
+    }
     return 0;
 }
 

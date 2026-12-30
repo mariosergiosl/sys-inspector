@@ -96,6 +96,7 @@ class DnsT(ctypes.Structure):
 class TlsT(ctypes.Structure):
     """struct tls_event_t."""
     _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("inicio", ctypes.c_uint64),
+                ("conexao", ctypes.c_uint64), ("posicao", ctypes.c_uint32),
                 ("comm", ctypes.c_char * TASK_COMM_LEN),
                 ("payload_len", ctypes.c_uint16), ("payload", ctypes.c_uint8 * 512)]
 
