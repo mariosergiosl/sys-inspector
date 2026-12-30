@@ -31,7 +31,7 @@ import platform
 import re
 
 from src.probes import retornos
-from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS, Recusas, separa_chave,
+from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS, Recusas, separa_chave, mostrar_raiz,
                                 entradas_de_32_bits)
 
 # Compiled object: next to the code (development copy) or where the
@@ -497,6 +497,8 @@ class BackendCore(object):
     def definir_filtro(self, pid):
         """The agent PID is excluded from the probes (in BCC it is compiled into the source)."""
         self.ajustar(2, pid)
+        if pid == os.getpid():
+            mostrar_raiz()
 
     # ------------------------------------------------------------------
     # CANAIS

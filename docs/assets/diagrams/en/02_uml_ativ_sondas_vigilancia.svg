@@ -5,7 +5,7 @@
   <rect x="28" y="20" width="104" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
   <text x="80.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">UML ACTIVITY</text>
   <text x="144" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">eBPF Probe Modes, Kernel Filter Gate (si_nivel), and Trigger Escalation</text>
-  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Sources: src/probes/core/base_trace.bpf.c (70 probes, 22 maps) and src/core/vigilancia.py</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Sources: src/probes/core/base_trace.bpf.c (70 probes, 23 maps) and src/core/vigilancia.py</text>
   <line x1="28" y1="68" x2="1152" y2="68" stroke="#94a3b8" stroke-width="1" />
   <rect x="28" y="84" width="360" height="580" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" />
   <rect x="28" y="84" width="360" height="30" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4" />

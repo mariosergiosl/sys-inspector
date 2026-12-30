@@ -45,6 +45,10 @@
 #define SI_FD_SEG_LEN 32
 #define SI_FD_PATH 2        /* proto: filename holds the segments */
 #define SI_FD_PATH_CUT 4    /* proto: the walk ended before the root */
+#define SI_FD_PATH_HOST 8   /* proto: the walk ended at the root of the host; valor is not needed */
+
+/* Size with which the agent calls ftruncate() on /proc/1/root, to show the probes the root of the host. */
+#define SI_MOSTRA_RAIZ 0x53490001L
 
 /* event_data_t.marcas: facts about the caller, as the kernel has them at that instant. */
 #define SI_M_PRIVILEGIADO 1     /* uid, euid or suid was already 0 */

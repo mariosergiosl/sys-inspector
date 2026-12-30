@@ -367,7 +367,8 @@ def caminho_da_remocao(filename_bruto, marcas, no_host):
     [F-700] Path of the file removed or renamed: its name and the folders above it.
 
     PARAMETER no_host: function that gives the path in the host from the path in the file system.
-    With more folders than the probe reads, the path begins with "...", and so does the one whose
+    The path that ended at the root of the host is already the one of the host. With more folders
+    than the probe reads, the path begins with "...", and so does the one whose
     mount point is not known.
     """
     dados = bytes(bytearray(filename_bruto or b""))
@@ -382,7 +383,10 @@ def caminho_da_remocao(filename_bruto, marcas, no_host):
             break
         partes.append(pasta)
     caminho = "/" + "/".join(reversed(partes))
-    return "..." + caminho if int(marcas or 0) & MARCA_CAMINHO_CORTADO else no_host(caminho)
+    marcas = int(marcas or 0)
+    if marcas & MARCA_CAMINHO_DO_HOST:
+        return caminho
+    return "..." + caminho if marcas & MARCA_CAMINHO_CORTADO else no_host(caminho)
 
 
 _TIPOS_MKNOD = ((0o140000, "socket"), (0o060000, "dispositivo de bloco"),
@@ -404,6 +408,7 @@ SEGMENTOS_DO_DESCRITOR = 8      # SI_FD_SEGS of common.h
 TAMANHO_DO_SEGMENTO = 32        # SI_FD_SEG_LEN
 MARCA_CAMINHO_DO_FD = 2         # SI_FD_PATH, in proto
 MARCA_CAMINHO_CORTADO = 4       # SI_FD_PATH_CUT
+MARCA_CAMINHO_DO_HOST = 8       # SI_FD_PATH_HOST
 
 
 def caminho_do_descritor(filename_bruto, marcas):

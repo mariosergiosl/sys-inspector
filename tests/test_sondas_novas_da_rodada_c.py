@@ -49,6 +49,7 @@ def test_caminho_do_arquivo_apagado():
     """[F-700] The folders come nearest first; the mount point is added when the walk reached the root."""
     assert F.caminho_da_remocao(_removido(b"auth.log\0resto", b"log"), 2, lambda c: "/var" + c) == "/var/log/auth.log"
     assert F.caminho_da_remocao(_removido(b"x"), 2, str) == "/x"
+    assert F.caminho_da_remocao(_removido(b"shadow", b"etc"), 2 | 8, lambda c: "nao") == "/etc/shadow"
     assert F.caminho_da_remocao(_removido(b"", b"pasta"), 2, str) == ""
     fundo = _removido(b"f", b"d", b"c", b"b", b"a")
     assert F.caminho_da_remocao(fundo, 2 | 4, lambda c: "nao") == ".../a/b/c/d/f"

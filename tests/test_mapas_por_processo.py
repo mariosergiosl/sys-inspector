@@ -21,7 +21,7 @@ from src.core import engine as E
 from src.collectors.process_tree import ProcessTree
 from src.core.nome_tls import NomesTls
 from src.core.vigilancia import Vigilancia
-from src.probes.backend import MAPAS_EM_ANDAMENTO, Recusas, COMUNS, separa_chave
+from src.probes.backend import MAPAS_EM_ANDAMENTO, Recusas, COMUNS, separa_chave, mostrar_raiz
 
 COMUM = 3000000007          # outside the ranges of /etc/subuid
 POR_USUARIO = 32768 // 4    # SI_POR_USUARIO
@@ -257,6 +257,39 @@ def test_remocao_traz_o_caminho_inteiro(b, tmp_path):
         _espera(b, lambda: len(vistos()) >= 4)
         assert vistos() == [nomes[0], raso + "/" + "m" * 127 + "...", ".../c/d/e/f/x", nomes[3]]
     finally:
+        subprocess.call(["umount", pasta])
+
+
+def test_caminho_removido_com_a_raiz_do_host_num_snapshot(b, tmp_path):
+    """FAILS on f0d8772: /etc/cron.d/x came as .../1/snapshot/etc/cron.d/x, and /etc/shadow was cut too."""
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    pasta = str(tmp_path / "monte")
+    os.mkdir(pasta)
+    subprocess.check_call(["mount", "-t", "tmpfs", "tmpfs", pasta])
+    raiz = pasta + "/@/.snapshots/1/snapshot"
+    # The same names in another place are not the root of the host.
+    outra = pasta + "/@/home/u/.snapshots/1/snapshot"
+    try:
+        for base in (raiz, outra):
+            os.makedirs(base + "/etc/cron.d")
+        os.makedirs(raiz + "/usr/a/b/c/d")
+        nomes = [raiz + "/etc/shadow", raiz + "/etc/cron.d/x", raiz + "/na-raiz", raiz + "/usr/a/b/c/d/x",
+                 outra + "/etc/cron.d/x"]
+        for nome in nomes:
+            open(nome, "w").close()
+        b.definir_filtro(os.getpid())
+        mostrar_raiz(raiz)
+        p = subprocess.Popen(["rm"] + nomes)
+        p.wait()
+
+        def vistos():
+            return [m._texto_do_evento(e, "U", "") for e in b.recebidos if e.pid == p.pid and e.type_id in (b"U", "U")]
+        _espera(b, lambda: len(vistos()) >= 5)
+        assert vistos() == ["/etc/shadow", "/etc/cron.d/x", "/na-raiz", ".../a/b/c/d/x",
+                            ".../1/snapshot/etc/cron.d/x"]
+    finally:
+        mostrar_raiz()
+        b.definir_filtro(2 ** 31 - 1)
         subprocess.call(["umount", pasta])
 
 

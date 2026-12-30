@@ -280,6 +280,14 @@ struct {
     __type(value, __u64);
 } si_sem_lugar SEC(".maps");
 
+/** Folder at the root of the host, shown by the agent (si_mostra_raiz); 0 before that. */
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, __u64);
+} si_raiz SEC(".maps");
+
 /**
  * si_filtro() - PID of the agent, excluded from observation (si_nivel index 2).
  *
@@ -630,6 +638,9 @@ static __always_inline void *msg_iter_ptr(struct msghdr *msg) {
  * read_dentry_name() - Name, folders and device of a VFS dentry (F-202, F-700).
  * @de:   Target struct dentry pointer.
  * @data: Destination event_data_t; see SI_NOME in common.h.
+ *
+ * The walk ends at the root of the host, which can be a folder inside the file system: on a
+ * btrfs with snapshots it is four folders down, and they took the room of the ones of the file.
  */
 static __always_inline void read_dentry_name(struct dentry *de,
                                              struct event_data_t *data) {
@@ -639,6 +650,8 @@ static __always_inline void read_dentry_name(struct dentry *de,
     if (name_ptr)
         bpf_probe_read_kernel_str(&data->filename[0], SI_NOME, name_ptr);
     data->valor = BPF_CORE_READ(de, d_sb, s_dev);
+    __u32 zero = 0;
+    __u64 *raiz = bpf_map_lookup_elem(&si_raiz, &zero);
     int completo = 0;
 #pragma unroll
     for (int i = 0; i <= SI_PAIS; i++) {
@@ -646,6 +659,10 @@ static __always_inline void read_dentry_name(struct dentry *de,
         if (!acima || acima == de)
             break;
         de = acima;
+        if (raiz && *raiz == (__u64)de) {
+            data->proto = SI_FD_PATH | SI_FD_PATH_HOST;
+            return;
+        }
         /* The root of the file system is its own parent, and has no name to show. */
         if (BPF_CORE_READ(de, d_parent) == de) {
             completo = 1;
@@ -1921,9 +1938,29 @@ int BPF_KPROBE_SYSCALL(si_sys_truncate, const char *path, long length) {
     return 0;
 }
 
+/** si_mostra_raiz() - Keeps the folder behind the descriptor as the root of the host. */
+static __always_inline void si_mostra_raiz(unsigned int fd) {
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    struct fdtable *fdt = BPF_CORE_READ(task, files, fdt);
+    if (!fdt || fd >= BPF_CORE_READ(fdt, max_fds))
+        return;
+    struct file **vetor = BPF_CORE_READ(fdt, fd);
+    struct file *file = NULL;
+    bpf_probe_read_kernel(&file, sizeof(file), &vetor[fd]);
+    if (!file)
+        return;
+    __u32 zero = 0;
+    __u64 raiz = (__u64)BPF_CORE_READ(file, f_path.dentry);
+    bpf_map_update_elem(&si_raiz, &zero, &raiz, BPF_ANY);
+}
+
 /** Probe 30: ftruncate() syscall -> emits 'J' log/file truncation event by fd. */
 SEC("ksyscall/ftruncate")
 int BPF_KPROBE_SYSCALL(si_sys_ftruncate, unsigned int fd, long length) {
+    if (length == SI_MOSTRA_RAIZ && si_do_agente((__u32)(bpf_get_current_pid_tgid() >> 32))) {
+        si_mostra_raiz(fd);
+        return 0;
+    }
     if (!si_should_emit('J'))
         return 0;
 

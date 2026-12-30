@@ -554,7 +554,8 @@ Before upgrading:
   the server accepted the connection, the event had no port.
 - **A removed or renamed file has its whole path.** The event had only
   the last folder, and a long name was cut with no mark. It now has the
-  mount point and up to four folders, with "..." when there are more.
+  mount point and up to four folders, with "..." when there are more. The
+  root of the host can be a btrfs snapshot.
 - **The TLS name of a ClientHello sent in pieces was lost.** The name is
   now read when the program sends it in several writes or buffers, or
   after a large key.

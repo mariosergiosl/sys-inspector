@@ -180,6 +180,9 @@ struct event_data_t {
 #define SI_FD_SEG_LEN 32
 #define SI_FD_PATH 2
 #define SI_FD_PATH_CUT 4
+#define SI_FD_PATH_HOST 8          // the walk ended at the root of the host
+// Size with which the agent calls ftruncate() on /proc/1/root, to show the root of the host.
+#define SI_MOSTRA_RAIZ 0x53490001L
 
 // [C-168] execve arguments, in a channel of their own: argv[1] to argv[4], 48
 // bytes each, at fixed positions of a single array (BCC does not convert
@@ -310,6 +313,8 @@ BPF_HASH(io_start_root, u64, u64, 8192);
 BPF_HASH(si_lugares, u64, struct si_lugar_t, 16384);
 // Measures not counted because a map was full for everyone.
 BPF_ARRAY(si_sem_lugar, u64, 1);
+// Folder at the root of the host, shown by the agent (si_mostra_raiz); 0 before that.
+BPF_ARRAY(si_raiz, u64, 1);
 
 // 2. Traffic Aggregation Maps (To avoid spamming perf buffer for every byte)
 // Key: process (si_chave_do_processo), Value: Bytes
@@ -1483,7 +1488,9 @@ int syscall__bpf(struct pt_regs *ctx, int cmd) {
 
 // Delete and rename: anti-forensics. A log removed in the middle of an incident is
 // the incident itself. The diff between captures sees the file vanish, but not WHO.
-// [F-202, F-700] Name, folders and device of the dentry; see SI_NOME.
+// [F-202, F-700] Name, folders and device of the dentry; see SI_NOME. The walk ends at the
+// root of the host, which can be a folder inside the file system: on a btrfs with snapshots
+// it is four folders down, and they took the room of the ones of the file.
 static __always_inline void si_nome_do_dentry(struct dentry *de,
                                               struct event_data_t *data) {
     if (!de) return;
@@ -1495,6 +1502,8 @@ static __always_inline void si_nome_do_dentry(struct dentry *de,
     dev_t dev = 0;
     if (sb) SAFE_KREAD(&dev, &sb->s_dev);
     data->valor = dev;
+    int zero = 0;
+    u64 *raiz = si_raiz.lookup(&zero);
     int completo = 0;
 #pragma unroll
     for (int i = 0; i <= SI_PAIS; i++) {
@@ -1502,6 +1511,10 @@ static __always_inline void si_nome_do_dentry(struct dentry *de,
         SAFE_KREAD(&acima, &de->d_parent);
         if (!acima || acima == de) break;
         de = acima;
+        if (raiz && *raiz == (u64)de) {
+            data->proto = SI_FD_PATH | SI_FD_PATH_HOST;
+            return;
+        }
         // The root of the file system is its own parent, and has no name to show.
         SAFE_KREAD(&mais, &de->d_parent);
         if (mais == de) {
@@ -1952,7 +1965,34 @@ int syscall__truncate(struct pt_regs *ctx, const char __user *caminho, long tama
     return si_c_truncate(ctx, caminho, tamanho);
 }
 
+// Keeps the folder behind the descriptor as the root of the host.
+static __always_inline void si_mostra_raiz(unsigned int fd) {
+    struct task_struct *t = (struct task_struct *)bpf_get_current_task();
+    struct files_struct *arquivos = NULL;
+    struct fdtable *fdt = NULL;
+    struct file **vetor = NULL, *f = NULL;
+    struct dentry *de = NULL;
+    unsigned int max_fds = 0;
+    SAFE_KREAD(&arquivos, &t->files);
+    if (!arquivos) return;
+    SAFE_KREAD(&fdt, &arquivos->fdt);
+    if (!fdt) return;
+    SAFE_KREAD(&max_fds, &fdt->max_fds);
+    if (fd >= max_fds) return;
+    SAFE_KREAD(&vetor, &fdt->fd);
+    SAFE_KREAD(&f, &vetor[fd]);
+    if (!f) return;
+    SAFE_KREAD(&de, &f->f_path.dentry);
+    int zero = 0;
+    u64 raiz = (u64)de;
+    si_raiz.update(&zero, &raiz);
+}
+
 static __always_inline int si_c_ftruncate(struct pt_regs *ctx, unsigned int fd, long tamanho) {
+    if (tamanho == SI_MOSTRA_RAIZ && (bpf_get_current_pid_tgid() >> 32) == FILTER_PID) {
+        si_mostra_raiz(fd);
+        return 0;
+    }
     if (!si_pode_enviar('J')) return 0;
     struct event_data_t *data = si_evento_zerado();
     if (!data) return 0;

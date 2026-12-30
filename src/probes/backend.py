@@ -141,6 +141,30 @@ SEM_LUGAR = "mapas"             # name of the measures not counted because a map
 COMUNS = 0xfffffffe             # SI_COMUNS
 
 
+MOSTRA_RAIZ = 0x53490001        # SI_MOSTRA_RAIZ of common.h
+
+
+def mostrar_raiz(caminho="/proc/1/root"):
+    """
+    Shows the probes the folder at the root of the host, where the path of a removed file ends.
+
+    The size is refused by the kernel (the descriptor is of a folder, open for reading): the
+    call changes nothing, and the probe on ftruncate() only keeps the folder. Without it, a
+    root inside the file system (btrfs with snapshots) gives cut paths.
+    """
+    try:
+        fd = os.open(caminho, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError as exc:
+        print("[!] eBPF: raiz do host sem leitura, caminhos removidos podem sair cortados: %s" % exc)
+        return
+    try:
+        os.ftruncate(fd, MOSTRA_RAIZ)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def separa_chave(chave):
     """(PID, start in ticks) of the key of a process (si_chave_do_processo)."""
     return chave & 0xffffffff, chave >> 32
@@ -366,7 +390,7 @@ class BackendBcc(object):
 
     def definir_filtro(self, pid):
         """In BCC the agent PID is compiled into the source (loader.py)."""
-        return None
+        mostrar_raiz()
 
     # ------------------------------------------------------------------
     # CANAIS DE EVENTOS
