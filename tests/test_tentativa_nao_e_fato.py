@@ -34,6 +34,9 @@ def host(tmp_path, monkeypatch):
             return SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=stat.S_IFREG | modo)
         return st
     monkeypatch.setattr(C.os, "stat", _stat)
+    # The account of the process, whether or not the machine of the test has that UID.
+    monkeypatch.setattr("pwd.getpwuid", lambda uid: SimpleNamespace(pw_name="ana", pw_gid=uid))
+    monkeypatch.setattr(C.os, "getgrouplist", lambda nome, gid: [gid])
 
     def arquivo(rel, uid=0, gid=0, modo=0o600):
         alvo = tmp_path / rel.lstrip("/")
