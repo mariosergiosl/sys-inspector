@@ -101,7 +101,8 @@ def test_aud_158_journalctl_com_limite_e_bytes_invalidos():
         assert "universal_newlines" not in kw
         return _Saida(linha + b"\n\xff\xfe lixo\n")
     entradas, estado = logs.ler_journald(100, 200, 7, executar=executar)
-    assert vistos[0][vistos[0].index("-n") + 1] == "7"
+    # One more than the limit, to know that others were left out (F-638).
+    assert vistos[0][vistos[0].index("-n") + 1] == "8"
     assert estado["estado"] == "ok" and len(entradas) == 1
 
 

@@ -91,7 +91,8 @@ def test_constantes_iguais_nas_sondas_e_no_agente():
     for fonte in (comum, bcc):
         valores = dict(re.findall(r"#define (SI_FD_\w+) (\d+)", fonte))
         assert valores == {"SI_FD_SEGS": str(F.SEGMENTOS_DO_DESCRITOR), "SI_FD_SEG_LEN": str(F.TAMANHO_DO_SEGMENTO),
-                           "SI_FD_PATH": str(F.MARCA_CAMINHO_DO_FD), "SI_FD_PATH_CUT": str(F.MARCA_CAMINHO_CORTADO)}
+                           "SI_FD_PATH": str(F.MARCA_CAMINHO_DO_FD), "SI_FD_PATH_CUT": str(F.MARCA_CAMINHO_CORTADO),
+                           "SI_FD_PATH_HOST": str(F.MARCA_CAMINHO_DO_HOST)}
 
 
 def test_dentry_ou_montagem_nula_encerra_a_leitura():

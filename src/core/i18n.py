@@ -8042,8 +8042,6 @@ INGLES = {
         '%d request(s) of execution without an answer, with events lost in the interval: it is not known whether they were executed',
     'todo o host':
         'the whole host',
-    'eventos':
-        'events',
     'eventos raros':
         'rare events',
     'pedidos de execucao':
