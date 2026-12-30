@@ -29,6 +29,8 @@ medido. Combinação que não aparece aqui, ou aparece como "não testado", não
 | SLES 16.1 | 6.12 | x86_64 | CO-RE | 2026-12-29 | não se aplica | o kernel recusa programas de 32 bits por padrão (`CONFIG_IA32_EMULATION_DEFAULT_DISABLED=y`) |
 | Leap 15.6, Ubuntu 24.04, Rocky Linux 9.9, Amazon Linux 2023, Oracle Linux 9.5 (UEK7), AlmaLinux 10.3, SLES 16.1 | 6.4, 6.8, 5.14, 6.1, 5.15, 6.12, 6.12 | x86_64 | CO-RE e BCC | 2026-12-29 | aprovado | fim do processo só na última thread, com o código de saída do `wait()` também quando a thread principal termina antes; consultas DNS a servidores IPv4 e IPv6, cada uma registrada uma vez |
 | Debian 13, Fedora 45 | 6.12, 7.3 | x86_64 | CO-RE | 2026-12-29 | aprovado | os mesmos casos; BCC não medido, pelos motivos da linha de 32 bits |
+| Debian 13, Ubuntu 24.04, Rocky Linux 9.9, Fedora 45, Amazon Linux 2023, Oracle Linux 9.9 (UEK), AlmaLinux 10.3, SLES 16.1 | 6.12, 6.8, 5.14, 7.3, 6.1, 5.15, 6.12, 6.12 | x86_64 | CO-RE | 2026-12-30 | aprovado | sondas finais da 2.1.0: dez arquivos de teste das sondas em cada máquina, 0 reprovados |
+| Ubuntu 24.04, Rocky Linux 9.9, Amazon Linux 2023, Oracle Linux 9.9 (UEK), AlmaLinux 10.3, SLES 16.1 | 6.8, 5.14, 6.1, 5.15, 6.12, 6.12 | x86_64 | BCC | 2026-12-30 | aprovado | os mesmos dez arquivos de teste, 0 reprovados |
 | qualquer | | aarch64, s390x, ppc64le | | | não testado | |
 
 Nas 7 distribuições medidas em 2026-12-02 o agente rodou como root a partir do shell, não como serviço do systemd (quando essas execuções foram feitas, ainda não havia pacote para elas); nenhum bloqueio do SELinux foi registrado nas quatro em modo enforcing. A conferência de integridade pelo `dpkg --verify` foi provada no Debian 13 e no Ubuntu 24.04, alterando um arquivo de pacote e restaurando. O certificado por agente (registro, entrega só com o certificado, revogação) foi provado a partir do Debian 13 contra o servidor no openSUSE Leap 15.6.
@@ -58,8 +60,8 @@ O agente no contêiner (`containers/agent/`) usa só o motor CO-RE. Em 2026-12-0
 | --- | --- | --- | --- | --- |
 | openSUSE Leap 15.6 | SQLite | 2026-12-01 | aprovado | suíte completa e laboratório com dois agentes |
 | openSUSE Leap 15.6 | SQLite | 2026-12-18 | aprovado | suíte completa no Python 3.6: 3.293 aprovados, 28 pulados, 0 falhas; pacotes 2.0.3 do servidor e do agente instalados como atualização da versão anterior, com o banco de 5 GB preservado, login do painel 200 e capturas entregues depois da atualização |
-| openSUSE Leap 15.6 | SQLite | 2026-12-29 | aprovado | código da 2.1.0, suíte completa no Python 3.6: 4.852 aprovados, 81 pulados, 0 falhas |
-| openSUSE Leap 15.6 | PostgreSQL | 2026-12-29 | aprovado | código da 2.1.0, testes que usam o PostgreSQL: 419 aprovados |
+| openSUSE Leap 15.6 | SQLite | 2026-12-30 | aprovado | código da 2.1.0, suíte completa no Python 3.6: 5.644 aprovados, 84 pulados, 0 falhas |
+| openSUSE Leap 15.6 | PostgreSQL | 2026-12-30 | aprovado | código da 2.1.0, testes que usam o PostgreSQL: 423 aprovados |
 | openSUSE Leap 15.6 (contêiner) | PostgreSQL 16.16 (imagem do openSUSE) | 2026-11-30 | aprovado | seis tabelas criadas no PostgreSQL, painel 401 sem login, API 401 sem token e 200 com token |
 | openSUSE Leap 15.6 (contêiner) | PostgreSQL 16 (imagem do openSUSE) | 2026-12-18 | aprovado | imagem 2.0.3: certificado com os nomes do `SI_TLS_SAN`, pacote de entrada gerado com `--bundle-out` numa pasta que não existia (criada com 0700), opção sem valor e porta 70000 recusadas com código 2, nome fora do certificado recusado, contêiner do agente cadastrado com o pacote, capturas entregues antes e depois de reiniciar o servidor |
 
