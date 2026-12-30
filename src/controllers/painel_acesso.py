@@ -816,7 +816,11 @@ def tela_acessos(h, controller, principal):
     classe_tipo = {"evidencia": "info", "autenticacao": "ok", "administracao": "alerta"}
 
     def detalhe(l):
-        texto = (_esc if l["acao"] in _DETALHE_E_NOME else _rot)(l.get("detalhe") or "")
+        texto = str(l.get("detalhe") or "")
+        if texto.startswith("serie "):
+            texto = _esc(t("serie %s") % texto[len("serie "):])
+        else:
+            texto = (_esc if l["acao"] in _DETALHE_E_NOME else _rot)(texto)
         if l.get("capture_id"):
             alvo = str(l.get("agent_uuid") or "")
             if re.match(r"^[A-Za-z0-9_.-]{1,64}\Z", alvo):

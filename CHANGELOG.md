@@ -799,6 +799,8 @@ Before upgrading:
   the host wrote (program, account, path, unit, container, package, host
   name, label, reason) now shows as it came, in the two languages. The
   report after the first one also takes about one fifth of the time.
+- **Access record in Portuguese on the English screen.** Thirty actions
+  and reasons, such as "usuario desativado", had no translation.
 - **Menu on the packages and standards pages.** The two pages of a capture
   had no menu, and on the executive page the menu was cut at the reading
   width. The three now have the menu of the other screens, which stays out
