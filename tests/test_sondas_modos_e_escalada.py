@@ -213,7 +213,8 @@ def test_todo_envio_das_sondas_passa_pelo_nivel():
     for corpo in funcoes:
         if "events.perf_submit(" not in corpo or "dns_events.perf_submit" in corpo or "tls_events" in corpo:
             continue
-        tipo, = set(re.findall(r"data->type_id = '(\w)'", corpo))
+        # The request to execute a program goes through its own channel, with the level of 'E'.
+        tipo, = set(re.findall(r"data->type_id = '(\w)'", corpo)) or "E"
         pergunta = corpo.index("if (!si_pode_enviar('%s')) return 0;" % tipo)
         assert pergunta < corpo.index("si_evento_zerado()") < corpo.index("populate_basic_info(data)"
                                                                           if tipo != "D" else "data->pid"), corpo[:80]

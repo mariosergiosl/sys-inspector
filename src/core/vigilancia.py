@@ -82,8 +82,6 @@ PARTES_DA_RESERVA = 5
 MAX_USUARIOS_NOS_REGISTROS = 64
 OUTROS_USUARIOS = -1
 MAX_ARQUIVOS_POR_PROCESSO = 50
-# [F-607] Executions whose arguments have not arrived yet, on their own channel.
-MAX_EXECUCOES_A_COMPLETAR = 4096
 # [AUD-076] Ceiling of processes in the continuous mode sum; above it, counted.
 MAX_PROCESSOS_SOMADOS = 2000
 
@@ -472,7 +470,7 @@ class Vigilancia(object):
         self.escalada = None         # [F-528] the Escalada whose systemd exemption applies
         self._agora = agora
         self._registros = self._novos_registros()
-        self._ultimas_execucoes = collections.OrderedDict()      # {pid: its last execution}
+        self._execucoes_recusadas = 0
         self._temporarios_do_servidor = 0
         self._somados = {}
         self._somados_descartados = 0
@@ -490,21 +488,12 @@ class Vigilancia(object):
                                 getattr(self.escalada, "isencao_systemd", ISENCAO_PADRAO))
         if regra is not None:
             registro["gatilho"] = regra
-        if registro.get("tipo") == "E":
-            self._ultimas_execucoes.pop(registro.get("pid"), None)
-            self._ultimas_execucoes[registro.get("pid")] = registro
-            if len(self._ultimas_execucoes) > MAX_EXECUCOES_A_COMPLETAR:
-                self._ultimas_execucoes.popitem(last=False)
         self._registros.guardar(registro, regra is not None, regra or registro.get("tipo"))
         return regra
 
-    def completar_args(self, pid, texto):
-        """[C-168] Arguments that arrived after the execve: True when its record was still without them."""
-        registro = self._ultimas_execucoes.pop(pid, None)
-        if registro is None:
-            return False
-        registro.setdefault("args", texto)
-        return True
+    def contar_recusada(self):
+        """[F-612] A request to execute a program the kernel refused: counted, not recorded."""
+        self._execucoes_recusadas += 1
 
     def somar(self, pid, comm, tipo, valor=0, arquivo=""):
         """Continuous mode: I/O, network and opened files summed per process."""
@@ -586,6 +575,8 @@ class Vigilancia(object):
             bloco["somados_descartados"] = self._somados_descartados
         if self._temporarios_do_servidor:
             bloco["temporarios_do_servidor"] = self._temporarios_do_servidor
+        if self._execucoes_recusadas:
+            bloco["execucoes_recusadas"] = self._execucoes_recusadas
         if self._interrupcoes:
             bloco["interrupcoes"] = self._interrupcoes
         self._interrupcoes = []
@@ -597,7 +588,7 @@ class Vigilancia(object):
             self._guardado_em = None
         self._temporarios_do_servidor = 0
         self._registros = self._novos_registros()
-        self._ultimas_execucoes.clear()
+        self._execucoes_recusadas = 0
         self._somados = {}
         self._somados_descartados = 0
         self._desde = agora

@@ -7,7 +7,6 @@
 #              go to the right record.
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
-import collections
 import os
 import threading
 from types import SimpleNamespace
@@ -30,20 +29,21 @@ def motor(monkeypatch):
     m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
     m.lock, m.tree, m.em_janela, m.modo = threading.RLock(), P.ProcessTree(), True, V.MODO_CONTINUO
     m.vigilancia, m.eventos_perdidos = V.Vigilancia(), 0
-    m._args_pendentes = collections.OrderedDict()
+    m._execucoes = E.Execucoes()
     m._contar = lambda *a: None
     return m
 
 
 def _evento(tipo, pid=10, nome=b"", **extra):
     campos = dict(type_id=tipo, pid=pid, ppid=1, comm=b"prog", uid=1000, prio=0, loginuid=1000,
-                  mem_peak_rss=0, filename=nome, proto=0, valor=0)
+                  mem_peak_rss=0, filename=nome, proto=0, valor=0, quando=10)
     campos.update(extra)
     return SimpleNamespace(**campos)
 
 
 def _args(pid, texto=b"-x"):
-    return SimpleNamespace(pid=pid, mais=0, args=texto.ljust(4 * E.TAMANHO_DO_ARGUMENTO, b"\0"))
+    return SimpleNamespace(pid=pid, uid=1000, quando=5, dirfd=0, via_fd=0, filename=b"/usr/bin/x", mais=0,
+                           args=texto.ljust(4 * E.TAMANHO_DO_ARGUMENTO, b"\0"))
 
 
 def _aviso(bloco, idioma="en"):
@@ -67,29 +67,29 @@ def test_nome_acima_do_teto_do_processo_e_contado(motor, tipo, prio, lista):
     assert "/home/ana/199" in tela and "/home/ana/201" not in tela and "e mais 800 na captura" in tela
 
 
-def test_mais_de_mil_textos_pendentes_nao_apagam_os_que_ainda_esperam(motor, monkeypatch):
+def test_mais_de_mil_textos_pendentes_nao_apagam_os_que_ainda_esperam(motor):
     """FAILS on 6a05f87: the 1,026th text without its execution erased all of them."""
-    monkeypatch.setattr(motor, "backend", SimpleNamespace(evento=lambda canal, dados: dados,
-                                                          bytes_do_campo=lambda ev, c, n: ev.args), raising=False)
     for pid in range(1, 1100):
         motor._handle_args_event(_args(pid))
-    assert motor._args_pendentes[1090] == "-x" and motor._args_pendentes[50] == "-x"
-    monkeypatch.setattr(E, "MAX_ARGS_PENDENTES", 1099)
+    assert len(motor._execucoes._pedidos) == 1099
+    motor._execucoes.maximo = 1099
     motor._handle_args_event(_args(5000))
-    assert 1 not in motor._args_pendentes and 2 in motor._args_pendentes
+    assert 1 not in motor._execucoes._pedidos and 2 in motor._execucoes._pedidos
     motor.vigilancia.registrar(V.registro_do_evento("E", 9, 1, 0, "x", "/usr/bin/x"))
     bloco = motor.recolher_vigilancia()
     assert bloco["argumentos_perdidos"] == 1 and "arguments of 1 execution(s)" in _aviso(bloco)
     assert "argumentos_perdidos" not in motor.recolher_vigilancia()
 
 
-def test_argumento_que_chega_depois_de_cem_outras_execucoes():
+def test_argumento_que_chega_depois_de_cem_outras_execucoes(motor):
     """FAILS on 6a05f87: only the last 50 executions were looked at."""
-    v = V.Vigilancia()
+    motor.em_janela = False
     for pid in range(100, 250):
-        v.registrar(V.registro_do_evento("E", pid, 1, 1000, "x", "/usr/bin/x"))
-    assert v.completar_args(100, "--primeiro") and not v.completar_args(100, "--outro")
-    assert v.recolher("continuo")["registros"][0]["args"] == "--primeiro"
+        motor._trata_evento_bpf(_evento(b"E", pid, b"/usr/bin/x"))
+    motor._handle_args_event(_args(100, b"--primeiro"))
+    motor._handle_args_event(_args(100, b"--outro"))
+    registros = motor.recolher_vigilancia()["registros"]
+    assert registros[0]["args"] == "--primeiro" and len(registros) == 150
 
 
 def test_nome_de_dns_traz_o_usuario_do_processo_e_nao_o_root(motor):

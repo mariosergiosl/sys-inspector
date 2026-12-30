@@ -711,6 +711,7 @@ _PROBE_SIGNAL_ROWS = (
     ("kernel_module_loads", "Kernel Modules Loaded", "count_with_args:modules_loaded", "kmod_load"),
     ("module_args", "Module Load Parameters", "list", "module_param"),
     ("refused_calls", "Calls Refused by the Kernel (attempt)", "list", "refused_call"),
+    ("refused_execs", "Programs Asked For and Not Executed (attempt)", "list", "refused_exec"),
     ("listening", "Listening", "list", "new_listener"),
     ("accepted", "Accepted Connections", "list", "accepted_conn"),
     ("mem_access", "Memory Access", "list", "mem_access"),
@@ -747,6 +748,9 @@ _EXPLICACAO_RISCO_POR_CHAVE.update({
     "refused_call": "Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o "
                     "kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve "
                     "carga.",
+    "refused_exec": "Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo "
+                    "inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. "
+                    "A procura de um comando nas pastas do PATH nao entra aqui.",
 })
 
 
@@ -895,6 +899,7 @@ def _texto_do_md5(node):
 _NOME_DA_LISTA = {"open_files": "Active Files", "libs": "Loaded Libraries", "connections": "Active Connections",
                   "network_drops_details": "Blocked Packets", "module_args": "Module Load Parameters", "modules_loaded": "Kernel Modules Loaded",
                   "refused_calls": "Calls Refused by the Kernel (attempt)",
+                  "refused_execs": "Programs Asked For and Not Executed (attempt)",
                   "memfd_names": "Memfd Created", "deleted_names": "Files Deleted",
                   "renamed_names": "Files Renamed"}
 
@@ -3191,6 +3196,9 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     if int(numero_finito(bloco.get("argumentos_perdidos")) or 0):
         notas.append(t("argumentos de %d execucao(oes) sem o registro correspondente, descartados")
                      % int(numero_finito(bloco["argumentos_perdidos"])))
+    if int(numero_finito(bloco.get("execucoes_recusadas")) or 0):
+        notas.append(t("%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao "
+                       "listados") % int(numero_finito(bloco["execucoes_recusadas"])))
     if bloco.get("temporarios_do_servidor"):
         notas.append(t("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, "
                        "contados e nao listados") % int(bloco["temporarios_do_servidor"]))
@@ -3353,7 +3361,7 @@ def render_conformidade(bloco):
         "<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
         % (_esc(r.get("id")), _esc(r.get("titulo")), _esc(r.get("severidade")),
            _esc(r.get("resultado")),
-           _esc("%s (PID %s)" % (vistas[r["id"]]["observado"],
+           _esc("%s (PID %s)" % (vistas[r["id"]].get("observado"),
                                  pids_do_cruzamento(vistas[r["id"]]))) if r.get("id") in vistas else "")
         for r in falhas)
     tabela = ("<details%s><summary>%d regra(s) violada(s), %d vista(s) em execucao nesta "

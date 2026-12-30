@@ -15,7 +15,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import collections
 import os
 # import sys
 import time
@@ -31,6 +30,7 @@ from src.utils.config_loader import load_config
 # interface; the engine never calls BCC directly and does not import it (AUD-109).
 from src.probes.backend import bytes_do_campo
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
+from src.core.execucoes import Execucoes, Pedido
 from src.core.vigilancia import (Vigilancia, registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS, uid_do_processo,
@@ -45,14 +45,7 @@ from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, enc
 # from src.collectors.system_inventory import collect_full_inventory
 
 
-MAX_ARGS_PENDENTES = 4096       # texts of execve that wait for the event of the program
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
-
-
-def _com_sinal(valor):
-    """Kernel u64 read as a signed integer (AT_FDCWD is -100, not 2**64 - 100)."""
-    v = int(valor or 0)
-    return v - (1 << 64) if v >= (1 << 63) else v
 
 
 class SysInspectorEngine:
@@ -60,8 +53,6 @@ class SysInspectorEngine:
     The central controller for the Sys-Inspector agent.
     Manages the lifecycle of BPF probes and data collection loops.
     """
-
-    args_perdidos = 0       # [F-602] texts of execve dropped before their execution arrived
 
     def __init__(self, config_or_path="/etc/sys-inspector/config.yaml"):
         # Check if config is already a dictionary (from main.py)
@@ -94,9 +85,9 @@ class SysInspectorEngine:
         # [C-026] Events the kernel dropped because of a full buffer, counted
         # by the BCC warning; they go to the next capture.
         self.eventos_perdidos = 0
-        # [C-168] execve arguments that arrived through their own channel before
-        # the main event (different channels do not guarantee order).
-        self._args_pendentes = collections.OrderedDict()
+        # [C-168, F-612] The request (path and arguments) and the execution come through
+        # different channels, in any order.
+        self._execucoes = Execucoes(dono=lambda uid: tetos().dono(uid))
         # Start of the window in progress, so CPU is computed over the measured
         # duration (it was a fixed 30 s, with capture_duration of 15 by default).
         self._inicio_janela = None
@@ -191,46 +182,51 @@ class SysInspectorEngine:
             valor = int(getattr(event, "valor", 0))
             return ("userfaultfd (flags 0x%x)" % valor if int(event.prio) == 1
                     else "io_uring_setup (%d entradas)" % valor)
-        if ev_type == 'E' and int(getattr(event, "proto", 0)) == 1 and not filename:
-            return "(descritor %d)" % _com_sinal(getattr(event, "valor", 0))
         return filename
 
     def _handle_args_event(self, ev):
-        """[C-168] argv[1..4] of an execve: goes to the process or to the record."""
+        """
+        [C-168, F-612] Request to execute a program, with its path and argv[1..4]. It is joined
+        with the execution the kernel confirms; until then it says nothing about the process.
+        """
         try:
             bruto = bytes_do_campo(ev, "args", 4 * TAMANHO_DO_ARGUMENTO)
             texto = junta_argumentos([bruto[i:i + TAMANHO_DO_ARGUMENTO] for i in
                                       range(0, 4 * TAMANHO_DO_ARGUMENTO,
                                             TAMANHO_DO_ARGUMENTO)], int(ev.mais))
-            if not texto:
-                return
-            pid = int(ev.pid)
             with self.lock:
                 self._contar("principal", "args")
-                if self.em_janela:
-                    # Only after the main execve event: before it, the
-                    # node may still have the parent process name (measured on .161:
-                    # touch showed as "python3 -d 2020-01-01 ...").
-                    no = self.tree.nodes.get(pid)
-                    caminho = getattr(no, "_exec_caminho", "") if no is not None else ""
-                    if caminho and not no.exec_args:
-                        no.cmd = "%s %s" % (caminho, texto)
-                        no.exec_args = texto
-                        # [AUD-077] With the arguments, the command line heuristics
-                        # apply again (curl, nc, /tmp in the argument).
-                        self._check_heuristics(no)
-                        return
-                else:
-                    if self.vigilancia.completar_args(pid, texto):
-                        return
-                self._args_pendentes.pop(pid, None)
-                self._args_pendentes[pid] = texto
-                if len(self._args_pendentes) > MAX_ARGS_PENDENTES:
-                    # [F-602] Only the oldest one leaves, and it is counted.
-                    self._args_pendentes.popitem(last=False)
-                    self.args_perdidos += 1
+                self._execucoes.pedido(Pedido(
+                    pid=int(ev.pid), uid=int(ev.uid), quando=int(ev.quando),
+                    arquivo=ev.filename.decode("utf-8", "replace"), args=texto,
+                    via_descritor=bool(ev.via_fd), descritor=int(ev.dirfd)))
         except Exception as exc:
             print("[!] eBPF: falha ao tratar argumentos do execve: %s" % exc)
+
+    def _completa_processo(self, node, caminho):
+        """Function that gives the process what only the request has: arguments, and execveat."""
+        def completa(pedido):
+            if pedido.via_descritor:
+                self._guardar(node, "execveat_calls", pedido.arquivo or "(descritor %d)" % pedido.descritor)
+            if pedido.args and node._exec_caminho == caminho and not node.exec_args:
+                node.cmd = "%s %s" % (caminho, pedido.args)
+                node.exec_args = pedido.args
+                # [AUD-077] With the arguments, the command line heuristics
+                # apply again (curl, nc, /tmp in the argument).
+                self._check_heuristics(node)
+        return completa
+
+    def _recolher_recusadas(self):
+        """[F-612] Requests no execution answered: an attempt, listed in the process and counted outside."""
+        recusados = self._execucoes.recusados(int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1e9))
+        for pedido in recusados:
+            if not self.em_janela:
+                self.vigilancia.contar_recusada()
+                continue
+            node = self.tree.nodes.get(pedido.pid)
+            if node is not None:
+                self._guardar(node, "refused_execs", ("%s %s" % (
+                    pedido.arquivo or "(descritor %d)" % pedido.descritor, pedido.args)).strip())
 
     def _define_janela(self, aberta):
         """si_nivel index 1: capture window open (1) or closed (0)."""
@@ -272,13 +268,11 @@ class SysInspectorEngine:
         if ev_type not in tipos:
             return
         extra = {}
-        if ev_type in ('U', 'H', 'J', 'V', 'F', 'I', 'E'):
+        if ev_type in ('U', 'H', 'J', 'V', 'F', 'I'):
             filename = self._texto_do_evento(event, ev_type, filename)
         if ev_type == 'U' and temporario_do_servidor(event.pid, filename, uid=int(event.uid)):
             self.vigilancia.contar_temporario()
             return
-        if ev_type == 'E':
-            extra["args"] = self._args_pendentes.pop(int(event.pid), None)
         if ev_type in ('S', 'M', 'K'):
             extra.update(fatos_do_evento(ev_type, event))
         elif ev_type == 'P':
@@ -296,6 +290,9 @@ class SysInspectorEngine:
         registro = registro_do_evento(ev_type, event.pid, event.ppid, event.uid,
                                       comm, filename, **extra)
         regra = self.vigilancia.registrar(registro)
+        if ev_type == 'E':
+            self._execucoes.executou(int(event.pid), int(event.quando), filename,
+                                     lambda p: p.args and registro.setdefault("args", p.args))
         if regra:
             if self.ao_gatilho is not None:
                 try:
@@ -310,8 +307,8 @@ class SysInspectorEngine:
             bloco = self.vigilancia.recolher(self.modo)
             bloco["eventos_perdidos"] = self.eventos_perdidos
             self.eventos_perdidos = 0
-            if self.args_perdidos:
-                bloco["argumentos_perdidos"], self.args_perdidos = self.args_perdidos, 0
+            if self._execucoes.perdidos:
+                bloco["argumentos_perdidos"], self._execucoes.perdidos = self._execucoes.perdidos, 0
             return bloco
 
     def _collect_io_counters(self):
@@ -550,23 +547,16 @@ class SysInspectorEngine:
         ev_type = event.type_id.decode('utf-8', 'replace')
         filename = event.filename.decode('utf-8', 'replace')
 
-        if ev_type == 'E':  # Execve (proto 1: execveat, F-436)
-            if int(getattr(event, "proto", 0)) == 1:
-                alvo = filename or "(descritor %d)" % _com_sinal(getattr(event, "valor", 0))
-                self._guardar(node, "execveat_calls", alvo)
-                filename = filename or alvo
+        if ev_type == 'E':  # program the kernel executed (F-612)
             node.cmd, node.cmd_cut = filename, {}
             node._exec_caminho = filename
             # [F-620] What was read of the previous program says nothing about this one.
             node.exe_path, node.exe_deleted, node.exe_memfd = "", False, False
             node.exec_args = ""
-            pendente = self._args_pendentes.pop(pid, None)
-            if pendente:
-                node.cmd = "%s %s" % (filename, pendente)
-                node.exec_args = pendente
             node.is_new = True
             node.update_static_info()
             self._check_heuristics(node)
+            self._execucoes.executou(int(pid), int(event.quando), filename, self._completa_processo(node, filename))
 
         elif ev_type == 'O':  # OpenAt
             if not filename.startswith(("/proc", "/sys", "/dev", "/run")):
@@ -895,9 +885,14 @@ class SysInspectorEngine:
                                              ("events", "dns_events", "tls_events",
                                               "args_events")), lambda _n: None)
             self.falha_leitura = None
+            conferido = time.monotonic()
             while self._poll_ativo:
                 # Poll with short timeout to check '_poll_ativo'
                 backend.sondar(200 if secundario is None else 100)
+                if time.monotonic() - conferido > 1.0:
+                    conferido = time.monotonic()
+                    with self.lock:
+                        self._recolher_recusadas()
                 secundario = self.secundario
                 if secundario is not None:
                     secundario.sondar(100)
@@ -973,6 +968,8 @@ class SysInspectorEngine:
             if not self.running: return
             print("[*] Stopping BPF Engine...")
             self.running = False
+            if hasattr(self, "_execucoes"):
+                self._recolher_recusadas()
             self.em_janela = False
             thread = None
             # getattr: an engine built without __init__ (test) follows the path

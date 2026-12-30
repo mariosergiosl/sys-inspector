@@ -948,6 +948,7 @@ class ProcessNode:
         self.execveat_calls = []
         self.modules_loaded = []        # [F-797] modules the kernel accepted, "name (letters)"
         self.refused_calls = []         # calls without the permission the kernel requires
+        self.refused_execs = []         # [F-612] programs asked for and not executed
         self.setid_changes = []
         self.kernel_primitives = []
         # [C-168] execve arguments, when the process was not alive

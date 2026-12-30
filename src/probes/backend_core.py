@@ -78,8 +78,10 @@ class EventoT(ctypes.Structure):
 
 class ArgsT(ctypes.Structure):
     """struct args_event_t."""
-    _fields_ = [("pid", ctypes.c_uint32), ("mais", ctypes.c_uint8),
-                ("args", ctypes.c_char * (4 * SI_ARG))]
+    _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("inicio", ctypes.c_uint64),
+                ("quando", ctypes.c_uint64), ("dirfd", ctypes.c_int32), ("via_fd", ctypes.c_uint8),
+                ("mais", ctypes.c_uint8), ("args", ctypes.c_char * (4 * SI_ARG)),
+                ("filename", ctypes.c_char * 256)]
 
 
 class DnsT(ctypes.Structure):
@@ -114,6 +116,8 @@ PROGRAMAS = (
     ("si_kp_vfs_write", "vfs_write", "gravacao em disco", True),
     ("si_kr_vfs_write", "vfs_write (retorno)", "gravacao em disco", True),
     ("si_kp_tcp_v4_connect", "tcp_v4_connect", "conexao IPv4", True),
+    # [F-612] The program was replaced: only here an execution is a fact.
+    ("si_tp_sched_process_exec", "sched_process_exec", "programa executado", True),
     ("si_tp_sched_process_exit", "sched_process_exit", "fim de processo", True),
     ("si_kp_tcp_v6_connect", "tcp_v6_connect", "conexao IPv6", False),
     ("si_kp_commit_creds", "commit_creds", "mudanca de credencial", False),

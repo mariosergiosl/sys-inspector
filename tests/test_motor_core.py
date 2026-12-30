@@ -269,10 +269,11 @@ def test_motor_trata_as_sondas_novas():
     m.tree = pt.ProcessTree()
     m.em_janela = True
     m.secundario = None
-    m._args_pendentes = {}
+    m._execucoes = E.Execucoes()
     pid = os.getpid() + 100000
     base = dict(pid=pid, ppid=1, uid=0, comm=b"teste", prio=120)
-    m._trata_evento_bpf(_evento(type_id=b"E", filename=b"/bin/true", proto=1, valor=5, **base))
+    m._execucoes.pedido(E.Pedido(pid, 0, 0, "/bin/true", "", True, 5))
+    m._trata_evento_bpf(_evento(type_id=b"E", filename=b"/bin/true", **base))
     m._trata_evento_bpf(_evento(type_id=b"F", filename=b"/tmp/x", valor=0o4755, **base))
     m._trata_evento_bpf(_evento(type_id=b"I", valor=4, **dict(base, prio=0)))
     m._trata_evento_bpf(_evento(type_id=b"I", valor=0x80000, **dict(base, prio=1)))

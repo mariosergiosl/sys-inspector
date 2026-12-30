@@ -35,7 +35,7 @@ def _no(pid=10, uid=ANA):
 
 def _evento(tipo, pid, uid=ANA, nome=b"", **extra):
     campos = dict(type_id=tipo, pid=pid, ppid=1, comm=b"prog", uid=uid, prio=120, loginuid=uid,
-                  mem_peak_rss=0, filename=nome, proto=0, valor=0)
+                  mem_peak_rss=0, filename=nome, proto=0, valor=0, quando=1, new_euid=uid)
     campos.update(extra)
     return SimpleNamespace(**campos)
 
@@ -43,7 +43,7 @@ def _evento(tipo, pid, uid=ANA, nome=b"", **extra):
 def _motor(monkeypatch):
     monkeypatch.setattr(P.ProcessNode, "update_static_info", lambda self: None)
     motor = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
-    motor.tree, motor.em_janela, motor._args_pendentes = P.ProcessTree(), True, {}
+    motor.tree, motor.em_janela, motor._execucoes = P.ProcessTree(), True, E.Execucoes()
     return motor
 
 

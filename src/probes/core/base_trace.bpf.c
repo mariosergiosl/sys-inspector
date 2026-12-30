@@ -560,13 +560,7 @@ static __always_inline void map_add_u64(void *map, __u32 pid, __u64 delta) {
     }
 }
 
-/**
- * emit_exec_args() - Capture argv[1..4] into args_events for execve/execveat (C-168).
- * @ctx:  BPF probe context.
- * @pid:  Process ID matching the companion 'E' event.
- * @argv: User-space argument vector pointer.
- * @curto: The vector holds 32-bit pointers (program of 32 bits).
- */
+/** One pointer of argv, of a 64-bit or of a 32-bit program (curto). */
 static __always_inline int si_ponteiro_do_argv(const char *const *argv, int i, int curto,
                                                const char **saida) {
     __u32 p32 = 0;
@@ -577,47 +571,75 @@ static __always_inline int si_ponteiro_do_argv(const char *const *argv, int i, i
     return rc;
 }
 
-static __always_inline void emit_exec_args(void *ctx, __u32 pid,
-                                           const char *const *argv, int curto) {
-    if (!argv)
-        return;
+/* ============================================================================
+ * PROBES 1..2: PROCESS EXECUTION & FILE ACCESS
+ * ============================================================================ */
+
+/**
+ * si_pede_execucao() - A program was asked for: path and argv[1..4], in args_events.
+ * @dirfd:  Descriptor of execveat.
+ * @via_fd: 1 for execveat.
+ * @curto:  The vector holds 32-bit pointers (program of 32 bits).
+ */
+static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int via_fd, const char *filename,
+                                            const char *const *argv, int curto) {
+    (void)ctx;
+    if (!si_should_emit('E'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
     __u32 idx = 0;
     struct args_event_t *ae = bpf_map_lookup_elem(&args_scratch, &idx);
     if (!ae)
-        return;
+        return 0;
 
-    ae->pid = pid;
+    ae->pid = data->pid;
+    ae->uid = data->uid;
+    ae->inicio = data->inicio;
+    ae->quando = data->quando;
+    ae->dirfd = dirfd;
+    ae->via_fd = via_fd;
     ae->mais = 0;
+    ae->filename[0] = 0;
 #pragma unroll
     for (int i = 0; i < 4; i++)
         ae->args[i * SI_ARG_SLOT_LEN] = 0;
+    if (filename)
+        bpf_probe_read_user_str(&ae->filename, sizeof(ae->filename), filename);
 
     const char *arg = NULL;
-    int count = 0;
 #pragma unroll
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; argv && i < 4; i++) {
         arg = NULL;
         if (si_ponteiro_do_argv(argv, i + 1, curto, &arg) != 0 || !arg)
             break;
         bpf_probe_read_user_str(&ae->args[i * SI_ARG_SLOT_LEN], SI_ARG_SLOT_LEN, arg);
-        count++;
     }
     if (arg) {
         const char *next_arg = NULL;
         if (si_ponteiro_do_argv(argv, 5, curto, &next_arg) == 0 && next_arg)
             ae->mais = 1;
     }
-    if (count > 0)
-        si_saida(&args_events, ae, sizeof(*ae));
+    si_saida(&args_events, ae, sizeof(*ae));
+    return 0;
 }
 
-/* ============================================================================
- * PROBES 1..2: PROCESS EXECUTION & FILE ACCESS
- * ============================================================================ */
-
-/** Probe 1: execve() syscall -> emits 'E' event plus argv[1..4] in args_events. */
+/** Probe 1: execve() syscall -> the request, in args_events; the kernel may refuse it. */
 static __always_inline int si_execve(struct pt_regs *ctx, const char *filename,
                                      const char *const *argv, int curto) {
+    return si_pede_execucao(ctx, 0, 0, filename, argv, curto);
+}
+
+/**
+ * Probe 63: sched_process_exec tracepoint -> emits 'E', the program the kernel executed.
+ *
+ * It fires after the point of no return, with the path the kernel copied: a refused request,
+ * or one whose text another thread changed after the entry, does not become an execution.
+ */
+SEC("tp/sched/sched_process_exec")
+int si_tp_sched_process_exec(struct trace_event_raw_sched_process_exec *ctx) {
     if (!si_should_emit('E'))
         return 0;
 
@@ -626,9 +648,9 @@ static __always_inline int si_execve(struct pt_regs *ctx, const char *filename,
         return 0;
 
     data->type_id = 'E';
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    __u32 onde = BPF_CORE_READ(ctx, __data_loc_filename) & 0xffff;
+    bpf_probe_read_kernel_str(&data->filename, sizeof(data->filename), (void *)ctx + onde);
     si_saida(&events, data, sizeof(*data));
-    emit_exec_args(ctx, data->pid, argv, curto);
     return 0;
 }
 
@@ -1836,22 +1858,7 @@ int si_tp_kfree_skb(struct trace_event_raw_kfree_skb *args) {
 /** Probe 38: execveat() syscall -> emits 'E' (proto=1, valor=dirfd) + argv[1..4]. */
 static __always_inline int si_execveat(struct pt_regs *ctx, int dirfd, const char *pathname,
                                        const char *const *argv, int curto) {
-    if (!si_should_emit('E'))
-        return 0;
-
-    struct event_data_t *data = alloc_and_populate_event();
-    if (!data)
-        return 0;
-
-    data->type_id = 'E';
-    /* proto 1 marks execveat: in an 'E' event prio is the task priority. */
-    data->proto = 1;
-    data->valor = (__u64)dirfd;
-    if (pathname)
-        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
-    si_saida(&events, data, sizeof(*data));
-    emit_exec_args(ctx, data->pid, argv, curto);
-    return 0;
+    return si_pede_execucao(ctx, dirfd, 1, pathname, argv, curto);
 }
 
 SEC("ksyscall/execveat")

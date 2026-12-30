@@ -195,7 +195,7 @@ def test_leitura_de_proc_mem_e_acesso_a_memoria_alheia():
     m.tree = pt.ProcessTree()
     m.em_janela = True
     m.secundario = None
-    m._args_pendentes = {}
+    m._execucoes = E.Execucoes()
     pid = os.getpid() + 200000
     for nome in (b"/proc/1/mem", b"/proc/%d/mem" % pid, b"/proc/1/status"):
         ev = EventoT()

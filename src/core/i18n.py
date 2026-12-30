@@ -383,6 +383,7 @@ ROTULOS_EM_INGLES = {
     'Kernel Modules Loaded': 'M\xf3dulos de kernel carregados',
     'Module Load Parameters': 'Par\xe2metros de carga de m\xf3dulo',
     'Calls Refused by the Kernel (attempt)': 'Chamadas recusadas pelo kernel (tentativa)',
+    'Programs Asked For and Not Executed (attempt)': 'Programas pedidos e n\xe3o executados (tentativa)',
     'Listening': 'Em escuta',
     'Accepted Connections': 'Conex\xf5es aceitas',
     'Memory Access': 'Acesso \xe0 mem\xf3ria de outro processo',
@@ -8017,6 +8018,10 @@ INGLES = {
         'Load parameters: the text handed to the kernel in the request to load a module. The request may have been refused; the accepted modules are in Kernel Modules Loaded.',
     'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
         'Refused call: the process asked to load a module or to change the kernel without the permission the kernel requires. Nothing was loaded. It shows the attempt, and is never proof of a load.',
+    '%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao listados':
+        '%d request(s) to execute a program without an execution confirmed by the kernel, counted and not listed',
+    'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':
+        'Program asked for and not executed: the process asked for the execution and the kernel did not confirm it (file that does not exist, no permission or invalid format). The process went on with the program it had. The search of a command in the folders of PATH is not here.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11675,6 +11680,10 @@ PORTUGUES = {
         'Par\xe2metros da carga: o texto entregue ao kernel no pedido de carga de um m\xf3dulo. O pedido pode ter sido recusado; os m\xf3dulos aceitos ficam em Kernel Modules Loaded.',
     'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
         'Chamada recusada: o processo pediu para carregar m\xf3dulo ou trocar o kernel sem a permiss\xe3o que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.',
+    '%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao listados':
+        '%d pedido(s) de execu\xe7\xe3o de programa sem execu\xe7\xe3o confirmada pelo kernel, contados e n\xe3o listados',
+    'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':
+        'Programa pedido e n\xe3o executado: o processo pediu a execu\xe7\xe3o e o kernel n\xe3o a confirmou (arquivo inexistente, sem permiss\xe3o ou formato inv\xe1lido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH n\xe3o entra aqui.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

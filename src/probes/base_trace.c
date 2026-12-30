@@ -179,10 +179,20 @@ struct event_data_t {
 // char[4][48] to Python). Built in a per-CPU scratch area, off the stack,
 // like the SNI. mais = 1 when there were arguments beyond the four copied.
 #define SI_ARG 48
+//
+// [F-612] It is the REQUEST, at the entry of execve and execveat, before the kernel accepts
+// it: only event 'E', of the sched_process_exec tracepoint, says a program was executed. The
+// path is the one the process wrote; quando and inicio join the two (src/core/execucoes.py).
 struct args_event_t {
     u32 pid;
+    u32 uid;
+    u64 inicio;
+    u64 quando;
+    int dirfd;
+    u8 via_fd;                  // 1 = execveat
     u8 mais;
     char args[4 * SI_ARG];
+    char filename[256];
 };
 BPF_PERCPU_ARRAY(args_rascunho, struct args_event_t, 1);
 BPF_PERF_OUTPUT(args_events);
@@ -549,18 +559,13 @@ static __always_inline int si_ponteiro_do_argv(const char __user *const __user *
     return rc;
 }
 
-// 1. EXECVE: New Process Creation
-static __always_inline int si_c_execve(struct pt_regs *ctx, const char __user *filename,
-        const char __user *const __user *argv, int curto) {
+// 1. EXECVE: a program is asked for. The kernel may refuse it: see si_pede_execucao.
+static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int via_fd,
+        const char __user *filename, const char __user *const __user *argv, int curto) {
     if (!si_pode_enviar('E')) return 0;
     struct event_data_t *data = si_evento_zerado();
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
-
-    data->type_id = 'E';
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)filename);
-
-    events.perf_submit(ctx, data, sizeof(*data));
 
     // [C-168] argv[1..4]: a short-lived command (base64 -d | sh, useradd)
     // arrived with only the binary name. Fixed, unrolled loop, for the
@@ -568,32 +573,54 @@ static __always_inline int si_c_execve(struct pt_regs *ctx, const char __user *f
     int zero = 0;
     struct args_event_t *ae = args_rascunho.lookup(&zero);
     if (!ae) return 0;
-    // [AUD-075] No 200-byte memset (the large __builtin_memset needs
+    ae->pid = data->pid;
+    ae->uid = data->uid;
+    ae->inicio = data->inicio;
+    ae->quando = data->quando;
+    ae->dirfd = dirfd;
+    ae->via_fd = via_fd;
+    ae->mais = 0;
+    // [AUD-075] No large memset (__builtin_memset of this size needs
     // kernel 5.2 or newer): clearing the first byte of each slot is enough, because
     // Python reads each one up to the first zero.
-    ae->pid = data->pid;
-    ae->mais = 0;
+    ae->filename[0] = 0;
 #pragma unroll
     for (int i = 0; i < 4; i++)
         ae->args[i * SI_ARG] = 0;
+    if (filename) SAFE_UREAD_STR(&ae->filename, sizeof(ae->filename), (void *)filename);
     const char *arg = NULL;
-    int lidos = 0;
 #pragma unroll
     for (int i = 0; i < 4; i++) {
         arg = NULL;
-        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg) || !arg)
+        if (!argv || si_ponteiro_do_argv(argv, i + 1, curto, &arg) || !arg)
             break;
         SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg);
-        lidos++;
     }
     if (arg) {
         const char *seguinte = NULL;
         si_ponteiro_do_argv(argv, 5, curto, &seguinte);
         ae->mais = seguinte ? 1 : 0;
     }
-    // [AUD-077] By the number of arguments read, not by the first byte:
-    // an empty argv[1] ("") discarded argv[2..4].
-    if (lidos > 0) args_events.perf_submit(ctx, ae, sizeof(*ae));
+    args_events.perf_submit(ctx, ae, sizeof(*ae));
+    return 0;
+}
+
+static __always_inline int si_c_execve(struct pt_regs *ctx, const char __user *filename,
+        const char __user *const __user *argv, int curto) {
+    return si_pede_execucao(ctx, 0, 0, filename, argv, curto);
+}
+
+// [F-612] The program the kernel executed, with the path the kernel copied. It fires after
+// the point of no return: a refused request, or one whose text another thread changed after
+// the entry, does not become an execution.
+TRACEPOINT_PROBE(sched, sched_process_exec) {
+    if (!si_pode_enviar('E')) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'E';
+    SAFE_KREAD_STR(&data->filename, sizeof(data->filename), (char *)args + (args->data_loc_filename & 0xffff));
+    events.perf_submit(args, data, sizeof(*data));
     return 0;
 }
 
@@ -1703,7 +1730,7 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
 // ============================================================================
 // [F-436] SEVEN LOW-FREQUENCY PROBES (2026-12-01), IDENTICAL IN BOTH ENGINES
 // (base_trace.bpf.c in CO-RE, D-047). Same types and same prio meaning:
-//   execveat          'E' proto 1, valor = folder descriptor (fileless
+//   execveat          request with via_fd 1 and dirfd = folder descriptor (fileless
 //                     execution: memfd_create followed by execveat with AT_EMPTY_PATH)
 //   process_vm_writev 'P' prio -2 (write into another process's memory)
 //   kexec_file_load   'K' prio 1, valor = command line length
@@ -1714,41 +1741,7 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
 // ============================================================================
 static __always_inline int si_c_execveat(struct pt_regs *ctx, int dirfd, const char __user *nome,
         const char __user *const __user *argv, int curto) {
-    if (!si_pode_enviar('E')) return 0;
-    struct event_data_t *data = si_evento_zerado();
-    if (!data) return 0;
-    if (populate_basic_info(data)) return 0;
-    data->type_id = 'E';
-    // proto 1 marks execveat: prio, in 'E', is the process priority.
-    data->proto = 1;
-    data->valor = (u64)dirfd;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)nome);
-    events.perf_submit(ctx, data, sizeof(*data));
-    int zero = 0;
-    struct args_event_t *ae = args_rascunho.lookup(&zero);
-    if (!ae) return 0;
-    ae->pid = data->pid;
-    ae->mais = 0;
-#pragma unroll
-    for (int i = 0; i < 4; i++)
-        ae->args[i * SI_ARG] = 0;
-    const char *arg = NULL;
-    int lidos = 0;
-#pragma unroll
-    for (int i = 0; i < 4; i++) {
-        arg = NULL;
-        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg) || !arg)
-            break;
-        SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg);
-        lidos++;
-    }
-    if (arg) {
-        const char *seguinte = NULL;
-        si_ponteiro_do_argv(argv, 5, curto, &seguinte);
-        ae->mais = seguinte ? 1 : 0;
-    }
-    if (lidos > 0) args_events.perf_submit(ctx, ae, sizeof(*ae));
-    return 0;
+    return si_pede_execucao(ctx, dirfd, 1, nome, argv, curto);
 }
 
 int syscall__execveat(struct pt_regs *ctx, int dirfd, const char __user *nome,

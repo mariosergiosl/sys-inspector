@@ -196,11 +196,9 @@ def test_o_relatorio_diz_de_quem_eram_os_descartados(vig):
     assert vazio["registros"] == [] and "descartados_por" not in vazio
 
 
-def test_ordem_de_chegada_e_argumentos_depois_da_execucao(vig):
+def test_ordem_de_chegada(vig):
     _encher(vig, quantos=3)
     _modulo(vig, 3)
     _encher(vig, quantos=2, arquivo="/usr/bin/ls", inicio=4)
-    assert vig.completar_args(104, "-l") and not vig.completar_args(1, "-l")
     regs = vig.recolher("hibrido")["registros"]
-    assert [r["pid"] for r in regs] == [100, 101, 102, 103, 104, 105] and regs[4]["args"] == "-l"
-    assert not vig.completar_args(104, "x")
+    assert [r["pid"] for r in regs] == [100, 101, 102, 103, 104, 105]

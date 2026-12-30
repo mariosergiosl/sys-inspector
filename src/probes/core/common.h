@@ -133,15 +133,31 @@ struct event_data_t {
 };
 
 /**
- * struct args_event_t - Captured argv[1..4] arguments for execve/execveat (C-168).
- * @pid:  Process ID matching the companion 'E' event.
- * @mais: Non-zero if argv[5] existed (truncation marker; name kept for ABI parity).
- * @args: Four fixed 48-byte NUL-terminated slots laid out contiguously.
+ * struct args_event_t - Request to execute a program, at the entry of execve/execveat (C-168, F-612).
+ *
+ * The kernel has not accepted it yet: only the 'E' event, of the sched_process_exec
+ * tracepoint, says that a program was executed. User space joins the two.
+ *
+ * @pid:      Process ID that asks.
+ * @uid:      Its real uid.
+ * @inicio:   Start of the process, as in event_data_t.
+ * @quando:   Instant of the request, as in event_data_t.
+ * @dirfd:    Folder or file descriptor of execveat.
+ * @via_fd:   1 for execveat, 0 for execve.
+ * @mais:     Non-zero if argv[5] existed (truncation marker; name kept for ABI parity).
+ * @args:     argv[1..4], four fixed 48-byte NUL-terminated slots laid out contiguously.
+ * @filename: Path asked for, as the process wrote it.
  */
 struct args_event_t {
     __u32 pid;
+    __u32 uid;
+    __u64 inicio;
+    __u64 quando;
+    __s32 dirfd;
+    __u8  via_fd;
     __u8  mais;
     char  args[4 * SI_ARG_SLOT_LEN];
+    char  filename[256];
 };
 
 /**
