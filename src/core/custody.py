@@ -438,14 +438,14 @@ TEXTO_DA_ASSINATURA = {
 }
 
 
-def _chave_anterior(registro, chave_cadastrada, conferencia, encadeada):
+def _chave_anterior(registro, chave_cadastrada, conferencia, encadeada, recebida=None):
     """
     Key that was replaced and signed this record while it was the enrolled one,
     or None. A replaced key does not vouch for anything new:
     at arrival only a record the stored series already points to is accepted
     (a loss declared late); later, only what was verified at arrival, what arrived
     before that key left (it was waiting for the approval) or, with no check stored,
-    what was captured before the change.
+    what the server received before the change (recebida, F-692).
     """
     anterior = (chave_cadastrada.get("anteriores") or {}).get(
         registro.get("agent_key_fingerprint"))
@@ -458,7 +458,7 @@ def _chave_anterior(registro, chave_cadastrada, conferencia, encadeada):
         return anterior
     # With a check stored, the instant is the one of the server, not of the agent.
     quando = (conferencia.get("conferido_em") if status == SIG_CHAVE_DIVERGENTE
-              else registro.get("captured_at"))
+              else recebida)
     try:
         antes = float(quando) <= float(anterior.get("substituida_em"))
     except (TypeError, ValueError):
@@ -466,7 +466,7 @@ def _chave_anterior(registro, chave_cadastrada, conferencia, encadeada):
     return anterior if antes else None
 
 
-def conferir_assinatura(registro, chave_cadastrada, conferencia=None, encadeada=None):
+def conferir_assinatura(registro, chave_cadastrada, conferencia=None, encadeada=None, recebida=None):
     """
     Checks the signature of the record with the enrolled public key of the
     agent, by the algorithm of that key, which must be the one recorded.
@@ -491,7 +491,7 @@ def conferir_assinatura(registro, chave_cadastrada, conferencia=None, encadeada=
     if not chave_cadastrada or not chave_cadastrada.get("pem"):
         return dict(saida, signature_status=SIG_SEM_CHAVE)
     if fp_registro and fp_registro != chave_cadastrada.get("impressao"):
-        chave_cadastrada = _chave_anterior(registro, chave_cadastrada, conferencia, encadeada)
+        chave_cadastrada = _chave_anterior(registro, chave_cadastrada, conferencia, encadeada, recebida)
         if not chave_cadastrada:
             return dict(saida, signature_status=SIG_CHAVE_DIVERGENTE)
     try:
@@ -678,7 +678,7 @@ def registros_na_ordem(linhas):
     return saida
 
 
-def conferir_serie(registros):
+def conferir_serie(registros, chave_cadastrada=None):
     """
     Checks the whole series of an agent, in chronological order.
 
@@ -689,7 +689,14 @@ def conferir_serie(registros):
     receiving: an agent with a chain from before that has a first record that
     does not point to the genesis. That is not a break (inicio_da_serie says it);
     a missing link in the middle still is.
+
+    [F-693] A record that brings another key and calls it created is only accepted when that key
+    is one the server enrolled (chave_cadastrada, with the replaced ones): the event is declared
+    by who signs. Without the enrolled key the check cannot tell and keeps the declaration.
     """
+    conhecidas = None
+    if chave_cadastrada:
+        conhecidas = set(chave_cadastrada.get("anteriores") or {}) | {chave_cadastrada.get("impressao")}
     from src.core.identidade_agente import troca_do_registro
     ok, problemas = verify_chain(registros, inicio_externo=True)
     # Compares with the LAST known fingerprint, not only with the
@@ -700,7 +707,8 @@ def conferir_serie(registros):
         fp = registro.get("agent_key_fingerprint")
         if not fp:
             continue
-        if (ant and fp != ant and registro.get("agent_key_event") != "created"
+        criada = registro.get("agent_key_event") == "created" and (conhecidas is None or fp in conhecidas)
+        if (ant and fp != ant and not criada
                 and not troca_do_registro(registro, ant)):
             problemas.append("record %d: agent key changed without a creation "
                              "event" % i)
@@ -739,19 +747,29 @@ COR_DO_CARIMBO = {"valido": "#6bcB77", "invalido": "#ff4d4d", "erro": "#ffd166",
 _CONFERIDAS, _TRAVA_CONFERIDAS, MAX_CONFERIDAS = collections.OrderedDict(), threading.Lock(), 50000
 
 
-def conferencia_viva_guardada(registro, chave_cadastrada, check=None):
+def recebida_em(linha):
+    """
+    When the server received the capture of a row of get_custody_rows, or None: the row of a declared
+    loss, or of a write that failed at first, is dated by the agent.
+    """
+    if linha.get("loss") or (linha.get("check") or {}).get("gravada_depois"):
+        return None
+    return linha.get("collected_at")
+
+
+def conferencia_viva_guardada(registro, chave_cadastrada, check=None, recebida=None):
     """
     [F-711, F-765] conferencia_viva, once per content. The name of the kept result is the digest of
     everything it depends on (record, key and check at storage time), so a changed record, or an
     approved key, is checked again.
     """
-    nome = hashlib.sha256(json.dumps([registro, chave_cadastrada, check], sort_keys=True,
+    nome = hashlib.sha256(json.dumps([registro, chave_cadastrada, check, recebida], sort_keys=True,
                                      default=str).encode("utf-8", "replace")).digest()
     with _TRAVA_CONFERIDAS:
         if nome in _CONFERIDAS:
             _CONFERIDAS.move_to_end(nome)
             return dict(_CONFERIDAS[nome])
-    lida = conferencia_viva(registro, chave_cadastrada, check)
+    lida = conferencia_viva(registro, chave_cadastrada, check, recebida)
     with _TRAVA_CONFERIDAS:
         _CONFERIDAS[nome] = lida
         while len(_CONFERIDAS) > MAX_CONFERIDAS:
@@ -759,7 +777,7 @@ def conferencia_viva_guardada(registro, chave_cadastrada, check=None):
     return dict(lida)
 
 
-def conferencia_viva(registro, chave_cadastrada, check=None):
+def conferencia_viva(registro, chave_cadastrada, check=None, recebida=None):
     """
     Signature and stamp of a capture checked NOW, with no network: the
     signature against the key enrolled today, and the RFC 3161 token against the
@@ -769,7 +787,7 @@ def conferencia_viva(registro, chave_cadastrada, check=None):
     Returns {"assinatura": status, "carimbo": estado}.
     """
     from src.core import carimbo_tempo as ct
-    sig = conferir_assinatura(registro, chave_cadastrada, conferencia=check)["signature_status"]
+    sig = conferir_assinatura(registro, chave_cadastrada, conferencia=check, recebida=recebida)["signature_status"]
     estado = ct.conferir_carimbo(registro, "")["estado"]
     guardado = ((check or {}).get("carimbo") or {}).get("estado")
     if estado == ct.C_NAO_CONFERIDO and guardado in (ct.C_VALIDO, ct.C_INVALIDO):

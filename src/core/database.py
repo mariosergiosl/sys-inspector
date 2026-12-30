@@ -632,6 +632,13 @@ class DatabaseManager:
             self.logger.error(f"Set Custody Timestamp Failed: {e}")
             return False
 
+    def capturas_sem_carimbo(self, desde, limite):
+        """[F-781] Ids, after this one, of the captures whose time stamp was asked for and never came."""
+        with closing(self._get_conn()) as conn:
+            return [int(r[0]) for r in conn.execute(
+                "SELECT id FROM snapshots WHERE id > ? AND custody_check LIKE ? ORDER BY id LIMIT ?",
+                (int(desde), '%"carimbo": {"estado": "pendente"%', int(limite))).fetchall()]
+
     def get_custody_of(self, snap_id):
         """(custody, check at storage time) of a capture; Nones if there is none."""
         try:

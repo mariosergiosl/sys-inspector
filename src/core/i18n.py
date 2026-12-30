@@ -25,6 +25,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import html as _html
 import re
 import threading
@@ -995,6 +996,8 @@ def _no_catalogo(chave, idioma):
     junto = " ".join(chave.split())
     if junto != chave:
         candidatas += [junto, sem_acento(junto)]
+    # [F-769] The same text twice went through every template twice.
+    candidatas = list(collections.OrderedDict.fromkeys(candidatas))
     for candidata in candidatas:
         if candidata in INGLES or candidata in PORTUGUES:
             return t(candidata, idioma)
@@ -1061,6 +1064,8 @@ def _frase_em_ingles(texto, idioma):
         return None
     if texto in FRASES_EM_INGLES:
         return _com_acentos(FRASES_EM_INGLES[texto])
+    if len(texto) > _MOLDE_TETO:
+        return None
     for (padrao, fixos), chave in _moldes_em_ingles():
         if not all(f in texto for f in fixos):
             continue
@@ -3404,8 +3409,6 @@ INGLES = {
         "Not stored:",
     "Para trazer, no servidor:":
         "To get them, on the server:",
-    "ou":
-        "or",
     "Produtos OVAL dos hosts registrados":
         "OVAL products of the registered hosts",
     "Produto":
@@ -5305,7 +5308,6 @@ INGLES = {
         "digest %s, key %s; check not done at storage",
     "sem impressao digital da chave": "no key fingerprint",
     "nao conferida": "not checked",
-    "conferida com a chave publica cadastrada do agente": "checked against the registered public key of the agent",
     "invalida: o registro nao corresponde a assinatura": "invalid: the record does not match the signature",
     "chave divergente da cadastrada para o agente": "key differs from the one registered for the agent",
     "nao conferida: agente sem chave publica cadastrada": "not checked: agent without a registered public key",
@@ -7031,8 +7033,6 @@ INGLES = {
         'renamed utility (cp of /bin/sleep)',
     'historico do shell apagado':
         'shell history wiped',
-    'data de arquivo alterada':
-        'file date changed',
     'base64 decodificado para o shell':
         'base64 decoded to the shell',
     'chave privada falsa lida por programa alheio':
@@ -7949,6 +7949,44 @@ INGLES = {
         'Showing the %d most recent runs; there are older ones.',
     'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persistencia ativa): compare o PID e o inicio dele entre duas capturas. Aparecer uma vez so sugere acao pontual.':
         'The %d most recent captures, from the oldest (left) to the newest (right). Each mark is a capture in which the command was present. Being in all of them may be a process that never stopped, or one that comes back after being killed (active persistence): compare its PID and its start between two captures. Appearing only once suggests a one-off action.',
+    'nao da para dizer: a lista do outro lado foi cortada na captura':
+        'cannot tell: the list of the other side was cut in the capture',
+    'O filtro de periodo vale para os eventos; os achados sao os da ultima captura de cada host.':
+        'The period filter applies to the events; the findings are those of the latest capture of each host.',
+    'Hosts com achados graves: a tabela mostra %d de %d.':
+        'Hosts with severe findings: the table shows %d of %d.',
+    'Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada so mais antiga que elas nao aparece.':
+        'The %d most recent OpenSCAP runs were read: a host with only older runs is not shown.',
+    'Teto de %d registros lidos: %d host(s) ficaram de fora. Filtre os hosts.':
+        'Ceiling of %d records read: %d host(s) were left out. Filter the hosts.',
+    '%s: a tabela de problemas mostra %d de %d.':
+        '%s: the table of problems shows %d of %d.',
+    '%d host(s) nao foram lidos por causa do teto.':
+        '%d host(s) were not read because of the ceiling.',
+    'Achados que nao tinham aparecido antes no mes exibido':
+        'Findings that had not appeared before in the month shown',
+    'achados que nao tinham aparecido antes no mes exibido. Clique no dia para a lista completa de eventos.':
+        'findings that had not appeared before in the month shown. Click the day for the complete list of events.',
+    'Outra conferencia da cadeia inteira esta em andamento. Tente de novo em instantes.':
+        'Another check of the whole chain is running. Try again in a moment.',
+    'O filtro de usuario mostra as contas e os 500 primeiros nomes do registro. Para outro nome, use a busca.':
+        'The user filter shows the accounts and the first 500 names of the record. For another name, use the search.',
+    'Exibindo as 30 alteracoes mais recentes.':
+        'Showing the 30 most recent changes.',
+    'Exibindo os 50 planos mais recentes.':
+        'Showing the 50 most recent plans.',
+    'Dos hosts com troca de chave esperando, %d tambem tem problema na gravacao.':
+        'Of the hosts with a key change waiting, %d also have a problem in the write.',
+    'Limite de %d tokens validos por usuario: revogue um que nao usa mais.':
+        'Limit of %d valid tokens per user: revoke one you no longer use.',
+    'versao do coletor %s; nao registrado: caso e operador':
+        'collector version %s; not recorded: case and operator',
+    'versao do coletor %s; caso %s; nao registrado: operador':
+        'collector version %s; case %s; not recorded: operator',
+    'versao do coletor %s; operador %s; nao registrado: caso':
+        'collector version %s; operator %s; not recorded: case',
+    'versao do coletor %s; caso %s; operador %s':
+        'collector version %s; case %s; operator %s',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -10328,8 +10366,6 @@ PORTUGUES = {
         'Cen\xe1rio de teste neste dia:',
     'relatorio do cenario':
         'relat\xf3rio do cen\xe1rio',
-    'relatorio':
-        'relat\xf3rio',
     'Sys-Inspector v%d.%d.%d | Calendario: todos os hosts':
         'Sys-Inspector v%d.%d.%d | Calend\xe1rio: todos os hosts',
     'Calendario: todos os hosts':
@@ -10524,8 +10560,6 @@ PORTUGUES = {
         'Plano de coleta recusado: confira de novo os tetos e a situa\xe7\xe3o dele.',
     'Ate':
         'At\xe9',
-    'nao informado':
-        'n\xe3o informado',
     'Chave anterior: %s (%s), de %s a %s; motivo da saida: %s':
         'Chave anterior: %s (%s), de %s a %s; motivo da sa\xedda: %s',
     'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
@@ -11257,7 +11291,6 @@ PORTUGUES = {
         'Um mecanismo de agendamento relan\xe7a o payload sozinho, o que transforma uma execu\xe7\xe3o pontual em algo que volta.',
     'Uma entrada de cron relanca o payload do atacante em horario marcado, restaurando o acesso mesmo depois de o processo ser morto.':
         'Uma entrada de cron relan\xe7a o payload do atacante em hor\xe1rio marcado, restaurando o acesso mesmo depois de o processo ser morto.',
-    'ate': 'at\xe9',
     'integra nos registros existentes, com captura(s) sem registro de custodia':
         '\xedntegra nos registros existentes, com captura(s) sem registro de cust\xf3dia',
     'integra': '\xedntegra',
@@ -11560,6 +11593,36 @@ PORTUGUES = {
         'Exibindo as %d rodadas mais recentes; h\xe1 outras mais antigas.',
     'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persistencia ativa): compare o PID e o inicio dele entre duas capturas. Aparecer uma vez so sugere acao pontual.':
         'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca \xe9 uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persist\xeancia ativa): compare o PID e o in\xedcio dele entre duas capturas. Aparecer uma vez s\xf3 sugere a\xe7\xe3o pontual.',
+    'nao da para dizer: a lista do outro lado foi cortada na captura':
+        'n\xe3o d\xe1 para dizer: a lista do outro lado foi cortada na captura',
+    'O filtro de periodo vale para os eventos; os achados sao os da ultima captura de cada host.':
+        'O filtro de per\xedodo vale para os eventos; os achados s\xe3o os da \xfaltima captura de cada host.',
+    'Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada so mais antiga que elas nao aparece.':
+        'Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada s\xf3 mais antiga que elas n\xe3o aparece.',
+    '%d host(s) nao foram lidos por causa do teto.':
+        '%d host(s) n\xe3o foram lidos por causa do teto.',
+    'Achados que nao tinham aparecido antes no mes exibido':
+        'Achados que n\xe3o tinham aparecido antes no m\xeas exibido',
+    'achados que nao tinham aparecido antes no mes exibido. Clique no dia para a lista completa de eventos.':
+        'achados que n\xe3o tinham aparecido antes no m\xeas exibido. Clique no dia para a lista completa de eventos.',
+    'Outra conferencia da cadeia inteira esta em andamento. Tente de novo em instantes.':
+        'Outra confer\xeancia da cadeia inteira est\xe1 em andamento. Tente de novo em instantes.',
+    'O filtro de usuario mostra as contas e os 500 primeiros nomes do registro. Para outro nome, use a busca.':
+        'O filtro de usu\xe1rio mostra as contas e os 500 primeiros nomes do registro. Para outro nome, use a busca.',
+    'Exibindo as 30 alteracoes mais recentes.':
+        'Exibindo as 30 altera\xe7\xf5es mais recentes.',
+    'Dos hosts com troca de chave esperando, %d tambem tem problema na gravacao.':
+        'Dos hosts com troca de chave esperando, %d tamb\xe9m t\xeam problema na grava\xe7\xe3o.',
+    'Limite de %d tokens validos por usuario: revogue um que nao usa mais.':
+        'Limite de %d tokens v\xe1lidos por usu\xe1rio: revogue um que n\xe3o usa mais.',
+    'versao do coletor %s; nao registrado: caso e operador':
+        'vers\xe3o do coletor %s; n\xe3o registrado: caso e operador',
+    'versao do coletor %s; caso %s; nao registrado: operador':
+        'vers\xe3o do coletor %s; caso %s; n\xe3o registrado: operador',
+    'versao do coletor %s; operador %s; nao registrado: caso':
+        'vers\xe3o do coletor %s; operador %s; n\xe3o registrado: caso',
+    'versao do coletor %s; caso %s; operador %s':
+        'vers\xe3o do coletor %s; caso %s; operador %s',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

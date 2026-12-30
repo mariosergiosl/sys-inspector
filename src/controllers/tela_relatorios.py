@@ -65,7 +65,7 @@ def opcoes_dos_filtros(controller):
     scap = getattr(controller, "scap", None)
     if scap is not None and hasattr(scap, "rodadas_de_todos_os_hosts"):
         try:
-            perfis = set(r.get("perfil") for r in scap.rodadas_de_todos_os_hosts(limite=2000) if r.get("perfil"))
+            perfis = set(scap.perfis_avaliados())
         except Exception:
             perfis = set()
 

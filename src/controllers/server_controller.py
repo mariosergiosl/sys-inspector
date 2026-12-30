@@ -5438,13 +5438,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         timestamp, when present, against the record itself, without network.
         """
         linhas = controller.db.get_custody_rows(agent_uuid)
-        from src.core.custody import inicio_da_serie, registros_na_ordem
+        from src.core.custody import inicio_da_serie, recebida_em, registros_na_ordem
         registros = registros_na_ordem(linhas)
-        ok, problemas = conferir_serie(registros)
+        chave = controller.chaves.chave(agent_uuid)
+        ok, problemas = conferir_serie(registros, chave)
         perdas = sum(1 for l in linhas if l.get("loss"))
         inicio = inicio_da_serie(registros)
-        chave = controller.chaves.chave(agent_uuid)
-        vivas = dict((l["id"], conferencia_viva_guardada(l["custody"], chave, l["check"]))
+        vivas = dict((l["id"], conferencia_viva_guardada(l["custody"], chave, l["check"], recebida_em(l)))
                      for l in linhas if l["custody"])
         assinaturas_ruins = [i for i, v in vivas.items()
                              if v["assinatura"] in (SIG_INVALIDA, SIG_CHAVE_DIVERGENTE)]

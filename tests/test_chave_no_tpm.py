@@ -255,7 +255,7 @@ def test_troca_para_o_tpm_assinada_e_a_cadeia_antiga_continua_valida(host, tpm, 
     assert chave["guarda"] == "tpm" and chave["origem"] == "troca assinada pela chave anterior"
     assert list(chave["anteriores"]) == [antigas[0]["agent_key_fingerprint"]]
     for registro in antigas + [nova, seguinte]:
-        assert conferencia_viva(registro, chave)["assinatura"] == SIG_VERIFICADA
+        assert conferencia_viva(registro, chave, recebida=registro["captured_at"])["assinatura"] == SIG_VERIFICADA
     assert conferir_serie(antigas + [nova, seguinte]) == (True, [])
     chegada = conferir_na_ingestao(nova, {"v": 9}, antigas[1])
     assert chegada["chave"] == CHAVE_TROCADA and chegada["problemas"] == []
@@ -318,7 +318,7 @@ def test_troca_que_sai_do_tpm_depende_do_administrador(host, tpm, chaves):
     chaves.aprovar_pendente("agente-1", "admin")
     chave = chaves.chave("agente-1")
     assert conferencia_viva(volta, chave)["assinatura"] == SIG_VERIFICADA
-    assert conferencia_viva(primeira, chave)["assinatura"] == SIG_VERIFICADA
+    assert conferencia_viva(primeira, chave, recebida=primeira["captured_at"])["assinatura"] == SIG_VERIFICADA
 
 
 def test_chave_substituida_nao_volta_nem_assina_captura_nova(host, tpm, chaves, tmp_path):
@@ -353,10 +353,25 @@ def test_sem_conferencia_guardada_vale_a_data_da_troca(host, tpm, chaves):
     _entrega(chaves, host, None, primeira)
     _entrega(chaves, host, "tpm", _captura(host, "tpm"))
     chave = chaves.chave("agente-1")
-    assert conferencia_viva(primeira, chave)["assinatura"] == SIG_VERIFICADA
-    chave["anteriores"][primeira["agent_key_fingerprint"]]["substituida_em"] = \
-        primeira["captured_at"] - 1
+    troca = chave["anteriores"][primeira["agent_key_fingerprint"]]["substituida_em"]
+    # [F-692] FAILS on 6a05f87: the date was the one the host declares. Without the reception
+    # time of the server (a declared loss, for example), an old key vouches for nothing.
+    assert conferencia_viva(primeira, chave, recebida=troca - 1)["assinatura"] == SIG_VERIFICADA
+    assert conferencia_viva(primeira, chave, recebida=troca + 1)["assinatura"] == SIG_CHAVE_DIVERGENTE
     assert conferencia_viva(primeira, chave)["assinatura"] == SIG_CHAVE_DIVERGENTE
+
+
+def test_chave_declarada_criada_tem_de_ser_uma_cadastrada():
+    """[F-693] FAILS on 6a05f87: saying "created" was enough for another key to enter the series."""
+    from src.core.custody import GENESIS, compute_digest
+    serie, anterior = [], GENESIS
+    for n, fp in enumerate(("a", "b")):
+        r = {"previous_digest": anterior, "agent_key_fingerprint": fp, "agent_key_event": "created", "n": n}
+        r["digest"] = anterior = compute_digest(r)
+        serie.append(r)
+    assert conferir_serie(serie, {"impressao": "b", "anteriores": {"a": {}}}) == (True, [])
+    ok, problemas = conferir_serie(serie, {"impressao": "a", "anteriores": {}})
+    assert ok is False and "agent key changed" in problemas[0]
 
 
 def test_nova_chave_depois_de_limpar_o_tpm(host, tpm, chaves):

@@ -693,6 +693,8 @@ class Outbox(object):
             return 0
 
         delivered, perdas = [], 0
+        # [F-694] The same for every capture of the cycle: it opens a socket and reads a file.
+        identidade = self._host_identity()
         for item in pending[:slots]:
             if item.get("loss") and not self.aceita_perda:
                 # Server replaced by an older one between two cycles: it waits.
@@ -705,7 +707,7 @@ class Outbox(object):
                     # are inside the encrypted payload, which the server only opens
                     # with the analyst key. Without sending them alongside, the hosts list
                     # lists every agent as "unknown" and triage goes blind.
-                    "host": self._host_identity(),
+                    "host": identidade,
                     "bundle": item.get("data"),
                     "metrics": item.get("metrics") or {},
                     "custody": item.get("custody") or {},

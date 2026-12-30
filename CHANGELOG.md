@@ -481,6 +481,11 @@ Before upgrading:
   were left out. Processes whose parents form a circle and the second
   installed version of a package, such as the kernel, now show in the
   report. Texts that said more than the data proves were rewritten.
+- **Key change and time stamp.** A capture signed with a replaced key is
+  judged by the time the server received it, not by the date the host
+  declares, and a key declared as created is only accepted when it is
+  enrolled. A capture whose time stamp did not fit in the queue is
+  stamped later instead of staying pending.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

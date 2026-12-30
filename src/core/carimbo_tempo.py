@@ -411,11 +411,17 @@ def conferir_carimbo(registro, ca_cert="", openssl=None):
 # ------------------------------------------------------------------------------
 # OWN QUEUE: ingestion never waits for the TSA
 # ------------------------------------------------------------------------------
+PENDENTES_POR_VEZ = 500
+
+
 class FilaDeCarimbos(object):
     """
     Own thread that asks for the stamp of each stored capture. Ingestion only
     enqueues; a TSA that is down becomes an error recorded in the capture and in the log, without
     delaying or rejecting anything.
+
+    [F-781] A capture that did not fit in the queue, or that was still in it when the server
+    stopped, is read from the database when the queue empties: it is there as pending.
     """
 
     def __init__(self, db, cfg, enviar=None, teto=1000):
@@ -423,6 +429,7 @@ class FilaDeCarimbos(object):
         self.cfg = cfg
         self.enviar = enviar
         self.fila = queue.Queue(maxsize=teto)
+        self._desde = 0          # id to look for pending ones after, or None with nothing to look for
         self.contadores = {"carimbado": 0, "falha": 0, "descartado": 0}
         # [AUD-205] counters changed by ingestion and by the queue thread.
         self._trava = threading.Lock()
@@ -439,13 +446,15 @@ class FilaDeCarimbos(object):
             pass                 # the loop also ends when it empties the queue
 
     def pedir(self, snap_id):
-        """Enqueues without blocking; a full queue discards and counts."""
+        """Enqueues without blocking; with the queue full, the capture is left for later and counted."""
         try:
             self.fila.put_nowait(snap_id)
             return True
         except queue.Full:
             self._contar("descartado")
-            LOG.error("[TSA] Fila cheia: captura %s sem carimbo", snap_id)
+            with self._trava:
+                self._desde = snap_id - 1 if self._desde is None else min(self._desde, snap_id - 1)
+            LOG.warning("[TSA] Fila cheia: captura %s recebe o carimbo quando a fila esvaziar", snap_id)
             return False
 
     def processar(self, snap_id):
@@ -470,11 +479,37 @@ class FilaDeCarimbos(object):
         with self._trava:
             self.contadores[chave] += 1
 
+    def _ja_carimbada(self, snap_id):
+        """A capture stored while the pending ones were read may come twice."""
+        registro, _ = self.db.get_custody_of(snap_id)
+        return bool((registro or {}).get("timestamp_authority"))
+
+    def _buscar_pendentes(self):
+        """Puts back in the queue the captures the database has as pending, a part at a time."""
+        with self._trava:
+            desde, self._desde = self._desde, None
+        if desde is None or not hasattr(self.db, "capturas_sem_carimbo"):
+            return
+        try:
+            ids = self.db.capturas_sem_carimbo(desde, PENDENTES_POR_VEZ)
+        except Exception as exc:
+            LOG.error("[TSA] Capturas pendentes nao lidas: %s", exc)
+            return
+        for snap_id in ids:
+            self.pedir(snap_id)
+        if len(ids) == PENDENTES_POR_VEZ:
+            with self._trava:
+                self._desde = ids[-1] if self._desde is None else min(self._desde, ids[-1])
+
     def _laco(self):
         while not (self._fim and self.fila.empty()):
+            if self._desde is not None and self.fila.empty() and not self._fim:
+                self._buscar_pendentes()
+                if self.fila.empty():
+                    continue
             snap_id = self.fila.get()
             try:
-                if snap_id is not None:
+                if snap_id is not None and not self._ja_carimbada(snap_id):
                     self.processar(snap_id)
             except Exception as exc:
                 self.contadores["falha"] += 1

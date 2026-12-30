@@ -13,7 +13,7 @@ import threading
 import time
 
 from src.controllers import troca_de_chave
-from src.core.custody import conferencia_viva_guardada
+from src.core.custody import conferencia_viva_guardada, recebida_em
 from src.core.i18n import t
 
 # Captures stored after the last opening are read again, because the check is written
@@ -74,7 +74,7 @@ def _em_aberto(linha, chave):
     problemas = check.get("problemas") or []
     if len(problemas) != 1:
         return bool(problemas)
-    viva = conferencia_viva_guardada(linha["custody"], chave, check) if chave and linha["custody"] else None
+    viva = conferencia_viva_guardada(linha["custody"], chave, check, recebida_em(linha)) if chave and linha["custody"] else None
     extra = troca_de_chave.problema_da_linha(linha["custody"], check, viva, chave, str)
     return not (extra and extra[1])
 
@@ -169,6 +169,11 @@ def corpo(hosts, principal, celulas, momento, resultado=""):
         t("%d host(s): %d com troca de chave esperando, %d com problema na gravacao, %d sem captura "
           "conferida, %d sem nada pendente.") % tuple([len(hosts)] + contagem))
     esperando = [h for h in hosts if h["situacao"] == ESPERANDO]
+    tambem = sum(1 for h in esperando if h["com_problema"])
+    if tambem:
+        # [F-736] Each host is counted once above; the change that waits hid the problem of the write.
+        saida += "<p style='color:#ff4d4d'>%s</p>" % _esc(
+            t("Dos hosts com troca de chave esperando, %d tambem tem problema na gravacao.") % tambem)
     if esperando:
         saida += _quadro_das_trocas(esperando, principal, celulas, momento)
     linhas = ""

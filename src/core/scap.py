@@ -827,6 +827,14 @@ class ScapStore(object):
                           "perfil": l["perfil"], "resumo": resumo})
         return saida
 
+    def perfis_avaliados(self):
+        """[F-738] Every profile that has a run, for the filter of the reports."""
+        conn = self._sqldb.conectar(self.db_path)
+        try:
+            return [r[0] for r in conn.execute("SELECT DISTINCT perfil FROM scap_runs").fetchall() if r[0]]
+        finally:
+            conn.close()
+
     def rodadas_de_todos_os_hosts(self, desde=None, ate=None, limite=5000):
         """
         Runs of all agents in a single query, from the newest to the

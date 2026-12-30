@@ -21,6 +21,7 @@ import datetime
 import json
 import time
 
+from src.exporters.estilo_comum import primeiros
 from src.reports.modelo import Relatorio, TextoDoServidor, agente_passa, instante_passa
 from src.core.entrada_do_agente import inteiro_tolerante, real_tolerante
 from src.reports.saidas import data_legivel
@@ -216,7 +217,7 @@ def _instante_evento(e):
     return e.get("corrected_ts") if e.get("corrected_ts") is not None else e.get("ts")
 
 
-def _capturas(rel, fontes, filtros, chave):
+def _capturas(rel, fontes, filtros, chave, eventos_no_periodo=False):
     """
     [(agent, capture_id, instant, data)] of the last full capture of each
     filtered host, decrypted with the access recorded. Declares what did not open.
@@ -244,7 +245,10 @@ def _capturas(rel, fontes, filtros, chave):
     if sem:
         rel.avisar("Sem captura completa legivel: %s.", ", ".join(sorted(sem)), dado=(0,))
     if filtros.get("desde") is not None or filtros.get("ate") is not None:
-        rel.avisar("O filtro de periodo nao se aplica: vale a ultima captura de cada host.")
+        # [F-772] A report that also reads events does follow the period, in that part.
+        rel.avisar("O filtro de periodo vale para os eventos; os achados sao os da ultima captura de cada host."
+                   if eventos_no_periodo else
+                   "O filtro de periodo nao se aplica: vale a ultima captura de cada host.")
     return saida
 
 
@@ -278,12 +282,19 @@ def panorama_executivo(fontes, filtros, agora=None):
               [[n, c, h, s] for c, h, n, s in sorted(piores, key=lambda x: (x[0], x[1]),
                                                      reverse=True)[:15] if c or h],
               pilulas=("Nivel de alerta",), numericas=("Criticos", "Altos"))
+    graves = sum(1 for c, h, _n, _s in piores if c or h)
+    if graves > 15:
+        rel.avisar("Hosts com achados graves: a tabela mostra %d de %d.", 15, graves)
     scap = _fonte(fontes, "scap")
     if scap is not None and hasattr(scap, "rodadas_de_todos_os_hosts"):
         uuids = set(a.get("uuid") for a in agentes)
         nomes = dict((a.get("uuid"), _nome(a)) for a in agentes)
         vistos, linhas = set(), []
-        for r in scap.rodadas_de_todos_os_hosts():
+        rodadas = scap.rodadas_de_todos_os_hosts() or []
+        if len(rodadas) >= TETO_RODADAS_SCAP:
+            rel.avisar("Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada so mais antiga que "
+                       "elas nao aparece.", TETO_RODADAS_SCAP)
+        for r in rodadas:
             chave = (r.get("agent_uuid"), r.get("perfil"))
             if r.get("agent_uuid") not in uuids or chave in vistos:
                 continue
@@ -699,7 +710,7 @@ def insumos_de_incidente(fontes, filtros, agora=None):
     notification to the authority and to data subjects asks for, without legal judgement.
     """
     rel = Relatorio("incidente", "Insumos para comunicacao de incidente", filtros, agora)
-    capturas = _capturas(rel, fontes, filtros, "incidente")
+    capturas = _capturas(rel, fontes, filtros, "incidente", eventos_no_periodo=True)
     afetados, achados, tecnicas = [], [], set()
     for a, cid, ts, dados in capturas:
         graves = [f for f in _achados(dados) if str(f.get("severity")).lower() in _GRAVES]
@@ -970,14 +981,14 @@ def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
             g["hosts"].add(_nome(a))
             if l.get("em_uso"):
                 g["uso"].add(_nome(a))
-            g["pacotes"].update(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])
+            g["pacotes"].update(_pacote_legivel(p) for p in l.get("pacotes") or [])
             if prio in ("imediata", "alta"):
                 graves.append([_nome(a), l.get("cve"), prio, ssvc,
                                l.get("cvss4") or l.get("cvss3"), l.get("epss"),
                                "sim" if l.get("kev") else "nao",
                                "sim" if l.get("em_uso") else "nao",
                                ", ".join(l.get("escuta") or []),
-                               ", ".join(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])])
+                               primeiros([_pacote_legivel(p) for p in l.get("pacotes") or []], 5)])
         por_host.append([_nome(a), cid, conta.get("imediata", 0), conta.get("alta", 0),
                          conta.get("planejar", 0), conta.get("conferir", 0)])
     linhas_cve = []
@@ -986,7 +997,7 @@ def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
         linhas_cve.append([cve, g["prio"], g["ssvc"], None if g["cvss"] in (None, -1) else g["cvss"],
                            None if g["epss"] in (None, -1) else g["epss"],
                            "sim" if g["kev"] else "nao", len(g["hosts"]), len(g["uso"]),
-                           ", ".join(sorted(g["hosts"])[:10]), ", ".join(sorted(g["pacotes"])[:5])])
+                           primeiros(sorted(g["hosts"]), 10), primeiros(sorted(g["pacotes"]), 5)])
     rel.acrescentar_resumo("Hosts avaliados", len(por_host))
     rel.acrescentar_resumo("CVEs distintos", len(por_cve))
     rel.acrescentar_resumo("Prioridade imediata", sum(h[2] for h in por_host))
@@ -1071,7 +1082,7 @@ def integridade_de_pacotes(fontes, filtros, agora=None):
         for l in r.get("linhas") or []:
             if l.get("categoria") and l.get("categoria") != "vulneravel":
                 outra_chave.append([_nome(a), l.get("cve"), l.get("categoria"),
-                                    ", ".join(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])])
+                                    primeiros([_pacote_legivel(p) for p in l.get("pacotes") or []], 5)])
         por_host.append([_nome(a), cid, len(bloco.get("items") or []), sem, len(chaves),
                          len(r.get("copias_apagadas") or [])])
     rel.secao("Por host", ["Host", "Captura", "Pacotes", "Sem assinatura", "Chaves distintas",
@@ -1305,7 +1316,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         rel.avisar("Banco do servidor indisponivel.")
         return rel
     from src.core.custody import (conferir_serie, conferencia_viva_guardada, SIG_VERIFICADA,
-                                  SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, registros_na_ordem)
+                                  SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, recebida_em, registros_na_ordem)
     agentes, _ = _agentes(fontes, filtros)
     linhas, problemas, das_chaves = [], [], []
     # Public signing key of each agent, to check the signature of
@@ -1316,10 +1327,17 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         chaves = ChavesDosAgentes(db.db_path)
     except Exception:
         chaves = None
-    for a in agentes:
+    lidas = 0
+    for n, a in enumerate(agentes):
+        # [F-765] The ceiling is of the report: one per host made the work grow with the hosts.
+        if lidas >= TETO_SERIE_CUSTODIA:
+            rel.avisar("Teto de %d registros lidos: %d host(s) ficaram de fora. Filtre os hosts.",
+                       TETO_SERIE_CUSTODIA, len(agentes) - n)
+            break
         # The series is checked whole (the first link is the initial record);
         # the period only trims what is displayed (AUD-179).
         todos = db.get_custody_rows(a.get("uuid"), limite=TETO_SERIE_CUSTODIA) or []
+        lidas += len(todos)
         if len(todos) >= TETO_SERIE_CUSTODIA:
             rel.avisar("%s: teto de %d registros lidos; a conferencia cobre so os primeiros.",
                        str(_nome(a)), TETO_SERIE_CUSTODIA, dado=(0,))
@@ -1328,14 +1346,14 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         if perdas:
             rel.avisar("%s: %d captura(s) perdida(s) no agente antes da entrega; o registro "
                        "assinado chegou e o elo confere.", str(_nome(a)), perdas, dado=(0,))
-        ok, erros = conferir_serie(cust) if cust else (None, [])
         chave = chaves.chave(a.get("uuid")) if chaves else None
+        ok, erros = conferir_serie(cust, chave) if cust else (None, [])
         for k in ([] if not chave else list(chave["anteriores"].values()) + [chave]):
             das_chaves.append([
                 _nome(a), k["impressao"], TEXTO_DA_GUARDA.get(k["guarda"], k["guarda"]),
                 TEXTO_DA_ORIGEM.get(k["origem"], k["origem"]), data_legivel(k["registrada_em"]),
                 data_legivel(k["substituida_em"]) if k.get("substituida_em") else "em uso"])
-        vivas = [(r.get("id"), conferencia_viva_guardada(r["custody"], chave, r.get("check")))
+        vivas = [(r.get("id"), conferencia_viva_guardada(r["custody"], chave, r.get("check"), recebida_em(r)))
                  for r in todos if r.get("custody")]
         for ident, v in vivas:
             if v["assinatura"] in (SIG_INVALIDA, SIG_CHAVE_DIVERGENTE):
@@ -1367,6 +1385,8 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                         or (ultimo.get("custody") or {}).get("payload_sha256") or "")[:64]])
         for e in erros[:50]:
             problemas.append([_nome(a), e])
+        if len(erros) > 50:
+            rel.avisar("%s: a tabela de problemas mostra %d de %d.", str(_nome(a)), 50, len(erros), dado=(0,))
     rel.acrescentar_resumo("Hosts", len(linhas))
     rel.acrescentar_resumo("Series que conferem", sum(1 for l in linhas if l[6] == "confere"))
     rel.secao("Serie por host", ["Host", "Capturas", "Com registro de custodia",
@@ -1466,7 +1486,7 @@ def case_uco(fontes, filtros, agora=None):
               "uco-core:name": "Sys-Inspector",
               "uco-tool:version": getattr(fontes, "versao", "") or ""}]
     total, por_host, teto = 0, [], False
-    from src.core.custody import conferencia_viva_guardada, SIG_VERIFICADA, TEXTO_DA_ASSINATURA
+    from src.core.custody import conferencia_viva_guardada, recebida_em, SIG_VERIFICADA, TEXTO_DA_ASSINATURA
     try:
         from src.core.chaves_agentes import ChavesDosAgentes
         chaves = ChavesDosAgentes(db.db_path)
@@ -1506,7 +1526,7 @@ def case_uco(fontes, filtros, agora=None):
                                                "uco-types:hashValue": resumo}] if resumo else [])}]}
             # Agent signature and RFC 3161 stamp, checked now without network
             # (uco-observable:DigitalSignatureInfoFacet, UCO 1.5.0).
-            viva = conferencia_viva_guardada(c, chave, r.get("check")) if c else None
+            viva = conferencia_viva_guardada(c, chave, r.get("check"), recebida_em(r)) if c else None
             if viva:
                 item["uco-core:hasFacet"].append({
                     "@type": "uco-observable:DigitalSignatureInfoFacet",
@@ -1539,6 +1559,15 @@ def case_uco(fontes, filtros, agora=None):
             grafo.extend([item, acao])
             total += 1
         por_host.append([_nome(a), exportadas, data_legivel(quando_min), data_legivel(quando_max)])
+        if teto:
+            # [F-770, F-771] The file goes alone to other tools: it says by itself that it is partial.
+            faltam = len(agentes) - len(por_host)
+            grafo.append({"@id": "kb:export-notice", "@type": "uco-core:Bundle",
+                          "uco-core:description": "Partial export: ceiling of %d captures reached; %d host(s) "
+                          "after the last one listed were not read." % (TETO_CUSTODIA, faltam)})
+            if faltam:
+                rel.avisar("%d host(s) nao foram lidos por causa do teto.", faltam)
+            break
     rel.anexo = {"@context": {"kb": "http://example.org/kb/",
                               "case-investigation": "https://ontology.caseontology.org/case/investigation/",
                               "uco-action": "https://ontology.unifiedcyberontology.org/uco/action/",
