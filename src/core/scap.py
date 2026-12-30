@@ -723,7 +723,7 @@ def resumo_para_guardar(bloco):
     return {"perfil": (bloco.get("perfil") or {}).get("id", ""),
             # Default profile requested and replaced (empty when there was no replacement).
             "perfil_pedido": (bloco.get("perfil") or {}).get("pedido", ""),
-            "datastream": os.path.basename((bloco.get("datastream") or {}).get("caminho", "")),
+            "datastream": os.path.basename((bloco.get("datastream") or {}).get("caminho") or ""),
             "contagem": bloco.get("contagem") or {},
             "regras": dict((r["id"], r["resultado"]) for r in regras),
             "cruzamentos": len(bloco.get("cruzamentos") or []),

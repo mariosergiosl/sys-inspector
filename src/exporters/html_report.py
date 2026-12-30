@@ -3344,11 +3344,11 @@ def render_conformidade(bloco):
         partes.append("<br>Scripts de correcao gerados pelo OpenSCAP (%s), para baixar "
                       "na tela de conformidade do host; a ferramenta nao os executa."
                       % _esc(", ".join(correcoes)))
-    cruz = bloco.get("cruzamentos") or []
+    cruz = [c for c in bloco.get("cruzamentos") or [] if c.get("regra")]
     falhas = [r for r in bloco.get("regras") or [] if r.get("resultado") in ("fail", "error")]
     ordem = {"high": 0, "medium": 1, "low": 2}
     falhas.sort(key=lambda r: (ordem.get(r.get("severidade"), 3), r.get("id", "")))
-    vistas = dict((c["regra"], c) for c in cruz)
+    vistas = dict((c["regra"], c) for c in cruz)      # one without the rule says nothing here
     linhas = "".join(
         "<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
         % (_esc(r.get("id")), _esc(r.get("titulo")), _esc(r.get("severidade")),

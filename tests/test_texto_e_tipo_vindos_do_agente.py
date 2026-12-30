@@ -164,6 +164,17 @@ def test_captura_com_tipos_trocados_abre_em_toda_tela(servidor, semente, caplog)
     assert ruins == {}, caplog.text[-3000:]
 
 
+def test_cruzamento_sem_a_regra_nao_para_o_relatorio():
+    """FAILS on 6a05f87: KeyError, and the report did not open; without a path the summary was lost."""
+    from src.core.scap import resumo_para_guardar
+    from src.exporters.html_report import render_conformidade
+    bloco = {"situacao": "concluido", "perfil": {"id": "p"}, "regras": [{"id": "r1", "resultado": "fail"}],
+             "datastream": {"caminho": None}, "cruzamentos": [{"observado": "x"}, {"regra": "r1"}]}
+    assert "r1" in render_conformidade(bloco)
+    guardado = resumo_para_guardar(bloco)
+    assert guardado["datastream"] == "" and guardado["vistas"] == ["r1"]
+
+
 # ------------------------------------------------------------------------------
 # The shape
 # ------------------------------------------------------------------------------
