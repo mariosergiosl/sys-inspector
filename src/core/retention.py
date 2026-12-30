@@ -328,12 +328,13 @@ class RetentionPolicy(object):
                 if "events" not in sqldb.tabelas(conn):
                     return 0
                 com_resumo = "events_summary" in sqldb.tabelas(conn)
-                vencidos = self._vencidos(conn)
-                while True:
+                partes = self._vencidos(conn)
+                while partes:
+                    onde, coluna = partes[0]
                     sqldb.travar_para_escrita(conn, "events")
                     lote = [tuple(r) for r in conn.execute(
                         "SELECT id, corrected_ts, agent_uuid, type, subject, severity FROM events WHERE "
-                        + vencidos + " ORDER BY id LIMIT ?", (corte, corte, EVENTOS_POR_LOTE))]
+                        + onde + " ORDER BY " + coluna + " LIMIT ?", (corte, EVENTOS_POR_LOTE))]
                     n = len(lote)
                     for i in range(0, n, 500):
                         ids = [r[0] for r in lote[i:i + 500]]
@@ -342,7 +343,9 @@ class RetentionPolicy(object):
                         events_summary.subtrair(conn, lote)
                     conn.commit()
                     total += n
-                    if n < EVENTOS_POR_LOTE or time.monotonic() >= fim:
+                    if n < EVENTOS_POR_LOTE:
+                        partes.pop(0)
+                    if time.monotonic() >= fim:
                         break
         except Exception as exc:
             LOG.error("[RETENTION] Removing old events failed: %s", exc)
@@ -353,23 +356,27 @@ class RetentionPolicy(object):
     @staticmethod
     def _vencidos(conn):
         """
-        [F-679] Condition of the events past the age, with the cut twice. The age counts from the
-        reception, by the clock of the server: the date of the event is written by the host, and one
-        in 1868 was removed in the next cleanup. Rows of earlier versions only have that date.
+        [F-679] [(condition, column of its order)] of the events past the age, each with the cut
+        once. The age counts from the reception, by the clock of the server: the date of the event is
+        written by the host, and one in 1868 was removed in the next cleanup. Rows of earlier
+        versions only have that date.
+
+        [F-838] One query for each column, so that each one uses its index: together, with the order
+        by id, they read the whole table, with the writes of the server waiting. The + sign keeps
+        SQLite from choosing the index of that column (https://www.sqlite.org/optoverview.html).
         """
-        antigos = "corrected_ts < ?"
-        if "received_at" in sqldb.colunas(conn, "events"):
-            antigos = "received_at < ? OR (received_at IS NULL AND corrected_ts < ?)"
-        else:
-            antigos += " AND corrected_ts < ?"
-        return "(%s) AND id < (SELECT MAX(id) FROM events)" % antigos
+        fora_o_ultimo = " AND +id < (SELECT MAX(id) FROM events)"
+        if "received_at" not in sqldb.colunas(conn, "events"):
+            return [("corrected_ts < ?" + fora_o_ultimo, "corrected_ts")]
+        return [("received_at < ?" + fora_o_ultimo, "received_at"),
+                ("corrected_ts < ? AND +received_at IS NULL" + fora_o_ultimo, "corrected_ts")]
 
     def _eventos_previstos(self, conn):
         corte = self._corte_dos_eventos()
         if corte is None or "events" not in sqldb.tabelas(conn):
             return 0
-        return conn.execute("SELECT COUNT(*) FROM events WHERE " + self._vencidos(conn),
-                            (corte, corte)).fetchone()[0]
+        return sum(conn.execute("SELECT COUNT(*) FROM events WHERE " + onde, (corte,)).fetchone()[0]
+                   for onde, _coluna in self._vencidos(conn))
 
     def previsao(self):
         """
@@ -507,7 +514,7 @@ class RetentionPolicy(object):
         [F-837] True when at least half of the SQLite file is free pages.
 
         VACUUM writes the whole database again, and nothing is stored meanwhile: with 14 GB,
-        three minutes without a heartbeat, to give back what the next captures would use. On
+        seven minutes without a heartbeat, to give back what the next captures would use. On
         PostgreSQL it does not stop the writes, and always runs.
         """
         try:

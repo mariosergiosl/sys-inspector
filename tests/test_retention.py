@@ -203,7 +203,7 @@ def test_space_is_returned_to_the_system(banco):
 def test_the_database_is_compacted_only_when_half_of_it_is_free(banco, monkeypatch, ficam, compacta):
     """
     [F-837] FAILS on ab56534: each 500 removals wrote the whole database again. With 14 GB the server stored
-    nothing for three minutes, and the heartbeats of nine agents in that time were lost.
+    nothing for seven minutes, and the heartbeats of nine agents in that time were lost.
     """
     import os
     from src.core import retention

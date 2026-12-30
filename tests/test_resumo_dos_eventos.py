@@ -14,6 +14,7 @@ import datetime
 import html
 import os
 import random
+import sqlite3
 import time
 from contextlib import closing
 
@@ -277,6 +278,30 @@ def test_the_newest_row_stays_even_when_it_is_old(destino):
     store.add(_por_dias([2]))
     _recebidos_na_data(destino)
     assert _politica(destino).apply()["events"] == 1 and _quantos(destino) == (2, 2)
+
+
+@pytest.mark.parametrize("de_antes", [False, True])
+def test_the_cleanup_does_not_read_the_events_that_stay(tmp_path, monkeypatch, de_antes):
+    """
+    [F-838] FAILS on 0492a4c: with 18.5 million events, 13 to 17 seconds with the database locked every
+    7 minutes, with nothing to remove, and heartbeats lost. de_antes: rows of 2.0.3, without the reception.
+    """
+    banco = str(tmp_path / "s.db")
+    DatabaseManager(db_path=banco)
+    assert EventStore(banco).add(_por_dias([1 + i * 0.05 for i in range(6000)])) == 6000
+    with closing(sqlite3.connect(banco)) as conn:
+        conn.execute("UPDATE events SET received_at = " + ("NULL" if de_antes else "corrected_ts"))
+        conn.commit()
+    politica, passos, abre = _politica(banco), [], RetentionPolicy._conn
+
+    def contada(self):
+        conn = abre(self)
+        conn.set_progress_handler(lambda: passos.append(1) and None, 100)
+        return conn
+    monkeypatch.setattr(RetentionPolicy, "_conn", contada)
+    assert politica._limpar_eventos() == 0
+    assert politica.previsao()["events"] == 0
+    assert len(passos) < 60, "%d times 100 instructions of the database" % len(passos)
 
 
 def test_events_do_not_ask_for_the_file_to_be_compacted(destino, monkeypatch):

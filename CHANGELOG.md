@@ -791,9 +791,14 @@ Before upgrading:
   of the print.
 - **Server without storing anything while it compacted a large database.**
   Every 500 removals the server wrote the whole SQLite database again, even
-  with almost nothing to give back. With 14 GB that took three minutes, and
+  with almost nothing to give back. With 14 GB that took seven minutes, and
   the heartbeats that arrived in that time were lost. It now does so only
   when at least half of the file is free.
+- **Writes of the server waiting for the cleanup of old events.** Every 500
+  heartbeats the cleanup read all the events with the database locked: with
+  18.5 million, 13 to 17 seconds, or more on a busy disk, even with nothing
+  to remove. Heartbeats that arrived in that time could be lost. It now
+  reads only the events past their age.
 - **Retention, Scenarios and Captures screens slow with many captures.**
   With 65 thousand captures they took from 5 to 10 seconds, because the
   database walked over the content of each one. Indexes with what these
