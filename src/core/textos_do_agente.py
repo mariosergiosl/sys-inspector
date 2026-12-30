@@ -76,7 +76,7 @@ def motivo_do_coletor(desfecho, idioma=None):
     """Outcome of a collector in one line, in the language of the request: name, state and reason."""
     linha = "%s: %s" % (traduzir_frase(str(desfecho.get("coletor") or "?"), idioma),
                         traduzir_frase(str(desfecho.get("situacao") or "?"), idioma))
-    return linha + (" (%s)" % no_idioma(desfecho, "motivo", idioma) if desfecho.get("motivo") else "")
+    return linha + (" (%s)" % traduzir_frase(no_idioma(desfecho, "motivo", idioma), idioma) if desfecho.get("motivo") else "")
 
 
 def _partes_pelo_ingles(molde, texto):
@@ -146,6 +146,8 @@ _ASSUNTO_DA_FERRAMENTA = ("kernel.observed", "finding.raised", "persistence.crea
                           "host.signal", "inferred.series")
 _FIM_DO_ASSUNTO = re.compile(r"^(.*) \((zerado|cortado para \d+ bytes)\)$", re.S)
 GATILHO_DOS_VITAIS = "gatilho dos vitais"
+# Written by eventfmt.formata_escuta at the end of the subject, after the name of the program.
+ESCUTA_SEM_REDE = "local (nao IP)"
 
 
 def assunto_do_evento(evento, idioma=None):
@@ -162,6 +164,8 @@ def assunto_do_evento(evento, idioma=None):
     fim = _FIM_DO_ASSUNTO.match(resto)
     if fim:
         resto = "%s (%s)" % (fim.group(1), traduzir_frase(fim.group(2), idioma))
+    elif resto.endswith(ESCUTA_SEM_REDE):
+        resto = resto[:-len(ESCUTA_SEM_REDE)] + t(ESCUTA_SEM_REDE, idioma)
     return t(inicio, idioma) + separador + resto
 
 

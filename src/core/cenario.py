@@ -400,14 +400,14 @@ def motivo_nao_gerado(linha, afericao, idioma=None):
     [UX-043] Why the artifact was not produced, for the row itself: missing
     tool, error or skipped module (from the run log), or out of the window.
     """
-    from src.core.i18n import t
+    from src.core.i18n import t, traduzir_frase
     if linha.get("tool_missing") and linha.get("requires"):
         return t("sem %s no host", idioma) % linha["requires"]
     modulo = modulo_do_artefato(linha.get("artifact"))
     erros = afericao.get("erros") or {}
     pulados = afericao.get("pulados") or {}
     if modulo and modulo in erros:
-        return t("erro no modulo: %s", idioma) % erros[modulo]
+        return t("erro no modulo: %s", idioma) % traduzir_frase(erros[modulo], idioma)
     if modulo and modulo in pulados:
         motivo = pulados[modulo]
         if motivo and motivo != "pulado":
@@ -428,7 +428,7 @@ def render_aferimento(afericao):
     """Gauge block in the report of a scenario capture."""
     if afericao is None:
         return ""
-    from src.core.i18n import t
+    from src.core.i18n import t, traduzir_frase
     simbolo = {OK: ("detectado", "#6bcB77"),
                NAO_GERADO: ("nao gerado", "#ababab"),
                NAO_VISTO: ("NAO DETECTADO", "#ff4d4d"),
@@ -453,7 +453,7 @@ def render_aferimento(afericao):
                  % (_esc(MODULOS.get(mod, mod)), _esc(motivo)))
     for mod, msg in sorted(afericao["erros"].items()):
         fora += ("<li><b>%s</b>: <span style='color:#ff4d4d'>erro</span> "
-                 "(%s)</li>" % (_esc(MODULOS.get(mod, mod)), _esc(msg)))
+                 "(%s)</li>" % (_esc(MODULOS.get(mod, mod)), _esc(traduzir_frase(msg))))
     n_ok = sum(1 for l in afericao["linhas"] if l["state"] == OK)
     n_ger = sum(1 for l in afericao["linhas"] if l["state"] != NAO_GERADO)
     if afericao["falhas"]:

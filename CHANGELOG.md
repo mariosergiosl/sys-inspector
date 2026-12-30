@@ -771,7 +771,10 @@ Before upgrading:
   stayed after the cleanup and delayed the stop of the agent by 90
   seconds. The firewall step now uses nftables on hosts without iptables.
 - **Scenario check in Portuguese on the English screen.** The description
-  of each artifact was not translated.
+  of each artifact was not translated. The title of the check, the modules
+  that did not run, the warning to copy the memory, the kind of credential
+  in the title of a finding and the reason of a collector that did not run
+  had the same problem, and lacked accents on the Portuguese screen.
 - **Timeline of one day wider than the window.** The hours are now in two
   rows of 12, the calendar tabs mark the one in use, and the notice of the
   most recent events names the strip of hours instead of its position.

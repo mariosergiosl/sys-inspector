@@ -2139,6 +2139,12 @@ def _impacto_da_acao(finding):
     return ""
 
 
+AVISO_DE_AQUISICAO = (
+    "Antes de isolar o host, encerrar esses processos ou reiniciar, faca a aquisicao da memoria deles: o que esta "
+    "so em memoria se perde com o processo. Em programas com compilacao em tempo de execucao (navegadores, Java, "
+    "Node.js) a regiao gravavel e executavel pode ser normal; confira o processo de cada item.")
+
+
 def render_apontamento_aquisicao(findings):
     """
     [C-046] When the indicators justify it, the report DECLARES that the host calls for
@@ -2168,26 +2174,21 @@ def render_apontamento_aquisicao(findings):
     todos_pids = set()
     for pids, titulo, regioes in motivos:
         todos_pids.update(pids)
-        alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else "processo sem PID no achado"
-        reg = (" | regiao: " + primeiros(regioes, 3)) if regioes else ""
-        itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(titulo), _esc(reg)))
+        alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else t("processo sem PID no achado")
+        reg = (" | %s: %s" % (t("regiao"), primeiros(regioes, 3))) if regioes else ""
+        itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(traduzir_frase(titulo)), _esc(reg)))
     # [UX-037] Collapsible block: with more than 3 reasons it is born collapsed, so as
     # not to push the findings off the screen. The summary says what to do and
     # why, without depending on opening the list.
     n_proc = len(todos_pids)
-    return ("<details class='aquisicao-aviso'%s><summary><b>Copiar a memoria antes de "
-            "conter</b>: %s com sinal de codigo em memoria (regiao gravavel e executavel, "
-            "binario trocado em execucao, biblioteca fora de local confiavel ou processo "
-            "oculto) (%d %s)</summary>"
-            "<p style='margin:6px 0'>Antes de isolar o host, encerrar esses processos ou "
-            "reiniciar, faca a aquisicao da memoria deles: o que esta so em memoria se perde "
-            "com o processo. Em programas com compilacao em tempo de execucao (navegadores, "
-            "Java, Node.js) a regiao gravavel e executavel pode ser normal; confira o "
-            "processo de cada item.</p><ul>%s</ul></details>"
-            % ("" if len(itens) > 3 else " open",
-               ("%d processo" % n_proc if n_proc == 1 else "%d processos" % n_proc)
-               if n_proc else "achados", len(itens),
-               "motivo" if len(itens) == 1 else "motivos", "".join(itens)))
+    quantos = (t("%d processo" if n_proc == 1 else "%d processos") % n_proc) if n_proc else t("achados")
+    return ("<details class='aquisicao-aviso'%s><summary><b>%s</b>: %s (%s)</summary>"
+            "<p style='margin:6px 0'>%s</p><ul>%s</ul></details>"
+            % ("" if len(itens) > 3 else " open", _esc(t("Copiar a memoria antes de conter")),
+               _esc(t("%s com sinal de codigo em memoria (regiao gravavel e executavel, binario trocado em "
+                      "execucao, biblioteca fora de local confiavel ou processo oculto)") % quantos),
+               _esc(t("%d motivo" if len(itens) == 1 else "%d motivos") % len(itens)),
+               _esc(t(AVISO_DE_AQUISICAO)), "".join(itens)))
 
 
 def render_findings_panel(findings, desfecho=None):

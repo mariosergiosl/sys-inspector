@@ -266,7 +266,7 @@ def test_relatorio_declara_que_o_host_pede_aquisicao_de_memoria():
     """C-046: the motivating process and region."""
     from src.exporters.html_report import render_apontamento_aquisicao
     html = render_apontamento_aquisicao(_achados())
-    assert "Copiar a memoria antes de conter" in html
+    assert "Copiar a mem\xf3ria antes de conter" in html
     assert "PID 100" in html and "7f00-7f10" in html
     assert render_apontamento_aquisicao(_achados()[1:]) == ""
 

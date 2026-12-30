@@ -1022,7 +1022,7 @@ def _no_catalogo(chave, idioma):
     for candidata in candidatas:
         if candidata in INGLES or candidata in PORTUGUES:
             return t(candidata, idioma)
-    novo = _com_frase_do_pacote(junto, idioma)
+    novo = _com_frase_do_pacote(junto, idioma) or _com_tipo_de_credencial(junto, idioma)
     if novo is not None:
         return novo
     for candidata in candidatas:
@@ -1053,6 +1053,23 @@ def _com_frase_do_pacote(texto, idioma):
     if antes is None or pacote is None:
         return None
     return antes + " " + pacote
+
+
+# The title of the credential detection is English and ends with the kind of credential, which is
+# a catalogue key in Portuguese.
+_TITULOS_DE_CREDENCIAL = ("Credential file opened by ", "Attempt to open a credential file by ")
+
+
+def _com_tipo_de_credencial(texto, idioma):
+    """Title of the credential detection with both parts in the language, or None."""
+    if not texto.startswith(_TITULOS_DE_CREDENCIAL):
+        return None
+    inicio, separador, tipo = texto.rpartition(": ")
+    if not separador or tipo not in INGLES:
+        return None
+    if idioma == EN:
+        return inicio + separador + INGLES[tipo]
+    return _frase_em_ingles(texto, idioma)
 
 
 _MOLDES_EM_INGLES = None
@@ -1097,7 +1114,8 @@ def _frase_em_ingles(texto, idioma):
                 # Only the value right after "flagged by: " is a reasons list; the
                 # others (user, path, count) are host data and stay as they came.
                 return destino % tuple(
-                    _motivos_no_idioma(str(v)) if padrao[0][i].lower().endswith("flagged by: ") else str(v)
+                    _motivos_no_idioma(str(v)) if padrao[0][i].lower().endswith("flagged by: ")
+                    else t(str(v), idioma) if i and chave.startswith(_TITULOS_DE_CREDENCIAL) else str(v)
                     for i, v in enumerate(valores))
             except (TypeError, ValueError):
                 return None
@@ -1792,6 +1810,78 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "Afericao do cenario de teste":
+        "Test scenario check",
+    "rede (trafego TCP/UDP/DNS)":
+        "network (TCP/UDP/DNS traffic)",
+    "firewall (conexoes bloqueadas)":
+        "firewall (blocked connections)",
+    "disco (carga de E/S)":
+        "disk (I/O load)",
+    "processos (zumbi, binario apagado, caminho gravavel)":
+        "processes (zombie, deleted binary, writable path)",
+    "fanotify (falso EDR)":
+        "fanotify (fake EDR)",
+    "rootkit de kernel (modulo escondido)":
+        "kernel rootkit (hidden module)",
+    "sysinspector_demo_hide.ko nao encontrado. Compile-o a partir de tools/rootkit_demo do "
+    "codigo-fonte (make) para o kernel deste host e copie para %s, ou informe o caminho em "
+    "SI_ROOTKIT_KO":
+        "sysinspector_demo_hide.ko not found. Build it from tools/rootkit_demo of the source code "
+        "(make) for the kernel of this host and copy it to %s, or give the path in SI_ROOTKIT_KO",
+    "insmod falhou (Secure Boot? modulo ja carregado?)":
+        "insmod failed (Secure Boot? module already loaded?)",
+    "Copiar a memoria antes de conter":
+        "Copy the memory before containing",
+    "%s com sinal de codigo em memoria (regiao gravavel e executavel, binario trocado em execucao, "
+    "biblioteca fora de local confiavel ou processo oculto)":
+        "%s with signs of code in memory (writable and executable region, binary replaced while "
+        "running, library outside a trusted location or hidden process)",
+    "Antes de isolar o host, encerrar esses processos ou reiniciar, faca a aquisicao da memoria "
+    "deles: o que esta so em memoria se perde com o processo. Em programas com compilacao em tempo "
+    "de execucao (navegadores, Java, Node.js) a regiao gravavel e executavel pode ser normal; "
+    "confira o processo de cada item.":
+        "Before isolating the host, ending these processes or restarting, acquire their memory: what is "
+        "only in memory is lost with the process. In programs that compile at run time (browsers, Java, "
+        "Node.js) the writable and executable region may be normal; check the process of each item.",
+    "processo sem PID no achado":
+        "process without a PID in the finding",
+    "desligado (forensics.yara.enabled: false)":
+        "disabled (forensics.yara.enabled: false)",
+    "nenhuma regra .yar ou .yara em %s":
+        "no .yar or .yara rule in %s",
+    "pasta de regras ausente: %s":
+        "rules folder missing: %s",
+    "/etc/passwd ilegivel: %s":
+        "/etc/passwd cannot be read: %s",
+    "regiao":
+        "region",
+    "%d processo":
+        "%d process",
+    "%d processos":
+        "%d processes",
+    "%d motivo":
+        "%d reason",
+    "%d motivos":
+        "%d reasons",
+    "achados":
+        "findings",
+    "mineracao":
+        "mining",
+    "NAO DETECTADO":
+        "NOT DETECTED",
+    "conteiner":
+        "container",
+    "chave privada SSH de usuario":
+        "private SSH key of a user",
+    "chave privada SSH do host":
+        "private SSH key of the host",
+    "chaveiro privado do GnuPG":
+        "private GnuPG keyring",
+    "chaveiro do GNOME":
+        "GNOME keyring",
+    "banco de senhas do navegador":
+        "password database of the browser",
     'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
     'servico que larga privilegio ao subir, e e a rotina do host. Por isso o sinal e so '
     'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
@@ -8155,6 +8245,51 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "Afericao do cenario de teste":
+        "Aferi\u00e7\u00e3o do cen\u00e1rio de teste",
+    "rede (trafego TCP/UDP/DNS)":
+        "rede (tr\u00e1fego TCP/UDP/DNS)",
+    "firewall (conexoes bloqueadas)":
+        "firewall (conex\u00f5es bloqueadas)",
+    "processos (zumbi, binario apagado, caminho gravavel)":
+        "processos (zumbi, bin\u00e1rio apagado, caminho grav\u00e1vel)",
+    "rootkit de kernel (modulo escondido)":
+        "rootkit de kernel (m\u00f3dulo escondido)",
+    "sysinspector_demo_hide.ko nao encontrado. Compile-o a partir de tools/rootkit_demo do "
+    "codigo-fonte (make) para o kernel deste host e copie para %s, ou informe o caminho em "
+    "SI_ROOTKIT_KO":
+        "sysinspector_demo_hide.ko n\u00e3o encontrado. Compile-o a partir de tools/rootkit_demo do "
+        "c\u00f3digo-fonte (make) para o kernel deste host e copie para %s, ou informe o caminho em "
+        "SI_ROOTKIT_KO",
+    "insmod falhou (Secure Boot? modulo ja carregado?)":
+        "insmod falhou (Secure Boot? m\u00f3dulo j\u00e1 carregado?)",
+    "Copiar a memoria antes de conter":
+        "Copiar a mem\u00f3ria antes de conter",
+    "%s com sinal de codigo em memoria (regiao gravavel e executavel, binario trocado em execucao, "
+    "biblioteca fora de local confiavel ou processo oculto)":
+        "%s com sinal de c\u00f3digo em mem\u00f3ria (regi\u00e3o grav\u00e1vel e execut\u00e1vel, "
+        "bin\u00e1rio trocado em execu\u00e7\u00e3o, biblioteca fora de local confi\u00e1vel ou "
+        "processo oculto)",
+    "Antes de isolar o host, encerrar esses processos ou reiniciar, faca a aquisicao da memoria "
+    "deles: o que esta so em memoria se perde com o processo. Em programas com compilacao em tempo "
+    "de execucao (navegadores, Java, Node.js) a regiao gravavel e executavel pode ser normal; "
+    "confira o processo de cada item.":
+        "Antes de isolar o host, encerrar esses processos ou reiniciar, fa\u00e7a a aquisi\u00e7\u00e3o "
+        "da mem\u00f3ria deles: o que est\u00e1 s\u00f3 em mem\u00f3ria se perde com o processo. Em "
+        "programas com compila\u00e7\u00e3o em tempo de execu\u00e7\u00e3o (navegadores, Java, Node.js) "
+        "a regi\u00e3o grav\u00e1vel e execut\u00e1vel pode ser normal; confira o processo de cada item.",
+    "/etc/passwd ilegivel: %s":
+        "/etc/passwd ileg\u00edvel: %s",
+    "regiao":
+        "regi\u00e3o",
+    "mineracao":
+        "minera\u00e7\u00e3o",
+    "NAO DETECTADO":
+        "N\u00c3O DETECTADO",
+    "conteiner":
+        "cont\u00eainer",
+    "chave privada SSH de usuario":
+        "chave privada SSH de usu\u00e1rio",
     'Isencao do systemd na troca para root':
         'Isen\xe7\xe3o do systemd na troca para root',
     'pid1: so enquanto roda o programa do PID 1':
