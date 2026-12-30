@@ -709,7 +709,8 @@ def test_segredo_nao_aparece_na_tela_nem_na_copia(cena):
     for texto in (pagina, copia):
         for segredo in ("segredo-dos-agentes", "hash-secreto", "segredo-no-caminho", "auth-secret.key"):
             assert segredo not in texto, segredo
-    assert ctl.pasta not in copia and "https://soar.example.org/in" in copia and "bind_port: 8443" in copia
+    # [F-741] The path of a webhook address is its credential.
+    assert ctl.pasta not in copia and "url: https://soar.example.org\n" in copia and "bind_port: 8443" in copia
     assert any(x["acao"] == "baixou a configuracao sanitizada" for x in _acessos(ctl))
 
 
@@ -731,7 +732,7 @@ def test_taxii_vale_sem_depender_de_quem_importou_antes():
               "from src.core import config_painel as cp\n"
               "assert 'src.core.taxii' not in sys.modules\n"
               "p = cp.ConfigDoPainel.__new__(cp.ConfigDoPainel)\n"
-              "p.arquivo, p.permitidos, p.linhas = {}, [], lambda *_a: []\n"
+              "p.arquivo, p.permitidos, p._ler = {}, [], lambda *_a: []\n"
               "v = {'name': 'c', 'type': 'taxii', 'min_severity': 'High'}\n"
               "p._conferir_restaurada(cp.SAIDAS, {'destinations': [v]})\n"
               "assert p._destino(dict(v), [])['name'] == 'c'\n")
