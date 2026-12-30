@@ -1230,6 +1230,8 @@ class ProcessTree:
             if ppid and ppid != node.ppid and (troca_identidade or not node.ppid):
                 node.ppid = ppid
             if uid is not None and uid != node.uid:
+                if node.uid == 0:
+                    node.foi_root = True    # what it opened before was with the power of root
                 node.uid = uid
                 node.username = get_username(uid)
 
@@ -1687,7 +1689,9 @@ class ProcessTree:
         for pid, node in self.nodes.items():
             d = vars(node).copy()
             if 'tags_accumulated' in d: del d['tags_accumulated']
-            d.pop('_exec_caminho', None)    # internal to the engine, not part of the capture
+            pedido = d.pop('_exec_caminho', None)
+            if pedido and not d.get('exe_path'):
+                d['exec_path'] = pedido     # [F-620] it ended before /proc/<pid>/exe was read
             d.pop('_importantes', None)
             if isinstance(d.get('open_files'), set): d['open_files'] = list(d['open_files'])
             if isinstance(d.get('connections'), set): d['connections'] = list(d['connections'])

@@ -370,6 +370,18 @@ Before upgrading:
 - **Escalation behind a long chain of processes.** After 64 parents the
   chain was cut and an escalation to root was reported as Info. The
   chain is now followed to its end, and each process is read once.
+- **Requests the kernel refused were reported as done.** A common user
+  who tried to open `/etc/shadow` or an SSH key of the host, or to turn
+  on the setuid bit of a file of root, had a High or Medium finding
+  saying it was done. The permission is now checked: without it, the
+  finding says it was an attempt, Medium or Low.
+- **Credentials opened by a program known only by its name.** A process
+  already gone was exempted by the name in its command line; now by the
+  program the kernel was asked to run. `scp`, `sftp`, `rsync` and `git`
+  no longer count as owners of the SSH private key. A file named as a
+  credential outside the home folder of an account is Medium, and each
+  process gives one finding per kind of credential, with the number of
+  files.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

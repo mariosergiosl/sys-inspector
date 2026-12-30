@@ -852,6 +852,18 @@ FRASES_EM_INGLES = {
         'Identifique quem iniciou o processo e o namespace (o usu\xe1rio, o pai, o cont\xeainer) e compare o kernel com as corre\xe7\xf5es das falhas de socket de pacote; sem motivo, encerre o processo. Ajustar user.max_user_namespaces para 0 bloqueia a sequ\xeancia onde usu\xe1rios comuns n\xe3o precisam de namespaces.',
     # [F-509] Titles of the detection modules. The stored title is part of the finding
     # fingerprint (Finding.fingerprint), so it stays in English and only the screen changes.
+    'Attempt to open a credential file by %s: %s':
+        'Tentativa de abrir arquivo de credencial por %s: %s',
+    'A program that does not own this kind of credential asked to open it during the capture window, and has no permission to read the file. The credential was not read; the attempt says what the program was looking for.':
+        'Um programa que n\xe3o \xe9 dono deste tipo de credencial pediu para abri-la durante a janela de captura, e n\xe3o tem permiss\xe3o de leitura no arquivo. A credencial n\xe3o foi lida; a tentativa diz o que o programa procurava.',
+    'Find who started the program and what else it tried to read.':
+        'Descubra quem iniciou o programa e o que mais ele tentou ler.',
+    'Attempt to set the setuid or setgid bit by %s':
+        'Tentativa de ligar o bit setuid ou setgid por %s',
+    'A process asked to turn on the setuid or setgid bit of a file that is not its own, without the power to do it: the kernel refuses. The mode of the file did not change; the attempt says what the process was after.':
+        'Um processo pediu para ligar o bit setuid ou setgid de um arquivo que n\xe3o \xe9 dele, sem poder para isso: o kernel recusa. O modo do arquivo n\xe3o mudou; a tentativa diz o que o processo queria.',
+    'Find who started the process and what else it tried.':
+        'Descubra quem iniciou o processo e o que mais ele tentou.',
     'Setuid or setgid bit set by %s':
         'Bit setuid ou setgid aplicado por %s',
     'Account and SSH key baseline recorded':
@@ -4859,6 +4871,12 @@ INGLES = {
     "de credenciais.":
         "%s opened %s during the capture. Only authentication and account tools have a reason "
         "to read password hashes; any other program doing it is a credential dump candidate.",
+    "Tentativa de abrir arquivo de credencial sem permissao de leitura (PID %s)":
+        "Attempt to open a credential file with no permission to read it (PID %s)",
+    "%s pediu para abrir %s durante a captura, e o arquivo nao permite a leitura por este processo. "
+    "Os hashes de senha nao foram lidos; a tentativa diz o que o processo procurava.":
+        "%s asked to open %s during the capture, and the file does not let this process read it. The "
+        "password hashes were not read; the attempt says what the process was looking for.",
     "avaliacao falhou": "evaluation failed",
     "avaliacao nao executada": "evaluation not run",
     "avaliacao concluida": "evaluation completed",

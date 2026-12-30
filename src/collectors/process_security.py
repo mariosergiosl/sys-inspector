@@ -23,7 +23,7 @@ import logging
 import os
 import re
 
-from src.core.textos_do_agente import MOLDE_ARQUIVO_DE_CREDENCIAL
+from src.core.textos_do_agente import MOLDE_ARQUIVO_DE_CREDENCIAL, MOLDE_TENTATIVA_DE_CREDENCIAL
 
 from src.core.findings import (Finding, SEV_INFO, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
                                SRC_HEURISTIC, CONF_CONFIRMED, CONF_HEURISTIC)
@@ -308,24 +308,17 @@ def _programa(proc):
     """
     Name of the executable the process actually runs.
 
-    It comes from the executable path (/proc/<pid>/exe, stored as exe_path) and
-    only without it from argv[0]: argv[0] is chosen by whoever executes
-    (exec -a sshd ...) and was enough to enter the mediator list (AUD-058).
+    It comes from the executable path (/proc/<pid>/exe, stored as exe_path) and, for a
+    process that ended before it was read, from the program the kernel was asked to run
+    (exec_path). Never from argv[0]: whoever executes chooses it (exec -a sshd ...), and
+    "sshd:" in the command line was enough to enter the mediator list (AUD-058, F-630).
 
-    With exe_path present, returns "" (no mediator) when the binary was
-    deleted from disk, runs from memory (/memfd:) or sits outside
-    DIRS_DE_MEDIADOR: in those three cases the name does not prove the program.
+    Returns "" (no mediator) when the binary was deleted from disk, runs from memory
+    (/memfd:) or sits outside DIRS_DE_MEDIADOR: the name does not prove the program.
     """
-    exe = (proc.get("exe_path") or "").strip()
-    if exe:
-        if (exe.startswith("/memfd:") or exe.endswith(" (deleted)")
-                or not exe.startswith(DIRS_DE_MEDIADOR)):
-            return ""
-        return os.path.basename(exe)
-    texto = (proc.get("cmd") or "").strip()
-    if texto.startswith("sshd:"):
-        return "sshd"
-    return os.path.basename(texto.split()[0]) if texto else ""
+    from src.detections._comum import programa_instalado
+    exe = proc.get("exe_path") or proc.get("exec_path") or ""
+    return programa_instalado(proc) if exe.startswith(DIRS_DE_MEDIADOR) else ""
 
 
 def _script_perl_de_pacote(proc):
@@ -363,7 +356,22 @@ def _e_o_proprio_agente(pid):
         return False
 
 
-def collect_process_security(processos):
+def _tentativa_de_leitura(pid, proc, nome, cmd, arquivos):
+    """[F-613] Finding of a request to open a credential file the process has no permission to read."""
+    achado = Finding(
+        title="Attempt to open a credential file with no permission to read it (PID %s)" % pid,
+        severity=SEV_MEDIUM, source=SRC_HEURISTIC, category="credentials", target="pid:%s" % pid,
+        description=("%s asked to open %s during the capture, and the file does not let this process read it. The "
+                     "password hashes were not read; the attempt says what the process was looking for."
+                     % (nome, ", ".join(arquivos))),
+        evidence={"pid": pid, "cmd": cmd, "files": arquivos, "uid": proc.get("uid"), "sem_permissao": True},
+        technique="T1003.008", confidence=CONF_HEURISTIC)
+    molde_t, molde_d = MOLDE_TENTATIVA_DE_CREDENCIAL
+    achado.textos = {"title": [molde_t, [str(pid)]], "description": [molde_d, [nome, ", ".join(arquivos)]]}
+    return achado
+
+
+def collect_process_security(processos, contexto=None):
     """
     Findings from what the tree already collected (env_risco and seguranca).
 
@@ -373,7 +381,9 @@ def collect_process_security(processos):
       legitimate uses, such as fakeroot and memory allocators).
 
     PARAMETER processos: dict pid -> process data (serialized capture).
+    PARAMETER contexto: another root for the files, in tests.
     """
+    from src.detections._comum import pode_ler
     achados = []
     for pid, proc in (processos or {}).items():
         if not isinstance(proc, dict):
@@ -408,6 +418,15 @@ def collect_process_security(processos):
         programa = _programa(proc)
         if abertos and programa not in MEDIADORES_DE_CREDENCIAL \
                 and not _e_o_proprio_agente(pid):
+            # [F-613] The probe sees the request, not the answer: without permission, it is an attempt.
+            recusados = [f for f in abertos if pode_ler(contexto, pid, proc, str(f)) is False]
+            abertos = [f for f in abertos if f not in recusados]
+            nome = programa or os.path.basename(proc.get("exe_path") or proc.get("exec_path") or "") or "?"
+            if recusados:
+                achados.append(_tentativa_de_leitura(pid, proc, nome, cmd, sorted(set(recusados))))
+        else:
+            abertos = []
+        if abertos:
             # Low, not absent: the command line can be forged by the process.
             script = _script_perl_de_pacote(proc)
             achados.append(Finding(
@@ -420,7 +439,7 @@ def collect_process_security(processos):
                              "authentication and account tools have a reason to "
                              "read password hashes; any other program doing it "
                              "is a credential dump candidate."
-                             % (programa or "?", ", ".join(sorted(set(abertos))))),
+                             % (nome, ", ".join(sorted(set(abertos))))),
                 evidence={"pid": pid, "cmd": cmd, "files": sorted(set(abertos)),
                           "packaged_script": script},
                 technique="T1003.008", confidence=CONF_HEURISTIC))
@@ -429,7 +448,7 @@ def collect_process_security(processos):
             molde_t, molde_d = MOLDE_ARQUIVO_DE_CREDENCIAL
             achados[-1].textos = {
                 "title": [molde_t, [str(pid)]],
-                "description": [molde_d, [programa or "?", ", ".join(sorted(set(abertos)))]]}
+                "description": [molde_d, [nome, ", ".join(sorted(set(abertos)))]]}
         env = proc.get("env_risco") or {}
         injecao = dict((k, v) for k, v in env.items()
                        if k in AMBIENTE_DE_INJECAO and v)

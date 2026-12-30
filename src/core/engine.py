@@ -555,6 +555,8 @@ class SysInspectorEngine:
                 filename = filename or alvo
             node.cmd, node.cmd_cut = filename, {}
             node._exec_caminho = filename
+            # [F-620] What was read of the previous program says nothing about this one.
+            node.exe_path, node.exe_deleted, node.exe_memfd = "", False, False
             node.exec_args = ""
             pendente = self._args_pendentes.pop(pid, None)
             if pendente:

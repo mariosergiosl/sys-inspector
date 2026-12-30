@@ -29,7 +29,12 @@ MOLDE_ARQUIVO_DE_CREDENCIAL = (
     "tem motivo para ler hashes de senha; qualquer outro programa fazendo isso e "
     "candidato a extracao de credenciais.",
 )
-ACHADOS_COM_MOLDE = (MOLDE_ARQUIVO_DE_CREDENCIAL,)
+MOLDE_TENTATIVA_DE_CREDENCIAL = (
+    "Tentativa de abrir arquivo de credencial sem permissao de leitura (PID %s)",
+    "%s pediu para abrir %s durante a captura, e o arquivo nao permite a leitura por este processo. "
+    "Os hashes de senha nao foram lidos; a tentativa diz o que o processo procurava.",
+)
+ACHADOS_COM_MOLDE = (MOLDE_ARQUIVO_DE_CREDENCIAL, MOLDE_TENTATIVA_DE_CREDENCIAL)
 
 
 def gravar(destino, campo, molde, *partes):
