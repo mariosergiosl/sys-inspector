@@ -225,3 +225,14 @@ def test_new_fields_are_in_the_shape_of_the_capture_and_the_text_is_translated(_
     assert {"root_sem_oficio", "programa_da_troca", "virou_root"} <= set(no) & set(forma_da_captura.PROCESSO)
     assert "Processo virou root" in i18n.traduzir_texto(achado.title, "pt-BR")
     assert i18n.traduzir_texto(achado.description, "pt-BR") != achado.description
+
+
+@pytest.mark.parametrize("programa", ["pkexec", "crontab", "mount", "fusermount3", "polkit-agent-helper-1"])
+@pytest.mark.parametrize("de_pacote", [True, False])
+def test_setuid_program_of_a_package_is_a_mediator(monkeypatch, programa, de_pacote):
+    """pkexec waits for the password with the power of root; a copy of it, outside a package, stays a finding."""
+    from src.collectors import integrity
+    monkeypatch.setattr(integrity, "package_owner", lambda exe: "polkit" if de_pacote else "")
+    achados = _achados(1000, {"uid_real": 1000, "uid_efetivo": 0, "caps_altas": ["CAP_SYS_ADMIN"]},
+                       exe_path="/usr/bin/" + programa, cmd=programa)
+    assert [a.severity for a in achados] == ([] if de_pacote else ["High"])

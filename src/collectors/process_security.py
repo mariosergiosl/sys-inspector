@@ -250,7 +250,10 @@ DESCRICAO_TROCA_PARA_ROOT = (
 
 MEDIADORES_DE_PRIVILEGIO = (
     "sshd", "sshd-session", "sshd-auth", "login", "su", "sudo", "sudo-rs", "sudoedit",
-    "passwd", "chage", "gpasswd", "newgrp", "unix_chkpwd", "unix2_chkpwd")
+    "passwd", "chage", "gpasswd", "newgrp", "unix_chkpwd", "unix2_chkpwd",
+    # The other setuid programs of the distributions, as measured for root_sem_mediador.
+    "pkexec", "polkit-agent-helper-1", "doas", "chsh", "chfn", "expiry", "crontab", "mount", "umount", "fusermount",
+    "fusermount3", "newuidmap", "newgidmap", "pam_timestamp_check", "userhelper", "dbus-daemon-launch-helper")
 
 
 def _mediador_de_privilegio(proc):

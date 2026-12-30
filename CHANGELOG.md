@@ -1053,6 +1053,9 @@ Before upgrading:
   login sessions. The kernel record of the change now decides: a change to
   root by a program that is not one of the setuid programs of the system is
   a High finding, even when the process ends or runs another program later.
+- **`pkexec` waiting for an answer.** Its power of root was reported as a
+  common user with high-impact capabilities. The setuid programs of a
+  package no longer are, as `sudo` and `su` already were not.
 - **Return probes that cannot attach.** When the `fexit` of one function is
   refused, only that function goes back to its `kprobe`.
 - **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the
