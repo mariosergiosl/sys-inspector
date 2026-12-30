@@ -185,7 +185,7 @@ Nomes e táticas na tabela completa abaixo permanecem nos termos oficiais em ing
 | `T1037` | Boot or Logon Initialization Scripts | Persistence, Privilege Escalation | Scripts de inicialização no boot ou logon (`rc.local`, `/etc/profile.d`). |
 | `T1040` | Network Sniffing | Credential Access, Discovery | Interface de rede em modo promíscuo capturando tráfego destinado a outros hosts. |
 | `T1053` | Scheduled Task/Job | Execution, Persistence, Privilege Escalation | Mecanismos genéricos de agendamento (`at`, timers) que relançam carga periodicamente. |
-| `T1053.003` | Scheduled Task/Job: Cron | Execution, Persistence, Privilege Escalation | Entradas suspeitas em `crontab`, `/etc/cron.*` ou spools de usuário. |
+| `T1053.003` | Scheduled Task/Job: Cron | Execution, Persistence, Privilege Escalation | Entradas suspeitas em `crontab`, `/etc/anacrontab`, `/etc/cron.*` ou spools de usuário. |
 | `T1055` | Process Injection | Defense Evasion, Privilege Escalation | Leitura/escrita em memória alheia (`process_vm_readv`/`process_vm_writev`, `ptrace`), execução via `memfd_create` ou regiões anônimas executáveis (`rwxp`). |
 | `T1059.004` | Command and Scripting Interpreter: Unix Shell | Execution | Comandos executados por interpretador de shell com descritores redirecionados para socket de rede (shell reverso, módulo `shell_reverso`). |
 | `T1068` | Exploitation for Privilege Escalation | Privilege Escalation | Processo root da sessão de um usuário comum sem `sudo`, `su` ou outro programa setuid de pacote entre os pais (módulo `root_sem_mediador`, regra AM-001-L1). |

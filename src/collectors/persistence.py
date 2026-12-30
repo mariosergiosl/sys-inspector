@@ -1093,13 +1093,28 @@ def _comandos_do_at(texto):
     return _RE_PASTA_DO_AT.sub("", _RE_AMBIENTE_DO_AT.sub(_fica, texto))
 
 
+def _como_o_anacron_le(texto):
+    """
+    [F-831] The table as anacron reads it: a null is skipped, and a backslash at the end of a
+    line joins the next one, also in a comment. Measured on 2.3 and cronie 1.5.7 to 1.7.2.
+    """
+    return texto.replace("\0", "").replace("\\\n", "") if texto else texto
+
+
+def _pasta_do_path_com_barra(linha):
+    """[F-831] PATH=/tmp:/usr/bin runs what is in /tmp, with no slash after the folder."""
+    if not re.match(r"(export[ \t]+)?PATH[ \t]*=", linha):
+        return linha
+    return re.sub(r"(?<![\w/.-])(%s)(?=[:;\"' \t]|$)" % "|".join(UNSAFE_PREFIXES), r"\1/", linha)
+
+
 def _collect_cron():
     """
-    Enumerates scheduled tasks (system crontabs, cron.d, periodic
+    Enumerates scheduled tasks (system crontabs, anacrontab, cron.d, periodic
     folders and user crontabs) looking for execution of unsafe paths.
     """
     findings = []
-    targets = ["/etc/crontab", "/etc/cron.d", "/etc/at.allow"] + list(PASTAS_DE_SCRIPT_DO_CRON)
+    targets = ["/etc/crontab", "/etc/anacrontab", "/etc/cron.d", "/etc/at.allow"] + list(PASTAS_DE_SCRIPT_DO_CRON)
     targets += list(PASTAS_DE_USUARIO_DO_CRON) + list(PASTAS_DO_AT)
     total = 0
 
@@ -1117,6 +1132,8 @@ def _collect_cron():
             # [F-828] The shell skips a null; cron ends the line there.
             de_shell = target in PASTAS_DO_AT or target in PASTAS_DE_SCRIPT_DO_CRON
             content = _como_o_shell_le(bruto) if de_shell else ate_o_nulo(bruto)
+            if target == "/etc/anacrontab":
+                content = _como_o_anacron_le(bruto)
             if target in PASTAS_DO_AT:
                 if (os.path.basename(path) == ".SEQ" and not meta.get("world_writable")
                         and re.match(r"[0-9a-f]{0,8}\n?\Z", content)):
@@ -1127,7 +1144,7 @@ def _collect_cron():
             # folder is the expected place, and what runs has only the power of that user.
             de_usuario = target in PASTAS_DE_USUARIO_DO_CRON and meta.get("uid") != 0 \
                 and os.path.basename(path) != "root"
-            unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
+            unsafe = _has_unsafe_path("\n".join(_pasta_do_path_com_barra(l) for l in _linhas_efetivas(content)),
                                       UNSAFE_PREFIXES_USUARIO if de_usuario else UNSAFE_PREFIXES)
             severity, reasons = _escalate(meta, base=SEV_INFO,
                                           nome_oculto_esperado=_so_comentarios(content), com_nulo="\0" in bruto)

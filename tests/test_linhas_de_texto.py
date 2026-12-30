@@ -74,6 +74,55 @@ def test_cron_corta_a_linha_no_nulo(arquivo):
     assert [a.severity for a in achados] == [SEV_HIGH] and "null character" in achados[0].description
 
 
+ANACRONTAB = ("# /etc/anacrontab: configuration file for anacron\n\nSHELL=/bin/sh\nPATH=/sbin:/bin:/usr/sbin:/usr/bin\n"
+              "MAILTO=root\nRANDOM_DELAY=45\nSTART_HOURS_RANGE=3-22\n\n"
+              "1\t5\tcron.daily\t\tnice run-parts /etc/cron.daily\n"
+              "@monthly 45\tcron.monthly\t\tnice run-parts /etc/cron.monthly\n")
+
+
+@pytest.fixture
+def anacrontab(tmp_path, monkeypatch, arquivo):
+    """Writes the text in the only scheduled task file, taken as /etc/anacrontab."""
+    alvo = arquivo("nenhuma", "")
+    existe, le, dados = os.path.isfile, P._read_text, P._stat_info
+    monkeypatch.setattr(P.os.path, "isfile", lambda c: c == "/etc/anacrontab" or existe(c))
+    monkeypatch.setattr(P, "_read_text", lambda c, *a: le(alvo if c == "/etc/anacrontab" else c, *a))
+    monkeypatch.setattr(P, "_stat_info", lambda c: dados(alvo if c == "/etc/anacrontab" else c))
+
+    def _grava(texto):
+        with open(alvo, "wb") as f:
+            f.write(texto.encode("utf-8"))
+        return _graves(P._collect_cron(), "/etc/anacrontab")
+    return _grava
+
+
+@so_linux
+@pytest.mark.parametrize("linha", [
+    "1 5 mal /tmp/xmal", "@monthly 45 mal nice /dev/shm/xmal", " \t1 5 mal /home/maria/xmal", "PATH=/tmp/x:/usr/bin",
+    "PATH=/tmp:/usr/bin", "PATH = /usr/bin:/var/tmp", "SHELL=/tmp/sh", "1 5 mal /t\0mp/xmal", "# comentario\0\n1 5 mal /tmp/xmal",
+    "1 5 mal /usr/bin/true; \\\n/tmp/xmal", "1 5 mal /t\\\nmp/xmal", "1 5 mal echo \r# ; /tmp/xmal"])
+def test_anacrontab_que_executa_de_pasta_insegura(anacrontab, linha):
+    """FAILS on 28be20d (F-831): the file runs as root and was only compared with the reference."""
+    assert anacrontab(ANACRONTAB + linha) == ["Critical"]
+    assert anacrontab(ANACRONTAB + linha + "\n") == ["Critical"]
+
+
+@so_linux
+@pytest.mark.parametrize("linha", ["", "# 1 5 mal /tmp/xmal", "# comentario \\\n1 5 mal /tmp/xmal", "# a\r1 5 mal /tmp/xmal",
+                                   "HOME=/root\nLOGNAME=root", "PATH=/usr/tmp:/opt/tmp:/usr/bin"])
+def test_anacrontab_comum_nao_vira_achado(anacrontab, linha):
+    """What the packages install, and lines anacron does not run."""
+    assert anacrontab(ANACRONTAB + linha + "\n") == []
+
+
+@so_linux
+@pytest.mark.parametrize("linha", ["PATH=/tmp:/usr/bin", "PATH=/usr/bin:/dev/shm", "PATH = /var/tmp"])
+def test_pasta_temporaria_no_path_do_cron(arquivo, linha):
+    """FAILS on 28be20d (F-831): without a slash after it, the folder was not recognized."""
+    alvo = arquivo("/etc/cron.d", linha + "\n0 1 * * * root limpa\n")
+    assert _graves(P._collect_cron(), alvo) == ["Critical"]
+
+
 @so_linux
 def test_cron_comum_nao_vira_achado(arquivo):
     for texto in ("# /tmp/x\r\n0 1 * * * root /usr/bin/true\r\n", "\t # /tmp/x\n\n", "# comentario\r\n\r\n"):

@@ -185,7 +185,7 @@ Names and tactics in the complete table below follow the official MITRE Enterpri
 | `T1037` | Boot or Logon Initialization Scripts | Persistence, Privilege Escalation | Initialization scripts at boot or logon (`rc.local`, `/etc/profile.d`). |
 | `T1040` | Network Sniffing | Credential Access, Discovery | Network interface in promiscuous mode capturing traffic destined for other hosts. |
 | `T1053` | Scheduled Task/Job | Execution, Persistence, Privilege Escalation | Generic scheduling mechanisms (`at`, timers) that periodically relaunch payloads. |
-| `T1053.003` | Scheduled Task/Job: Cron | Execution, Persistence, Privilege Escalation | Suspicious entries in `crontab`, `/etc/cron.*`, or user spools. |
+| `T1053.003` | Scheduled Task/Job: Cron | Execution, Persistence, Privilege Escalation | Suspicious entries in `crontab`, `/etc/anacrontab`, `/etc/cron.*`, or user spools. |
 | `T1055` | Process Injection | Defense Evasion, Privilege Escalation | Cross-process memory read/write (`process_vm_readv`/`process_vm_writev`, `ptrace`), execution via `memfd_create`, or anonymous executable regions (`rwxp`). |
 | `T1059.004` | Command and Scripting Interpreter: Unix Shell | Execution | Commands run by a shell interpreter with descriptors redirected to a network socket (reverse shell, `shell_reverso` module). |
 | `T1068` | Exploitation for Privilege Escalation | Privilege Escalation | Root process of a common user's session with no `sudo`, `su` or other packaged setuid program among the parents (`root_sem_mediador` module, rule AM-001-L1). |

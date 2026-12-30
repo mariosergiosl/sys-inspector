@@ -337,6 +337,11 @@ Before upgrading:
   here: a command after one of them looked like a comment, and an account
   with UID 0 and such a character in its description was in no list. An
   account line with missing fields, which glibc accepts, was left out too.
+- **Tasks of anacron.** `/etc/anacrontab` runs as root and was only compared
+  with the reference host. A command, a `PATH` or a `SHELL` in a folder any
+  user can write to is now a finding, with the lines read as anacron reads
+  them. In every scheduled task, `PATH=/tmp:/usr/bin`, with no slash after
+  the folder, is now recognized too.
 - **Process with any bytes in its name.** A process chooses its own name, and
   one that was not valid UTF-8 was left out of the tree with nothing said; so
   was a name the kernel cut in the middle of an accented letter. The bytes
