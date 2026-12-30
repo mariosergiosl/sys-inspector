@@ -90,7 +90,8 @@ class DnsT(ctypes.Structure):
     """struct dns_event_t."""
     _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("inicio", ctypes.c_uint64),
                 ("comm", ctypes.c_char * TASK_COMM_LEN),
-                ("payload", ctypes.c_uint8 * 128), ("payload_len", ctypes.c_uint16), ("incompleto", ctypes.c_uint16)]
+                ("payload", ctypes.c_uint8 * 128), ("payload_len", ctypes.c_uint16), ("incompleto", ctypes.c_uint16),
+                ("segmento", ctypes.c_uint16), ("total", ctypes.c_uint16)]
 
 
 class TlsT(ctypes.Structure):
@@ -198,6 +199,7 @@ PROGRAMAS = (
     ("si_kp_aio_complete_rw", "aio_complete_rw", "fim de operacao AIO", False),
     ("si_kp_io_read", "io_read", "leitura por io_uring", False),
     ("si_kp_io_write", "io_write", "gravacao por io_uring", False),
+    ("si_kp_io_openat", "__io_openat_prep", "abertura de arquivo por io_uring", False),
     ("si_kp_io_complete_rw", "io_complete_rw", "fim de operacao io_uring", False),
     ("si_tp_io_uring_complete", "io_uring_complete", "fim de operacao io_uring", False),
     # [F-520] Other ways to open a file and to set setuid.

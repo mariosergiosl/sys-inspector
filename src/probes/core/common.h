@@ -187,6 +187,8 @@ struct args_event_t {
  * @payload_len: Actual number of bytes copied into @payload.
  * @incompleto:  Non-zero when part of what was sent could not be read, or when it continues a
  *               datagram begun by another call: without a name, the query is counted as not read.
+ * @segmento:    Size of each datagram when the call sends several (UDP_SEGMENT), 0 without it.
+ * @total:       Bytes of the call.
  */
 struct dns_event_t {
     __u32 pid;
@@ -196,6 +198,8 @@ struct dns_event_t {
     __u8  payload[128];
     __u16 payload_len;
     __u16 incompleto;
+    __u16 segmento;
+    __u16 total;
 };
 
 /* [F-701] Pieces of a ClientHello: the first SI_TLS_MAX bytes of the connection, SI_TLS_TRECHO in each. */
@@ -284,6 +288,7 @@ struct io_uring_nome_t {
 #define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
+#define SI_UDP_SEGMENT   103     /* include/uapi/linux/udp.h */
 #define SI_RAROS_DE_ROOT 100     /* events of root per second, of each type, in the rare channel */
 #define SI_ROOT_NO_COMUM 2000    /* the ones above it, per second and class, in the common channel */
 /* Counts of si_raros_de_root apart from the letters of the types, which are 1 to 26. */

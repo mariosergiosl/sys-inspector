@@ -41,7 +41,7 @@ from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mk
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
-                               decodifica_saida, nome_dns)
+                               decodifica_saida, nomes_dns)
 from src.core.nome_tls import NomesTls, Quem
 from src.core.montagens import LOCAL_DESCONHECIDO, Montagens
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
@@ -956,22 +956,26 @@ class SysInspectorEngine:
         try:
             with self.lock:
                 self._contar("principal", "dns")
-            nome = nome_dns(evento.payload, evento.payload_len)
-            if not nome:
-                if int(getattr(evento, "incompleto", 0)):
-                    # [F-814] Part of the query was not read: counted by user, never guessed.
-                    with self.lock:
-                        sem_nome = self.__dict__.setdefault("_consultas_sem_nome", {})
-                        sem_nome[int(evento.uid)] = sem_nome.get(int(evento.uid), 0) + 1
+            nomes, sem_leitura = nomes_dns(evento.payload, evento.payload_len, int(getattr(evento, "segmento", 0)),
+                                           int(getattr(evento, "total", 0)))
+            if not sem_leitura and not nomes and int(getattr(evento, "incompleto", 0)):
+                sem_leitura = 1
+            if sem_leitura:
+                # [F-814] Part of the query was not read: counted by user, never guessed.
+                with self.lock:
+                    sem_nome = self.__dict__.setdefault("_consultas_sem_nome", {})
+                    sem_nome[int(evento.uid)] = sem_nome.get(int(evento.uid), 0) + sem_leitura
+            if not nomes:
                 return
             with self.lock:
                 # [AUD-074] Outside the window the tree is not touched (the agent
                 # zeroes and serializes it without the lock): it becomes a record, in continuous mode.
                 if not self.em_janela:
-                    self._registro_de_nome('Q', evento, nome)
+                    for nome in nomes:
+                        self._registro_de_nome('Q', evento, nome)
                     return
                 no = self._mesmo_processo(evento.pid, evento.inicio, em_ns=True)
-                if no is not None:
+                for nome in nomes if no is not None else ():
                     self._guardar(no, "dns_queries", nome)
         except Exception as exc:
             # A strange datagram cannot interrupt the collection loop, but

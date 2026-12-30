@@ -13,12 +13,13 @@ import os
 import platform
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
 
 from src.core import engine as E
-from src.core.eventfmt import nome_dns
+from src.core.eventfmt import nome_dns, nomes_dns
 from src.core.vigilancia import M_PID_DE_FORA
 from src.probes.backend_core import DnsT, EventoT
 
@@ -276,6 +277,91 @@ def test_consulta_dns_em_mais_de_um_buffer(sondas):
         ("em-dois.exemplo.test", False), ("inteira.exemplo.test", False), ("em-tres.exemplo.test", False),
         (longa, False), (None, True), (None, True), ("primeira.exemplo.test", False), (None, True)]
     assert longa.startswith("longa" * 12 + "." + "b" * 40)
+
+
+VARIAS_CONSULTAS = COMECO + """
+def consulta(*rotulos):
+    return b"\\1\\2\\1\\0\\0\\1\\0\\0\\0\\0\\0\\0" + b"".join(bytes([len(r)]) + r for r in rotulos) + b"\\0\\0\\1\\0\\1"
+def tres(prefixo, enche=b"x"):
+    return [consulta(prefixo + n, enche, b"test") for n in (b"-um", b"-do", b"-tr")]
+def manda(partes, controle, opcao=0):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("127.0.0.1", 53))
+    if opcao:
+        s.setsockopt(17, 103, opcao)
+    s.sendmsg([b"".join(partes)], controle)
+def parte(n):
+    return (17, 103, struct.pack("H", n))
+ttl = (0, 2, struct.pack("i", 64))
+a = tres(b"aa"); manda(a, [parte(len(a[0]))])
+a = tres(b"bb"); manda(a[:2] + [a[2][:-4]], [], len(a[0]))         # by the socket, the last one shorter
+a = tres(b"cc"); manda(a, [ttl, parte(len(a[0]))])
+a = tres(b"dd", b"y" * 50); manda(a, [parte(len(a[0]))])            # only the first fits in the copy
+a = tres(b"ee"); manda(a[:1], [ttl] * 9)
+a = tres(b"ff"); manda(a[:1], [ttl])
+"""
+
+
+def test_varias_consultas_num_envio_so(sondas):
+    """FAILS on 28be20d (F-832): with UDP_SEGMENT only the first name was recorded."""
+    pid, _s = _roda(sondas, VARIAS_CONSULTAS)
+    vistas = [nomes_dns(e.payload, e.payload_len, e.segmento, e.total) for e in sondas.consultas if e.pid == pid]
+    todas = [([p + n + ".x.test" for n in ("-um", "-do", "-tr")], 0) for p in ("aa", "bb", "cc")]
+    assert vistas == todas + [(["dd-um." + "y" * 50 + ".test"], 2), (["ee-um.x.test"], 1), (["ff-um.x.test"], 0)]
+    m = _agente()
+    m.lock, m.em_janela, m._mesmo_processo = threading.Lock(), True, lambda *_a, **_k: "no"
+    m._contar, guardados = lambda *_a: None, []
+    m._guardar = lambda _no, _lista, nome: guardados.append(nome)
+    for e in sondas.consultas:
+        if e.pid == pid:
+            m._handle_dns_event(e)
+    assert guardados == [n for nomes, _f in vistas for n in nomes] and m._consultas_sem_nome == {os.getuid(): 3}
+
+
+def test_tamanho_de_parte_impossivel_nao_infla_a_contagem():
+    """The size comes from the program, and a call the kernel refuses is seen too."""
+    assert nomes_dns(b"\1" * 127, 127, 1, 65535) == ([], 128)
+    assert nomes_dns(b"", 0, 0, 0) == ([], 0)
+
+
+PELO_ANEL = COMECO + """
+import mmap
+p = ctypes.create_string_buffer(120)
+fd = sc(425, 8, p)
+if fd < 0:
+    print("recusado", fd); raise SystemExit(0)
+P = struct.unpack("30I", p.raw)
+so, co = P[10:20], P[20:30]
+sq = mmap.mmap(fd, so[6] + P[0] * 4, offset=0)
+sqes = mmap.mmap(fd, P[0] * 64, offset=0x10000000)
+cq = mmap.mmap(fd, co[5] + P[1] * 16, offset=0x8000000)
+u = lambda m, o: struct.unpack_from("I", m, o)[0]
+def pede(op, nome, tam, desvio, sinais, modo=0):
+    t = u(sq, so[1]); i = t & u(sq, so[2])
+    struct.pack_into("BBHiQQIIQQQQ", sqes, i * 64, op, modo, 0, -100, desvio, ctypes.addressof(nome), tam, sinais, 7, 0, 0, 0)
+    struct.pack_into("I", sq, so[6] + i * 4, i); struct.pack_into("I", sq, so[1], t + 1)
+    assert sc(426, fd, 1, 1, 1, None, 0) == 1
+    c = u(cq, co[0]); r = struct.unpack_from("i", cq, co[5] + (c & u(cq, co[2])) * 16 + 8)[0]
+    struct.pack_into("I", cq, co[0], c + 1)
+    return r
+def nome(n):
+    return ctypes.create_string_buffer(os.fsencode(sys.argv[1]) + b"/" + n)
+como = ctypes.create_string_buffer(struct.pack("QQQ", os.O_CREAT | os.O_RDWR, 0o600, 0))
+print(pede(18, nome(b"pelo-openat"), 0o600, 0, os.O_CREAT | os.O_RDWR) >= 0,
+      pede(28, nome(b"pelo-openat2"), 24, ctypes.addressof(como), 0) >= 0,
+      pede(18, nome(b"na-fila"), 0o600, 0, os.O_CREAT | os.O_RDWR, 16) >= 0,        # IOSQE_ASYNC
+      pede(18, nome(b"nao-existe"), 0, 0, 0) == -2)
+"""
+
+
+def test_arquivo_aberto_pelo_io_uring(sondas, tmp_path):
+    """FAILS on 28be20d (F-833): no system call opens the file, and it was in no list."""
+    pid, saida = _roda(sondas, PELO_ANEL, tmp_path)
+    if "recusado" in saida:
+        pytest.skip("io_uring refused by this kernel: %s" % saida.strip())
+    assert saida.split() == ["True"] * 4
+    vistos = [_nome(e) for e in sondas.recebidos if e.pid == pid and e.type_id == b"O"]
+    assert [v[len(str(tmp_path)) + 1:] for v in vistos if v.startswith(str(tmp_path))] == [
+        "pelo-openat", "pelo-openat2", "na-fila", "nao-existe"]
 
 
 @pytest.mark.parametrize("niveis,numero", [(1, 0), (2, 0), (1, 70), (1, 5000), (1, 300000)])

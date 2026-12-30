@@ -248,6 +248,8 @@ struct dns_event_t {
     u8  payload[128];
     u16 payload_len;
     u16 incompleto;     // part of what was sent was not read, or it continues another call
+    u16 segmento;       // size of each datagram when the call sends several (UDP_SEGMENT), or 0
+    u16 total;          // bytes of the call
 };
 BPF_PERF_OUTPUT(dns_events);
 // Off the stack; the room after the event is for the bound the verifier sees.
@@ -646,6 +648,7 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 /* Counts of si_raros_de_root apart from the letters of the types, which are 1 to 26. */
 #define SI_CONTA_CAPACIDADE  0   /* becomes root holding only CAP_SETUID: never cut */
 #define SI_CONTA_PROG_SETUID 31  /* change made by a setuid program, up to 500 per second */
+#define SI_UDP_SEGMENT   103     /* include/uapi/linux/udp.h */
 
 struct si_cota_t {
     u64 inicio;                /* start of the second in progress */
@@ -1812,6 +1815,40 @@ int syscall__kexec_load(struct pt_regs *ctx) {
 //
 // The port sits at the same offset in sockaddr_in and sockaddr_in6.
 
+// si_segmento_udp: size of each datagram when one call sends several (UDP_SEGMENT), or 0. It
+// comes from the socket or from a control message of the call, already copied by the kernel.
+// 0xffff: more control messages than the ones read here, so there may be one.
+struct si_controle_t {
+    u64 len;
+    int nivel;
+    int tipo;
+};
+
+static __always_inline u16 si_segmento_udp(struct sock *sk, struct msghdr *msg) {
+    u16 parte = 0;
+    #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,18,0)
+    SAFE_KREAD_N(&parte, sizeof(parte), &((struct udp_sock *)sk)->gso_size);
+    #endif
+    const char *c = NULL;
+    u64 sobra = 0;
+    SAFE_KREAD_N(&c, sizeof(c), &msg->msg_control);
+    SAFE_KREAD_N(&sobra, sizeof(sobra), &msg->msg_controllen);
+    #pragma unroll
+    for (int i = 0; i < 8; i++) {
+        struct si_controle_t h = {};
+        if (!c || sobra < sizeof(h) || SAFE_KREAD_N(&h, sizeof(h), c) || h.len < sizeof(h)) return parte;
+        if (h.nivel == 17 && h.tipo == SI_UDP_SEGMENT) {
+            SAFE_KREAD_N(&parte, sizeof(parte), c + sizeof(h));
+            return parte;
+        }
+        u64 passo = (h.len + 7) & ~7ULL;
+        if (passo >= sobra) return parte;
+        c += passo;
+        sobra -= passo;
+    }
+    return 0xffff;
+}
+
 static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
                                            struct msghdr *msg, size_t tamanho) {
     // Only name resolution traffic matters. The destination port lives in the socket
@@ -1910,6 +1947,8 @@ static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
     }
     dns->payload_len = (u16)pos;
     dns->incompleto = pos < quer;
+    dns->segmento = si_segmento_udp(sk, msg);
+    dns->total = tamanho > 0xffff ? 0xffff : (u16)tamanho;
 
     if (si_cabe(SI_COTA_NOME)) dns_events.perf_submit(ctx, dns, sizeof(*dns));
     return 0;
@@ -2707,6 +2746,15 @@ static __always_inline int si_c_openat2(struct pt_regs *ctx, int dfd, const char
 
 int syscall__openat2(struct pt_regs *ctx, int dfd, const char __user *nome) {
     return si_c_openat2(ctx, dfd, nome);
+}
+
+// Files opened through io_uring, which makes no system call to open them (F-833). Called once
+// for each request, openat or openat2. The name is in addr, 16 bytes after the start of
+// struct io_uring_sqe (include/uapi/linux/io_uring.h).
+int si_kp_io_openat(struct pt_regs *ctx, void *pedido, const void *entrada) {
+    const char __user *nome = NULL;
+    SAFE_KREAD_N(&nome, sizeof(nome), (const char *)entrada + 16);
+    return si_abertura(ctx, nome);
 }
 
 static __always_inline int si_c_fchmod(struct pt_regs *ctx, unsigned int fd, unsigned int modo) {

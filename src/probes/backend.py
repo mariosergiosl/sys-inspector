@@ -144,6 +144,8 @@ FUNCOES_OPCIONAIS = (
     ("io_read", "si_kp_io_read", "leitura por io_uring"),
     ("io_write", "si_kp_io_write", "gravacao por io_uring"),
     ("io_complete_rw", "si_kp_io_complete_rw", "fim de operacao io_uring"),
+    # [F-833] A file opened without a system call to open it.
+    ("__io_openat_prep", "si_kp_io_openat", "abertura de arquivo por io_uring"),
 )
 
 # [F-519] Simultaneous calls a return probe follows. The kernel default (10, or twice

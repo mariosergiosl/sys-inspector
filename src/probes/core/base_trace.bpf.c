@@ -5,7 +5,7 @@
  * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
  *              Provides 100% parity with src/probes/base_trace.c (37 probes,
  *              15 BPF maps) plus 36 later probes, kept in both engines
- *              (80 probes total; 7 are fexit alternatives, so up to 73 run at once):
+ *              (81 probes total; 7 are fexit alternatives, so up to 74 run at once):
  *                - 41 syscall probes (ksyscall)
  *                - 24 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
@@ -1916,6 +1916,37 @@ int BPF_KPROBE(si_sys_kexec_load) {
  * ============================================================================ */
 
 /**
+ * si_segmento_udp() - Size of each datagram when one call sends several (UDP_SEGMENT), or 0.
+ *
+ * It comes from the socket or from a control message of the call, already copied by the kernel.
+ * 0xffff: more control messages than the ones read here, so there may be one.
+ */
+static __always_inline __u16 si_segmento_udp(struct sock *sk, struct msghdr *msg) {
+    __u16 tamanho = 0;
+    struct udp_sock *us = (struct udp_sock *)sk;
+    if (bpf_core_field_exists(us->gso_size))
+        tamanho = BPF_CORE_READ(us, gso_size);
+    const char *c = (const char *)BPF_CORE_READ(msg, msg_control);
+    __u64 sobra = BPF_CORE_READ(msg, msg_controllen);
+#pragma unroll
+    for (int i = 0; i < 8; i++) {
+        struct { __u64 len; int nivel; int tipo; } h = {};
+        if (!c || sobra < sizeof(h) || bpf_probe_read_kernel(&h, sizeof(h), c) != 0 || h.len < sizeof(h))
+            return tamanho;
+        if (h.nivel == IPPROTO_UDP && h.tipo == SI_UDP_SEGMENT) {
+            bpf_probe_read_kernel(&tamanho, sizeof(tamanho), c + sizeof(h));
+            return tamanho;
+        }
+        __u64 passo = (h.len + 7) & ~7ULL;
+        if (passo >= sobra)
+            return tamanho;
+        c += passo;
+        sobra -= passo;
+    }
+    return 0xffff;
+}
+
+/**
  * Body of the two DNS probes; the port has the same offset in sockaddr_in and sockaddr_in6.
  *
  * The program chooses in how many buffers it sends: each one is read only up to its own size.
@@ -1987,6 +2018,8 @@ static __always_inline int si_dns_query(struct sock *sk, struct msghdr *msg, siz
     }
     dns->payload_len = (__u16)pos;
     dns->incompleto = pos < quer;
+    dns->segmento = si_segmento_udp(sk, msg);
+    dns->total = size > 0xffff ? 0xffff : (__u16)size;
 
     if (si_cabe(SI_COTA_NOME))
         si_saida(&dns_events, SI_CANAL_DNS, dns, sizeof(*dns));
@@ -2676,6 +2709,16 @@ int BPF_KPROBE_SYSCALL(si_sys_creat, const char *filename) {
 SEC("ksyscall/openat2")
 int BPF_KPROBE_SYSCALL(si_sys_openat2, int dfd, const char *filename) {
     return si_abertura(filename);
+}
+
+/**
+ * Files opened through io_uring, which makes no system call to open them -> emits 'O' (F-833).
+ * Called once for each request, openat or openat2, while its name is still in the entry.
+ */
+SEC("kprobe/__io_openat_prep")
+int BPF_KPROBE(si_kp_io_openat, void *pedido, const struct io_uring_sqe *entrada) {
+    (void)pedido;
+    return si_abertura((const char *)BPF_CORE_READ(entrada, addr));
 }
 
 /** Probe 59: fchmod() syscall -> emits 'F' with the path behind the descriptor. */

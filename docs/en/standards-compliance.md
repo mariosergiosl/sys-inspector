@@ -33,7 +33,7 @@ The table below guides navigation across the Sys-Inspector documentation suite f
 
 | Document | Relationship to this matrix |
 | --- | --- |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 80 eBPF probes (CO-RE and BCC), user-space collectors, 18 detection modules, targeted acquisition, and cryptographic chain that feed the facts evaluated in this document. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 81 eBPF probes (CO-RE and BCC), user-space collectors, 18 detection modules, targeted acquisition, and cryptographic chain that feed the facts evaluated in this document. |
 | [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | Presents the C4 architecture, trust boundaries, RBAC/TOTP/OIDC, mTLS, chained access trail, STRIDE model, LGPD privacy, and supply chain. |
 | [Public Architecture Decision Catalog (ADR)](architecture-decisions.md) | Records the context and trade-offs of the decisions (`D-019`, `D-020`, `D-024`, `D-025`, `D-027`, `D-032`, `D-033`, `D-034`, `D-038`) that bound compliance scope. |
 | [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) | Maps how SOC, Blue Team, DFIR/Forensic Examiners, Purple Team, Red Team, Green Team, Gray Team, and Auditors/GRC/DPO consume these evidences and standards in daily operations. |
@@ -418,7 +418,7 @@ The table below clarifies design differences that frequently arise in technical 
 | Reference practice | Typical reference behavior | Sys-Inspector positioning |
 | --- | --- | --- |
 | **osquery** (differential mode) | Scheduled queries emit only added and removed rows between runs. | Stores the complete signed capture (custody requirement) and computes diffs afterward on the server (`src/core/snapshot_diff.py`), complemented by out-of-window security events in `hibrido` mode. |
-| **Sysmon** (Linux / Windows) | Emits continuous discrete events into the OS log with individual timestamps. | The 80 eBPF probes in `src/probes/core/base_trace.bpf.c` (CO-RE) and `src/probes/base_trace.c` (BCC) capture equivalent events, while primary storage aggregates state into the capture process tree and watch records (`MAX_REGISTROS = 5,000`). |
+| **Sysmon** (Linux / Windows) | Emits continuous discrete events into the OS log with individual timestamps. | The 81 eBPF probes in `src/probes/core/base_trace.bpf.c` (CO-RE) and `src/probes/base_trace.c` (BCC) capture equivalent events, while primary storage aggregates state into the capture process tree and watch records (`MAX_REGISTROS = 5,000`). |
 | **Super timeline (`log2timeline`/`plaso`)** | Merges dozens of heterogeneous sources (logs, filesystems, registries) into one timeline. | The timeline screen (`src/core/events.py`) consolidates events across multiple monitored hosts, but solely from agent captures (it does not ingest external third-party logs). |
 | **Bitemporality (SQL:2011 / Snodgrass)** | Records valid time (when it occurred) separately from transaction time (when it was observed). | Implemented in the two-timestamps-per-fact model: each event and finding preserves host occurrence time separately from server observation/receipt time (adjusted by `clock_offset`). |
 

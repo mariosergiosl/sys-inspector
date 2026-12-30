@@ -115,6 +115,27 @@ TRECHO_TLS = 511 * 4        # SI_TLS_MAX: the pieces of a connection, joined (F-
 MARCA_DE_CORTE = "..."
 
 
+def nomes_dns(payload, tamanho, segmento=0, total=0):
+    """
+    [F-832] (names, queries not read) of one call.
+
+    With UDP_SEGMENT one call sends several datagrams of `segmento` bytes, the last one maybe
+    shorter, and each one is a query. Only the beginning of the call is copied: the queries
+    after it, or cut by its end, are counted. 0xffff: the kernel had more control messages
+    than the probe reads, so the call may have other queries.
+    """
+    primeiro = nome_dns(payload, tamanho)
+    if segmento == 0xffff:
+        return ([primeiro] if primeiro else []), 1
+    if not segmento or total <= segmento:
+        return ([primeiro] if primeiro else []), 0
+    dados = bytes(bytearray(payload))[:int(tamanho)]
+    nomes = [nome_dns(dados[i:i + segmento]) for i in range(0, len(dados), segmento)]
+    nomes = [n for n in nomes if n]
+    # The kernel refuses more than 128 datagrams in one call (UDP_MAX_SEGMENTS).
+    return nomes, max(min((total + segmento - 1) // segmento, 128) - len(nomes), 0)
+
+
 def nome_dns(payload, tamanho=None):
     """
     Extracts the queried name from a DNS datagram.

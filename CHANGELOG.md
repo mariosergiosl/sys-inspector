@@ -344,6 +344,11 @@ Before upgrading:
   is counted. The limit follows the privilege, not the UID, so changing the
   UID does not escape it. A module the kernel accepted and a change to root
   without previous privilege have no limit.
+- **Several DNS queries in one send.** With `UDP_SEGMENT` one call sends
+  many datagrams, and only the first name was recorded. The names that fit
+  in the copy are now read, and the other queries are counted by user.
+- **Files opened through io_uring.** No system call opens them, and neither
+  engine recorded the name. Both do now, in the 81st probe.
 - **Tasks of anacron.** `/etc/anacrontab` runs as root and was only compared
   with the reference host. A command, a `PATH` or a `SHELL` in a folder any
   user can write to is now a finding, with the lines read as anacron reads
