@@ -41,7 +41,7 @@ The table below guides consultation of complementary documents covering security
 3. [Exchange exporters: STIX 2.1, OCSF 1.1, CASE/UCO, and SBOM](#3-exchange-exporters-stix-21-ocsf-11-caseuco-and-sbom)
 4. [Prometheus metrics (`/metrics`)](#4-prometheus-metrics-metrics)
 5. [Sanitized external alerts (Telegram and Webhook)](#5-sanitized-external-alerts-telegram-and-webhook)
-6. [Limits and planned evolution (upcoming releases (Open Core))](#6-limits-and-planned-evolution-upcoming-releases-open-core)
+6. [Limits and planned evolution](#6-limits-and-planned-evolution)
 7. [References](#7-references)
 
 ---
@@ -191,9 +191,9 @@ The `src/core/notify.py` module sends immediate notifications to Telegram or HTT
 
 ---
 
-## 6. Limits and planned evolution (upcoming releases (Open Core))
+## 6. Limits and planned evolution
 
-In `v2.1.0`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). A complete data output for SIEM, SOAR, and ticketing tools, with an integration guide, is planned as an optional module in **upcoming releases (Open Core)**.
+In `v2.1.0`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). A complete data output for SIEM, SOAR, and ticketing tools, with an integration guide, is planned as an optional commercial module, installed on top of the same open core version.
 
 ---
 

@@ -115,5 +115,5 @@ sudo sys-inspector --mode daemon
 
 - **Licença de código aberto:** `AGPL-3.0-only` para o núcleo da `v2.1.0` (`GPL-2.0-only OR AGPL-3.0-only` para as sondas eBPF de kernel).
 - **Governança:** contribuições exigem aceite de `CLA.md`; diretrizes de marca constam em `TRADEMARK.md`; relatos privados de vulnerabilidade seguem `SECURITY.md`.
-- **Open Core (próximas versões):** módulos corporativos opcionais de grande escala (alta disponibilidade, campos e grupos de hosts e saída completa de dados) seguem modelo Open Core / licença comercial, mantendo o núcleo da `v2.1.0` aberto sob `AGPL-3.0-only`.
+- **Núcleo aberto e módulos premium:** o núcleo aberto continua na 3.x sob `AGPL-3.0-only`, com novidades, atualizações de segurança e correções. Os módulos comerciais opcionais (alta disponibilidade, campos e grupos de hosts, saída completa de dados) serão instalados sobre a mesma versão do núcleo aberto. Ver [ROADMAP.md](ROADMAP.md).
 - **Contato oficial:** `sys-inspector@nordico.club` (suporte, licenciamento comercial e relatos de segurança).

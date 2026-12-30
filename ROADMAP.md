@@ -14,16 +14,16 @@ Major milestones of **Sys-Inspector**, the Linux-only forensic observability, ru
 
 ## Planned
 
-### Open core (2.1.x)
+### Open core
 
-After `v2.1`, the open core receives security updates, fixes and compatibility with new systems. New features go to the commercial version, starting at 3.0.
+The open core continues in 3.x under AGPL-3.0-only, with new features, security updates, fixes and support for new systems. Every fix made to the core is released in the open core.
 
-### Commercial modules (3.0)
+### Premium modules
+
+Optional commercial modules, installed on top of the same open core version:
 
 - [ ] **High availability**
 - [ ] **Host fields and groups**
 - [ ] **Native Kubernetes support**
 - [ ] **Local LLM-assisted triage and turnkey appliance**
 - [ ] **Complete data output for SIEM, SOAR and ticketing tools, with an integration guide**
-
-The core remains open under `AGPL-3.0-only` and focused on Linux. Enterprise modules may be offered under a commercial license.

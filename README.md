@@ -115,5 +115,5 @@ sudo sys-inspector --mode daemon
 
 - **Open-source license:** `AGPL-3.0-only` for the `v2.1.0` core (`GPL-2.0-only OR AGPL-3.0-only` for kernel eBPF probe files).
 - **Governance:** Contributions require accepting `CLA.md`; trademark guidelines are in `TRADEMARK.md`; private vulnerability reports follow `SECURITY.md`.
-- **Open Core (upcoming releases):** Optional enterprise scale modules (high availability, host fields and groups, complete data output) follow an Open Core / commercial licensing model while keeping the `v2.1.0` core open under `AGPL-3.0-only`.
+- **Open core and premium modules:** The open core continues in 3.x under `AGPL-3.0-only`, with new features, security updates and fixes. Optional commercial modules (high availability, host fields and groups, complete data output) will be installed on top of the same open core version. See [ROADMAP.md](ROADMAP.md).
 - **Official contact:** `sys-inspector@nordico.club` (support, commercial licensing and security disclosures).
