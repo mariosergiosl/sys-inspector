@@ -488,6 +488,20 @@ class BackendBcc(object):
     # ------------------------------------------------------------------
     # FIM
     # ------------------------------------------------------------------
+    def _fechar_canais(self):
+        """
+        [F-819] Closes the channels while the numbers of their descriptors are still of this engine. BCC
+        leaves that to the garbage collector, in a cycle of references: it came later, by the same numbers,
+        and erased the channels of the next engine of the process, which stopped receiving without a loss.
+        """
+        for tabela in list(getattr(self.bpf, "tables", {}).values()):
+            for cpu in list(getattr(tabela, "_open_key_fds", ())):
+                try:
+                    del tabela[cpu]
+                except Exception as exc:
+                    tabela._open_key_fds.pop(cpu, None)
+                    self._log("[!] eBPF: canal nao fechado na CPU %s: %s" % (cpu, exc))
+
     def descarregar(self, silencioso=False):
         """Detaches the probes and releases the object (C-130)."""
         if self.bpf is None:
@@ -497,6 +511,7 @@ class BackendBcc(object):
             atexit.unregister(self.bpf.cleanup)
         except Exception:
             pass
+        self._fechar_canais()
         try:
             self.bpf.cleanup()
         except Exception as exc:

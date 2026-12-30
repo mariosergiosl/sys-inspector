@@ -9,6 +9,7 @@
 # ==============================================================================
 
 import ctypes
+import gc
 import os
 import signal
 import subprocess
@@ -82,6 +83,46 @@ def test_rajada_de_um_usuario_nao_tira_a_execucao_de_root(nome, chamada, monkeyp
     cortes = [c for c in bloco["cortados_por_usuario"] if c["uid"] == COMUM]
     assert cortes[0]["tipo"] == {"pedido": "pedido", "abre": "outros"}[chamada] and cortes[0]["quantos"] > 1000
     assert not [c for c in bloco["cortados_por_usuario"] if c["uid"] == 0]
+
+
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_motor_liberado_nao_apaga_os_canais_do_seguinte(nome):
+    """[F-819] FAILS on 86f4da3 in BCC: 0 of 40 after the garbage collector, without a loss counted."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+
+    def novo(vistos, perdas):
+        b = sondas(nome)
+        b.carregar()
+        b.definir_filtro(os.getpid())
+        b.abrir_canais({"events": lambda e: None, "args_events": lambda e: vistos.append(e.pid)},
+                       lambda *a: perdas.append(a))
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        return b
+    ligado = gc.isenabled()
+    gc.disable()                       # the moment of the collection is chosen by the test
+    try:
+        novo([], []).descarregar()
+        vistos, perdas = [], []
+        b = novo(vistos, perdas)
+        try:
+            gc.collect()
+            pids = []
+            for _ in range(40):
+                p = subprocess.Popen(["/bin/true", "x"])
+                p.wait()
+                pids.append(p.pid)
+                b.sondar(5)
+            fim = time.time() + 1
+            while time.time() < fim:
+                b.sondar(50)
+        finally:
+            b.descarregar()
+    finally:
+        if ligado:
+            gc.enable()
+    assert set(pids) <= set(vistos) and not perdas
 
 
 @SO_ROOT

@@ -304,6 +304,10 @@ Before upgrading:
   buffer was read past the end of the first one, and the report could show a
   name that was never sent. Each buffer is now read only up to its own size,
   and a query that could not be read is counted by user.
+- **Second comparison of the probe engines in one process.** The channels of a
+  released BCC engine were erased later, by descriptor numbers that already
+  belonged to the next engine, which stopped receiving events without a loss
+  counted. They are now closed when the engine is released.
 - **Target of ptrace from inside a container.** The process read or changed
   by ptrace, process_vm_readv or process_vm_writev was shown with the number
   of the PID namespace of the caller, which in the host is another process.
