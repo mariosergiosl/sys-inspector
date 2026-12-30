@@ -131,10 +131,10 @@ Before upgrading:
   time, with no new probe. The detection set is now 2026.12.8, with 18
   modules (this one and the five below).
 - **Reads and writes that do not go through vfs_read.** The CO-RE object
-  goes from 44 to 70 probes: vector operations (readv, preadv, writev,
+  goes from 44 to 80 probes: vector operations (readv, preadv, writev,
   pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
   fchmodat2, and seven fexit alternatives that replace a probe where the
-  kernel allows. Up to 63 run at once. Measured on 12 distributions, from
+  kernel allows. Up to 73 run at once. Measured on 12 distributions, from
   kernel 5.3 to 7.3.
 - **Program with the name of a kernel thread, and program that runs only
   from memory.** Two findings: a process shown as [kworker/u8:3] that has
@@ -288,6 +288,25 @@ Before upgrading:
   left the capture stored without custody check, alerts and events. The
   whole envelope is checked before the capture is stored; a field of
   the wrong type is left out and the custody screen says so.
+- **Mounts by the newer calls of the kernel.** A file system mounted with
+  fsopen and move_mount, or bound with open_tree, produced no event; the
+  mount command of util-linux 2.40 and newer uses only these. The probes now
+  see move_mount, mount_setattr and the request to mount again of fsconfig.
+- **Other calls with the effect of one already observed.** The date of a file
+  changed with utime, utimes or futimesat, memory made executable with
+  pkey_mprotect, and a process created in a new namespace with clone or
+  clone3 were not recorded.
+- **File emptied when it is opened.** "> file" and cp empty a file through
+  O_TRUNC, and the event said only that it was opened. A file with content
+  emptied this way is now recorded, with the size it had.
+- **Name of a DNS query sent in pieces.** A query sent from more than one
+  buffer was read past the end of the first one, and the report could show a
+  name that was never sent. Each buffer is now read only up to its own size,
+  and a query that could not be read is counted by user.
+- **Target of ptrace from inside a container.** The process read or changed
+  by ptrace, process_vm_readv or process_vm_writev was shown with the number
+  of the PID namespace of the caller, which in the host is another process.
+  The report now shows the number in the host, and the one the caller used.
 - **32-bit programs outside the probes.** A program of 32 bits, or one of 64
   bits that uses `int $0x80`, enters the kernel through other functions, and
   neither engine saw it: it created a file in memory, set the setuid bit,
