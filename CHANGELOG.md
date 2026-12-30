@@ -416,6 +416,33 @@ Before upgrading:
 - **Connection hidden by a local listener.** A program listening on
   `127.0.0.1` hid its own connection to another host made from the same
   port.
+- **Process tree told apart by facts.** A PID reused in the same capture
+  is another process, and the earlier one stays summarized in it. A name
+  with spaces no longer shifts the CPU time, a file named "x (deleted)"
+  is not a deleted program, and the owner of a file opened in a
+  container is read inside the container. The search for immutable files
+  gives each folder its share of the time and says when it was cut.
+- **Preserved evidence keeps a part for root.** One common user can no
+  longer take the whole budget of the acquisition, and the bytes read to
+  compute the hashes have a budget too
+  (`forensics.acquisition.read_max_bytes`, 256 MiB).
+- **Long DNS and TLS names no longer vanish.** A name longer than what
+  the probe copies is kept up to there and ends in "...". Arguments and
+  paths cut by the probe get the same mark.
+- **Hidden modules claimed only after a second reading.** A list of
+  modules that cannot be read is said in the outcome instead of making
+  every module look hidden. The search for hidden PIDs on a host with 4
+  million PIDs dropped from 12 to 1.5 seconds.
+- **Code loaded from outside the system seen by its mapping.** A library
+  without `.so` in the name, a file in memory and a library anyone can
+  change under `/opt` are now checked.
+- **Findings grouped without losing evidence.** One finding per user and
+  value of `LD_PRELOAD` instead of one per process, and two objects with
+  the same title and target keep the evidence of both.
+- **Forbidden service seen running only by its executable.** A program
+  that called itself by the name of the service made the rule count as
+  in use. A watched file whose modification date was put back is now
+  noticed.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

@@ -548,9 +548,8 @@ _GRAVAVEIS = ("/tmp/", "/dev/shm/", "/var/tmp/")
 
 
 def _de_gravavel(p):
-    cmd = (p.get("cmd") or "").split()
-    return "UNSAFE" in (p.get("context_tags") or []) or bool(
-        cmd and cmd[0].startswith(_GRAVAVEIS))
+    programa = p.get("exe_path") or p.get("exec_path") or ((p.get("cmd") or "").split() or [""])[0]
+    return "UNSAFE" in (p.get("context_tags") or []) or str(programa).startswith(_GRAVAVEIS)
 
 
 def _root_por_ssh(p):
@@ -561,8 +560,16 @@ def _com_sinal(*sinais):
     return lambda p: any(s in (p.get("context_tags") or []) for s in sinais)
 
 
+# Folders of installed programs, where a common user does not write.
+_INSTALADOS = ("/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/")
+
+
 def _rodando(nome):
-    return lambda p: os.path.basename(((p.get("cmd") or "").split() or [""])[0]) == nome
+    """[F-656] By the executable the kernel reports, installed: the command line is chosen by the process."""
+    def confere(p):
+        exe = str(p.get("exe_path") or "")
+        return os.path.basename(exe) == nome and exe.startswith(_INSTALADOS)
+    return confere
 
 
 # (rule pattern, what was observed, predicate about the process)
@@ -613,9 +620,20 @@ def cruzar_com_execucao(bloco, processos):
             pids = sorted(int(pid) for pid, p in processos.items()
                           if isinstance(p, dict) and predicado(p) and str(pid).isdigit())
             if pids:
-                saida.append({"regra": r["id"], "observado": observado, "pids": pids[:20]})
+                saida.append({"regra": r["id"], "observado": observado, "pids": pids[:20],
+                              "total": len(pids)})
                 break
     return saida
+
+
+def pids_do_cruzamento(cruz):
+    """PIDs of a crossing in one text, saying how many were left out."""
+    pids = cruz.get("pids") or []
+    try:
+        fora = max(0, int(cruz.get("total") or 0) - len(pids))
+    except (TypeError, ValueError):
+        fora = 0
+    return ", ".join(str(p) for p in pids) + (" (+%d)" % fora if fora else "")
 
 
 def achados(bloco):
@@ -649,11 +667,11 @@ def achados(bloco):
                 % (r["id"], perfil, r["resultado"],
                    (" A captura viu %s (PID %s): o desvio da politica esta em uso, "
                     "nao e so configuracao." % (cruz["observado"],
-                                                ", ".join(str(p) for p in cruz["pids"])))
+                                                pids_do_cruzamento(cruz)))
                    if cruz else "")),
             evidence={"regra": r["id"], "perfil": perfil, "resultado": r["resultado"],
                       "severidade_scap": r["severidade"], "cce": r.get("cce", ""),
-                      **({"observado": cruz["observado"], "pids": cruz["pids"]}
+                      **({"observado": cruz["observado"], "pids": cruz["pids"], "total_pids": cruz.get("total", len(cruz["pids"]))}
                          if cruz else {})},
             recommendation=("O script de correcao gerado pelo OpenSCAP para esta "
                             "avaliacao esta na tela de conformidade do host; a "

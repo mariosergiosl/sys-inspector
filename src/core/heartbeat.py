@@ -210,10 +210,11 @@ class Tripwires(object):
 
     def _estado(self, caminho):
         try:
+            # [F-653] The date of the content can be put back; the one of the inode cannot.
             st = os.lstat(_na_raiz(self.raiz, caminho))
         except OSError:
             return None
-        return [int(st.st_mtime), int(st.st_size), int(st.st_ino), int(st.st_mode)]
+        return [int(st.st_mtime), int(st.st_size), int(st.st_ino), int(st.st_mode), int(st.st_ctime)]
 
     def medir(self):
         """

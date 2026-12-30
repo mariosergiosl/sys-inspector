@@ -28,6 +28,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
 from src.core import marca
 from src.core import risk
+from src.core.scap import pids_do_cruzamento
 from src.core.entrada_do_agente import numero_finito
 from src.core.i18n import t, lang_html, traduzir_frase
 from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, motivo_do_coletor, no_idioma
@@ -3307,8 +3308,8 @@ def render_conformidade(bloco):
         "<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
         % (_esc(r.get("id")), _esc(r.get("titulo")), _esc(r.get("severidade")),
            _esc(r.get("resultado")),
-           _esc("%s (PID %s)" % (vistas[r["id"]]["observado"], ", ".join(
-               str(p) for p in vistas[r["id"]]["pids"]))) if r.get("id") in vistas else "")
+           _esc("%s (PID %s)" % (vistas[r["id"]]["observado"],
+                                 pids_do_cruzamento(vistas[r["id"]]))) if r.get("id") in vistas else "")
         for r in falhas)
     tabela = ("<details%s><summary>%d regra(s) violada(s), %d vista(s) em execucao nesta "
               "captura</summary><table class='ctx-tbl'><tr><th>Regra</th><th>Titulo</th>"

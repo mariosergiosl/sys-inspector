@@ -81,7 +81,7 @@ def test_cruzamento_com_a_execucao():
     bloco = _bloco_do_recorte()
     processos = {
         "10": {"cmd": "sshd: root@pts/0", "uid": 0, "context_tags": ["SSH"]},
-        "11": {"cmd": "/usr/sbin/kdump", "uid": 0, "context_tags": []},
+        "11": {"cmd": "/usr/sbin/kdump", "exe_path": "/usr/sbin/kdump", "uid": 0, "context_tags": []},
         "12": {"cmd": "modprobe vfat", "uid": 0, "context_tags": ["KMOD_LOAD"]},
         "13": {"cmd": "/usr/sbin/sshd -D", "uid": 0, "context_tags": []},
     }

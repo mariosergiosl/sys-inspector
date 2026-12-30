@@ -249,7 +249,7 @@ def ler_postura(raiz_proc="/proc", raiz_sys="/sys"):
     postura["lsm"] = ([m for m in lsm.strip().split(",") if m]
                       if lsm is not None else None)
     cmdline = _le(os.path.join(raiz_proc, "cmdline"))
-    postura["cmdline"] = cmdline.strip()[:1000] if cmdline else None
+    postura["cmdline"] = cmdline.strip() if cmdline else None
     return postura
 
 
