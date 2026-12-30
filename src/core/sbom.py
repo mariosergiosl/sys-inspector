@@ -36,7 +36,7 @@ def _campo(item, campos, nome, padrao=None):
 
 def namespace_purl(os_release):
     """purl namespace by distribution: opensuse, suse, debian, ubuntu."""
-    ident = (os_release or {}).get("id", "")
+    ident = (os_release or {}).get("id") or ""
     if ident.startswith("opensuse"):
         return "opensuse"
     if ident.startswith(("sles", "sled", "sle")):

@@ -164,6 +164,13 @@ def test_captura_com_tipos_trocados_abre_em_toda_tela(servidor, semente, caplog)
     assert ruins == {}, caplog.text[-3000:]
 
 
+def test_sbom_de_um_sistema_sem_nome():
+    """FAILS on 6a05f87: the connection was closed without an answer."""
+    from src.core.sbom import cyclonedx
+    bloco = {"manager": "rpm", "os": {"id": None}, "fields": ["name", "version"], "items": [["bash", "5"]]}
+    assert cyclonedx(bloco)["components"][0]["purl"] == "pkg:rpm/unknown/bash@5"
+
+
 def test_cruzamento_sem_a_regra_nao_para_o_relatorio():
     """FAILS on 6a05f87: KeyError, and the report did not open; without a path the summary was lost."""
     from src.core.scap import resumo_para_guardar
