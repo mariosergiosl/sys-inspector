@@ -526,6 +526,8 @@ static __always_inline void si_marca_programa(struct event_data_t *data, struct 
     if (!ino)
         return;
     data->exe_ino = BPF_CORE_READ(ino, i_ino);
+    data->exe_dev = BPF_CORE_READ(ino, i_sb, s_dev);
+    data->exe_ger = BPF_CORE_READ(ino, i_generation);
     if ((BPF_CORE_READ(ino, i_mode) & 04000) && BPF_CORE_READ(ino, i_uid.val) == 0)
         data->marcas |= SI_M_PROG_SETUID;
 }

@@ -73,7 +73,8 @@ class EventoT(ctypes.Structure):
                 ("inspector_pid", ctypes.c_uint32), ("prio", ctypes.c_int32),
                 ("valor", ctypes.c_uint64), ("inicio", ctypes.c_uint64),
                 ("quando", ctypes.c_uint64), ("exe_ino", ctypes.c_uint64),
-                ("marcas", ctypes.c_uint32)]
+                ("marcas", ctypes.c_uint32), ("exe_dev", ctypes.c_uint32),
+                ("exe_ger", ctypes.c_uint32)]
 
 
 class ArgsT(ctypes.Structure):

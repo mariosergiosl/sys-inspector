@@ -28,6 +28,7 @@ import pytest
 
 from src.core import i18n
 from src.core import vigilancia as V
+from src.core.identidade_do_programa import identidade
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -70,12 +71,12 @@ def test_regras_de_gatilho(registro, regra):
 
 
 def _setuid(monkeypatch, inodes=None, do_pid_1=(700, 701)):
-    monkeypatch.setattr(V, "_setuid_do_host", dict(inodes or {}))
-    monkeypatch.setattr(V, "_programas_do_pid_1", set(do_pid_1), raising=False)
+    monkeypatch.setattr(V, "_setuid_do_host", dict(((8, i, 3), c) for i, c in (inodes or {}).items()))
+    monkeypatch.setattr(V, "_programas_do_pid_1", [(8, i, 3) for i in do_pid_1], raising=False)
 
 
 def _troca(comm, marcas, ino=0, uid=1000, ppid=77, uid_novo=0, euid_novo=0):
-    return V.registro_do_evento("S", 10, ppid, uid, comm, agora=1.0, marcas=marcas, exe_ino=ino,
+    return V.registro_do_evento("S", 10, ppid, uid, comm, agora=1.0, marcas=marcas, exe_ino=ino, exe_dev=8, exe_ger=3,
                                 uid_novo=uid_novo, euid_novo=euid_novo)
 
 
@@ -110,7 +111,8 @@ def test_o_uid_efetivo_tambem_vira_root(monkeypatch, novo, efetivo, regra):
 def test_atualizacao_do_pacote_do_sudo_nao_vira_alarme(monkeypatch):
     """The update writes the program again, with another inode, at the same path."""
     _setuid(monkeypatch, {5: "/usr/bin/sudo"})
-    monkeypatch.setattr(V, "_inode_setuid", lambda caminho: 6 if caminho == "/usr/bin/sudo" else None)
+    monkeypatch.setattr(V, "_tem_o_inode", lambda caminho, _i: caminho == "/usr/bin/sudo")
+    monkeypatch.setattr(V, "_identidade_setuid", lambda caminho: (8, 6, 3))
     assert V.regra_disparada(_troca("sudo", M_PROG_SETUID, 6)) is None
     assert V.regra_disparada(_troca("sudo", M_PROG_SETUID, 7)) == "root_sem_trocador"
 
@@ -189,7 +191,7 @@ def test_lista_de_programas_setuid_do_host(tmp_path):
     os.chmod(str(tmp_path / "alheio"), 0o4755)
     nomes = ("exim4", "um-nome-bem-comprido")
     assert V.programas_setuid((str(tmp_path), "/nao/existe")) == dict(
-        (os.stat(str(tmp_path / n)).st_ino, str(tmp_path / n)) for n in nomes)
+        (identidade(str(tmp_path / n))[:3], str(tmp_path / n)) for n in nomes)
 
 
 def test_regra_desligada_nao_dispara():

@@ -37,6 +37,7 @@ import threading
 import time
 
 from src.collectors.tetos_da_captura import Tetos
+from src.core.identidade_do_programa import identidade, mesmo_programa
 
 MODO_CAPTURA = "captura"
 MODO_HIBRIDO = "hibrido"
@@ -122,17 +123,29 @@ _setuid_do_host = None
 _programas_do_pid_1 = None
 
 
-def _inode_setuid(caminho):
-    """Inode of a setuid program owned by root, or None."""
+def _identidade_setuid(caminho):
+    """(device, inode, generation) of a setuid program owned by root, or None."""
     try:
-        st = os.lstat(caminho)
+        # A link has the target in the list by its own path.
+        if not stat.S_ISREG(os.lstat(caminho).st_mode):
+            return None
     except OSError:
         return None
-    return st.st_ino if stat.S_ISREG(st.st_mode) and st.st_mode & stat.S_ISUID and st.st_uid == 0 else None
+    lida = identidade(caminho)
+    st = lida and lida[3]
+    return lida[:3] if lida and stat.S_ISREG(st.st_mode) and st.st_mode & stat.S_ISUID and st.st_uid == 0 else None
+
+
+def _tem_o_inode(caminho, inode):
+    """Cheap test before the identity is read: a common user can repeat the question."""
+    try:
+        return os.stat(caminho).st_ino == inode
+    except OSError:
+        return False
 
 
 def programas_setuid(pastas=PASTAS_DE_SETUID):
-    """{inode: path} of the setuid programs owned by root."""
+    """{(device, inode, generation): path} of the setuid programs owned by root."""
     from src.core.correlation import e_interpretador
     achados = {}
     for pasta in pastas:
@@ -142,30 +155,42 @@ def programas_setuid(pastas=PASTAS_DE_SETUID):
             continue
         for nome in arquivos:
             caminho = os.path.join(pasta, nome)
-            inode = None if e_interpretador(nome) else _inode_setuid(caminho)
-            if inode is not None:
-                achados.setdefault(inode, caminho)
+            programa = None if e_interpretador(nome) else _identidade_setuid(caminho)
+            if programa is not None:
+                achados.setdefault(programa, caminho)
     return achados
 
 
-def programa_setuid_conhecido(inode):
+def programa_setuid_conhecido(programa):
     """
-    Path of the setuid program with this inode, or None when it is not one of the system.
+    Path of the setuid program with this (device, inode, generation), or None when it is not
+    one of the system.
 
+    The inode number alone is not enough: a program planted on another file system, or in
+    another subvolume of btrfs, can have the number of sudo.
     A package update writes the program again, with another inode, at the same path: only root
     writes there, and the path was already of a setuid program when the agent started.
     """
     global _setuid_do_host
     if _setuid_do_host is None:
         _setuid_do_host = programas_setuid()
-    if not inode:
+    if not programa or not programa[1]:
         return None
-    if inode not in _setuid_do_host:
+
+    def procurar():
+        for conhecido, caminho in _setuid_do_host.items():
+            if mesmo_programa(conhecido, programa):
+                return caminho
+        return None
+    achado = procurar()
+    if achado is None:
         for caminho in set(_setuid_do_host.values()):
-            if _inode_setuid(caminho) == inode:
-                _setuid_do_host[inode] = caminho
-                break
-    return _setuid_do_host.get(inode)
+            if _tem_o_inode(caminho, programa[1]):
+                novo = _identidade_setuid(caminho)
+                if mesmo_programa(novo, programa):
+                    _setuid_do_host[novo] = caminho
+                    return caminho
+    return achado
 
 
 def _programa(pid):
@@ -176,26 +201,32 @@ def _programa(pid):
         return None
 
 
-def _do_pid_1(inode):
+def _do_pid_1(programa):
     """
-    True when the inode is of the program of PID 1, or of the one it sets the services up with
-    (systemd-executor, since version 254).
+    True when the (device, inode, generation) is of the program of PID 1, or of the one it sets
+    the services up with (systemd-executor, since version 254).
     """
     global _programas_do_pid_1
+    # The agent runs in a mount namespace of its own: /proc/1/exe is in the one of PID 1.
+    caminhos = (("/proc/1/exe", "/proc/1/mountinfo"),
+                (os.path.join(os.path.dirname(_programa(1) or "/"), "systemd-executor"), "/proc/self/mountinfo"))
 
     def ler():
-        achados = set()
-        for caminho in ("/proc/1/exe", os.path.join(os.path.dirname(_programa(1) or "/"), "systemd-executor")):
-            try:
-                achados.add(os.stat(caminho).st_ino)
-            except OSError:
-                continue
-        return achados
+        return [lida[:3] for lida in (identidade(*c) for c in caminhos) if lida]
     if _programas_do_pid_1 is None:
         _programas_do_pid_1 = ler()
-    if inode and inode not in _programas_do_pid_1:
+    if not programa or not programa[1]:
+        return False
+    if not any(mesmo_programa(p, programa) for p in _programas_do_pid_1):
+        if not any(_tem_o_inode(c, programa[1]) for c, _m in caminhos):
+            return False
         _programas_do_pid_1 = ler()             # an update of systemd, without a reboot
-    return bool(inode) and inode in _programas_do_pid_1
+    return any(mesmo_programa(p, programa) for p in _programas_do_pid_1)
+
+
+def _programa_do(registro):
+    """(device, inode, generation) of the program of a record, as the probe read them."""
+    return registro.get("exe_dev"), registro.get("exe_ino"), registro.get("exe_ger")
 
 
 # [F-528] How a child of systemd named "(service)" is exempted from root_sem_trocador (D-071):
@@ -231,11 +262,11 @@ def _troca_por_oficio(registro, isencao=ISENCAO_PADRAO):
         # and call itself "(x)". It counts only when the operator chose so.
         if isencao == "name" and isinstance(registro.get("uid"), int) and registro.get("uid") < 1000:
             return True
-        if marcas & M_CAP_SETUID and _do_pid_1(registro.get("exe_ino")):
+        if marcas & M_CAP_SETUID and _do_pid_1(_programa_do(registro)):
             return True
     if marcas & M_PRIVILEGIADO:
         return True
-    return bool(marcas & M_PROG_SETUID and programa_setuid_conhecido(registro.get("exe_ino")))
+    return bool(marcas & M_PROG_SETUID and programa_setuid_conhecido(_programa_do(registro)))
 
 
 def virou_root(registro):
@@ -258,12 +289,13 @@ def letras_sem_procedencia(marcas_do_modulo):
 def fatos_do_evento(tipo, event):
     """Fields of the record of a credential change, module load or kexec: what the kernel said of the caller."""
     marcas = int(getattr(event, "marcas", 0) or 0)
-    fatos = {"marcas": marcas, "exe_ino": int(getattr(event, "exe_ino", 0) or 0)}
+    fatos = dict((c, int(getattr(event, c, 0) or 0)) for c in ("exe_ino", "exe_dev", "exe_ger"))
+    fatos["marcas"] = marcas
     if tipo == "S":
         fatos["uid_novo"] = int(getattr(event, "new_uid", -1))
         fatos["euid_novo"] = int(getattr(event, "new_euid", -1))
         if marcas & M_PROG_SETUID:
-            fatos["programa"] = programa_setuid_conhecido(fatos["exe_ino"])
+            fatos["programa"] = programa_setuid_conhecido(_programa_do(fatos))
         if 0 in (fatos["uid_novo"], fatos["euid_novo"]) and not marcas & M_PRIVILEGIADO:
             fatos["descricao"] = ("troca para root por programa setuid do sistema" if fatos.get("programa") else
                                   "troca para root por programa setuid fora da lista do sistema"

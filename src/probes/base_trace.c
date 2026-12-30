@@ -166,6 +166,8 @@ struct event_data_t {
     u64 quando;
     u64 exe_ino;
     u32 marcas;
+    u32 exe_dev;        // device of the superblock and generation of the inode: the inode
+    u32 exe_ger;        // number alone repeats between file systems and subvolumes
 };
 
 // [F-202] Event 'U' (deleted or renamed): filename carries the folder in
@@ -408,7 +410,11 @@ static __always_inline void si_marca_programa(struct event_data_t *data, struct 
     if (mm) SAFE_KREAD(&arquivo, &mm->exe_file);
     if (arquivo) SAFE_KREAD(&ino, &arquivo->f_inode);
     if (!ino) return;
+    struct super_block *sb = NULL;
     SAFE_KREAD(&data->exe_ino, &ino->i_ino);
+    SAFE_KREAD(&data->exe_ger, &ino->i_generation);
+    SAFE_KREAD(&sb, &ino->i_sb);
+    if (sb) SAFE_KREAD(&data->exe_dev, &sb->s_dev);
     SAFE_KREAD(&modo, &ino->i_mode);
     SAFE_KREAD(&dono, &ino->i_uid.val);
     if ((modo & 04000) && dono == 0) data->marcas |= SI_M_PROG_SETUID;

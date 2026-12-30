@@ -91,7 +91,11 @@
  * @inicio:        Start of the process (group leader), nanoseconds since boot; the same value as
  *                 field 22 of /proc/<pid>/stat, which tells apart two processes with one PID.
  * @quando:        Instant of the event on the monotonic clock (bpf_ktime_get_ns).
- * @exe_ino:       Inode of the program in execution ('S', 'M' and 'K').
+ * @exe_ino:       Inode of the program in execution ('S', 'M' and 'K'). The number repeats between
+ *                 file systems: it identifies the program with the two below.
+ * @exe_dev:       Device of its superblock (major << 20 | minor), the one of /proc/<pid>/mountinfo.
+ * @exe_ger:       Generation of the inode: tells apart two subvolumes of btrfs, which have the
+ *                 same device and can have the same inode number.
  * @marcas:        SI_M_* bits, read from the kernel, never from what the process says of itself.
  */
 struct event_data_t {
@@ -130,6 +134,8 @@ struct event_data_t {
     __u64 quando;
     __u64 exe_ino;
     __u32 marcas;
+    __u32 exe_dev;
+    __u32 exe_ger;
 };
 
 /**

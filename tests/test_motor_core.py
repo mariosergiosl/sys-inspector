@@ -295,7 +295,7 @@ def test_chamada_recusada_nao_vira_carga_na_janela(monkeypatch):
     E = pytest.importorskip("src.core.engine", reason="engine importa process_tree (Linux)")
     pt = pytest.importorskip("src.collectors.process_tree")
     from src.core import vigilancia as V
-    monkeypatch.setattr(V, "_setuid_do_host", {5: "/usr/bin/sudo"})
+    monkeypatch.setattr(V, "_setuid_do_host", {(0, 5, 0): "/usr/bin/sudo"})
     m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
     m.lock, m.tree, m.em_janela, m.secundario = threading.RLock(), pt.ProcessTree(), True, None
     m._probes_opcionais = {"module_load": True}

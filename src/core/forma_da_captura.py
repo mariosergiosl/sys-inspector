@@ -81,7 +81,7 @@ LINHA = ("epoch", "installtime")
 MOTIVO = _junta(_campos(T, "coletor situacao motivo motivo_molde nome versao"),
                 {"motivo_partes": [V], "achados": N})
 REGISTRO = _junta(_campos(T, "args arquivo comm descricao gatilho procedencia programa tipo"),
-                  _campos(N, "euid_novo exe_ino marcas pid ppid uid uid_novo pid_alvo"), {"ts": D})
+                  _campos(N, "euid_novo exe_dev exe_ger exe_ino marcas pid ppid uid uid_novo pid_alvo"), {"ts": D})
 _META = _junta(_campos(T, "path mode link_target"), _campos(N, "uid gid size"),
                _campos(D, "atime mtime ctime"))
 EVIDENCIA = _junta(
