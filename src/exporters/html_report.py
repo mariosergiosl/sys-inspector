@@ -708,7 +708,9 @@ def _render_exe_provenance(node):
 # today: every field that shows here already has a matching badge and signal).
 _PROBE_SIGNAL_ROWS = (
     ("cred_changes", "Credential Changes", "list", "cred_change"),
-    ("kernel_module_loads", "Kernel Modules Loaded", "count_with_args:module_args", "kmod_load"),
+    ("kernel_module_loads", "Kernel Modules Loaded", "count_with_args:modules_loaded", "kmod_load"),
+    ("module_args", "Module Load Parameters", "list", "module_param"),
+    ("refused_calls", "Calls Refused by the Kernel (attempt)", "list", "refused_call"),
     ("listening", "Listening", "list", "new_listener"),
     ("accepted", "Accepted Connections", "list", "accepted_conn"),
     ("mem_access", "Memory Access", "list", "mem_access"),
@@ -738,6 +740,14 @@ _PROBE_SIGNAL_ROWS = (
 _EXPLICACAO_RISCO_POR_CHAVE = {
     chave: explicacao for _bit, chave, _rotulo, _sev, explicacao in risk.SINAIS
 }
+# Rows that explain another one and add nothing to the score of the process.
+_EXPLICACAO_RISCO_POR_CHAVE.update({
+    "module_param": "Parametros da carga: o texto entregue ao kernel no pedido de carga de um modulo. O pedido pode "
+                    "ter sido recusado; os modulos aceitos ficam em Kernel Modules Loaded.",
+    "refused_call": "Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o "
+                    "kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve "
+                    "carga.",
+})
 
 
 def _nomes_na_tela(valores):
@@ -883,7 +893,8 @@ def _texto_do_md5(node):
 
 
 _NOME_DA_LISTA = {"open_files": "Active Files", "libs": "Loaded Libraries", "connections": "Active Connections",
-                  "network_drops_details": "Blocked Packets", "module_args": "Kernel Modules Loaded",
+                  "network_drops_details": "Blocked Packets", "module_args": "Module Load Parameters", "modules_loaded": "Kernel Modules Loaded",
+                  "refused_calls": "Calls Refused by the Kernel (attempt)",
                   "memfd_names": "Memfd Created", "deleted_names": "Files Deleted",
                   "renamed_names": "Files Renamed"}
 
@@ -3150,7 +3161,10 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
            _esc(_fmt_epoch(r.get("ts"))), _esc(traduzir_frase(r.get("descricao")) or r.get("tipo")),
            _celula_pid_fora_da_janela(r.get("pid"), pids_da_arvore), _esc(r.get("comm") or ""),
            _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()
-                + (" (%s)" % r["executavel"] if r.get("executavel") else "")))
+                + (" (%s)" % r["executavel"] if r.get("executavel") else "")
+                + (" [%s]" % r["procedencia"] if r.get("procedencia") else "")
+                + ((" %s" % (r.get("programa") or "")).rstrip() + " (UID %s -> %s, EUID %s)" % (
+                    r.get("uid"), r.get("uid_novo"), r.get("euid_novo")) if r.get("euid_novo") is not None else "")))
         for r in sorted(regs, key=lambda r: (not r.get("gatilho"), r.get("ts") or 0)
                         )[:MAX_REGISTROS_NA_TELA])
     resto = len(regs) - MAX_REGISTROS_NA_TELA

@@ -946,6 +946,8 @@ class ProcessNode:
         self.special_files = []
         # [F-436] execveat, bit setuid/setgid ligado, io_uring e userfaultfd.
         self.execveat_calls = []
+        self.modules_loaded = []        # [F-797] modules the kernel accepted, "name (letters)"
+        self.refused_calls = []         # calls without the permission the kernel requires
         self.setid_changes = []
         self.kernel_primitives = []
         # [C-168] execve arguments, when the process was not alive

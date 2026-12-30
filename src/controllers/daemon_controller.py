@@ -43,7 +43,7 @@ from src.core.custody import build_for_capture
 from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
                                CMD_CADENCE, CMD_SCAP, CMD_PLAN)
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
-from src.core.vigilancia import CargaNoKernel, Escalada, achados_novos, chave_do_achado
+from src.core.vigilancia import SEGUE_A_REGRA, CargaNoKernel, Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
 from src.detections._comum import do_root
 
@@ -783,7 +783,7 @@ class DaemonController:
         """[F-585] An attempt to load a module, or a kexec, that did change the kernel becomes a trigger of root."""
         carga = getattr(self, "_carga_no_kernel", None)
         for gatilho in carga.conferir() if carga is not None else ():
-            if gatilho["regra"] in self.escalada.regras:
+            if SEGUE_A_REGRA.get(gatilho["regra"], gatilho["regra"]) in self.escalada.regras:
                 self._gatilho(gatilho)
 
     def _gatilho(self, gatilho):

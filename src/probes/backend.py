@@ -241,6 +241,8 @@ class BackendBcc(object):
             b.attach_kprobe(event="vfs_write", fn_name="si_kp_vfs_write")
             self._anexar_retorno("vfs_write", "si_kr_vfs_write")
             self._anexar_io_fora_do_vfs()
+            # Tracepoints attached by BCC as it loads the program: without them it does not load.
+            self.opcionais["module_load"] = True
         except Exception:
             self.descarregar(silencioso=True)
             raise

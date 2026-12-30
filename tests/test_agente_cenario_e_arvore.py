@@ -138,8 +138,11 @@ def test_lab_persistence_marker_refuses_a_foreign_folder():
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("comm", ["(systemd)", "(sd-pam)"])
 def test_session_helpers_are_known_changers(comm):
-    from src.core.vigilancia import TROCADORES_CONHECIDOS
-    assert comm in TROCADORES_CONHECIDOS
+    """By what the kernel says (already root), and no longer by the name (F-593)."""
+    from src.core import vigilancia as V
+    registro = V.registro_do_evento("S", 10, 1, 1000, comm, uid_novo=0, euid_novo=0, marcas=V.M_PRIVILEGIADO)
+    assert V.regra_disparada(registro) is None
+    assert V.regra_disparada(dict(registro, marcas=0)) == "root_sem_trocador"
 
 
 # ------------------------------------------------------------------------------

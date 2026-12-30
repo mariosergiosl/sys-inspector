@@ -158,6 +158,14 @@ struct event_data_t {
     // of reusing mem_vsz: 'T' mount = mount flags; 'Z' mprotect =
     // region size; 'J' truncate = final size; 'V' mknod = mode.
     u64 valor;
+
+    // Start of the process (nanoseconds since boot, the same as field 22 of
+    // /proc/<pid>/stat), instant of the event (monotonic clock), inode of the program in
+    // execution ('S', 'M', 'K') and the SI_M_* facts about the caller.
+    u64 inicio;
+    u64 quando;
+    u64 exe_ino;
+    u32 marcas;
 };
 
 // [F-202] Event 'U' (deleted or renamed): filename carries the folder in
@@ -330,6 +338,101 @@ static __always_inline struct event_data_t *si_evento_zerado(void) {
     return data;
 }
 
+// [F-593, F-594, F-797] Facts about the caller at the instant of the event, as the kernel has
+// them. The name of a process and what /proc shows of it later prove nothing: any process
+// chooses its name, and in 5% of the changes measured on 2026-12-29 the process had already
+// gone on to another program. The same code as in base_trace.bpf.c.
+#define SI_M_PRIVILEGIADO 1     // uid, euid or suid was already 0
+#define SI_M_CAP_SETUID   2     // held CAP_SETUID in the user namespace of the host
+#define SI_M_DO_KERNEL    4     // started by a kernel thread
+#define SI_M_PERMITIDO    8     // 'M', 'K': has the capability the call requires, in the host
+#define SI_M_PROG_SETUID 16     // the program in execution is owned by root and setuid
+#define SI_M_ACEITO      32     // 'M': the kernel accepted the module
+#define SI_CAP_SETUID 7
+#define SI_CAP_SYS_MODULE 16
+#define SI_CAP_SYS_BOOT 22
+
+// The start of a process counts suspended time; the field has this name since 5.5, and
+// loader.py looks at the types of the running kernel.
+#ifndef SI_INICIO_NOVO
+    #define SI_INICIO_NOVO (LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0))
+#endif
+static __always_inline u64 si_inicio_do_processo(struct task_struct *task) {
+    struct task_struct *lider = NULL;
+    u64 inicio = 0;
+    SAFE_KREAD(&lider, &task->group_leader);
+    if (!lider) return 0;
+#if SI_INICIO_NOVO
+    SAFE_KREAD(&inicio, &lider->start_boottime);
+#else
+    SAFE_KREAD(&inicio, &lider->real_start_time);
+#endif
+    return inicio;
+}
+
+// The capabilities asked for are all below 32; only on big endian do the two formats of
+// kernel_cap_t (two words until 6.2, one number after it) put them in different halves.
+static __always_inline int si_tem_permissao(const struct cred *cred, int cap) {
+    u32 palavras[2] = {};
+    struct user_namespace *ns = NULL;
+    int nivel = -1;
+    SAFE_KREAD(&palavras, &cred->cap_effective);
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    palavras[0] |= palavras[1];
+#endif
+    if (!((palavras[0] >> cap) & 1)) return 0;
+    SAFE_KREAD(&ns, &cred->user_ns);
+    if (ns) SAFE_KREAD(&nivel, &ns->level);
+    return nivel == 0;
+}
+
+static __always_inline void si_marca_programa(struct event_data_t *data, struct task_struct *task) {
+    struct mm_struct *mm = NULL;
+    struct file *arquivo = NULL;
+    struct inode *ino = NULL;
+    umode_t modo = 0;
+    u32 dono = 1;
+    SAFE_KREAD(&mm, &task->mm);
+    if (mm) SAFE_KREAD(&arquivo, &mm->exe_file);
+    if (arquivo) SAFE_KREAD(&ino, &arquivo->f_inode);
+    if (!ino) return;
+    SAFE_KREAD(&data->exe_ino, &ino->i_ino);
+    SAFE_KREAD(&modo, &ino->i_mode);
+    SAFE_KREAD(&dono, &ino->i_uid.val);
+    if ((modo & 04000) && dono == 0) data->marcas |= SI_M_PROG_SETUID;
+}
+
+// PID 1 is a child of the idle task, which is a kernel thread too: the walk ends before it.
+#define SI_ANCESTRAL_DO_KERNEL(tarefa) \
+    if (tarefa) { \
+        u32 tgid_dele = 0, sinais_dele = 0; \
+        SAFE_KREAD(&tgid_dele, &tarefa->tgid); \
+        if (tgid_dele <= 1) return 0; \
+        SAFE_KREAD(&sinais_dele, &tarefa->flags); \
+        if (sinais_dele & PF_KTHREAD) return 1; \
+        SAFE_KREAD(&tarefa, &tarefa->real_parent); \
+    }
+
+static __always_inline int si_veio_do_kernel(struct task_struct *task) {
+    struct task_struct *pai = NULL;
+    SAFE_KREAD(&pai, &task->real_parent);
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    return 0;
+}
+
+static __always_inline void si_marca_carga(struct event_data_t *data, int cap) {
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    const struct cred *cred = NULL;
+    SAFE_KREAD(&cred, &task->cred);
+    if (cred && si_tem_permissao(cred, cap)) data->marcas |= SI_M_PERMITIDO;
+    if (si_veio_do_kernel(task)) data->marcas |= SI_M_DO_KERNEL;
+    si_marca_programa(data, task);
+}
+
 static int populate_basic_info(struct event_data_t *data) {
     u64 id = bpf_get_current_pid_tgid();
     data->pid = id >> 32;
@@ -360,6 +463,8 @@ static int populate_basic_info(struct event_data_t *data) {
         SI_SOBE_UM_NIVEL(pai)
     }
     data->prio = task->prio;
+    data->inicio = si_inicio_do_processo(task);
+    data->quando = bpf_ktime_get_ns();
     
     // [NEW] Capture LoginUID (Audit ID) - Tracks original user across sudo/screen
     // Logic for newer kernels (OpenSUSE 15.6 uses kernel 6.4+)
@@ -822,15 +927,35 @@ TRACEPOINT_PROBE(sched, sched_process_exit) {
 // Here only the pair is COLLECTED (credential that came in, credential that came out).
 // Judging whether there was an escalation is the rule's job, which needs the loginuid
 // and the tree so it does not flag every legitimate sudo.
+//
+// Only when the uid or the effective uid changes: the kernel also comes here for groups,
+// capabilities and keyrings. For a setuid program, the program in execution is already the
+// new one at this point.
 int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
+    if (!si_pode_enviar('S')) return 0;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    const struct cred *antes = NULL;
+    u32 uid = 0, euid = 0, uid_antes = 0, euid_antes = 0, suid_antes = 0;
+    SAFE_KREAD(&antes, &task->cred);
+    if (!antes) return 0;
+    SAFE_KREAD(&uid, &new_cred->uid.val);
+    SAFE_KREAD(&euid, &new_cred->euid.val);
+    SAFE_KREAD(&uid_antes, &antes->uid.val);
+    SAFE_KREAD(&euid_antes, &antes->euid.val);
+    SAFE_KREAD(&suid_antes, &antes->suid.val);
+    if (uid == uid_antes && euid == euid_antes) return 0;
+
     if (!si_pode_enviar('S')) return 0;
     struct event_data_t *data = si_evento_zerado();
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
 
     data->type_id = 'S';
-    SAFE_KREAD_N(&data->new_uid, sizeof(data->new_uid), &new_cred->uid.val);
-    SAFE_KREAD_N(&data->new_euid, sizeof(data->new_euid), &new_cred->euid.val);
+    data->new_uid = uid;
+    data->new_euid = euid;
+    if (!uid_antes || !euid_antes || !suid_antes) data->marcas |= SI_M_PRIVILEGIADO;
+    if (si_tem_permissao(antes, SI_CAP_SETUID)) data->marcas |= SI_M_CAP_SETUID;
+    si_marca_programa(data, task);
 
     events.perf_submit(ctx, data, sizeof(*data));
     return 0;
@@ -848,6 +973,7 @@ static __always_inline int si_c_init_module(struct pt_regs *ctx) {
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'M';
+    si_marca_carga(data, SI_CAP_SYS_MODULE);
     events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
@@ -863,6 +989,7 @@ static __always_inline int si_c_finit_module(struct pt_regs *ctx, int fd,
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'M';
+    si_marca_carga(data, SI_CAP_SYS_MODULE);
     // The module name is not in the argument; what exists is the file
     // descriptor. The parameters are kept, since they usually identify the load.
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), args_u);
@@ -872,6 +999,23 @@ static __always_inline int si_c_finit_module(struct pt_regs *ctx, int fd,
 
 int syscall__finit_module(struct pt_regs *ctx, int fd, const char __user *args_u) {
     return si_c_finit_module(ctx, fd, args_u);
+}
+
+// [F-797] A module the kernel ACCEPTED, after the signature check and before its code runs:
+// a module that takes itself out of /proc/modules as it starts has already been seen here,
+// with its name and with what the kernel says of its origin (taints).
+TRACEPOINT_PROBE(module, module_load) {
+    if (!si_pode_enviar('M')) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'M';
+    si_marca_carga(data, SI_CAP_SYS_MODULE);
+    data->marcas |= SI_M_ACEITO;
+    data->valor = args->taints;
+    SAFE_KREAD_STR(&data->filename, 64, (char *)args + (args->data_loc_name & 0xffff));
+    events.perf_submit(args, data, sizeof(*data));
+    return 0;
 }
 
 // bind(): the moment a socket starts listening.
@@ -1147,6 +1291,7 @@ static __always_inline int si_c_kexec_load(struct pt_regs *ctx) {
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'K';
+    si_marca_carga(data, SI_CAP_SYS_BOOT);
     events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
@@ -1635,6 +1780,7 @@ int syscall__kexec_file_load(struct pt_regs *ctx, int kernel_fd, int initrd_fd,
     if (populate_basic_info(data)) return 0;
     data->type_id = 'K';
     data->prio = 1;                          // 1 = kexec_file_load
+    si_marca_carga(data, SI_CAP_SYS_BOOT);
     data->valor = (u64)tamanho;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), linha);
     events.perf_submit(ctx, data, sizeof(*data));

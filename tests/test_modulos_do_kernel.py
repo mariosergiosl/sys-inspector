@@ -94,6 +94,25 @@ def test_varios_modulos_novos_sao_candidatos(host):
             achado.description and "provavel" not in achado.description
 
 
+def test_a_sonda_que_da_o_nome_liga_cada_modulo_ao_programa(host):
+    """[F-797] FAILS on 8be973e: every module of the interval was a candidate of every program."""
+    host.captura(["xfs"], BOOT + 1000)
+    registros = [{"tipo": "M", "ts": BOOT + 1010, "pid": 5, "comm": "sudo", "uid": 1000, "marcas": 0},
+                 {"tipo": "M", "ts": BOOT + 1011, "pid": 6, "comm": "modprobe", "marcas": 8},
+                 {"tipo": "M", "ts": BOOT + 1011, "pid": 6, "comm": "modprobe", "marcas": 40, "arquivo": "a"},
+                 {"tipo": "M", "ts": BOOT + 1012, "pid": 7, "comm": "insmod", "marcas": 40, "arquivo": "b"}]
+    achados = host.captura(["xfs", "a", "b"], BOOT + 1030, entre={"registros": registros})
+    assert achados["a"].evidence["module_loads_seen"] == ["modprobe (PID 6, %s)" % K._data(BOOT + 1011)]
+    assert "registrou a carga deste modulo por insmod (PID 7, " in achados["b"].description
+    assert "recorded the load of this module by insmod" in i18n.traduzir_frase(achados["b"].description, i18n.EN)
+
+
+def test_programas_da_carga_tem_limite():
+    eventos = [{"ts": i, "pid": i, "comm": "x"} for i in range(1, K.MAX_PROGRAMAS + 8)]
+    programas = K._programas(eventos)
+    assert len(programas) == K.MAX_PROGRAMAS + 1 and programas[-1] == "(+7)"
+
+
 def test_evento_sem_modulo_novo_nao_acusa(host):
     """The probe does not give the name: without a comparison there is nothing to accuse."""
     assert host.captura(["xfs"], BOOT + 1000, entre=_evento((42, "modprobe"))) == {}

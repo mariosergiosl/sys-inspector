@@ -381,6 +381,8 @@ ROTULOS_EM_INGLES = {
         'INTEGRIDADE: o execut\xe1vel foi apagado do disco com o processo em execu\xe7\xe3o',
     'Credential Changes': 'Trocas de credencial',
     'Kernel Modules Loaded': 'M\xf3dulos de kernel carregados',
+    'Module Load Parameters': 'Par\xe2metros de carga de m\xf3dulo',
+    'Calls Refused by the Kernel (attempt)': 'Chamadas recusadas pelo kernel (tentativa)',
     'Listening': 'Em escuta',
     'Accepted Connections': 'Conex\xf5es aceitas',
     'Memory Access': 'Acesso \xe0 mem\xf3ria de outro processo',
@@ -7987,6 +7989,34 @@ INGLES = {
         'collector version %s; case %s; operator %s',
     'O horario ou o desvio de relogio informado pelo host nao era possivel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.':
         'The time or the clock offset given by the host was not possible and was refused: the event shows the time written by the host, without the offset, or the time of the reception.',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel':
+        'kernel module without a valid signature or out of the kernel tree',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel: %s':
+        'kernel module without a valid signature or out of the kernel tree: %s',
+    'modulo de kernel carregado a pedido do proprio kernel':
+        'kernel module loaded at the request of the kernel itself',
+    'modulo de kernel carregado, sem assinatura valida ou fora da arvore do kernel':
+        'kernel module loaded, without a valid signature or out of the kernel tree',
+    'troca para root por programa setuid do sistema':
+        'change to root by a setuid program of the system',
+    'troca para root por programa setuid fora da lista do sistema':
+        'change to root by a setuid program that is not on the system list',
+    'troca para root sem programa setuid':
+        'change to root without a setuid program',
+    'chamada de carga de modulo sem permissao, recusada pelo kernel':
+        'call to load a module without permission, refused by the kernel',
+    'chamada de kexec sem permissao, recusada pelo kernel':
+        'kexec call without permission, refused by the kernel',
+    'carga automatica de modulo, pedida pelo kernel':
+        'automatic module load, requested by the kernel',
+    'pedido de carga de modulo de kernel':
+        'request to load a kernel module',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou a carga deste modulo por %s.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (automatic mount of media, a file system used for the first time, DKMS) and alone accuses nothing. It matters because it is the first step of every module rootkit. The probe recorded the load of this module by %s.',
+    'Parametros da carga: o texto entregue ao kernel no pedido de carga de um modulo. O pedido pode ter sido recusado; os modulos aceitos ficam em Kernel Modules Loaded.':
+        'Load parameters: the text handed to the kernel in the request to load a module. The request may have been refused; the accepted modules are in Kernel Modules Loaded.',
+    'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
+        'Refused call: the process asked to load a module or to change the kernel without the permission the kernel requires. Nothing was loaded. It shows the attempt, and is never proof of a load.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11623,6 +11653,28 @@ PORTUGUES = {
         'vers\xe3o do coletor %s; caso %s; operador %s',
     'O horario ou o desvio de relogio informado pelo host nao era possivel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.':
         'O hor\xe1rio ou o desvio de rel\xf3gio informado pelo host n\xe3o era poss\xedvel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel':
+        'm\xf3dulo de kernel sem assinatura v\xe1lida ou fora da \xe1rvore do kernel',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel: %s':
+        'm\xf3dulo de kernel sem assinatura v\xe1lida ou fora da \xe1rvore do kernel: %s',
+    'modulo de kernel carregado a pedido do proprio kernel':
+        'm\xf3dulo de kernel carregado a pedido do pr\xf3prio kernel',
+    'modulo de kernel carregado, sem assinatura valida ou fora da arvore do kernel':
+        'm\xf3dulo de kernel carregado, sem assinatura v\xe1lida ou fora da \xe1rvore do kernel',
+    'chamada de carga de modulo sem permissao, recusada pelo kernel':
+        'chamada de carga de m\xf3dulo sem permiss\xe3o, recusada pelo kernel',
+    'chamada de kexec sem permissao, recusada pelo kernel':
+        'chamada de kexec sem permiss\xe3o, recusada pelo kernel',
+    'carga automatica de modulo, pedida pelo kernel':
+        'carga autom\xe1tica de m\xf3dulo, pedida pelo kernel',
+    'pedido de carga de modulo de kernel':
+        'pedido de carga de m\xf3dulo de kernel',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou a carga deste modulo por %s.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda registrou a carga deste m\xf3dulo por %s.',
+    'Parametros da carga: o texto entregue ao kernel no pedido de carga de um modulo. O pedido pode ter sido recusado; os modulos aceitos ficam em Kernel Modules Loaded.':
+        'Par\xe2metros da carga: o texto entregue ao kernel no pedido de carga de um m\xf3dulo. O pedido pode ter sido recusado; os m\xf3dulos aceitos ficam em Kernel Modules Loaded.',
+    'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
+        'Chamada recusada: o processo pediu para carregar m\xf3dulo ou trocar o kernel sem a permiss\xe3o que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

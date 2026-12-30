@@ -71,7 +71,9 @@ class EventoT(ctypes.Structure):
                 ("mem_vsz", ctypes.c_uint64), ("mem_peak_rss", ctypes.c_uint64),
                 ("io_bytes", ctypes.c_uint64), ("io_latency_ns", ctypes.c_uint64),
                 ("inspector_pid", ctypes.c_uint32), ("prio", ctypes.c_int32),
-                ("valor", ctypes.c_uint64)]
+                ("valor", ctypes.c_uint64), ("inicio", ctypes.c_uint64),
+                ("quando", ctypes.c_uint64), ("exe_ino", ctypes.c_uint64),
+                ("marcas", ctypes.c_uint32)]
 
 
 class ArgsT(ctypes.Structure):
@@ -117,6 +119,8 @@ PROGRAMAS = (
     ("si_kp_commit_creds", "commit_creds", "mudanca de credencial", False),
     ("si_sys_init_module", "sys:init_module", "carga de modulo de kernel", False),
     ("si_sys_finit_module", "sys:finit_module", "carga de modulo por descritor", False),
+    # [F-797] After the signature check and before the code of the module runs.
+    ("si_tp_module_load", "module_load", "modulo aceito pelo kernel", False),
     ("si_sys_bind", "sys:bind", "socket passando a escutar", False),
     ("si_kr_inet_csk_accept", "inet_csk_accept", "conexao aceita", False),
     ("si_sys_ptrace", "sys:ptrace", "leitura/injecao em processo alheio", False),

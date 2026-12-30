@@ -325,6 +325,11 @@ static __always_inline int si_should_emit(char event_type) {
     return 0;
 }
 
+/** Start of the process: the thread group leader, on the clock that counts suspended time. */
+static __always_inline __u64 si_inicio_do_processo(struct task_struct *task) {
+    return BPF_CORE_READ(task, group_leader, start_boottime);
+}
+
 /**
  * alloc_and_populate_event() - Obtain per-CPU scratch record and fill common fields.
  *
@@ -357,6 +362,8 @@ static __always_inline struct event_data_t *alloc_and_populate_event(void) {
     data->ppid = ppid;
     data->uid = (__u32)bpf_get_current_uid_gid();
     data->prio = BPF_CORE_READ(task, prio);
+    data->inicio = si_inicio_do_processo(task);
+    data->quando = bpf_ktime_get_ns();
 
     /* Guard against kernels built without CONFIG_AUDITSYSCALL. */
     if (bpf_core_field_exists(task->loginuid)) {
@@ -373,6 +380,67 @@ static __always_inline struct event_data_t *alloc_and_populate_event(void) {
         data->mem_peak_rss = BPF_CORE_READ(mm, hiwater_rss) << 12;
     }
     return data;
+}
+
+/* include/uapi/linux/capability.h and include/linux/sched.h; macros are not in the BTF. */
+#define SI_CAP_SETUID 7
+#define SI_CAP_SYS_MODULE 16
+#define SI_CAP_SYS_BOOT 22
+#define SI_PF_KTHREAD 0x00200000
+
+/**
+ * si_tem_permissao() - The credential holds @cap in the user namespace of the host.
+ *
+ * The capabilities asked for are all below 32. kernel_cap_t is two 32-bit words, the low one
+ * first, until 6.2, and one 64-bit number after it: only on big endian do the two differ.
+ */
+static __always_inline int si_tem_permissao(const struct cred *cred, int cap) {
+    __u32 palavras[2] = {};
+    bpf_core_read(&palavras, sizeof(palavras), &cred->cap_effective);
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    palavras[0] |= palavras[1];
+#endif
+    return ((palavras[0] >> cap) & 1) && BPF_CORE_READ(cred, user_ns, level) == 0;
+}
+
+/** Program in execution: its inode, and whether it is a setuid program of root. */
+static __always_inline void si_marca_programa(struct event_data_t *data, struct task_struct *task) {
+    struct inode *ino = BPF_CORE_READ(task, mm, exe_file, f_inode);
+    if (!ino)
+        return;
+    data->exe_ino = BPF_CORE_READ(ino, i_ino);
+    if ((BPF_CORE_READ(ino, i_mode) & 04000) && BPF_CORE_READ(ino, i_uid.val) == 0)
+        data->marcas |= SI_M_PROG_SETUID;
+}
+
+/* PID 1 is a child of the idle task, which is a kernel thread too: the walk ends before it. */
+#define SI_ANCESTRAL_DO_KERNEL(tarefa)                          \
+    if (!(tarefa) || BPF_CORE_READ(tarefa, tgid) <= 1)          \
+        return 0;                                               \
+    if (BPF_CORE_READ(tarefa, flags) & SI_PF_KTHREAD)           \
+        return 1;                                               \
+    tarefa = BPF_CORE_READ(tarefa, real_parent);
+
+/** True when a kernel thread started this process: modprobe, asked for by request_module(). */
+static __always_inline int si_veio_do_kernel(struct task_struct *task) {
+    struct task_struct *pai = BPF_CORE_READ(task, real_parent);
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    SI_ANCESTRAL_DO_KERNEL(pai)
+    return 0;
+}
+
+/** Who asks for a module or for another kernel ('M', 'K'), as the kernel sees it. */
+static __always_inline void si_marca_carga(struct event_data_t *data, int cap) {
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    const struct cred *cred = BPF_CORE_READ(task, cred);
+    if (cred && si_tem_permissao(cred, cap))
+        data->marcas |= SI_M_PERMITIDO;
+    if (si_veio_do_kernel(task))
+        data->marcas |= SI_M_DO_KERNEL;
+    si_marca_programa(data, task);
 }
 
 /**
@@ -1031,10 +1099,23 @@ int si_tp_sched_process_exit(void *ctx) {
     return 0;
 }
 
-/** Probe 10: commit_creds() -> emits 'S' credential transition (covers exploits too). */
+/**
+ * Probe 10: commit_creds() -> emits 'S' credential transition (covers exploits too).
+ *
+ * Only when the uid or the effective uid changes: the kernel also comes here for groups,
+ * capabilities and keyrings. What the process could do before the change goes in marcas; for
+ * a setuid program, the program in execution is already the new one at this point.
+ */
 SEC("kprobe/commit_creds")
 int BPF_KPROBE(si_kp_commit_creds, struct cred *new_cred) {
     if (!si_should_emit('S'))
+        return 0;
+
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    const struct cred *antes = BPF_CORE_READ(task, cred);
+    __u32 uid = BPF_CORE_READ(new_cred, uid.val), euid = BPF_CORE_READ(new_cred, euid.val);
+    __u32 uid_antes = BPF_CORE_READ(antes, uid.val), euid_antes = BPF_CORE_READ(antes, euid.val);
+    if (uid == uid_antes && euid == euid_antes)
         return 0;
 
     struct event_data_t *data = alloc_and_populate_event();
@@ -1042,8 +1123,13 @@ int BPF_KPROBE(si_kp_commit_creds, struct cred *new_cred) {
         return 0;
 
     data->type_id = 'S';
-    data->new_uid = BPF_CORE_READ(new_cred, uid.val);
-    data->new_euid = BPF_CORE_READ(new_cred, euid.val);
+    data->new_uid = uid;
+    data->new_euid = euid;
+    if (!uid_antes || !euid_antes || BPF_CORE_READ(antes, suid.val) == 0)
+        data->marcas |= SI_M_PRIVILEGIADO;
+    if (si_tem_permissao(antes, SI_CAP_SETUID))
+        data->marcas |= SI_M_CAP_SETUID;
+    si_marca_programa(data, task);
     si_saida(&events, data, sizeof(*data));
     return 0;
 }
@@ -1059,6 +1145,7 @@ int BPF_KPROBE(si_sys_init_module) {
         return 0;
 
     data->type_id = 'M';
+    si_marca_carga(data, SI_CAP_SYS_MODULE);
     si_saida(&events, data, sizeof(*data));
     return 0;
 }
@@ -1075,7 +1162,39 @@ int BPF_KPROBE_SYSCALL(si_sys_finit_module, int fd, const char *mod_args) {
         return 0;
 
     data->type_id = 'M';
+    si_marca_carga(data, SI_CAP_SYS_MODULE);
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), mod_args);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+struct trace_event_raw_module_load___si {
+    unsigned int taints;
+    __u32 __data_loc_name;
+} __attribute__((preserve_access_index));
+
+/**
+ * Probe 62: module_load tracepoint -> emits 'M' for a module the kernel accepted.
+ *
+ * It fires after the signature check and before the code of the module runs: a module that
+ * takes itself out of /proc/modules as it starts has already been seen here, with its name
+ * and with what the kernel says of its origin (taints).
+ */
+SEC("tp/module/module_load")
+int si_tp_module_load(struct trace_event_raw_module_load___si *ctx) {
+    if (!si_should_emit('M') || !bpf_core_type_exists(struct trace_event_raw_module_load___si))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'M';
+    si_marca_carga(data, SI_CAP_SYS_MODULE);
+    data->marcas |= SI_M_ACEITO;
+    data->valor = BPF_CORE_READ(ctx, taints);
+    __u32 onde = BPF_CORE_READ(ctx, __data_loc_name) & 0xffff;
+    bpf_probe_read_kernel_str(&data->filename, 64, (void *)ctx + onde);
     si_saida(&events, data, sizeof(*data));
     return 0;
 }
@@ -1335,6 +1454,7 @@ int BPF_KPROBE(si_sys_kexec_load) {
 
     data->type_id = 'K';
     data->prio = 0;
+    si_marca_carga(data, SI_CAP_SYS_BOOT);
     si_saida(&events, data, sizeof(*data));
     return 0;
 }
@@ -1772,6 +1892,7 @@ int BPF_KPROBE_SYSCALL(si_sys_kexec_file_load, int kernel_fd, int initrd_fd,
 
     data->type_id = 'K';
     data->prio = 1;
+    si_marca_carga(data, SI_CAP_SYS_BOOT);
     data->valor = (__u64)cmdline_len;
     if (cmdline)
         bpf_probe_read_user_str(&data->filename, sizeof(data->filename), cmdline);

@@ -167,10 +167,11 @@ def test_campos_do_kernel_vem_dos_tipos_e_nao_so_da_versao(tmp_path):
     """
     from src.probes import loader
     btf = tmp_path / "vmlinux"
-    btf.write_bytes(b"\0iov_iter\0__iov\0ITER_UBUF\0")
-    assert loader.definicoes_do_kernel(str(btf)) == "#define SI_IOV_NOVO 1\n#define SI_SO_VETOR 0\n"
+    btf.write_bytes(b"\0iov_iter\0__iov\0ITER_UBUF\0start_boottime\0")
+    texto = "#define SI_IOV_NOVO %d\n#define SI_SO_VETOR %d\n#define SI_INICIO_NOVO %d\n"
+    assert loader.definicoes_do_kernel(str(btf)) == texto % (1, 0, 1)
     btf.write_bytes(b"\0iov_iter\0iov\0")
-    assert loader.definicoes_do_kernel(str(btf)) == "#define SI_IOV_NOVO 0\n#define SI_SO_VETOR 1\n"
+    assert loader.definicoes_do_kernel(str(btf)) == texto % (0, 1, 0)
     assert loader.definicoes_do_kernel(str(tmp_path / "ausente")) == ""
     fonte = loader.load_probe_source()
     trecho = fonte[fonte.index("*ponteiro_do_msg_iter("):]

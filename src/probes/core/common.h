@@ -41,6 +41,14 @@
 #define SI_FD_PATH 2        /* proto: filename holds the segments */
 #define SI_FD_PATH_CUT 4    /* proto: the walk ended before the root */
 
+/* event_data_t.marcas: facts about the caller, as the kernel has them at that instant. */
+#define SI_M_PRIVILEGIADO 1     /* uid, euid or suid was already 0 */
+#define SI_M_CAP_SETUID   2     /* held CAP_SETUID in the user namespace of the host */
+#define SI_M_DO_KERNEL    4     /* started by a kernel thread (modprobe asked for by the kernel) */
+#define SI_M_PERMITIDO    8     /* 'M', 'K': has the capability the call requires, in the host */
+#define SI_M_PROG_SETUID 16     /* the program in execution is owned by root and setuid */
+#define SI_M_ACEITO      32     /* 'M': the kernel accepted the module (filename name, valor taints) */
+
 /** Fixed per-argument slot size (bytes) in args_event_t.args for execve/execveat argv[1..4]. */
 #define SI_ARG_SLOT_LEN   48
 
@@ -80,6 +88,11 @@
  *                 rename vs unlink, execveat vs execve, userfaultfd vs io_uring_setup).
  * @valor:         Event-specific numeric payload (mount flags, mprotect size, truncate size,
  *                 mknod/chmod mode, dirfd, io_uring entries). Kept as 'valor' for ABI parity.
+ * @inicio:        Start of the process (group leader), nanoseconds since boot; the same value as
+ *                 field 22 of /proc/<pid>/stat, which tells apart two processes with one PID.
+ * @quando:        Instant of the event on the monotonic clock (bpf_ktime_get_ns).
+ * @exe_ino:       Inode of the program in execution ('S', 'M' and 'K').
+ * @marcas:        SI_M_* bits, read from the kernel, never from what the process says of itself.
  */
 struct event_data_t {
     __u32 pid;
@@ -112,6 +125,11 @@ struct event_data_t {
     __u32 inspector_pid;
     __s32 prio;
     __u64 valor;
+
+    __u64 inicio;
+    __u64 quando;
+    __u64 exe_ino;
+    __u32 marcas;
 };
 
 /**

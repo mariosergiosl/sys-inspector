@@ -22,7 +22,7 @@ BTF_DO_KERNEL = "/sys/kernel/btf/vmlinux"
 
 def definicoes_do_kernel(btf=BTF_DO_KERNEL):
     """
-    #define lines about struct iov_iter, from the type names of the running kernel.
+    #define lines about struct iov_iter and task_struct, from the type names of the running kernel.
     A vendor kernel brings changes of newer ones under an old number (Enterprise
     Linux 9: 5.14 with the __iov of 6.4). "" without BTF: the version decides in the .c.
     """
@@ -31,8 +31,8 @@ def definicoes_do_kernel(btf=BTF_DO_KERNEL):
             tipos = f.read()
     except (IOError, OSError):
         return ""
-    return "#define SI_IOV_NOVO %d\n#define SI_SO_VETOR %d\n" % (
-        b"\0__iov\0" in tipos, b"\0ITER_UBUF\0" not in tipos)
+    return "#define SI_IOV_NOVO %d\n#define SI_SO_VETOR %d\n#define SI_INICIO_NOVO %d\n" % (
+        b"\0__iov\0" in tipos, b"\0ITER_UBUF\0" not in tipos, b"\0start_boottime\0" in tipos)
 
 
 def _biblioteca_do_bcc():

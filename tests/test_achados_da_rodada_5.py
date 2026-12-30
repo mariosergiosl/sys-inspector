@@ -339,6 +339,7 @@ def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
 
     class _Arvore(object):
         nodes = _Nos({"7": "inspetor"})
+        limites, pids_reutilizados = [], 0
 
         def reset(self):
             pass
@@ -368,7 +369,7 @@ def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
     monkeypatch.setattr(D, "collect_full_inventory", lambda: {})
     monkeypatch.setattr(D, "collect_packages", lambda _c: {})
     monkeypatch.setattr(D, "collect_findings", _achados)
-    monkeypatch.setattr(D.conexoes_abertas, "preencher", lambda _n: None)
+    monkeypatch.setattr(D.conexoes_abertas, "preencher", lambda _n, **_k: None)
     monkeypatch.setattr(D, "cenario_observado", lambda _p: False)
     monkeypatch.setattr(D.time, "sleep", lambda _s: None)
     d = object.__new__(D.DaemonController)

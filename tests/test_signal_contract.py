@@ -262,7 +262,8 @@ def test_bloco_probe_signals_explica_cada_numero_que_mostra():
 
     chaves_de_risco = {chave for _b, chave, _r, _s, _e in risk.SINAIS}
     for _campo, rotulo, _modo, chave_risco in _PROBE_SIGNAL_ROWS:
-        assert chave_risco in chaves_de_risco, rotulo
+        # The two rows that only explain another one do not count for the score.
+        assert chave_risco in chaves_de_risco | {"module_param", "refused_call"}, rotulo
         assert len(_EXPLICACAO_RISCO_POR_CHAVE[chave_risco]) > 40, rotulo
 
 

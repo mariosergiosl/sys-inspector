@@ -31,6 +31,9 @@ from src.core import vigilancia as V
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# SI_M_* of src/probes/core/common.h.
+M_PRIVILEGIADO, M_CAP_SETUID, M_DO_KERNEL, M_PERMITIDO, M_PROG_SETUID, M_ACEITO = 1, 2, 4, 8, 16, 32
+
 
 def _reg(tipo, comm="x", arquivo="", uid=1000, **extra):
     return V.registro_do_evento(tipo, 10, 1, uid, comm, arquivo, agora=100.0, **extra)
@@ -53,7 +56,7 @@ def test_modo_da_config(config, esperado):
     (_reg("K", uid=0), "kexec"),
     (_reg("P", "gdb", pid_alvo=1), "memoria_alheia"),
     (_reg("S", "bash", uid_novo=0), "root_sem_trocador"),
-    (_reg("S", "sudo", uid_novo=0), None),             # trocador conhecido
+    (_reg("S", "sudo", uid_novo=0), "root_sem_trocador"),      # the name proves nothing (F-593)
     (_reg("S", "bash", uid=0, uid_novo=0), None),  # was already root
     (_reg("S", "bash", uid_novo=1001), None),  # did not become root
     (_reg("E", "x", "/tmp/.a/x"), "executavel_inseguro"),
@@ -66,46 +69,65 @@ def test_regras_de_gatilho(registro, regra):
     assert V.regra_disparada(registro) == regra
 
 
-def test_programa_que_vira_root_por_oficio_nao_escala(tmp_path, monkeypatch):
-    """Measured on 2026-12-23: exim4 (setuid), runuser and a systemd service started an escalation."""
-    monkeypatch.setattr(V, "_setuid_do_host", frozenset(("exim4",)))
-    monkeypatch.setattr(V, "_programa", lambda pid: "/usr/lib/systemd/systemd")
-    assert V.regra_disparada(_reg("S", "exim4", uid=101, uid_novo=0)) is None
-    assert V.regra_disparada(_reg("S", "runuser", uid=65534, uid_novo=0)) is None
-    assert V.regra_disparada(_reg("S", "(fwupdmgr)", uid=989, uid_novo=0)) is None
-    assert V.regra_disparada(_reg("S", "exim5", uid=101, uid_novo=0)) == "root_sem_trocador"
-    filho = V.registro_do_evento("S", 10, 77, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
-    assert V.regra_disparada(filho) == "root_sem_trocador"
-    orfao = V.registro_do_evento("S", 10, 1, 1000, "(fwupdmgr)", agora=1.0, uid_novo=0)
-    assert V.regra_disparada(orfao) == "root_sem_trocador"
+def _setuid(monkeypatch, inodes=None, do_pid_1=(700, 701)):
+    monkeypatch.setattr(V, "_setuid_do_host", dict(inodes or {}))
+    monkeypatch.setattr(V, "_programas_do_pid_1", set(do_pid_1), raising=False)
 
 
-def test_conta_de_servico_que_imita_o_systemd_escala(monkeypatch):
-    """FAILS before AUD-311: a www-data process orphaned and named "(x)" was taken as a systemd child."""
-    programas = {1: "/usr/lib/systemd/systemd", 10: "/usr/bin/python3.6", 11: "/usr/lib/systemd/systemd"}
-    monkeypatch.setattr(V, "_setuid_do_host", frozenset())
-    monkeypatch.setattr(V, "_programa", lambda pid: programas.get(int(pid)))
-    disfarce = V.registro_do_evento("S", 10, 1, 33, "(nginx)", agora=1.0, uid_novo=0)
-    assert V.regra_disparada(disfarce) == "root_sem_trocador"
-    filho = V.registro_do_evento("S", 11, 1, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
-    assert V.regra_disparada(filho) is None
-    sumiu = V.registro_do_evento("S", 12, 1, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
-    assert V.regra_disparada(sumiu) == "root_sem_trocador"
+def _troca(comm, marcas, ino=0, uid=1000, ppid=77, uid_novo=0, euid_novo=0):
+    return V.registro_do_evento("S", 10, ppid, uid, comm, agora=1.0, marcas=marcas, exe_ino=ino,
+                                uid_novo=uid_novo, euid_novo=euid_novo)
+
+
+def test_programa_que_vira_root_por_oficio_nao_escala(monkeypatch):
+    """Values measured on 2026-12-30 on three kernels: sudo, passwd, runuser, a service of systemd."""
+    _setuid(monkeypatch, {429296: "/usr/bin/sudo", 391014: "/usr/bin/passwd"})
+    assert V.regra_disparada(_troca("sudo", M_PROG_SETUID, 429296, uid_novo=1000)) is None
+    assert V.regra_disparada(_troca("passwd", M_PROG_SETUID, 391014, uid_novo=1000)) is None
+    assert V.regra_disparada(_troca("runuser", M_PRIVILEGIADO | M_CAP_SETUID, 395087)) is None
+    assert V.regra_disparada(_troca("(true)", M_CAP_SETUID, 700, uid=65534 % 1000, ppid=1)) is None
+    # A setuid program that is not one of the system, and no setuid program at all.
+    for marcas in (M_PROG_SETUID, 0, M_CAP_SETUID):
+        assert V.regra_disparada(_troca("si-id", marcas, 2360073)) == "root_sem_trocador"
+
+
+@pytest.mark.parametrize("nome", ["sudo", "su", "sshd", "(systemd)", "(sd-pam)", "exim4", "cron"])
+def test_o_nome_do_processo_nao_isenta(monkeypatch, nome):
+    """[F-593] FAILS on 6a05f87: a process that called itself sudo became root without firing the rule."""
+    _setuid(monkeypatch, {1: "/usr/bin/sudo", 2: "/usr/sbin/exim4"})
+    assert V.regra_disparada(_troca(nome, 0, 999)) == "root_sem_trocador"
+
+
+@pytest.mark.parametrize("novo, efetivo, regra", [
+    (1000, 0, "root_sem_trocador"), (0, 1000, "root_sem_trocador"), (0, 0, "root_sem_trocador"),
+    (1000, 1000, None), (1001, 1001, None)])
+def test_o_uid_efetivo_tambem_vira_root(monkeypatch, novo, efetivo, regra):
+    """[F-594] FAILS on 6a05f87: euid 0 with uid 1000 did not fire the rule."""
+    _setuid(monkeypatch)
+    assert V.regra_disparada(_troca("x", 0, 9, uid_novo=novo, euid_novo=efetivo)) == regra
+
+
+def test_atualizacao_do_pacote_do_sudo_nao_vira_alarme(monkeypatch):
+    """The update writes the program again, with another inode, at the same path."""
+    _setuid(monkeypatch, {5: "/usr/bin/sudo"})
+    monkeypatch.setattr(V, "_inode_setuid", lambda caminho: 6 if caminho == "/usr/bin/sudo" else None)
+    assert V.regra_disparada(_troca("sudo", M_PROG_SETUID, 6)) is None
+    assert V.regra_disparada(_troca("sudo", M_PROG_SETUID, 7)) == "root_sem_trocador"
 
 
 def test_isencao_do_systemd_pela_configuracao(monkeypatch):
-    """F-528: pid1 (default), name (the rule before D-071) and none, in the file and per agent."""
-    programas = {1: "/usr/lib/systemd/systemd", 11: "/usr/lib/systemd/systemd", 12: "/usr/bin/python3.6"}
-    monkeypatch.setattr(V, "_setuid_do_host", frozenset())
-    monkeypatch.setattr(V, "_programa", lambda pid: programas.get(int(pid)))
-    filho = V.registro_do_evento("S", 11, 1, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
-    disfarce = V.registro_do_evento("S", 12, 1, 33, "(nginx)", agora=1.0, uid_novo=0)
+    """F-528: pid1 (default, by the kernel), name (the rule before D-071) and none, in the file and per agent."""
+    _setuid(monkeypatch)
+    filho = _troca("(fwupdmgr)", M_PRIVILEGIADO | M_CAP_SETUID, 700, uid=989, ppid=1)
+    disfarce = _troca("(nginx)", 0, 55, uid=33, ppid=1)
     esperado = {"pid1": (None, "root_sem_trocador"), "name": (None, None),
                 "none": ("root_sem_trocador", "root_sem_trocador"),
                 "outra": (None, "root_sem_trocador")}
     for isencao, (do_filho, do_disfarce) in esperado.items():
         assert (V.regra_disparada(filho, isencao=isencao), V.regra_disparada(disfarce, isencao=isencao)) == \
             (do_filho, do_disfarce), isencao
+    # An orphan of a common user is not a service account.
+    assert V.regra_disparada(_troca("(nginx)", 0, 55, uid=1000, ppid=1), isencao="name") == "root_sem_trocador"
     esc = V.Escalada({"daemon": {"escalation": {}}})
     assert esc.isencao_systemd == "pid1"
     assert V.Escalada({"daemon": {"escalation": {"systemd_exemption": "x"}}}).isencao_systemd == "pid1"
@@ -165,7 +187,9 @@ def test_lista_de_programas_setuid_do_host(tmp_path):
     (tmp_path / "alheio").write_text("x")
     os.chown(str(tmp_path / "alheio"), 1000, 1000)
     os.chmod(str(tmp_path / "alheio"), 0o4755)
-    assert V.programas_setuid((str(tmp_path), "/nao/existe")) == {"exim4", "um-nome-bem-com"}
+    nomes = ("exim4", "um-nome-bem-comprido")
+    assert V.programas_setuid((str(tmp_path), "/nao/existe")) == dict(
+        (os.stat(str(tmp_path / n)).st_ino, str(tmp_path / n)) for n in nomes)
 
 
 def test_regra_desligada_nao_dispara():
@@ -285,10 +309,83 @@ def test_chamada_recusada_de_usuario_comum_nao_gasta_a_captura_do_root(tipo, reg
     assert "tentativa" in V.REGRAS[V.TENTATIVA_DE[regra]]
 
 
+PERMITIDA, AUTOMATICA = M_PERMITIDO, M_PERMITIDO | M_DO_KERNEL
+
+
+def _carga(marcas, uid=0, comm="modprobe", **extra):
+    return V.registro_do_evento("M", 50, 9, uid, comm, extra.pop("arquivo", ""), marcas=marcas, **extra)
+
+
+def test_carga_automatica_nao_gasta_a_captura_do_root():
+    """
+    [F-797] FAILS on 8be973e: a common user makes the kernel load modules (AF_ALG), which arrive
+    with uid 0 and the name modprobe, and three of them used up the captures of the load made by root.
+    """
+    relogio = [1000.0]
+    e = _escalada(relogio)
+
+    def chega(reg):
+        relogio[0] += 61
+        regra = V.regra_disparada(reg, set(V.REGRAS))
+        return regra, bool(e.pedir({"regra": regra, "registro": reg}) and e.iniciar())
+    automaticas = [chega(_carga(AUTOMATICA)) for _i in range(6)]
+    assert set(r for r, _c in automaticas) == {"modulo_automatico"}
+    assert sum(c for _r, c in automaticas) == e.max_cadeia
+    assert chega(_carga(PERMITIDA)) == ("modulo_de_kernel", True)
+    # A module without a valid signature, loaded by the kernel itself: a capture of its own.
+    assert chega(_carga(AUTOMATICA | M_ACEITO, arquivo="mau", procedencia="OE")) == ("modulo_sem_procedencia", True)
+
+
+@pytest.mark.parametrize("marcas, uid, extra, regra", [
+    (PERMITIDA, 0, {}, "modulo_de_kernel"),
+    (PERMITIDA, 1000, {}, "modulo_de_kernel"),              # setuid program: the uid is of who runs it
+    (0, 0, {}, "tentativa_de_modulo"),                      # uid 0 without the capability (container)
+    (0, 1000, {}, "tentativa_de_modulo"),
+    (M_DO_KERNEL, 0, {}, "tentativa_de_modulo"),
+    (PERMITIDA | M_ACEITO, 0, {"arquivo": "xfs"}, None),  # its call already had a rule
+])
+def test_regra_da_carga_pelo_que_o_kernel_diz(marcas, uid, extra, regra):
+    assert V.regra_disparada(_carga(marcas, uid, "sudo", **extra)) == regra
+
+
+def test_carga_automatica_continua_registrada():
+    vig = V.Vigilancia()
+    for _i in range(3):
+        assert vig.registrar(_carga(AUTOMATICA)) == "modulo_automatico"
+    assert [r["gatilho"] for r in vig.recolher("hibrido")["registros"]] == ["modulo_automatico"] * 3
+
+
+def test_as_marcas_sao_as_mesmas_nos_dois_motores_e_no_python():
+    for fonte in ("src/probes/core/common.h", "src/probes/base_trace.c"):
+        c = io.open(os.path.join(RAIZ, fonte), encoding="utf-8").read()
+        marcas = dict((n, int(v)) for n, v in re.findall(r"#define SI_(M_\w+)\s+(\d+)", c))
+        assert marcas == dict((n, getattr(V, n)) for n in marcas) and len(marcas) == 6, fonte
+
+
+def test_fatos_do_evento_viram_o_registro():
+    class Ev(object):
+        marcas, exe_ino, valor, new_uid, new_euid = M_ACEITO | M_PERMITIDO, 7, (1 << 12) | (1 << 13), 0, 0
+    fatos = V.fatos_do_evento("M", Ev)
+    assert fatos["procedencia"] == "OE" and "sem assinatura valida" in fatos["descricao"]
+    Ev.valor = 0
+    assert V.fatos_do_evento("M", Ev)["descricao"] == "modulo de kernel carregado"
+    for tipo, marcas, trecho in (("M", 0, "recusada pelo kernel"), ("K", 0, "recusada pelo kernel"),
+                                 ("M", AUTOMATICA, "pedida pelo kernel"), ("M", PERMITIDA, "pedido de carga"),
+                                 ("S", 0, "sem programa setuid"), ("S", M_PROG_SETUID, "fora da lista")):
+        Ev.marcas = marcas
+        descricao = V.fatos_do_evento(tipo, Ev)["descricao"]
+        assert trecho in descricao
+        assert i18n.traduzir_frase(descricao, "en") != descricao
+
+
 def test_a_tentativa_acompanha_a_regra_do_root():
     reg = V.registro_do_evento("M", 50, 1, 1000, "x", "")
     assert V.regra_disparada(reg, {"modulo_de_kernel"}) == "tentativa_de_modulo"
     assert V.regra_disparada(reg, {"kexec", "executavel_inseguro"}) is None
+    # A list written in the configuration before the rules of 2026-12-30 turns them on too.
+    assert V.regra_disparada(_carga(AUTOMATICA), {"modulo_de_kernel"}) == "modulo_automatico"
+    assert set(V.SEGUE_A_REGRA) | {"modulo_de_kernel", "root_sem_trocador", "memoria_alheia", "kexec",
+                                   "executavel_inseguro", "conta_alterada"} == set(V.REGRAS)
 
 
 def test_a_lista_de_modulos_confirma_a_tentativa(tmp_path):
@@ -310,6 +407,22 @@ def test_a_lista_de_modulos_confirma_a_tentativa(tmp_path):
     assert carga.conferir() == []
 
 
+def test_modulo_da_carga_automatica_nao_e_atribuido_a_tentativa_de_outro(tmp_path):
+    """[F-797] FAILS on 8be973e: the module the kernel loaded confirmed the refused call of a common user."""
+    lista, relogio = tmp_path / "modules", [1000.0]
+    lista.write_text("xfs 1 0 - Live 0x0\n")
+    carga = V.CargaNoKernel(str(lista), agora=lambda: relogio[0])
+    carga.anotar(_carga(0, 1000))
+    carga.anotar(_carga(AUTOMATICA))
+    lista.write_text("xfs 1 0 - Live 0x0\nmd4 1 0 - Live 0x0\n")
+    assert carga.conferir() == []
+    lista.write_text("xfs 1 0 - Live 0x0\nmd4 1 0 - Live 0x0\nmau 1 0 - Live 0x0 (OE)\nvisto 1 0 - Live 0x0 (E)\n")
+    carga.anotar(_carga(AUTOMATICA | M_ACEITO, arquivo="visto", procedencia="E"))
+    gatilho, = carga.conferir()                     # the one the tracepoint did not announce
+    assert gatilho["regra"] == "modulo_sem_procedencia" and gatilho["modulos"] == ["mau"]
+    assert "without a valid signature" in i18n.traduzir_frase(gatilho["descricao"], "en")
+
+
 def test_carga_confirmada_pede_captura_mesmo_com_a_cota_da_tentativa_gasta(tmp_path):
     """A setuid program that loads a module after another user spent the quota of the attempts."""
     d = _agente()
@@ -327,6 +440,18 @@ def test_carga_confirmada_pede_captura_mesmo_com_a_cota_da_tentativa_gasta(tmp_p
     lista.write_text("xfs 1\nmau 1\n")
     d._conferir_carga_no_kernel()
     assert d.escalada.pendente["modulos"] == ["mau"]
+
+
+def test_modulo_sem_procedencia_achado_na_lista_segue_a_regra_do_root(tmp_path):
+    d = _agente()
+    lista = tmp_path / "modules"
+    lista.write_text("xfs 1 0 - Live 0x0\n")
+    d._carga_no_kernel = V.CargaNoKernel(str(lista))
+    d.escalada.regras = {"modulo_de_kernel"}
+    d._carga_no_kernel.anotar(_carga(AUTOMATICA))
+    lista.write_text("xfs 1 0 - Live 0x0\nmau 1 0 - Live 0x0 (E)\n")
+    d._conferir_carga_no_kernel()
+    assert d.escalada.pendente["regra"] == "modulo_sem_procedencia"
 
 
 def test_uma_regra_sozinha_tem_o_max_chain_e_nao_o_geral():

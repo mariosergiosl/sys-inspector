@@ -288,6 +288,33 @@ def test_motor_trata_as_sondas_novas():
         assert tag in n.context_tags
 
 
+def test_chamada_recusada_nao_vira_carga_na_janela(monkeypatch):
+    """[F-797, F-594] FAILS on 8be973e: a refused finit_module counted as a module loaded."""
+    E = pytest.importorskip("src.core.engine", reason="engine importa process_tree (Linux)")
+    pt = pytest.importorskip("src.collectors.process_tree")
+    from src.core import vigilancia as V
+    monkeypatch.setattr(V, "_setuid_do_host", {5: "/usr/bin/sudo"})
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    m.lock, m.tree, m.em_janela, m.secundario = threading.RLock(), pt.ProcessTree(), True, None
+    m._probes_opcionais = {"module_load": True}
+    pid = os.getpid() + 100000
+    base = dict(pid=pid, ppid=1, uid=1000, comm=b"teste", prio=120)
+    m._trata_evento_bpf(_evento(type_id=b"M", **base))
+    m._trata_evento_bpf(_evento(type_id=b"K", **base))
+    m._trata_evento_bpf(_evento(type_id=b"S", new_uid=1000, new_euid=0, marcas=V.M_PROG_SETUID, exe_ino=5, **base))
+    no = m.tree.nodes[pid]
+    assert (no.kernel_module_loads, no.kexec_calls, no.cred_changes) == (0, 0, [])
+    assert len(no.refused_calls) == 2
+    m._trata_evento_bpf(_evento(type_id=b"S", new_uid=1000, new_euid=0, exe_ino=6, **base))
+    assert no.cred_changes == ["1000->1000 (euid 0)"]
+    m._trata_evento_bpf(_evento(type_id=b"M", filename=b"p=1", marcas=V.M_PERMITIDO, **base))
+    m._trata_evento_bpf(_evento(type_id=b"M", filename=b"mau", valor=1 << 13,
+                                marcas=V.M_PERMITIDO | V.M_ACEITO, **base))
+    assert (no.kernel_module_loads, no.module_args, no.modules_loaded) == (1, ["p=1"], ["mau (E)"])
+    m._trata_evento_bpf(_evento(type_id=b"K", marcas=V.M_PERMITIDO, **base))
+    assert no.kexec_calls == 1
+
+
 def test_motor_registrado_no_relatorio():
     from src.exporters.html_report import render_motor_das_sondas
     assert "nao registrado" in render_motor_das_sondas(None)

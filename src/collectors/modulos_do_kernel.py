@@ -24,6 +24,7 @@
 import os
 import time
 
+from src.core.vigilancia import M_ACEITO, M_PERMITIDO
 from src.core.findings import (Finding, SEV_MEDIUM, SEV_LOW, SRC_HEURISTIC, CONF_CONFIRMED,
                                CONF_PROBABLE, CUSTODY_METADATA)
 
@@ -32,6 +33,8 @@ ESTADO = "modulos"
 MAX_ACHADOS_FORA = 20
 # More than this without a file, or different from it, is a package removed or updated after the boot.
 MAX_DO_MESMO_CASO = 5
+# Programs kept as the ones that loaded a module.
+MAX_PROGRAMAS = 200
 # Names written in a sentence; the evidence always has them all.
 MAX_NO_TEXTO = 40
 
@@ -51,28 +54,37 @@ def _no_texto(nomes):
 # ------------------------------------------------------------------------------
 def eventos_de_carga(processos, entre_capturas, agora):
     """
-    Module loads the probe saw since the previous capture: [{ts, pid, comm}].
+    Module loads the probe saw since the previous capture: [{ts, pid, comm, modulos}].
 
-    The probe says who loaded and when. It does not say which module.
+    [F-797] The module_load probe gives the name of each module the kernel accepted (modulos).
+    Where it could not be attached, the call says who loaded and when, not which module. A call
+    the kernel refused loaded nothing, and is not here.
     """
-    eventos = [{"ts": r.get("ts") or 0, "pid": r.get("pid"), "comm": r.get("comm") or ""}
-               for r in (entre_capturas or {}).get("registros") or [] if r.get("tipo") == "M"]
+    registros = [r for r in (entre_capturas or {}).get("registros") or [] if r.get("tipo") == "M"]
+    aceitos = [r for r in registros if (r.get("marcas") or 0) & M_ACEITO]
+    eventos = [{"ts": r.get("ts") or 0, "pid": r.get("pid"), "comm": r.get("comm") or "",
+                "modulos": [r["arquivo"]] if aceitos and r.get("arquivo") else []}
+               for r in aceitos or registros if "marcas" not in r or r["marcas"] & (M_ACEITO | M_PERMITIDO)]
     for pid, no in (processos or {}).items():
         if isinstance(no, dict) and no.get("kernel_module_loads"):
             nome = os.path.basename(((no.get("exe_path") or no.get("cmd") or "").split() or [""])[0])
-            eventos.append({"ts": agora, "pid": no.get("pid", pid), "comm": nome, "na_janela": True})
+            eventos.append({"ts": agora, "pid": no.get("pid", pid), "comm": nome, "na_janela": True,
+                            "modulos": [str(m).split(" ", 1)[0] for m in no.get("modules_loaded") or []]})
     return eventos
 
 
 def _programas(eventos):
-    """"program (PID n, instant)" of each load, in order; in the window the probe gives no instant."""
+    """
+    "program (PID n, instant)" of each load, in order; in the window the probe gives no instant.
+    Above MAX_PROGRAMAS, the last item says how many are missing.
+    """
     vistos = []
     for e in sorted(eventos, key=lambda e: e["ts"]):
         quando = "" if e.get("na_janela") or not e["ts"] else ", " + _data(e["ts"])
         texto = "%s (PID %s%s)" % (e["comm"] or "?", e["pid"], quando)
         if texto not in vistos:
             vistos.append(texto)
-    return vistos
+    return vistos[:MAX_PROGRAMAS] + (["(+%d)" % (len(vistos) - MAX_PROGRAMAS)] if len(vistos) > MAX_PROGRAMAS else [])
 
 
 def cargas_tardias(estado, nomes, agora, boot_id, longe_do_boot, eventos=()):
@@ -91,10 +103,16 @@ def cargas_tardias(estado, nomes, agora, boot_id, longe_do_boot, eventos=()):
     provas = dict((n, p) for n, p in (estado.get("tardios") or {}).items() if n in nomes) if mesmo else {}
     if mesmo and estado.get("longe_do_boot"):
         novos = nomes - set(estado.get("nomes") or [])
-        programas = _programas(eventos)
+        nomeados = set(m for e in eventos for m in e.get("modulos") or ())
+        sem_nome = [e for e in eventos if not e.get("modulos")]
         for nome in novos:
+            dele = nome in nomeados
             provas[nome] = {"ausente_em": estado.get("visto") or 0, "presente_em": agora,
-                            "programas": programas, "candidatos": sorted(novos)}
+                            "programas": _programas([e for e in eventos if nome in (e.get("modulos") or ())]
+                                                    if dele else sem_nome),
+                            "candidatos": [nome] if dele else sorted(novos - nomeados)}
+            if dele:
+                provas[nome]["pelo_nome"] = True
     return {"boot_id": boot_id, "visto": agora, "longe_do_boot": bool(longe_do_boot), "nomes": sorted(nomes),
             "tardios": provas}, provas
 
@@ -113,6 +131,8 @@ def achado_de_carga(nome, prova, initstate=None):
               "e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo.")
     if not programas:
         descricao = (inicio + " A sonda nao registrou quem carregou modulo nesse intervalo.") % (antes, depois)
+    elif prova.get("pelo_nome"):
+        descricao = (inicio + " A sonda registrou a carga deste modulo por %s.") % (antes, depois, _no_texto(programas))
     elif len(candidatos) == 1:
         descricao = (inicio + " A sonda registrou carga de modulo por %s, sem informar o nome do modulo: a ligacao "
                               "com este e provavel, nao confirmada.") % (antes, depois, _no_texto(programas))

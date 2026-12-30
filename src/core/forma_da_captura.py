@@ -80,8 +80,8 @@ LINHA = ("epoch", "installtime")
 # {"*": shape} is a dict whose keys are data (path, PID, package). [shape] is a list.
 MOTIVO = _junta(_campos(T, "coletor situacao motivo motivo_molde nome versao"),
                 {"motivo_partes": [V], "achados": N})
-REGISTRO = _junta(_campos(T, "args arquivo comm descricao gatilho tipo"),
-                  _campos(N, "pid ppid uid uid_novo pid_alvo"), {"ts": D})
+REGISTRO = _junta(_campos(T, "args arquivo comm descricao gatilho procedencia programa tipo"),
+                  _campos(N, "euid_novo exe_ino marcas pid ppid uid uid_novo pid_alvo"), {"ts": D})
 _META = _junta(_campos(T, "path mode link_target"), _campos(N, "uid gid size"),
                _campos(D, "atime mtime ctime"))
 EVIDENCIA = _junta(
@@ -117,8 +117,8 @@ PROCESSO = _junta(
     _campos(D, "exe_atime exe_ctime exe_mtime start_epoch"),
     dict((nome, [T]) for nome in
          "accepted cgroups connections context_tags cred_changes deleted_names detection_reasons dns_queries "
-         "established execveat_calls kernel_primitives libs listening mem_access memfd_names module_args mount_ops "
-         "network_drops_details ns_diff ns_lidos open_files pivot_roots renamed_names setid_changes special_files "
+         "established execveat_calls kernel_primitives libs listening mem_access memfd_names module_args modules_loaded "
+         "mount_ops network_drops_details ns_diff ns_lidos open_files pivot_roots refused_calls renamed_names setid_changes special_files "
          "time_changes tls_sni truncations".split()),
     {"cmd_cut": {"tamanho": N, "sha256": T}, "cut_counts": {"*": N}, "env_risco": {"*": T},
      "file_metadata": {"*": T}, "md5_motivo": {"*": E}, "ns_ids": {"*": E},

@@ -97,45 +97,66 @@ INTERVALO_DE_CONSULTA_S = 1.0
 _relogio = time.monotonic
 _banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None, "arquivo": None}
 
-# Programs that switch to root by trade (rule "root without sudo").
-TROCADORES_CONHECIDOS = frozenset((
-    "sudo", "su", "pkexec", "sshd", "login", "systemd", "cron", "crond",
-    "atd", "polkitd", "polkit-agent-he", "unix_chkpwd", "unix2_chkpwd", "doas",
-    "run0", "systemd-logind", "gdm-session-wor", "lightdm", "sddm-helper",
-    "newgrp", "sg", "chsh", "chfn", "passwd", "gpasswd", "dbus-daemon",
-    "dbus-daemon-lau",
-    # [REV-030] Children of PID 1 named in parentheses while they set up the user
-    # session (user@.service and its PAM helper). Without them, the first SSH
-    # login of any common user started an escalation chain.
-    "(systemd)", "(sd-pam)",
-    # Only root runs it, and PAM brings it back to root when the session closes.
-    "runuser", "runuser-l"))
-# The setuid programs of the distribution (exim4, mount, fusermount3, crontab) switch to
-# root by the bit, not by an attack. Read once, when the agent starts: a bit turned on
-# later does not enter the list. A shell or interpreter never enters it.
+# [F-593, F-594, F-797] What the probe read from the kernel about the caller, at the instant of
+# the event (SI_M_* of src/probes/core/common.h).
+M_PRIVILEGIADO, M_CAP_SETUID, M_DO_KERNEL, M_PERMITIDO, M_PROG_SETUID, M_ACEITO = 1, 2, 4, 8, 16, 32
+# Letters of /proc/modules and bits of the kernel (Documentation/admin-guide/tainted-kernels.rst)
+# of a module without a valid signature, out of the tree or loaded by force.
+LETRAS_SEM_PROCEDENCIA = (("F", 1 << 1), ("O", 1 << 12), ("E", 1 << 13))
+
+# The setuid programs of the distribution (sudo, su, exim4, mount, fusermount3, crontab) switch
+# to root by the bit, not by an attack. Read once, when the agent starts: a bit turned on later
+# does not enter the list. A shell or interpreter never enters it.
 PASTAS_DE_SETUID = ("/usr/bin", "/usr/sbin", "/bin", "/sbin", "/usr/libexec", "/usr/lib/openssh",
                     "/usr/lib/dbus-1.0", "/usr/lib/polkit-1", "/usr/lib/policykit-1")
 _setuid_do_host = None
+_programas_do_pid_1 = None
+
+
+def _inode_setuid(caminho):
+    """Inode of a setuid program owned by root, or None."""
+    try:
+        st = os.lstat(caminho)
+    except OSError:
+        return None
+    return st.st_ino if stat.S_ISREG(st.st_mode) and st.st_mode & stat.S_ISUID and st.st_uid == 0 else None
 
 
 def programas_setuid(pastas=PASTAS_DE_SETUID):
-    """Names, as the kernel keeps them (15 bytes), of the setuid programs owned by root."""
+    """{inode: path} of the setuid programs owned by root."""
     from src.core.correlation import e_interpretador
-    nomes = set()
+    achados = {}
     for pasta in pastas:
         try:
             arquivos = os.listdir(pasta)
         except OSError:
             continue
         for nome in arquivos:
-            try:
-                st = os.lstat(os.path.join(pasta, nome))
-            except OSError:
-                continue
-            if stat.S_ISREG(st.st_mode) and st.st_mode & stat.S_ISUID and st.st_uid == 0 \
-                    and not e_interpretador(nome):
-                nomes.add(nome[:15])
-    return frozenset(nomes)
+            caminho = os.path.join(pasta, nome)
+            inode = None if e_interpretador(nome) else _inode_setuid(caminho)
+            if inode is not None:
+                achados.setdefault(inode, caminho)
+    return achados
+
+
+def programa_setuid_conhecido(inode):
+    """
+    Path of the setuid program with this inode, or None when it is not one of the system.
+
+    A package update writes the program again, with another inode, at the same path: only root
+    writes there, and the path was already of a setuid program when the agent started.
+    """
+    global _setuid_do_host
+    if _setuid_do_host is None:
+        _setuid_do_host = programas_setuid()
+    if not inode:
+        return None
+    if inode not in _setuid_do_host:
+        for caminho in set(_setuid_do_host.values()):
+            if _inode_setuid(caminho) == inode:
+                _setuid_do_host[inode] = caminho
+                break
+    return _setuid_do_host.get(inode)
 
 
 def _programa(pid):
@@ -146,17 +167,32 @@ def _programa(pid):
         return None
 
 
-def _programa_do_pid_1(pid):
-    """True when the process still runs the same program as PID 1 (a systemd child before exec)."""
-    programa = _programa(pid)
-    return programa is not None and programa == _programa(1)
+def _do_pid_1(inode):
+    """
+    True when the inode is of the program of PID 1, or of the one it sets the services up with
+    (systemd-executor, since version 254).
+    """
+    global _programas_do_pid_1
+
+    def ler():
+        achados = set()
+        for caminho in ("/proc/1/exe", os.path.join(os.path.dirname(_programa(1) or "/"), "systemd-executor")):
+            try:
+                achados.add(os.stat(caminho).st_ino)
+            except OSError:
+                continue
+        return achados
+    if _programas_do_pid_1 is None:
+        _programas_do_pid_1 = ler()
+    if inode and inode not in _programas_do_pid_1:
+        _programas_do_pid_1 = ler()             # an update of systemd, without a reboot
+    return bool(inode) and inode in _programas_do_pid_1
 
 
 # [F-528] How a child of systemd named "(service)" is exempted from root_sem_trocador (D-071):
-#   pid1: only while it still runs the program of PID 1 (default; a service account that only
-#         imitates the name escalates, and about 20% of the legitimate children ask for a capture);
-#   name: by the name, the parent and the service account (the rule before D-071; no extra
-#         capture, and a compromised service account can imitate it);
+#   pid1: by what the kernel says of it: it runs the program of PID 1, or was already root (default);
+#   name: also by the name, the parent and the service account (a compromised service account
+#         can imitate it);
 #   none: never (every systemd child that changes uid to root asks for a capture).
 ISENCOES_DO_SYSTEMD = ("pid1", "name", "none")
 ISENCAO_PADRAO = "pid1"
@@ -168,26 +204,72 @@ def isencao_valida(valor):
 
 
 def _troca_por_oficio(registro, isencao=ISENCAO_PADRAO):
-    """True when the program that became root is one that does it by trade."""
-    global _setuid_do_host
+    """
+    True when the kernel proves that the process became root by a known way.
+
+    [F-593] Until 2026-12-29 the name of the process exempted it, and any program chooses its
+    own name: one that called itself sudo became root without firing the rule. Now the proof
+    comes from the probe: the process was already root (uid, euid or saved uid), or it runs a
+    setuid program that was in the folders of the system when the agent started.
+    """
+    marcas = int(registro.get("marcas") or 0)
     comm = str(registro.get("comm") or "")
-    if comm in TROCADORES_CONHECIDOS:
-        return True
-    # A child of systemd named "(service)" while it sets the service up, from a service
-    # account. A user process that became an orphan can take the same name.
-    # [AUD-311] A compromised service account (www-data, postgres) can also double-fork and
-    # name itself "(x)": the child counts only while it still runs the program of PID 1.
-    # Measured on 2026-12-23 on the .161 with the engine: in about 80% of 260 uid changes of
-    # systemd children the program was still systemd when the event arrived; the other 20%
-    # had already run the service and ask for an escalation capture.
     isencao = isencao_valida(isencao)
-    if isencao != "none" and registro.get("ppid") == 1 and comm.startswith("(") and comm.endswith(")") \
-            and isinstance(registro.get("uid"), int) and registro.get("uid") < 1000 \
-            and (isencao == "name" or _programa_do_pid_1(registro.get("pid"))):
+    if registro.get("ppid") == 1 and comm.startswith("(") and comm.endswith(")"):
+        if isencao == "none":
+            return False
+        # [AUD-311] The name alone is not proof: a compromised service account can double-fork
+        # and call itself "(x)". It counts only when the operator chose so.
+        if isencao == "name" and isinstance(registro.get("uid"), int) and registro.get("uid") < 1000:
+            return True
+        if marcas & M_CAP_SETUID and _do_pid_1(registro.get("exe_ino")):
+            return True
+    if marcas & M_PRIVILEGIADO:
         return True
-    if _setuid_do_host is None:
-        _setuid_do_host = programas_setuid()
-    return comm in _setuid_do_host
+    return bool(marcas & M_PROG_SETUID and programa_setuid_conhecido(registro.get("exe_ino")))
+
+
+def virou_root(registro):
+    """[F-594] The uid or the effective uid became 0: a program with either of them has the powers of root."""
+    return registro.get("uid") not in (0, None) and 0 in (registro.get("uid_novo"), registro.get("euid_novo"))
+
+
+def troca_sem_oficio(event):
+    """[F-594] True when only the effective uid became root, and not by a setuid program of the system."""
+    registro = dict(fatos_do_evento("S", event), uid=int(event.uid), ppid=int(event.ppid),
+                    comm=event.comm.decode("utf-8", "replace"))
+    return virou_root(registro) and not _troca_por_oficio(registro)
+
+
+def letras_sem_procedencia(marcas_do_modulo):
+    """Letters of a module without a valid signature, out of the tree or forced ("" when none)."""
+    return "".join(letra for letra, bit in LETRAS_SEM_PROCEDENCIA if int(marcas_do_modulo or 0) & bit)
+
+
+def fatos_do_evento(tipo, event):
+    """Fields of the record of a credential change, module load or kexec: what the kernel said of the caller."""
+    marcas = int(getattr(event, "marcas", 0) or 0)
+    fatos = {"marcas": marcas, "exe_ino": int(getattr(event, "exe_ino", 0) or 0)}
+    if tipo == "S":
+        fatos["uid_novo"] = int(getattr(event, "new_uid", -1))
+        fatos["euid_novo"] = int(getattr(event, "new_euid", -1))
+        if marcas & M_PROG_SETUID:
+            fatos["programa"] = programa_setuid_conhecido(fatos["exe_ino"])
+        if 0 in (fatos["uid_novo"], fatos["euid_novo"]) and not marcas & M_PRIVILEGIADO:
+            fatos["descricao"] = ("troca para root por programa setuid do sistema" if fatos.get("programa") else
+                                  "troca para root por programa setuid fora da lista do sistema"
+                                  if marcas & M_PROG_SETUID else "troca para root sem programa setuid")
+    elif marcas & M_ACEITO:
+        fatos["procedencia"] = letras_sem_procedencia(getattr(event, "valor", 0))
+        fatos["descricao"] = ("modulo de kernel carregado, sem assinatura valida ou fora da arvore do kernel"
+                              if fatos["procedencia"] else "modulo de kernel carregado")
+    elif not marcas & M_PERMITIDO:
+        fatos["descricao"] = "chamada de %s sem permissao, recusada pelo kernel" % (
+            "carga de modulo" if tipo == "M" else "kexec")
+    elif tipo == "M":
+        fatos["descricao"] = ("carga automatica de modulo, pedida pelo kernel" if marcas & M_DO_KERNEL
+                              else "pedido de carga de modulo de kernel")
+    return fatos
 
 
 FERRAMENTAS_DE_CONTA = frozenset((
@@ -197,6 +279,8 @@ DIRS_INSEGUROS = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/user/")
 
 REGRAS = {
     "modulo_de_kernel": "modulo de kernel carregado",
+    "modulo_sem_procedencia": "modulo de kernel sem assinatura valida ou fora da arvore do kernel",
+    "modulo_automatico": "modulo de kernel carregado a pedido do proprio kernel",
     "root_sem_trocador": "processo virou root sem sudo, su ou servico conhecido",
     "memoria_alheia": "leitura de memoria de outro processo",
     "executavel_inseguro": "programa executado de /tmp, /dev/shm ou /var/tmp",
@@ -207,9 +291,32 @@ REGRAS = {
 }
 # [F-585] The probe sees the call before the kernel accepts it, and any user can make a call
 # that is refused. A call of who is not root has a rule, and a quota, of its own: it cannot use
-# up the captures of a load made by root. It still asks for its first capture, because a setuid
-# program keeps the uid of who runs it. Turned on and off with the rule of root.
+# up the captures of a load made by root. Turned on and off with the rule of root.
 TENTATIVA_DE = {"modulo_de_kernel": "tentativa_de_modulo", "kexec": "tentativa_de_kexec"}
+# Rules turned on and off with another one: a list written in the configuration keeps its meaning.
+SEGUE_A_REGRA = {"tentativa_de_modulo": "modulo_de_kernel", "modulo_automatico": "modulo_de_kernel",
+                 "modulo_sem_procedencia": "modulo_de_kernel", "tentativa_de_kexec": "kexec"}
+
+
+def _regra_da_carga(registro):
+    """
+    Rule of a module load or of a kexec, each one with its own quota of captures.
+
+    [F-797] The kernel loads modules by itself, and a common user can make it do so (a socket of
+    a family or an algorithm not in memory yet): these loads arrive with uid 0 and the name
+    modprobe, as the ones asked for by root. What tells them apart is the origin, a kernel
+    thread. A module without a valid signature or out of the tree has a capture of its own even
+    so: who is already root can leave it in /lib/modules and let the kernel load it.
+    """
+    nome = "modulo_de_kernel" if registro.get("tipo") == "M" else "kexec"
+    marcas = registro.get("marcas")
+    if marcas is None:
+        return nome if registro.get("uid") == 0 else TENTATIVA_DE[nome]
+    if marcas & M_ACEITO:
+        return "modulo_sem_procedencia" if registro.get("procedencia") else None    # the call had its own rule
+    if not marcas & M_PERMITIDO:
+        return TENTATIVA_DE[nome]
+    return "modulo_automatico" if nome == "modulo_de_kernel" and marcas & M_DO_KERNEL else nome
 
 
 def em_pasta_insegura(registro):
@@ -268,12 +375,11 @@ def regra_disparada(registro, ligadas=None, isencao=ISENCAO_PADRAO):
         nome = "modulo_de_kernel" if tipo == "M" else "kexec"
         if ligadas is not None and nome not in ligadas:
             return None
-        return nome if registro.get("uid") == 0 else TENTATIVA_DE[nome]
+        return _regra_da_carga(registro)
     if tipo == "P":
         candidatos.append("memoria_alheia")
     elif tipo == "S":
-        if registro.get("uid_novo") == 0 and registro.get("uid") not in (0, None) \
-                and not _troca_por_oficio(registro, isencao):
+        if virou_root(registro) and not _troca_por_oficio(registro, isencao):
             candidatos.append("root_sem_trocador")
     elif tipo == "E":
         if em_pasta_insegura(registro):
@@ -595,7 +701,7 @@ def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **ext
 # ESCALADA
 # ------------------------------------------------------------------------------
 # Rules whose event only root can cause: they name the capture when others wait with them.
-REGRAS_DE_ROOT = ("modulo_de_kernel", "kexec")
+REGRAS_DE_ROOT = ("modulo_sem_procedencia", "modulo_de_kernel", "kexec")
 # Captures of a whole chain: this many times max_chain, plus the first one of each rule.
 FATOR_DO_GERAL = 2
 
@@ -627,8 +733,12 @@ def juntar_por_regra(antigas, novas):
 class CargaNoKernel(object):
     """
     [F-585] Tells whether a call seen by the probe changed the kernel: a module that was not in
-    /proc/modules, or a kernel image loaded by kexec. The calls of common users are only an
-    attempt until this confirms them, and the ones above their quota are confirmed here too.
+    /proc/modules, or a kernel image loaded by kexec. It is the second source: the probe on the
+    module_load tracepoint already names each module the kernel accepted.
+
+    [F-797] A new module that an automatic load explains is not blamed on the refused call of
+    somebody else, which would spend the captures of root. Without a valid signature or out of
+    the tree, it asks for a capture anyway.
     """
 
     ESPERA = 10.0                # a module enters the list some time after the call
@@ -638,14 +748,19 @@ class CargaNoKernel(object):
         self._modulos = modulos
         self._agora = agora
         self._ate = 0.0
-        self._do_root = 0.0
+        self._do_root = self._automatica = 0.0
+        self._aceitos = collections.OrderedDict()       # {module already seen by the tracepoint: None}
         self._visto = self._ler()
 
     def _ler(self):
-        """(names of the modules, images loaded by kexec); a part that cannot be read is None."""
+        """({module: its letters}, images loaded by kexec); a part that cannot be read is None."""
         try:
             with open(self._modulos, "r") as arq:
-                nomes = frozenset(linha.split(" ", 1)[0] for linha in arq)
+                nomes = {}
+                for linha in arq:
+                    campos = linha.split()
+                    if campos:                      # the letters come last: "nome ... Live 0x0 (OE)"
+                        nomes[campos[0]] = campos[-1].strip("()") if campos[-1].startswith("(") else ""
         except (IOError, OSError):
             nomes = None
         imagens = set()
@@ -662,7 +777,14 @@ class CargaNoKernel(object):
         """A load or kexec call arrived: the list is worth reading for the next seconds."""
         if registro.get("tipo") in ("M", "K"):
             self._ate = self._agora() + self.ESPERA
-            if registro.get("uid") == 0:
+            marcas = registro.get("marcas")
+            if marcas is not None and marcas & M_ACEITO:
+                self._aceitos[registro.get("arquivo")] = None
+                while len(self._aceitos) > 1000:
+                    self._aceitos.popitem(last=False)
+            elif _regra_da_carga(registro) == "modulo_automatico":
+                self._automatica = self._agora()
+            elif registro.get("uid") == 0 if marcas is None else marcas & M_PERMITIDO:
                 self._do_root = self._agora()      # it already has its own trigger
 
     def conferir(self):
@@ -671,11 +793,17 @@ class CargaNoKernel(object):
         if agora > self._ate:
             return []
         antes, self._visto = self._visto, self._ler()
-        if agora - self._do_root < self.ESPERA:
-            return []
         gatilhos = []
-        novos = sorted(self._visto[0] - antes[0]) if None not in (self._visto[0], antes[0]) else []
-        if novos:
+        novos = [] if None in (self._visto[0], antes[0]) else sorted(
+            set(self._visto[0]) - set(antes[0]) - set(self._aceitos))
+        suspeitos = [n for n in novos if set(self._visto[0][n]) & set("FOE")]
+        if suspeitos:
+            gatilhos.append({"regra": "modulo_sem_procedencia", "modulos": suspeitos,
+                             "descricao": REGRAS["modulo_sem_procedencia"] + ": " + ", ".join(suspeitos)[:200]})
+        if agora - self._do_root < self.ESPERA:
+            return gatilhos
+        novos = [n for n in novos if n not in suspeitos]
+        if novos and agora - self._automatica >= self.ESPERA:
             gatilhos.append({"regra": "modulo_de_kernel", "modulos": novos,
                              "descricao": "modulo de kernel carregado, confirmado pela lista de modulos: %s"
                                           % ", ".join(novos)[:200]})

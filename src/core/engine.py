@@ -34,7 +34,8 @@ from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
 from src.core.vigilancia import (Vigilancia, registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS, uid_do_processo,
-                                 TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO)
+                                 TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO,
+                                 fatos_do_evento, letras_sem_procedencia, troca_sem_oficio)
 from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
@@ -278,8 +279,8 @@ class SysInspectorEngine:
             return
         if ev_type == 'E':
             extra["args"] = self._args_pendentes.pop(int(event.pid), None)
-        if ev_type == 'S':
-            extra["uid_novo"] = int(getattr(event, "new_uid", -1))
+        if ev_type in ('S', 'M', 'K'):
+            extra.update(fatos_do_evento(ev_type, event))
         elif ev_type == 'P':
             extra["pid_alvo"] = int(getattr(event, "inspector_pid", 0))
         elif ev_type in ('N', 'A', 'L'):
@@ -609,9 +610,11 @@ class SysInspectorEngine:
             # the rule's job, with the process already built.
             try:
                 anterior = int(event.uid)
-                novo = int(event.new_uid)
-                if anterior != novo:
-                    marca = "%d->%d" % (anterior, novo)
+                novo, efetivo = int(event.new_uid), int(event.new_euid)
+                marca = "%d->%d" % (anterior, novo) if anterior != novo else ""
+                if not marca and efetivo == 0 and troca_sem_oficio(event):
+                    marca = "%d->%d (euid 0)" % (anterior, novo)       # [F-594]
+                if marca:
                     if marca not in node.cred_changes and self._guardar(node, "cred_changes", marca):
                         node.loginuid_at_change = int(event.loginuid)
             except Exception as exc:
@@ -619,9 +622,20 @@ class SysInspectorEngine:
                       "PID %s: %s" % (pid, exc))
 
         elif ev_type == 'M':  # Kernel module load
-            node.kernel_module_loads += 1
-            if filename:
-                self._guardar(node, "module_args", filename)
+            # [F-797] The call is one event and the module the kernel accepted is another. With
+            # the second probe attached, only what was accepted counts as a load.
+            marcas = int(getattr(event, "marcas", 0))
+            if marcas & M_ACEITO:
+                node.kernel_module_loads += 1
+                letras = letras_sem_procedencia(getattr(event, "valor", 0))
+                self._guardar(node, "modules_loaded", filename + (" (%s)" % letras if letras else ""))
+            elif not marcas & M_PERMITIDO:
+                self._guardar(node, "refused_calls", "init_module / finit_module")
+            else:
+                if not getattr(self, "_probes_opcionais", {}).get("module_load"):
+                    node.kernel_module_loads += 1
+                if filename:
+                    self._guardar(node, "module_args", filename)
 
         elif ev_type == 'L':  # bind(): socket passando a escutar
             try:
@@ -702,7 +716,10 @@ class SysInspectorEngine:
                 self._guardar(node, "mount_ops", marca)
 
         elif ev_type == 'K':  # kexec_load (prio 1: kexec_file_load, F-436)
-            node.kexec_calls += 1
+            if int(getattr(event, "marcas", 0)) & M_PERMITIDO:
+                node.kexec_calls += 1
+            else:
+                self._guardar(node, "refused_calls", "kexec_load / kexec_file_load")
 
         elif ev_type == 'F':  # [F-436] setuid ou setgid ligado
             marca = self._texto_do_evento(event, ev_type, filename)
