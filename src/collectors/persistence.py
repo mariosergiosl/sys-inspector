@@ -708,17 +708,35 @@ def _lido_inteiro(texto):
     return bool(texto) and len(texto) < MAX_ANALISE
 
 
+# [F-825] The drop-in netplan writes for the wait of the network, and all it may hold.
+_AJUSTE_DO_NETPLAN = "/run/systemd/system/systemd-networkd-wait-online.service.d/10-netplan.conf"
+_ESPERA_PELA_REDE = "/usr/lib/systemd/systemd-networkd-wait-online"
+_CHAVES_DO_AJUSTE = frozenset(["ConditionPathIsSymbolicLink", "ExecStart"])
+
+
 def _unidade_do_netplan(path, conteudo):
     """
     [F-501] Whether this unit is the one netplan writes again under /run at each
     boot and at each systemctl daemon-reload, so its date is always recent. Every
     command of the unit must be netplan itself, and netplan must be packaged. A
-    unit longer than what was read is never accepted.
+    unit longer than what was read is never accepted. In its drop-in, every command
+    must be the packaged wait of systemd-networkd, with nothing else in the file.
     """
     if not _lido_inteiro(conteudo) or re.search(r"\\\r?\n", conteudo):
         return False
     pasta, nome = os.path.split(path)
     comandos = [c.strip() for c in _RE_EXEC.findall(conteudo or "")]
+    chaves = set(l.split("=", 1)[0].strip() for l in _linhas_efetivas(conteudo) if "=" in l)
+    if path == _AJUSTE_DO_NETPLAN:
+        programa = _ESPERA_PELA_REDE
+        if not comandos or chaves - _CHAVES_DO_AJUSTE:
+            return False
+        if not all(c.split()[0] in (programa, programa[len("/usr"):]) for c in comandos):
+            return False
+        from src.collectors.integrity import package_owner
+        return bool(package_owner(programa) or package_owner(programa[len("/usr"):]))
+    if any(c.startswith("Environment") for c in chaves):
+        return False        # a variable may load code into netplan
     if pasta != "/run/systemd/system" or not nome.startswith("netplan-") or not comandos:
         return False
     if not all(c.split()[0] == "/usr/sbin/netplan" for c in comandos):

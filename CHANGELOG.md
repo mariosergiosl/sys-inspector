@@ -945,8 +945,8 @@ Before upgrading:
   stays pending of approval.
 - **False alarms on clean hosts.** Seen on Debian, Ubuntu, Fedora and AlmaLinux:
   the empty `.placeholder` files of `/etc/cron.*`, the library cache replaced
-  by an update, `systemd-userwork` reading the shadow file and the unit that
-  `netplan` writes again at each reload are no longer findings. A packaged Perl
+  by an update, `systemd-userwork` reading the shadow file and the files that
+  `netplan` writes again at each boot are no longer findings. A packaged Perl
   script that reads the shadow file, such as `debconf`, is reported as Low. The
   job counter of `at` (`.SEQ`) is no longer a finding on openSUSE and SLES.
 - **Jobs of `at` missed outside openSUSE and SLES.** The queues of Fedora,

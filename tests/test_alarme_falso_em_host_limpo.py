@@ -114,8 +114,28 @@ NETPLAN = "/run/systemd/system/netplan-ovs-cleanup.service"
 UNIDADE = "[Service]\nType=oneshot\nExecStart=/usr/sbin/netplan apply --only-ovs-cleanup\n"
 
 
+# [F-825] What netplan 1.x writes on Ubuntu 24.04 at each boot.
+AJUSTE = "/run/systemd/system/systemd-networkd-wait-online.service.d/10-netplan.conf"
+ESPERA = ("[Unit]\nConditionPathIsSymbolicLink=/run/systemd/generator/network-online.target.wants/"
+          "systemd-networkd-wait-online.service\n\n[Service]\nExecStart=\n"
+          "ExecStart=/lib/systemd/systemd-networkd-wait-online -i enp0s3:degraded\n"
+          "ExecStart=/lib/systemd/systemd-networkd-wait-online --any -o routable -i enp0s3\n")
+
+
 @pytest.mark.parametrize("path, texto, dono, gravidade", [
+    (AJUSTE, ESPERA, "systemd", None),
+    (AJUSTE, ESPERA.replace("=/lib", "=/usr/lib"), "systemd", None),
+    (AJUSTE, ESPERA, None, "Medium"),
+    (AJUSTE, ESPERA + "ExecStartPost=/usr/bin/curl http://192.0.2.1/x\n", "systemd", "Medium"),
+    (AJUSTE, ESPERA + "Environment=LD_PRELOAD=/usr/lib/x.so\n", "systemd", "Medium"),
+    (AJUSTE, ESPERA + "ExecStart=/usr/bin/curl http://192.0.2.1/x\n", "systemd", "Medium"),
+    (AJUSTE, ESPERA + "ExecStart=/lib/systemd/systemd-networkd-wait-online-x\n", "systemd", "Medium"),
+    (AJUSTE, ESPERA + "#" * P.MAX_ANALISE, "systemd", "Medium"),
+    (AJUSTE.replace("10-", "20-"), ESPERA, "systemd", "Medium"),
+    (AJUSTE.replace("/run/", "/etc/"), ESPERA, "systemd", "Medium"),
+    (AJUSTE.replace("networkd-wait-online", "resolved"), ESPERA, "systemd", "Medium"),
     (NETPLAN, UNIDADE, "netplan.io", None),
+    (NETPLAN, UNIDADE + "Environment=LD_PRELOAD=/usr/lib/x.so\n", "netplan.io", "Medium"),
     (NETPLAN, UNIDADE + "ExecStartPost=/usr/bin/curl http://192.0.2.1/x\n", "netplan.io", "Medium"),
     (NETPLAN, UNIDADE.replace("cleanup\n", "\\\n x\n"), "netplan.io", "Medium"),
     (NETPLAN, UNIDADE.replace("cleanup\n", "\\\r\n x\r\n"), "netplan.io", "Medium"),
@@ -131,9 +151,10 @@ def test_unidade_que_o_netplan_reescreve(monkeypatch, path, texto, dono, gravida
     from src.collectors import integrity
     monkeypatch.setattr(P, "_iter_user_homes", lambda: [])
     monkeypatch.setattr(integrity, "package_owner", lambda p: dono)
-    monkeypatch.setattr(P.os.path, "isdir", lambda p: p == os.path.dirname(path))
+    monkeypatch.setattr(P.os.path, "isdir", lambda p: path.startswith(p + "/"))
     monkeypatch.setattr(P.glob, "glob", lambda p: (
-        [path] if os.path.dirname(p) == os.path.dirname(path) and p.endswith("*.service") else []))
+        [path] if p in (os.path.dirname(path) + "/*.service",
+                        os.path.dirname(os.path.dirname(path)) + "/*service.d/*.conf") else []))
     monkeypatch.setattr(P, "_stat_info", lambda p: {"path": p, "mtime": time.time() - 60})
     monkeypatch.setattr(P, "_read_text", lambda p: texto[:P.MAX_ANALISE])
     achados = [f.severity for f in P._collect_systemd_units() if f.target == path]
