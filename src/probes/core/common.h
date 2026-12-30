@@ -30,8 +30,13 @@
 #define TASK_COMM_LEN 16
 #endif
 
-/** Prefix length reserved in event_data_t.filename for parent directory name on 'U' events. */
-#define SI_DIR_PREFIX_LEN 64
+/*
+ * Event 'U' (deleted or renamed, F-700): filename holds the name in the first SI_NOME bytes and
+ * then SI_PAIS folders of SI_FD_SEG_LEN bytes, the nearest first; valor is the device of the file
+ * system, whose mount point the agent looks up. proto as in the path of a descriptor, below.
+ */
+#define SI_NOME 128
+#define SI_PAIS 4
 
 /* [F-402] Path read from a file descriptor (futimens, ftruncate): filename holds
  * SI_FD_SEGS segments of SI_FD_SEG_LEN bytes, the file name first and each parent

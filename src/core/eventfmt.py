@@ -318,7 +318,8 @@ def nome_sni(payload, tamanho=None):
 # ------------------------------------------------------------------------------
 # [C-168, F-202, C-170] Fields of the new events
 # ------------------------------------------------------------------------------
-TAMANHO_DA_PASTA = 64      # SI_PASTA do base_trace.c
+TAMANHO_DO_NOME = 128      # SI_NOME of common.h
+PASTAS_DA_REMOCAO = 4      # SI_PAIS
 TAMANHO_DO_ARGUMENTO = 48  # SI_ARG do base_trace.c
 
 
@@ -350,16 +351,27 @@ def junta_argumentos(args, mais=0):
     return texto
 
 
-def pasta_e_nome(filename_bruto):
-    """Event U: the first TAMANHO_DA_PASTA bytes are the folder, the rest the name."""
+def caminho_da_remocao(filename_bruto, marcas, no_host):
+    """
+    [F-700] Path of the file removed or renamed: its name and the folders above it.
+
+    PARAMETER no_host: function that gives the path in the host from the path in the file system.
+    With more folders than the probe reads, the path begins with "...", and so does the one whose
+    mount point is not known.
+    """
     dados = bytes(bytearray(filename_bruto or b""))
-    pasta = _com_corte(dados[:TAMANHO_DA_PASTA], TAMANHO_DA_PASTA)
-    nome = _texto_c(dados[TAMANHO_DA_PASTA:])
+    nome = _com_corte(dados[:TAMANHO_DO_NOME], TAMANHO_DO_NOME)
     if not nome:
         return ""
-    if pasta in ("", "/"):
-        return "/" + nome if pasta == "/" else nome
-    return "%s/%s" % (pasta, nome)
+    partes = [nome]
+    for i in range(PASTAS_DA_REMOCAO):
+        inicio = TAMANHO_DO_NOME + i * TAMANHO_DO_SEGMENTO
+        pasta = _com_corte(dados[inicio:inicio + TAMANHO_DO_SEGMENTO], TAMANHO_DO_SEGMENTO)
+        if not pasta:
+            break
+        partes.append(pasta)
+    caminho = "/" + "/".join(reversed(partes))
+    return "..." + caminho if int(marcas or 0) & MARCA_CAMINHO_CORTADO else no_host(caminho)
 
 
 _TIPOS_MKNOD = ((0o140000, "socket"), (0o060000, "dispositivo de bloco"),

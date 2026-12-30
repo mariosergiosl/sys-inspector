@@ -171,11 +171,15 @@ struct event_data_t {
     u32 exe_ger;        // number alone repeats between file systems and subvolumes
 };
 
-// [F-202] Event 'U' (deleted or renamed): filename carries the folder in
-// the first SI_PASTA bytes and the file name from there on. The field was
-// empty in that event; splitting it avoids growing the structure, which lives
-// on the probe stack (512-byte verifier limit).
-#define SI_PASTA 64
+// [F-700] Event 'U' (deleted or renamed): filename holds the name in the first SI_NOME bytes and
+// then SI_PAIS folders of SI_FD_SEG_LEN bytes, the nearest first; valor is the device of the file
+// system, whose mount point the agent looks up. proto as in the path of a descriptor.
+#define SI_NOME 128
+#define SI_PAIS 4
+#define SI_FD_SEGS 8
+#define SI_FD_SEG_LEN 32
+#define SI_FD_PATH 2
+#define SI_FD_PATH_CUT 4
 
 // [C-168] execve arguments, in a channel of their own: argv[1] to argv[4], 48
 // bytes each, at fixed positions of a single array (BCC does not convert
@@ -1462,25 +1466,37 @@ int syscall__bpf(struct pt_regs *ctx, int cmd) {
 
 // Delete and rename: anti-forensics. A log removed in the middle of an incident is
 // the incident itself. The diff between captures sees the file vanish, but not WHO.
-// [F-202] Folder (last level) and name from the dentry. Building the whole
-// path would require walking d_parent in a loop, expensive in a high-volume
-// probe; folder and name are enough to say what vanished.
+// [F-202, F-700] Name, folders and device of the dentry; see SI_NOME.
 static __always_inline void si_nome_do_dentry(struct dentry *de,
                                               struct event_data_t *data) {
     if (!de) return;
     struct qstr nome = {};
     SAFE_KREAD(&nome, &de->d_name);
-    if (nome.name)
-        SAFE_KREAD_STR(&data->filename[SI_PASTA], sizeof(data->filename) - SI_PASTA,
-                       nome.name);
-    struct dentry *pai = NULL;
-    SAFE_KREAD(&pai, &de->d_parent);
-    if (pai && pai != de) {
-        struct qstr nome_pai = {};
-        SAFE_KREAD(&nome_pai, &pai->d_name);
-        if (nome_pai.name)
-            SAFE_KREAD_STR(&data->filename[0], SI_PASTA, nome_pai.name);
+    if (nome.name) SAFE_KREAD_STR(&data->filename[0], SI_NOME, nome.name);
+    struct super_block *sb = NULL;
+    SAFE_KREAD(&sb, &de->d_sb);
+    dev_t dev = 0;
+    if (sb) SAFE_KREAD(&dev, &sb->s_dev);
+    data->valor = dev;
+    int completo = 0;
+#pragma unroll
+    for (int i = 0; i <= SI_PAIS; i++) {
+        struct dentry *acima = NULL, *mais = NULL;
+        SAFE_KREAD(&acima, &de->d_parent);
+        if (!acima || acima == de) break;
+        de = acima;
+        // The root of the file system is its own parent, and has no name to show.
+        SAFE_KREAD(&mais, &de->d_parent);
+        if (mais == de) {
+            completo = 1;
+            break;
+        }
+        if (i == SI_PAIS) break;
+        SAFE_KREAD(&nome, &de->d_name);
+        if (nome.name)
+            SAFE_KREAD_STR(&data->filename[SI_NOME + i * SI_FD_SEG_LEN], SI_FD_SEG_LEN, nome.name);
     }
+    data->proto = SI_FD_PATH | (completo ? 0 : SI_FD_PATH_CUT);
 }
 
 int si_kp_vfs_unlink(struct pt_regs *ctx) {
@@ -1824,10 +1840,6 @@ int syscall__mount(struct pt_regs *ctx, const char __user *origem, const char __
 // backend has no struct mount (internal to the kernel), so the walk stops at the
 // root of the mounted file system; when that is not the root of the process,
 // proto carries SI_FD_PATH_CUT and the agent shows the path as cut.
-#define SI_FD_SEGS 8
-#define SI_FD_SEG_LEN 32
-#define SI_FD_PATH 2
-#define SI_FD_PATH_CUT 4
 static __always_inline void si_caminho_do_fd(int fd, struct event_data_t *data) {
     struct task_struct *t = (struct task_struct *)bpf_get_current_task();
     struct files_struct *files = NULL;

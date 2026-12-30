@@ -62,7 +62,8 @@ def test_argumento_e_caminho_cortados_levam_a_marca():
     longo = b"x" * 47 + b"\0"
     assert F.junta_argumentos([b"-o", longo]) == "-o " + "x" * 47 + "..."
     assert F.junta_argumentos([b"y" * 46 + b"\0\0"]) == "y" * 46
-    assert F.pasta_e_nome(b"p" * 63 + b"\0" + b"nome") == "p" * 63 + ".../nome"
+    removido = (b"n" * 127).ljust(128, b"\0") + b"p" * 31 + b"\0"
+    assert F.caminho_da_remocao(removido, 2, str) == "/" + "p" * 31 + ".../" + "n" * 127 + "..."
     segmentos = b"n" * 31 + b"\0" + b"var".ljust(32, b"\0")
     assert F.caminho_do_descritor(segmentos.ljust(256, b"\0"), 2) == "/var/" + "n" * 31 + "..."
 

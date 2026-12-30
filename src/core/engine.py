@@ -37,16 +37,18 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, COTA_DO_HOST, COTA
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO,
                                  fatos_do_evento, letras_sem_procedencia, troca_sem_oficio)
-from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
+from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
+from src.core.montagens import Montagens
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
 # from src.collectors.system_inventory import collect_full_inventory
 
 
 MAX_CORTES = 200                # users and kinds listed; the total has all of them
+MONTAGENS = Montagens()
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
 
 
@@ -166,7 +168,8 @@ class SysInspectorEngine:
                 return descreve_truncate(caminho, int(getattr(event, "valor", 0)), None if caminho else fd)
             return caminho or "descritor %d" % fd
         if ev_type == 'U':
-            return pasta_e_nome(self._filename_bruto(event))
+            return caminho_da_remocao(self._filename_bruto(event), getattr(event, "proto", 0),
+                                      lambda c: MONTAGENS.no_host(int(getattr(event, "valor", 0)), c))
         if ev_type == 'J':
             fd = int(event.prio) if not filename else None
             return descreve_truncate(filename, int(getattr(event, "valor", 0)), fd)

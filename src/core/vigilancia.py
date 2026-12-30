@@ -667,7 +667,7 @@ def _marca_do_arquivo(caminho):
 
 def _banco_do_servidor(caminho_config):
     """
-    Folder and name of the server database, from memory while the file does not change.
+    Path of the server database, from memory while the file does not change.
 
     An absent file and an invalid one are answers too: they are kept the same way, and the
     message of the loader comes out once per version of the file, not once per event.
@@ -686,7 +686,7 @@ def _banco_do_servidor(caminho_config):
 
 
 def _ler_banco_do_servidor(caminho_config):
-    """Folder and name of the server database, as event U shows it; None if not SQLite."""
+    """Path of the server database, as event U shows it; None if not SQLite."""
     try:
         from src.utils.config_loader import load_config
         guarda = (load_config(caminho_config) or {}).get("storage") or {}
@@ -696,7 +696,7 @@ def _ler_banco_do_servidor(caminho_config):
         return None
     pasta, nome = os.path.split(str(guarda["sqlite_path"]))
     _banco_guardado["arquivo"] = str(guarda["sqlite_path"])
-    return "%s/%s" % (os.path.basename(pasta), nome)
+    return os.path.join(os.path.realpath(pasta), nome)
 
 
 def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc", uid=0):
@@ -709,12 +709,16 @@ def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc"
     memory, so nothing is read for any other file, whoever removes it; in doubt, the
     event stays as a record.
 
-    [F-599] The command line is written by the process itself, and the event brings only
-    the last folder of the path: the removal by any user but the one that owns the database
-    of the server, known by the kernel, is always a record.
+    [F-599] The command line is written by the process itself: the removal by any user but the
+    one that owns the database of the server, known by the kernel, is always a record.
+    [F-700] The path is compared whole. Of one with more folders than the probe reads, what the
+    probe read is compared.
     """
     nome = str(arquivo or "")
-    if not nome.endswith(SUFIXOS_DO_BANCO) or nome.rsplit("-", 1)[0] != _banco_do_servidor(config):
+    if not nome.endswith(SUFIXOS_DO_BANCO):
+        return False
+    banco, nome = _banco_do_servidor(config), nome.rsplit("-", 1)[0]
+    if not banco or not (banco.endswith(nome[3:]) if nome.startswith(".../") else banco == nome):
         return False
     try:
         if uid != 0 and uid != os.stat(_banco_guardado["arquivo"]).st_uid:

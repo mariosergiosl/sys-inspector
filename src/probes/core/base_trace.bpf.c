@@ -617,9 +617,9 @@ static __always_inline void *msg_iter_ptr(struct msghdr *msg) {
 }
 
 /**
- * read_dentry_name() - Copy parent directory and basename from a VFS dentry (F-202).
+ * read_dentry_name() - Name, folders and device of a VFS dentry (F-202, F-700).
  * @de:   Target struct dentry pointer.
- * @data: Destination event_data_t; filename[0..63]=parent dir, filename[64..255]=name.
+ * @data: Destination event_data_t; see SI_NOME in common.h.
  */
 static __always_inline void read_dentry_name(struct dentry *de,
                                              struct event_data_t *data) {
@@ -627,16 +627,27 @@ static __always_inline void read_dentry_name(struct dentry *de,
         return;
     const unsigned char *name_ptr = BPF_CORE_READ(de, d_name.name);
     if (name_ptr)
-        bpf_probe_read_kernel_str(&data->filename[SI_DIR_PREFIX_LEN],
-                                  sizeof(data->filename) - SI_DIR_PREFIX_LEN,
-                                  name_ptr);
-    struct dentry *parent = BPF_CORE_READ(de, d_parent);
-    if (parent && parent != de) {
-        const unsigned char *parent_ptr = BPF_CORE_READ(parent, d_name.name);
-        if (parent_ptr)
-            bpf_probe_read_kernel_str(&data->filename[0], SI_DIR_PREFIX_LEN,
-                                      parent_ptr);
+        bpf_probe_read_kernel_str(&data->filename[0], SI_NOME, name_ptr);
+    data->valor = BPF_CORE_READ(de, d_sb, s_dev);
+    int completo = 0;
+#pragma unroll
+    for (int i = 0; i <= SI_PAIS; i++) {
+        struct dentry *acima = BPF_CORE_READ(de, d_parent);
+        if (!acima || acima == de)
+            break;
+        de = acima;
+        /* The root of the file system is its own parent, and has no name to show. */
+        if (BPF_CORE_READ(de, d_parent) == de) {
+            completo = 1;
+            break;
+        }
+        if (i == SI_PAIS)
+            break;
+        const unsigned char *nome = BPF_CORE_READ(de, d_name.name);
+        if (nome)
+            bpf_probe_read_kernel_str(&data->filename[SI_NOME + i * SI_FD_SEG_LEN], SI_FD_SEG_LEN, nome);
     }
+    data->proto = SI_FD_PATH | (completo ? 0 : SI_FD_PATH_CUT);
 }
 
 /**

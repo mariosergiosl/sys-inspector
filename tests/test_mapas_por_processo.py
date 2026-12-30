@@ -222,6 +222,29 @@ def test_esvaziar_mapas_cheios_e_rapido(b):
     assert not list(b.por_pid(REDES[0])) and gasto < 2.0, gasto
 
 
+def test_remocao_traz_o_caminho_inteiro(b, tmp_path):
+    """FAILS on 6a05f87 (F-700): only the last folder, and a long name cut without a mark."""
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    pasta = str(tmp_path / "monte")
+    os.mkdir(pasta)
+    subprocess.check_call(["mount", "-t", "tmpfs", "tmpfs", pasta])
+    try:
+        raso, fundo = pasta + "/a/b", pasta + "/a/b/c/d/e/f"
+        os.makedirs(fundo)
+        nomes = [raso + "/" + "n" * 60, raso + "/" + "m" * 200, fundo + "/x", pasta + "/na-raiz"]
+        for nome in nomes:
+            open(nome, "w").close()
+        p = subprocess.Popen(["rm"] + nomes)
+        p.wait()
+
+        def vistos():
+            return [m._texto_do_evento(e, "U", "") for e in b.recebidos if e.pid == p.pid and e.type_id in (b"U", "U")]
+        _espera(b, lambda: len(vistos()) >= 4)
+        assert vistos() == [nomes[0], raso + "/" + "m" * 127 + "...", ".../c/d/e/f/x", nomes[3]]
+    finally:
+        subprocess.call(["umount", pasta])
+
+
 class _Motor(object):
     """Backend with the sums of a process that ended and gave its PID to another."""
 

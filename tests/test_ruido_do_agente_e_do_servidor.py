@@ -54,17 +54,17 @@ def maquina(tmp_path, relogio):
 
 @pytest.mark.parametrize("sufixo", ["-journal", "-wal", "-shm"])
 def test_temporario_do_banco_do_servidor(maquina, sufixo):
-    assert maquina(10, "sys-inspector/server.db" + sufixo)
+    assert maquina(10, "/var/lib/sys-inspector/server.db" + sufixo)
 
 
 @pytest.mark.parametrize("pid,arquivo", [
-    (10, "sys-inspector/server.db"),             # the database itself
-    (10, "sys-inspector/agent.db-journal"),      # another database
-    (10, "tmp/server.db-journal"),               # same name, another folder
+    (10, "/var/lib/sys-inspector/server.db"),             # the database itself
+    (10, "/var/lib/sys-inspector/agent.db-journal"),      # another database
+    (10, "/tmp/server.db-journal"),               # same name, another folder
     (10, "log/audit.log"),
-    (20, "sys-inspector/server.db-journal"),     # another program removing it
-    (30, "sys-inspector/server.db-journal"),     # --mode with no value
-    (99, "sys-inspector/server.db-journal"),     # process already gone
+    (20, "/var/lib/sys-inspector/server.db-journal"),     # another program removing it
+    (30, "/var/lib/sys-inspector/server.db-journal"),     # --mode with no value
+    (99, "/var/lib/sys-inspector/server.db-journal"),     # process already gone
     (10, ""), (10, None)])
 def test_na_duvida_continua_registro(maquina, pid, arquivo):
     assert not maquina(pid, arquivo)
@@ -73,14 +73,14 @@ def test_na_duvida_continua_registro(maquina, pid, arquivo):
 def test_sem_configuracao_do_servidor_ou_com_postgresql(maquina, relogio):
     maquina.config.write_text(u"storage:\n  type: postgresql\n"
                               u"  sqlite_path: /var/lib/sys-inspector/server.db\n")
-    assert not maquina(10, "sys-inspector/server.db-journal")
+    assert not maquina(10, "/var/lib/sys-inspector/server.db-journal")
     os.remove(str(maquina.config))
     relogio(2)
-    assert not maquina(10, "sys-inspector/server.db-journal")
+    assert not maquina(10, "/var/lib/sys-inspector/server.db-journal")
 
 
 # --- the configuration is not read on every event (F-581) ---------------------
-JOURNAL = "sys-inspector/server.db-journal"
+JOURNAL = "/var/lib/sys-inspector/server.db-journal"
 
 
 @pytest.fixture
@@ -117,7 +117,7 @@ def test_configuracao_trocada_com_o_agente_ligado(maquina, relogio, leituras):
     os.utime(str(maquina.config), ns=(5, 5))
     assert maquina(10, JOURNAL)                  # up to one second behind
     relogio(1)
-    assert not maquina(10, JOURNAL) and maquina(10, "sys-inspector/outros.db-wal")
+    assert not maquina(10, JOURNAL) and maquina(10, "/var/lib/sys-inspector/outros.db-wal")
     assert leituras["yaml"] == 2
 
 
@@ -130,7 +130,7 @@ def test_arquivo_substituido_com_a_mesma_data_e_tamanho(maquina, relogio):
     os.utime(novo, ns=(antes.st_atime_ns, antes.st_mtime_ns))
     os.replace(novo, str(maquina.config))
     relogio(1)
-    assert not maquina(10, JOURNAL) and maquina(10, "sys-inspector/outros.db-shm")
+    assert not maquina(10, JOURNAL) and maquina(10, "/var/lib/sys-inspector/outros.db-shm")
 
 
 @pytest.mark.parametrize("estragado", [None, u"storage: [\n", u"- lista\n", u""])

@@ -161,7 +161,8 @@ def test_linha_de_comando_imitada_nao_esconde_a_remocao(tmp_path, monkeypatch):
         (tmp_path / str(p.pid) / "cmdline").write_bytes(b"x\0--mode\0server\0")
 
         def oculta(uid):
-            return V.temporario_do_servidor(p.pid, "dados/server.db-wal", str(config), str(tmp_path), uid=uid)
+            banco = os.path.realpath(str(tmp_path / "dados")) + "/server.db-wal"
+            return V.temporario_do_servidor(p.pid, banco, str(config), str(tmp_path), uid=uid)
         dono = os.geteuid()
         assert oculta(dono) and not oculta(dono + 4321)
     finally:
