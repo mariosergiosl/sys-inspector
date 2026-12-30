@@ -358,6 +358,10 @@ Before upgrading:
   last capture and the stop was lost. It now waits on disk, next to the
   local database, and goes in the first capture after the start, which
   also says for how long the agent was stopped.
+- **Script with the name of the test scenario.** A script of a common
+  user called `chaos_maker.sh` had every capture marked as a test: out
+  of the usual pattern of the host and under the retention of test
+  captures. Only a process of root counts as the scenario now.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

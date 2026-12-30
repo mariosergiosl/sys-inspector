@@ -45,6 +45,7 @@ from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
 from src.core.vigilancia import CargaNoKernel, Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
+from src.detections._comum import do_root
 
 # [F-491] Seconds the shutdown waits for the delivery thread.
 ESPERA_DA_ENTREGA_NA_PARADA = 5
@@ -77,9 +78,15 @@ def cenario_observado(processos):
     argv[0] is a shell. Only with a shell: "vim tools/chaos_maker.sh" is not the
     scenario running.
 
-    PARAMETER processos: serialized tree, {pid: {"cmd": ...}}.
+    [F-610] Only a process of root counts: the scenario needs it, and a common user who
+    gave a script this name took the captures of the host out of the usual pattern and
+    into the retention of test captures.
+
+    PARAMETER processos: serialized tree, {pid: {"cmd": ..., "uid": ...}}.
     """
     for no in (processos or {}).values():
+        if not do_root(no if isinstance(no, dict) else {"uid": getattr(no, "uid", None)}):
+            continue
         cmd = no.get("cmd") if isinstance(no, dict) else getattr(no, "cmd", "")
         partes = [os.path.basename(p) for p in (cmd or "").split()[:2]]
         if not partes:

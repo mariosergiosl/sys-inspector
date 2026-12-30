@@ -28,9 +28,9 @@ dc = pytest.importorskip(
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _arvore(*cmds):
+def _arvore(*cmds, uid=0):
     """Minimal serialized tree, in the ProcessTree.to_json() format."""
-    return {str(1000 + i): {"pid": 1000 + i, "cmd": c}
+    return {str(1000 + i): {"pid": 1000 + i, "cmd": c, "uid": uid}
             for i, c in enumerate(cmds)}
 
 
@@ -55,6 +55,13 @@ def test_cenario_vivo_e_observado(cmd):
 ])
 def test_o_que_nao_e_o_cenario_rodando(cmd):
     assert not dc.cenario_observado(_arvore(cmd))
+
+
+def test_script_de_usuario_comum_com_o_nome_do_cenario_nao_conta():
+    """[F-610] FAILS on 6a05f87: any user marked the captures of the host as a test."""
+    assert not dc.cenario_observado(_arvore("/bin/bash /home/u/chaos_maker.sh", "chaos_maker.sh", uid=1000))
+    arvore = {"5952": {"pid": 5952, "uid": 1000, "cmd": "/bin/bash", "open_files": [ABERTO]}}
+    assert not dc.cenario_observado(arvore)
 
 
 def test_arvore_vazia_ou_ausente():
@@ -82,18 +89,18 @@ def test_shell_nascido_na_janela_com_o_script_aberto():
     FAILS ON THE FIRST VERSION OF THIS FIX: the process born during the capture arrives with cmd only '/bin/bash'; the
     script is in the open files. Exact shape measured in capture 263 of .161 (18:21:50, 394 processes).
     """
-    arvore = {"5952": {"pid": 5952, "cmd": "/bin/bash",
+    arvore = {"5952": {"pid": 5952, "uid": 0, "cmd": "/bin/bash",
                        "open_files": [ABERTO]}}
     assert dc.cenario_observado(arvore)
 
 
 def test_editor_com_o_script_aberto_nao_e_o_cenario():
-    arvore = {"7000": {"pid": 7000, "cmd": "vim",
+    arvore = {"7000": {"pid": 7000, "uid": 0, "cmd": "vim",
                        "open_files": [ABERTO]}}
     assert not dc.cenario_observado(arvore)
 
 
 def test_shell_comum_sem_o_script_nao_e_o_cenario():
-    arvore = {"7001": {"pid": 7001, "cmd": "/bin/bash",
+    arvore = {"7001": {"pid": 7001, "uid": 0, "cmd": "/bin/bash",
                        "open_files": ["/etc/profile [root:root 644]"]}}
     assert not dc.cenario_observado(arvore)
