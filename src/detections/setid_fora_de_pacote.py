@@ -49,7 +49,7 @@ import time
 
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SRC_INTEGRITY, CONF_CONFIRMED, CONF_HEURISTIC, TETO_NAO_LIDAS,
                                make_referral)
-from src.detections._comum import caminho, ler_estado, gravar_estado
+from src.detections._comum import caminho, em_turnos, ler_estado, gravar_estado
 
 META = {
     "nome": "setid_fora_de_pacote",
@@ -83,12 +83,14 @@ MAX_ABERTAS = 64                # folders open between turns
 INTERVALO_S = 24 * 3600
 NOVA_TENTATIVA_S = 600    # a partial scan (cold disk cache) is retried sooner
 MAX_ACHADOS = 50
+TETO_CONSULTA_S = 60.0    # [F-637] questions to the package manager, those about files of root first
 MAX_GUARDADOS = 500       # files kept in the state between scans
 LOTE_DE_PERGUNTAS = 500   # files asked to the package manager at a time
 
 MOTIVO_TEMPO = "a varredura parou no limite de %s segundos"
 MOTIVO_GUARDADOS = "%s arquivos fora de pacote, guardados so os primeiros %s"
 MOTIVO_SEM_CONSULTA = "%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote"
+MOTIVO_TEMPO_DE_CONSULTA = "%s arquivos com o bit sem conferir o pacote: a consulta passou de %s segundos"
 MOTIVO_LIDOS = "%s arquivos com o bit no host, analisados so %s, os do root primeiro"
 MOTIVO_PASTAS = "%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite"
 MOTIVO_ACHADOS = "%s achados, no relatorio so os primeiros %s"
@@ -191,14 +193,16 @@ def _limites(estado, total):
         limites.append((MOTIVO_GUARDADOS, [estado["total_fora"], MAX_GUARDADOS]))
     if estado.get("sem_consulta"):
         limites.append((MOTIVO_SEM_CONSULTA, [estado["sem_consulta"], MAX_GUARDADOS]))
+    if estado.get("sem_tempo"):
+        limites.append((MOTIVO_TEMPO_DE_CONSULTA, [estado["sem_tempo"], "%g" % TETO_CONSULTA_S]))
     if total > MAX_ACHADOS:
         limites.append((MOTIVO_ACHADOS, [total, MAX_ACHADOS]))
     return limites
 
 
 def _so_do_root(st):
-    """Only root writes in this folder: nobody else fills it with files."""
-    return st.st_uid == 0 and not st.st_mode & stat.S_IWOTH
+    """Only root writes in this folder: nobody else fills it with files. A group other than root counts (F-636)."""
+    return st.st_uid == 0 and not st.st_mode & stat.S_IWOTH and (st.st_gid == 0 or not st.st_mode & stat.S_IWGRP)
 
 
 def _do_root(item):
@@ -216,6 +220,13 @@ def _ordem(item):
     """
     return (2 if not _do_root(item) else 1 if item.get("outro_nome") else 0,
             not item["arquivo"].startswith(INSEGURAS))
+
+
+def _em_ordem(itens):
+    """[F-571] The items in the order of _ordem, those of no power of root one of each owner at a time."""
+    itens = sorted(itens, key=_ordem)
+    corte = next((n for n, i in enumerate(itens) if _ordem(i)[0] == 2), len(itens))
+    return itens[:corte] + em_turnos(itens[corte:], lambda i: i.get("uid"))
 
 
 class _Achados(object):
@@ -245,7 +256,7 @@ class _Achados(object):
 
     def primeiros(self):
         """The files kept, in the order of _ordem."""
-        self.itens = sorted(self.itens, key=_ordem)[:MAX_LIDOS]
+        self.itens = _em_ordem(self.itens)[:MAX_LIDOS]
         return self.itens
 
 
@@ -412,11 +423,15 @@ def detectar(contexto):
         total = getattr(contexto, "setid_total", len(arquivos))
         pastas_fora = getattr(contexto, "setid_pastas_fora", 0)
         fora, perguntados, sem_pergunta = [], set(), set()
-        em_ordem = sorted(arquivos, key=_ordem)
+        em_ordem, prazo, sem_tempo = _em_ordem(arquivos), time.time() + TETO_CONSULTA_S, 0
         for posicao, arq in enumerate(em_ordem):
             if len(fora) >= MAX_GUARDADOS:
                 # The package of these does not change the report: no more questions than what is kept.
                 sem_pergunta.add(arq["arquivo"])
+                continue
+            if time.time() > prazo:
+                sem_pergunta.add(arq["arquivo"])
+                sem_tempo += 1
                 continue
             if posicao % LOTE_DE_PERGUNTAS == 0:
                 _preparar([a["arquivo"] for a in em_ordem[posicao:posicao + LOTE_DE_PERGUNTAS]])
@@ -432,7 +447,7 @@ def detectar(contexto):
         quando = agora if completa else agora - intervalo + NOVA_TENTATIVA_S
         estado = {"quando": quando, "visto_em": agora, "completa": completa, "teto_s": teto, "durou_s": durou,
                   "total_com_bit": total, "lidos": len(arquivos), "pastas_fora": pastas_fora, "total_fora": len(fora), "fora": fora[:MAX_GUARDADOS],
-                  "sem_consulta": len(sem_pergunta),
+                  "sem_consulta": len(sem_pergunta) - sem_tempo, "sem_tempo": sem_tempo,
                   "nao_lidas": contexto.pastas_nao_lidas[:TETO_NAO_LIDAS + 1]}
         gravar_estado(contexto, "setid_fora_de_pacote", estado)
     else:

@@ -123,6 +123,10 @@ class Tetos(object):
             gasto[1] += tamanho
         return True
 
+    def cabe(self, especie, uid, tamanho=0, quantos=None, total=None):
+        """Same rule for a limit of a detection module: entries and bytes of one user, None for no limit."""
+        return self._cabe(especie, uid, tamanho, (quantos, total))
+
     def _contar_fora(self, motivo, uid, quantos=1):
         self._fora.setdefault(motivo, {}).setdefault(self.dono(uid), [0])[0] += quantos
 

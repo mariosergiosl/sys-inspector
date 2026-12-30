@@ -82,8 +82,16 @@ def test_quem_so_le_ou_grava_na_pasta_nao_e_achado(tmp_path, cmd):
 
 def test_script_de_instalacao_do_rpm_fica_de_fora(tmp_path):
     processos = {"90": _p(90, "/bin/sh /var/tmp/rpm-tmp.Ab12 1", "/usr/bin/bash", ppid=89),
-                 "89": _p(89, "rpm -Uvh x.rpm", "/usr/bin/rpm")}
+                 "89": _p(89, "rpm -Uvh x.rpm", "/usr/bin/rpm", uid=0)}
     assert _achados(tmp_path, processos, ["/var/tmp/rpm-tmp.Ab12"]) == []
+
+
+@pytest.mark.parametrize("exe,uid", [("/usr/bin/rpm", 1000), ("/usr/bin/rpmbuild", 0), ("/usr/bin/rpmbuild", 1000)])
+def test_script_de_instalacao_de_usuario_comum_continua_achado(tmp_path, exe, uid):
+    """[F-633] FAILS on 6a05f87: what a .spec of the user runs was left out."""
+    processos = {"90": _p(90, "/bin/sh /var/tmp/rpm-tmp.Ab12 1", "/usr/bin/bash", ppid=89),
+                 "89": _p(89, "rpmbuild -bb x.spec", exe, uid=uid)}
+    assert len(_achados(tmp_path, processos, ["/var/tmp/rpm-tmp.Ab12"])) == 1
 
 
 def test_rpm_tmp_criado_por_outro_programa_continua_achado(tmp_path):

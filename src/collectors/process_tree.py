@@ -134,7 +134,7 @@ def _pontua_pasta_temporaria(node, pai):
     package manager (/var/tmp/rpm-tmp.*) loses the mark.
     """
     caminho = _execucao_insegura(node)
-    if caminho and e_script_de_instalacao(caminho, getattr(pai, "exe_path", None)):
+    if caminho and e_script_de_instalacao(caminho, getattr(pai, "exe_path", None), getattr(pai, "uid", None)):
         node.detection_reasons = [r for r in node.detection_reasons
                                   if not r.startswith("Executed from unsafe path")]
         if not _tem_biblioteca_insegura(node) and "UNSAFE" in node.context_tags:
@@ -271,6 +271,17 @@ _CGROUP_K8S = re.compile(r"kubepods.*/(?:cri-containerd-|crio-)?([0-9a-f]{64})(?
 _CGROUP_K8S_POD = re.compile(r"kubepods.*[-/]pod([0-9a-f][0-9a-f_-]{7,})")
 
 
+_CGROUP_DE_USUARIO = re.compile(r"/user@\d+\.service/")
+
+
+def _tem_montagens_proprias(pid):
+    """True when the process is in a mount namespace other than the one of PID 1, as in every container."""
+    try:
+        return os.readlink("/proc/%s/ns/mnt" % pid) != os.readlink("/proc/1/ns/mnt")
+    except OSError:
+        return False
+
+
 def _get_container_info(pid):
     """Parses cgroup to find Docker/K8s/Podman IDs."""
     c_id, c_type = None, "host"
@@ -278,6 +289,10 @@ def _get_container_info(pid):
         with open(f"/proc/{pid}/cgroup", "r") as f:
             for line in f:
                 line = line.strip()
+                # [F-616] Below user@<uid>.service the user names the groups: the name alone
+                # made a container of any process.
+                if _CGROUP_DE_USUARIO.search(line) and not _tem_montagens_proprias(pid):
+                    continue
                 m = _CGROUP_DOCKER.search(line)
                 if m:
                     c_id = m.group(1)[:12]

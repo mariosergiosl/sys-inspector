@@ -382,6 +382,23 @@ Before upgrading:
   credential outside the home folder of an account is Medium, and each
   process gives one finding per kind of credential, with the number of
   files.
+- **Detections that one user could mislead or exhaust.** Writable and
+  executable memory went from High to Low by the name `java` or `node`
+  in the command line; now the installed executable decides. A control
+  group named by the user no longer makes a container. A long argument
+  no longer hides the script behind it. A key placed in
+  `authorized_keys` while the file was above the limit is reported. A
+  link from `~/.ssh` to the folder of root no longer gives its keys to
+  the account. YARA rules no longer read the new file at the path of a
+  deleted program, and look at each program in memory. Scripts started
+  by `rpmbuild`, or by `rpm` of a common user, are no longer left out.
+- **Time and space of the detections shared among users.** Each module
+  reports up to 50 findings about processes of one common user, the
+  gravest first, and says how many were left out. The hash of a program
+  is calculated once per file, and one user no longer uses the time, the
+  memory followed between captures nor the base of known programs of the
+  others. The questions to the package manager about setuid files have a
+  total time, with the files of root first.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

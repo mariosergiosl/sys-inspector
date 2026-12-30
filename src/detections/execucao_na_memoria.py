@@ -16,7 +16,7 @@
 import os
 
 from src.core.findings import (Finding, SEV_HIGH, SRC_HEURISTIC, CONF_CONFIRMED, make_referral)
-from src.detections._comum import caminho
+from src.detections._comum import caminho, root_primeiro
 from src.detections.utilitario_renomeado import _sha256
 
 META = {
@@ -35,7 +35,10 @@ COPIAS_CONHECIDAS = ("/usr/bin/runc", "/usr/sbin/runc", "/usr/bin/crun", "/usr/l
 
 
 # A bigger program in memory is reported all the same, without the SHA-256.
-MAX_BYTES = 64 * 1024 * 1024
+MIB = 1024 * 1024
+MAX_BYTES = 64 * MIB
+MAX_POR_USUARIO = 256 * MIB      # read in one capture for the programs of one user
+MOTIVO_SEM_SHA = "%s programas em memoria sem o SHA-256: a leitura passou de %s MiB por usuario"
 
 
 def _resumo(arquivo):
@@ -45,12 +48,34 @@ def _resumo(arquivo):
         return None
 
 
+def _cabe(contexto, no, arquivo):
+    """[F-617] Whether this file still fits in what the capture reads for the user."""
+    try:
+        tamanho = os.stat(arquivo).st_size
+    except OSError:
+        return True       # gone: there is nothing to read
+    if tamanho > MAX_BYTES:
+        return True       # not read, see _resumo
+    return contexto.tetos.cabe("programa em memoria", _uid(no), tamanho, total=MAX_POR_USUARIO)
+
+
+def _uid(no):
+    try:
+        return int(no.get("uid"))
+    except (TypeError, ValueError):
+        return None
+
+
 def detectar(contexto):
-    achados, conhecidos = [], None
-    for pid, no in sorted((contexto.processos or {}).items(), key=lambda x: int(x[0])):
-        if not isinstance(no, dict) or not no.get("exe_memfd") or no.get("exited"):
+    achados, conhecidos, sem_sha = [], None, 0
+    for pid, no in root_primeiro(contexto.processos):
+        if not no.get("exe_memfd") or no.get("exited"):
             continue
-        sha = _resumo(caminho(contexto, "/proc", str(pid), "exe"))
+        arquivo, sha = caminho(contexto, "/proc", str(pid), "exe"), None
+        if _cabe(contexto, no, arquivo):
+            sha = _resumo(arquivo)
+        else:
+            sem_sha += 1
         if sha:
             if conhecidos is None:
                 conhecidos = set(filter(None, (_resumo(caminho(contexto, c)) for c in COPIAS_CONHECIDAS
@@ -75,4 +100,6 @@ def detectar(contexto):
                 "Copia de /proc/<pid>/exe e da memoria do processo",
                 "nao ha arquivo em disco: a copia se perde com o fim do processo",
                 "pid %s" % pid)))
+    if sem_sha:
+        contexto.limites.append((MOTIVO_SEM_SHA, [sem_sha, MAX_POR_USUARIO // MIB]))
     return achados

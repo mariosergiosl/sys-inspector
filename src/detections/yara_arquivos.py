@@ -25,7 +25,7 @@ from src.detections._comum import NaoExecutado, PASTAS_INSEGURAS, caminho, descr
 LOG = logging.getLogger("Deteccao")
 
 
-def ler_executavel(contexto, pid, exe, teto):
+def ler_executavel(contexto, pid, exe, teto, apagado=False):
     """
     Bytes of the process executable: through /proc/<pid>/exe (what runs, even
     deleted from disk). [AUD-138] Without it, the path on disk only when it
@@ -36,7 +36,8 @@ def ler_executavel(contexto, pid, exe, teto):
     arquivo = caminho(contexto, "/proc", str(pid), "exe")
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
     if not os.path.exists(arquivo):
-        if not exe or exe.endswith(" (deleted)") or exe.startswith("/memfd:"):
+        # [F-625] exe comes without the mark: the node says whether the file was deleted.
+        if not exe or apagado or exe.endswith(" (deleted)") or exe.startswith("/memfd:"):
             return None
         arquivo = caminho(contexto, exe)
         flags |= getattr(os, "O_NOFOLLOW", 0)
@@ -93,6 +94,14 @@ def carregar_regras(pasta, yara_mod):
     return yara_mod.compile(filepaths=arquivos), sorted(arquivos)
 
 
+def _identidade(contexto, pid, no, exe):
+    try:
+        st = os.stat(caminho(contexto, "/proc", str(pid), "exe"))
+        return st.st_dev, st.st_ino
+    except OSError:
+        return (exe, pid) if no.get("exe_deleted") or no.get("exe_memfd") else exe
+
+
 def alvos(contexto, max_arquivos):
     """
     Executables to scan: of processes with signals or from writable folders, no repeats,
@@ -101,11 +110,14 @@ def alvos(contexto, max_arquivos):
     vistos, saida = set(), []
     for pid, no in root_primeiro(contexto.processos):
         exe = (no.get("exe_path") or "").replace(" (deleted)", "")
-        if not exe or exe in vistos:
+        if not exe:
             continue
-        if (no.get("anomaly_score") or 0) > 0 or exe.startswith(PASTAS_INSEGURAS):
-            vistos.add(exe)
-            saida.append((pid, no, exe))
+        if (no.get("anomaly_score") or 0) > 0 or exe.startswith(PASTAS_INSEGURAS) or no.get("exe_memfd"):
+            # [F-626] By the file and not by its name: two programs in memory may have the same.
+            chave = _identidade(contexto, pid, no, exe)
+            if chave not in vistos:
+                vistos.add(chave)
+                saida.append((pid, no, exe))
     if len(saida) > max_arquivos:
         contexto.limites.append((MOTIVO_ARQUIVOS, [max_arquivos, len(saida)]))
     return saida[:max_arquivos]
@@ -137,7 +149,7 @@ def detectar(contexto, yara_mod=None):
         if time.time() > prazo:
             contexto.limites.append((MOTIVO_TEMPO, ["%g" % TETO_S, len(escolhidos) - n]))
             break
-        dados = ler_executavel(contexto, pid, exe, teto)
+        dados = ler_executavel(contexto, pid, exe, teto, bool(no.get("exe_deleted")))
         if dados is None:
             continue
         try:
@@ -155,7 +167,7 @@ def detectar(contexto, yara_mod=None):
                              "process."),
                 evidence={"regra": casou.rule, "tags": list(getattr(casou, "tags", []) or []),
                           "arquivo_de_regras": nomes, "sha256": hashlib.sha256(dados).hexdigest(),
-                          "processo": descricao_do_processo(pid, no)},
+                          "processo": descricao_do_processo(pid, no), "pid": pid, "uid": no.get("uid")},
                 confidence=CONF_PROBABLE,
                 referral=make_referral("Analise do binario fora do host (engenharia reversa)",
                                        "a regra diz que o padrao existe, nao o que ele faz",

@@ -16,12 +16,12 @@ import os
 import stat
 
 from src.core.findings import (Finding, SEV_HIGH, SEV_INFO, SEV_MEDIUM, SRC_HEURISTIC,
-                               CONF_CONFIRMED)
+                               CONF_CONFIRMED, CONF_HEURISTIC)
 from src.detections._comum import NaoExecutado, caminho, ler_estado, gravar_estado
 
 META = {
     "nome": "contas_e_chaves",
-    "versao": "1.1",
+    "versao": "1.2",
     "descricao": "Conta criada, UID trocado e chave SSH acrescentada desde a captura anterior",
     "custo": "ocioso",
     "precisa": ["estado"],
@@ -37,10 +37,19 @@ TETO_ANTIGO = 2000
 MOTIVO_PASSWD = "contas de /etc/passwd lidas so ate %s bytes"
 MOTIVO_ANTERIOR = "a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas"
 ARQUIVOS_DE_CHAVE = (".ssh/authorized_keys", ".ssh/authorized_keys2")
+# [F-619] Lines of one file kept between captures; a file of 4 MB may have two million.
+MAX_LINHAS_DE_CHAVE = 20000
+
+
+def _a_conta_le(st, conta):
+    """Whether the permission bits let the account read the file."""
+    if conta is None or conta.get("uid") in (0, st.st_uid) or st.st_mode & stat.S_IROTH:
+        return True
+    return bool(conta.get("gid") == st.st_gid and st.st_mode & stat.S_IRGRP)
 
 
 def ler_contas(contexto):
-    """{nome: {"uid": int, "home": str}} do /etc/passwd."""
+    """{nome: {"uid": int, "gid": int, "home": str}} do /etc/passwd."""
     try:
         with open(caminho(contexto, "/etc/passwd"), "r", errors="replace") as arq:
             texto = arq.read(MAX_PASSWD + 1)
@@ -53,17 +62,21 @@ def ler_contas(contexto):
         partes = linha.split(":")
         if len(partes) >= 7 and partes[0] and not partes[0].startswith("#"):
             try:
-                contas[partes[0]] = {"uid": int(partes[2]), "home": partes[5]}
+                contas[partes[0]] = {"uid": int(partes[2]), "gid": int(partes[3]), "home": partes[5]}
             except ValueError:
                 continue
     return contas
 
 
-def ler_arquivo_comum(arquivo, teto):
+def ler_arquivo_comum(arquivo, teto, conta=None):
     """
     [AUD-133] Text of a file controlled by a local user, read as root:
     without following a symbolic link in the last component, without blocking
     on a FIFO and only if it is a regular file. None when it cannot be read that way.
+
+    PARAMETER conta: {"uid", "gid"} of the account the file is read for. [F-631] O_NOFOLLOW
+    looks only at the last name; with ~/.ssh as a link to the folder of another account,
+    the file belongs to that one, and sshd, which reads it as the user, does not open it.
     """
     try:
         fd = os.open(arquivo, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -71,7 +84,8 @@ def ler_arquivo_comum(arquivo, teto):
     except OSError:
         return None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not _a_conta_le(st, conta):
             return None
         with os.fdopen(fd, "rb") as arq:
             fd = None
@@ -83,13 +97,13 @@ def ler_arquivo_comum(arquivo, teto):
             os.close(fd)
 
 
-def ler_chaves(contexto, home):
+def ler_chaves(contexto, home, conta=None):
     """{file: [key lines]} of the account authorized_keys (only those that exist)."""
     saida = {}
     for rel in ARQUIVOS_DE_CHAVE:
         arquivo = os.path.join(home or "/nonexistent", rel)
         pleno = caminho(contexto, arquivo)
-        texto = ler_arquivo_comum(pleno, MAX_CHAVES)
+        texto = ler_arquivo_comum(pleno, MAX_CHAVES, conta)
         if texto is None:
             continue
         try:
@@ -98,8 +112,10 @@ def ler_chaves(contexto, home):
         except OSError:
             pass
         linhas = [l.strip() for l in texto.splitlines()]
-        saida[arquivo] = sorted(hashlib.sha256(l.encode()).hexdigest()[:16]
-                                for l in linhas if l and not l.startswith("#"))
+        linhas = [l for l in linhas if l and not l.startswith("#")]
+        if len(linhas) > MAX_LINHAS_DE_CHAVE and arquivo not in contexto.cortados:
+            contexto.cortados.append(arquivo)
+        saida[arquivo] = sorted(hashlib.sha256(l.encode()).hexdigest()[:16] for l in linhas[:MAX_LINHAS_DE_CHAVE])
     return saida
 
 
@@ -119,12 +135,18 @@ def _por_arquivo(contexto, chaves):
     return saida
 
 
+DESCRICAO_NAO_LIDAS = (
+    "The previous capture did not read this file to its end, because it was above the limit of size or of lines. "
+    "These keys may have been there already or may be new: there is no way to tell, so compare them with the ones "
+    "the account should have.")
+
+
 def detectar(contexto):
     contas = ler_contas(contexto)
     chaves = {}
     for nome, c in contas.items():
         if c["home"] and c["home"] not in ("/", "/nonexistent"):
-            achado = ler_chaves(contexto, c["home"])
+            achado = ler_chaves(contexto, c["home"], c)
             if achado:
                 chaves[nome] = achado
     anterior = ler_estado(contexto, "contas_e_chaves", {})
@@ -170,10 +192,19 @@ def detectar(contexto):
     velhas = _por_arquivo(contexto, anterior.get("chaves") or {})
     cortados = set(_por_arquivo(contexto, {"": dict.fromkeys(anterior.get("cortados") or [], ())}))
     for arquivo, (nomes, linhas) in sorted(_por_arquivo(contexto, chaves).items()):
-        if arquivo in cortados or (not leu_todas and not any(n in antes_contas for n in nomes)):
+        if not leu_todas and not any(n in antes_contas for n in nomes):
             continue
         novas = sorted(linhas - velhas.get(arquivo, ((), set()))[1])
-        if novas:
+        if novas and arquivo in cortados:
+            # [F-622] The owner of the file makes it pass the ceiling, adds a key and cuts it back.
+            achados.append(Finding(
+                title="SSH keys that the previous capture did not read in %s" % arquivo,
+                severity=SEV_MEDIUM, source=SRC_HEURISTIC, category="accounts", target=arquivo,
+                description=DESCRICAO_NAO_LIDAS,
+                evidence={"conta": ", ".join(nomes), "chaves_nao_lidas_antes": len(novas),
+                          "impressoes_curtas": novas[:10]},
+                technique="T1098.004", confidence=CONF_HEURISTIC))
+        elif novas:
             achados.append(Finding(
                 title="SSH key added to %s" % arquivo,
                 severity=SEV_MEDIUM, source=SRC_HEURISTIC, category="accounts",

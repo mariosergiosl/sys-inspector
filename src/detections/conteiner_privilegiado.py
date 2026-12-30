@@ -87,6 +87,9 @@ def detectar(contexto):
     for pid, no in processos.items():
         if not isinstance(no, dict) or not no.get("container_id"):
             continue
+        # [F-616] In a user namespace of its own (rootless), those bits have no power over the host.
+        if "user" in (no.get("ns_diff") or ()):
+            continue
         tipo, extras = classificar(no, bnd_host)
         if not tipo:
             continue
@@ -115,6 +118,7 @@ def detectar(contexto):
             category="container", target=descricao_do_processo(pid, no), description=descricao,
             evidence={"container_id": cid, "container_type": no.get("container_type"),
                       "pids": sorted(item["pids"], key=lambda p: int(p) if str(p).isdigit() else 0)[:20],
+                      "total_de_pids": len(item["pids"]),
                       "cap_bnd": _seg(no).get("cap_bnd"), "cap_bnd_host": _seg(host).get("cap_bnd") if host else None,
                       "seccomp_desligado": item["sem_seccomp"], "caps_do_host": sorted(item["extras"]),
                       "agente": item["agente"]},

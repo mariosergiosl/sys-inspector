@@ -172,7 +172,7 @@ def cadeias(contexto):
         if not programa:
             continue
         pai = _no_do_pai(processos, no)
-        if e_script_de_instalacao(programa, pai.get("exe_path")):
+        if e_script_de_instalacao(programa, pai.get("exe_path"), pai.get("uid")):
             continue
         candidatos[pid] = programa
     grupos = OrderedDict()
@@ -201,7 +201,8 @@ def detectar(contexto):
             description=descricao,
             evidence={"pid": pid, "programa": programa, "executavel": no.get("exe_path"),
                       "ppid": no.get("ppid"), "uid": no.get("uid"),
-                      "conexoes_fora_do_host": fora[:10], "arquivo_apagado": apagado,
+                      "conexoes_fora_do_host": fora[:10], "total_de_conexoes": len(fora),
+                      "total_de_processos": len(membros), "arquivo_apagado": apagado,
                       "encerrado": all(bool(processos[p].get("exited")) for p in membros),
                       "processos_da_cadeia": [descricao_do_processo(p, processos[p])
                                               for p in membros if p != pid][:20]},

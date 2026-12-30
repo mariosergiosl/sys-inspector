@@ -864,6 +864,12 @@ FRASES_EM_INGLES = {
         'Um processo pediu para ligar o bit setuid ou setgid de um arquivo que n\xe3o \xe9 dele, sem poder para isso: o kernel recusa. O modo do arquivo n\xe3o mudou; a tentativa diz o que o processo queria.',
     'Find who started the process and what else it tried.':
         'Descubra quem iniciou o processo e o que mais ele tentou.',
+    'SSH keys that the previous capture did not read in %s':
+        'Chaves SSH que a captura anterior n\xe3o leu em %s',
+    'The previous capture did not read this file to its end, because it was above the limit of size or of lines. These keys may have been there already or may be new: there is no way to tell, so compare them with the ones the account should have.':
+        'A captura anterior n\xe3o leu este arquivo at\xe9 o fim, porque ele estava acima do limite de tamanho ou de linhas. Estas chaves podem j\xe1 estar l\xe1 ou ser novas: n\xe3o h\xe1 como dizer, ent\xe3o compare-as com as que a conta deve ter.',
+    'Attempt to open a credential file with no permission to read it (PID %s)':
+        'Tentativa de abrir arquivo de credencial sem permiss\xe3o de leitura (PID %s)',
     'Setuid or setgid bit set by %s':
         'Bit setuid ou setgid aplicado por %s',
     'Account and SSH key baseline recorded':
@@ -7867,6 +7873,16 @@ INGLES = {
         'agent stopped from %s to %s: nothing was observed in that period',
     'O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.':
         'The agent left execution records out; the check does not conclude for: %s.',
+    '%s achados de processos de usuarios comuns fora do relatorio, acima do limite por usuario: %s':
+        '%s findings about processes of common users left out of the report, above the limit per user: %s',
+    '%s programas em memoria sem o SHA-256: a leitura passou de %s MiB por usuario':
+        '%s programs in memory without the SHA-256: the reading passed %s MiB per user',
+    '%s programas sem comparar com os utilitarios do sistema: limite de %s segundos por usuario':
+        '%s programs not compared with the system utilities: limit of %s seconds per user',
+    '%s processos sem a leitura dos descritores: limite de %s segundos por usuario':
+        '%s processes without the reading of their descriptors: limit of %s seconds per user',
+    '%s arquivos com o bit sem conferir o pacote: a consulta passou de %s segundos':
+        '%s files with the bit and no check of the package: the questions passed %s seconds',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11428,6 +11444,14 @@ PORTUGUES = {
         'agente parado de %s a %s: nada foi observado nesse per\xedodo',
     'O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.':
         'O agente deixou registros de execu\xe7\xe3o de fora; a confer\xeancia n\xe3o conclui para: %s.',
+    '%s achados de processos de usuarios comuns fora do relatorio, acima do limite por usuario: %s':
+        '%s achados de processos de usu\xe1rios comuns fora do relat\xf3rio, acima do limite por usu\xe1rio: %s',
+    '%s programas em memoria sem o SHA-256: a leitura passou de %s MiB por usuario':
+        '%s programas em mem\xf3ria sem o SHA-256: a leitura passou de %s MiB por usu\xe1rio',
+    '%s programas sem comparar com os utilitarios do sistema: limite de %s segundos por usuario':
+        '%s programas sem comparar com os utilit\xe1rios do sistema: limite de %s segundos por usu\xe1rio',
+    '%s processos sem a leitura dos descritores: limite de %s segundos por usuario':
+        '%s processos sem a leitura dos descritores: limite de %s segundos por usu\xe1rio',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

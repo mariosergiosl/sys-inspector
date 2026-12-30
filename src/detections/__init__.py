@@ -37,7 +37,7 @@ import logging
 import os
 import re
 
-from src.core.findings import desfecho_da_leitura, do_coletor
+from src.core.findings import SEVERITY_ORDER, desfecho_da_leitura, do_coletor
 
 # Version of the mechanism SET, next to the engine version in the report.
 VERSAO_DOS_MECANISMOS = "2026.12.8"
@@ -69,6 +69,15 @@ class Contexto(object):
         self.limites = []
         # [F-571] Files read only up to a ceiling, or not read at all, also in the outcome.
         self.cortados = []
+        self._tetos = None
+
+    @property
+    def tetos(self):
+        """Limits per user of this capture, shared by the modules (tetos_da_captura.py)."""
+        if self._tetos is None:
+            from src.collectors.tetos_da_captura import Tetos
+            self._tetos = Tetos()
+        return self._tetos
 
     def tem(self, requisito):
         """True when the capture has the requirement declared by the module."""
@@ -122,6 +131,46 @@ def descobrir(pasta=None, pacote="src.detections"):
     return achados
 
 
+MAX_ACHADOS_POR_USUARIO = 50
+MOTIVO_ACHADOS_POR_USUARIO = "%s achados de processos de usuarios comuns fora do relatorio, acima do limite por usuario: %s"
+
+
+def _uid_do_achado(contexto, achado):
+    """Uid of the process the finding is about; None when it is not about a process."""
+    evidencia = achado.evidence if isinstance(achado.evidence, dict) else {}
+    uid = evidencia.get("uid")
+    if uid is None and evidencia.get("pid") is not None:
+        no = contexto.processos.get(str(evidencia["pid"])) or contexto.processos.get(evidencia["pid"])
+        uid = no.get("uid") if isinstance(no, dict) else None
+    try:
+        return int(uid)
+    except (TypeError, ValueError):
+        return None
+
+
+def limitar_por_usuario(contexto, nome, achados):
+    """
+    [F-632] Findings of a module inside the limit of each common user, the gravest first.
+
+    A user produces as many as it wants (one per process, per file), and they fill the
+    report and the alerts. Those of root, and those about no process, have no limit. What is
+    left out is counted in the outcome of the module.
+    """
+    ficam, fora = set(), {}
+    for achado in sorted(achados, key=lambda a: -SEVERITY_ORDER.get(a.severity, 0)):
+        uid = _uid_do_achado(contexto, achado)
+        if uid in (None, 0) or contexto.tetos.cabe("achados " + nome, uid, quantos=MAX_ACHADOS_POR_USUARIO):
+            ficam.add(id(achado))
+        else:
+            dono = contexto.tetos.dono(uid)
+            fora[dono] = fora.get(dono, 0) + 1
+    if fora:
+        maiores = sorted(fora, key=lambda d: (-fora[d], d))
+        contexto.limites.append((MOTIVO_ACHADOS_POR_USUARIO, [
+            sum(fora.values()), ", ".join("uid %d: %d" % (d, fora[d]) for d in maiores[:5])]))
+    return [a for a in achados if id(a) in ficam]
+
+
 def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_custo=None):
     """
     Runs the discovered modules over the context. Returns (findings, inventory):
@@ -152,7 +201,7 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
                 from src.detections._comum import NaoExecutado
                 contexto.pastas_nao_lidas, contexto.limites, contexto.cortados = [], [], []
                 try:
-                    novos = do_coletor(modulo.detectar(contexto),
+                    novos = do_coletor(limitar_por_usuario(contexto, item["nome"], modulo.detectar(contexto)),
                                        "deteccao %s v%s" % (item["nome"], item.get("versao")))
                     achados.extend(novos)
                     item.update(desfecho_da_leitura(contexto.pastas_nao_lidas, contexto.limites,

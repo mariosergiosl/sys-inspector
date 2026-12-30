@@ -153,23 +153,26 @@ def programa_em_pasta_temporaria(cmdline):
     """
     if not cmdline:
         return None
-    return _da_linha(str(cmdline)[:4096])
+    # [F-618] The whole line that the capture keeps (tetos_da_captura.py): cut at 4,096
+    # characters, one long argument in front hid the script.
+    return _da_linha(str(cmdline))
 
 
-# Programs that run installation scripts from /var/tmp/rpm-tmp.*.
-_INSTALADORES = ("rpm", "rpmbuild", "zypper", "dnf", "dnf5", "dnf-3", "yum", "packagekitd", "zypp-rpm",
+# Programs that run installation scripts from /var/tmp/rpm-tmp.*. rpmbuild does it too, but
+# with what the author of the .spec wrote, and any user runs it (F-633).
+_INSTALADORES = ("rpm", "zypper", "dnf", "dnf5", "dnf-3", "yum", "packagekitd", "zypp-rpm",
                  "rpm-ostree", "microdnf")
 _PASTAS_DO_SISTEMA = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/", "/usr/lib64/",
                       "/usr/libexec/")
 
 
-def e_script_de_instalacao(caminho, exe_do_pai):
+def e_script_de_instalacao(caminho, exe_do_pai, uid_do_pai):
     """
-    True for /var/tmp/rpm-tmp.* started by the installed package manager.
+    True for /var/tmp/rpm-tmp.* started by the installed package manager, run by root.
 
     The name alone is not enough: anyone can create a file called rpm-tmp.x.
     """
     exe = exe_do_pai or ""
-    if not (caminho or "").startswith("/var/tmp/rpm-tmp."):
+    if str(uid_do_pai) != "0" or not (caminho or "").startswith("/var/tmp/rpm-tmp."):
         return False
     return exe.startswith(_PASTAS_DO_SISTEMA) and _nome(exe) in _INSTALADORES

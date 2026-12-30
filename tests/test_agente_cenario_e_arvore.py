@@ -227,20 +227,26 @@ def test_rootkit_module_lookup_covers_the_installed_host():
 # ------------------------------------------------------------------------------
 # REV-042: interpreter decided by the executable too
 # ------------------------------------------------------------------------------
-def test_interpreter_found_by_the_executable(monkeypatch):
-    from src.collectors import memory_forensics as mf
+@pytest.mark.parametrize("dono,modo,pacote,esperado", [
+    (0, 0o100755, None, True), (1000, 0o100755, None, False), (0, 0o100775, None, False), (1000, 0o100755, "p", True)])
+def test_interpreter_found_by_the_executable(monkeypatch, dono, modo, pacote, esperado):
+    """[F-615] FAILS on 6a05f87: the name was enough, for a file of any user."""
+    from types import SimpleNamespace
+    from src.collectors import integrity, memory_forensics as mf
     monkeypatch.setattr(mf.os, "readlink", lambda p: "/usr/bin/python3.11")
-    assert mf._gerador_de_codigo("sys-inspector", 1234) is True
+    monkeypatch.setattr(mf.os, "stat", lambda p: SimpleNamespace(st_uid=dono, st_mode=modo))
+    monkeypatch.setattr(integrity, "package_owner", lambda p: pacote)
+    assert mf._gerador_de_codigo(1234) is esperado
 
 
-def test_short_name_alone_is_not_an_interpreter(monkeypatch):
+def test_name_in_the_command_line_does_not_lower_the_finding(monkeypatch):
+    """[F-615] FAILS on 6a05f87: java or node as argv[0] made it Low."""
     from src.collectors import memory_forensics as mf
-
-    def _falha(p):
-        raise OSError("gone")
-    monkeypatch.setattr(mf.os, "readlink", _falha)
-    assert mf._gerador_de_codigo("sys-inspector", 999999999) is False
-    assert mf._gerador_de_codigo("/usr/bin/python3 /usr/bin/sys-inspector") is True
+    monkeypatch.setattr(mf, "find_wx_regions", lambda pid: [
+        {"start": "1", "end": "2", "size": 4096, "perms": "rwxp", "path": "", "inode": 0}])
+    monkeypatch.setattr(mf.os, "readlink", lambda p: "/home/u/x")
+    achados = mf.collect_memory_forensics({"999999999": {"cmd": "/usr/bin/java -jar x"}})
+    assert [a.severity for a in achados if a.category == "memory"][:1] == ["High"]
 
 
 # ------------------------------------------------------------------------------

@@ -40,6 +40,8 @@ DIRS_DO_SISTEMA = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # nothing saying so; only files of the same size are read, so the time limit is enough.
 MAX_BYTES = 1024 * 1024 * 1024
 TETO_S = 30.0
+TETO_POR_USUARIO_S = 10.0
+MOTIVO_USUARIO = "%s programas sem comparar com os utilitarios do sistema: limite de %s segundos por usuario"
 MOTIVO_TEMPO = "a procura de utilitarios renomeados parou no limite de %s segundos"
 
 
@@ -114,6 +116,9 @@ def _executavel(contexto, pid, no):
 def detectar(contexto):
     achados = []
     indice, hashes, prazo = None, {}, time.time() + TETO_S
+    # [F-623] The hash of each file once, whatever the number of processes that run it, and a
+    # part of the time for each common user.
+    proprios, gasto, fora = {}, {}, 0
     for pid, no in root_primeiro(contexto.processos):
         if no.get("exited"):
             continue
@@ -125,9 +130,10 @@ def detectar(contexto):
             continue
         exibido, ler = alvo
         try:
-            tamanho = os.stat(ler).st_size
+            st = os.stat(ler)
         except OSError:
             continue
+        tamanho, marca = st.st_size, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
         if not tamanho:
             continue
         if indice is None:
@@ -141,9 +147,19 @@ def detectar(contexto):
         if time.time() > prazo:
             contexto.limites.append((MOTIVO_TEMPO, ["%g" % TETO_S]))
             break
-        try:
-            proprio = _sha256(ler)
-        except OSError:
+        if marca not in proprios:
+            dono = contexto.tetos.dono(no.get("uid"))
+            if dono != 0 and gasto.get(dono, 0.0) > TETO_POR_USUARIO_S:
+                fora += 1
+                continue
+            inicio = time.time()
+            try:
+                proprios[marca] = _sha256(ler)
+            except OSError:
+                proprios[marca] = None
+            gasto[dono] = gasto.get(dono, 0.0) + time.time() - inicio
+        proprio = proprios[marca]
+        if proprio is None:
             continue
         nome = os.path.basename(exe)
         for mostrado, arquivo in candidatos:
@@ -173,4 +189,6 @@ def detectar(contexto):
                     "o nome e o diretorio da copia dizem a intencao de quem a criou",
                     "pid %s" % pid)))
             break
+    if fora:
+        contexto.limites.append((MOTIVO_USUARIO, [fora, "%g" % TETO_POR_USUARIO_S]))
     return achados

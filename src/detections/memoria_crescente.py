@@ -22,7 +22,7 @@ import re
 import time
 
 from src.core.findings import Finding, SEV_LOW, SEV_MEDIUM, SRC_HEURISTIC, CONF_PROBABLE
-from src.detections._comum import caminho, do_root, gravar_estado, ler_estado, nome_do_programa
+from src.detections._comum import caminho, do_root, em_turnos, gravar_estado, ler_estado, nome_do_programa
 
 META = {
     "nome": "memoria_crescente",
@@ -110,7 +110,7 @@ def atualizar(programas, processos, agora, limites=None):
             # Keeps the first and the last, and one of each two in the middle.
             p["amostras"] = p["amostras"][:1] + p["amostras"][1:-1:2] + p["amostras"][-1:]
         p["reinicios"] = [r for r in p["reinicios"] if agora - r["quando"] <= DIA][-20:]
-        p["visto"], p["root"] = agora, do_root(no)
+        p["visto"], p["root"], p["uid"] = agora, do_root(no), no.get("uid")
         vivos[k] = (pid, no)
     for k in [k for k, p in programas.items() if agora - (p.get("visto") or 0) > DIA]:
         del programas[k]
@@ -119,6 +119,8 @@ def atualizar(programas, processos, agora, limites=None):
             limites.append((MOTIVO_PROGRAMAS, [MAX_PROGRAMAS, len(programas)]))
         ordem = sorted(programas, key=lambda k: (not programas[k].get("root"),
                                                  -(programas[k]["amostras"] or [[0, 0]])[-1][1]))
+        # [F-627] After those of root, one program of each common user at a time.
+        ordem = em_turnos(ordem, lambda k: 0 if programas[k].get("root") else programas[k].get("uid"))
         for k in ordem[MAX_PROGRAMAS:]:
             if not programas[k]["reinicios"]:
                 del programas[k]

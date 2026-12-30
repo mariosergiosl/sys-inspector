@@ -90,29 +90,30 @@ def _ler_mapas(pid):
     return regioes
 
 
-def _gerador_de_codigo(cmd, pid=None):
+def _gerador_de_codigo(pid, exe=""):
     """
-    Whether the process is a program that generates code at run time.
+    Whether the process runs a program that generates code at run time.
 
-    [REV-042] The recorded command may be the short name ("sys-inspector" for a
-    Python program started by a script with #!/usr/bin/python3), so the executable
-    (/proc/PID/exe) and the full command line count too. Only what the kernel
-    reports is read; a process name alone does not exempt anything.
+    [F-615] Only the executable the kernel reports counts, and only when it is installed:
+    of a package, or of root with nobody else writing in it. The name in the command line
+    lowered the finding from High to Low, and the process chooses it.
     """
-    alvos = [(cmd or "")]
-    if pid is not None:
-        try:
-            alvos.append(os.path.basename(os.readlink("/proc/%d/exe" % int(pid))))
-        except (OSError, ValueError):
-            pass
-        try:
-            with open("/proc/%d/cmdline" % int(pid), "rb") as fh:
-                argv0 = fh.read(4096).split(b"\0")[0]
-            alvos.append(os.path.basename(argv0.decode("utf-8", "replace")))
-        except (OSError, ValueError):
-            pass
-    alvo = " ".join(alvos).lower()
-    return any(nome in alvo for nome in GERADORES_DE_CODIGO)
+    link = "%s/%d/exe" % (PROC, int(pid))
+    try:
+        exe = os.readlink(link)
+    except (OSError, ValueError):
+        link = exe
+    exe = (exe or "").replace(" (deleted)", "")
+    if not exe.startswith("/") or not any(n in os.path.basename(exe).lower() for n in GERADORES_DE_CODIGO):
+        return False
+    try:
+        st = os.stat(link)
+        if st.st_uid == 0 and not st.st_mode & 0o022:
+            return True
+    except OSError:
+        return False
+    from src.collectors.integrity import package_owner
+    return bool(package_owner(exe))
 
 
 # ------------------------------------------------------------------------------
@@ -266,7 +267,7 @@ def collect_memory_forensics(processos, acquirer=None):
         except Exception:
             regioes = []
         if regioes:
-            interpretador = _gerador_de_codigo(cmd, pid)
+            interpretador = _gerador_de_codigo(pid, (dados or {}).get("exe_path"))
             total = sum(r["size"] for r in regioes)
 
             # [C-043] The LARGEST region is the one acquired. It is not an arbitrary

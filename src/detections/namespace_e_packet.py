@@ -45,7 +45,13 @@ META = {
 # has such a socket have their descriptors read, so the time limit is enough.
 TETO_S = 30.0
 MOTIVO_TEMPO = "a procura de sockets AF_PACKET parou no limite de %s segundos"
+TETO_POR_USUARIO_S = 10.0
+MOTIVO_DESCRITORES = "%s processos sem a leitura dos descritores: limite de %s segundos por usuario"
 MOTIVO_SEM_PID_1 = "namespace de usuario do host (%s) nao lido"
+
+
+class Prazo(Exception):
+    """The time to read the descriptors of a process ended."""
 
 
 def _link(contexto, *partes):
@@ -70,14 +76,20 @@ def inodes_de_packet(contexto, pid):
     return inodes
 
 
-def sockets_do_processo(contexto, pid):
-    """Inodes of the sockets among the descriptors of the process."""
+def sockets_do_processo(contexto, pid, prazo=None):
+    """
+    Inodes of the sockets among the descriptors of the process.
+
+    [F-624] Stops at the deadline: a process may have a million descriptors.
+    """
     saida = set()
     try:
         fds = os.listdir(caminho(contexto, "proc", str(pid), "fd"))
     except OSError:
         return saida
-    for fd in fds:
+    for n, fd in enumerate(fds):
+        if prazo is not None and n % 256 == 0 and time.time() > prazo:
+            raise Prazo()
         alvo = _link(contexto, "proc", str(pid), "fd", fd) or ""
         if alvo.startswith("socket:[") and alvo.endswith("]"):
             saida.add(alvo[8:-1])
@@ -90,7 +102,7 @@ def detectar(contexto):
         contexto.limites.append((MOTIVO_SEM_PID_1, ["/proc/1/ns/user"]))
         return []
     prazo = time.time() + TETO_S
-    por_rede = {}
+    por_rede, gasto, sem_ler = {}, {}, 0
     achados = []
     for chave, no in root_primeiro(contexto.processos):
         if time.time() > prazo:
@@ -109,7 +121,15 @@ def detectar(contexto):
             por_rede[ns_net] = inodes_de_packet(contexto, pid)
         if not por_rede[ns_net]:
             continue
-        seus = sockets_do_processo(contexto, pid) & por_rede[ns_net]
+        dono, inicio = contexto.tetos.dono(no.get("uid")), time.time()
+        resta = TETO_S if dono == 0 else TETO_POR_USUARIO_S - gasto.get(dono, 0.0)
+        try:
+            seus = sockets_do_processo(contexto, pid, min(prazo, inicio + resta)) & por_rede[ns_net]
+        except Prazo:
+            sem_ler += 1
+            continue
+        finally:
+            gasto[dono] = gasto.get(dono, 0.0) + time.time() - inicio
         if not seus:
             continue
         viu_unshare = bool(no.get("ns_changes"))
@@ -120,7 +140,7 @@ def detectar(contexto):
             severity=severidade, source=SRC_HEURISTIC, category="privilege", target="pid %s" % pid,
             description=DESCRICAO,
             evidence={"pid": pid, "exe": exe, "uid_no_host": no.get("uid"), "ns_user": ns_user,
-                      "ns_user_do_host": host_user, "ns_net": ns_net, "sockets": sorted(seus)[:20],
+                      "ns_user_do_host": host_user, "ns_net": ns_net, "sockets": sorted(seus)[:20], "total_de_sockets": len(seus),
                       "troca_de_namespace_vista": no.get("ns_changes") or 0},
             technique="T1068" if severidade == SEV_HIGH else "", confidence=CONF_CONFIRMED,
             recommendation=RECOMENDACAO,
@@ -128,6 +148,8 @@ def detectar(contexto):
                 "Aquisicao de memoria do host e linha do tempo da sessao do usuario",
                 "a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra",
                 "pid %s" % pid) if severidade == SEV_HIGH else None))
+    if sem_ler:
+        contexto.limites.append((MOTIVO_DESCRITORES, [sem_ler, "%g" % TETO_POR_USUARIO_S]))
     return achados
 
 
