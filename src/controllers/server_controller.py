@@ -6681,8 +6681,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             off = float(ev.get("clock_offset") or 0.0)
             if "clock_refused" in (ev.get("detail") or {}):
                 desvio = ("<span title='%s' style='color:#ffd166;font-size:10px'>&#9201; ?</span>"
-                          % _esc(t("O horario informado pelo host ficava depois do recebimento: o evento mostra o "
-                                   "horario do servidor.")))
+                          % _esc(t("O horario ou o desvio de relogio informado pelo host nao era possivel e foi "
+                                   "recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do "
+                                   "recebimento.")))
             elif abs(off) >= 1.0:
                 desvio = ("<span title='Relogio deste host desviava %.1fs; o "
                           "horario exibido JA esta corrigido por esse desvio' "

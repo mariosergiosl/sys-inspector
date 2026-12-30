@@ -508,8 +508,8 @@ retention:
     full: {auto: false, max_age_days: 90, max_total_mb: 10240, max_per_agent: 500}
     chaos: {auto: false, max_age_days: 30, max_total_mb: 2048, max_per_agent: 100}
     idle: {auto: true, max_age_days: 7}
-  # Events of the Timeline (programs started, connections, findings) older than
-  # this leave by themselves, a part at each round; 0 keeps them all. They are
+  # Events of the Timeline (programs started, connections, findings) received
+  # more days ago than this leave by themselves, a part at each round; 0 keeps them all. They are
   # read from the captures, which follow the limits above. In forensic mode no
   # event leaves.
   events_max_age_days: 365

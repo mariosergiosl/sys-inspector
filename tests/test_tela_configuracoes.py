@@ -647,6 +647,9 @@ def test_shorter_period_of_the_events_waits_and_the_check_says_how_many_leave(ce
     ctl, cookie = cena.controller, _login(cena, "chefe")
     velhos = [make_event(time.time() - 60 * 86400, "process.start", "a1", "/bin/x%d" % i) for i in range(4)]
     assert EventStore(ctl.db.db_path).add(velhos) == 4
+    with closing(sqldb.conectar(ctl.db.db_path)) as conn:       # [F-679] the period counts from the reception
+        conn.execute("UPDATE events SET received_at = corrected_ts")
+        conn.commit()
     campos = _retencao(events_max_age_days=30)
     base = ctl.config_painel.base(cp.RETENCAO)
     _r, pagina = _envia(cena, cookie, secao=cp.RETENCAO, op="editar", base=base, acao="conferir", **campos)

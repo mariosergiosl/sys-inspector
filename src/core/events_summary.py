@@ -114,10 +114,26 @@ def somar(conn, eventos):
     conn.execute("UPDATE events_summary_state SET ultimo = ? WHERE id = 1", (_ultimo_evento(conn),))
 
 
-def esquecer(conn, corte):
-    """[F-538] The intervals before the cut leave with their events; the cut is at an edge."""
-    return conn.execute("DELETE FROM events_summary WHERE intervalo < ?",
-                        (int(corte // INTERVALO_S),)).rowcount or 0
+def subtrair(conn, eventos):
+    """
+    [F-538] Events that leave the table leave the summary, in the same transaction.
+
+    PARAMETER eventos: (id, corrected_ts, agent_uuid, type, subject, severity). The ones still to
+    be summarized are not in it. [F-679] By event, not by interval: the retention counts from the
+    reception, and an old event received today stays.
+    """
+    estado = _estado(conn)
+    if estado is None or estado["feito"] == REFAZER:
+        return
+    contas = {}
+    for numero, corrigido, agente, tipo, assunto, severidade in eventos:
+        if numero <= estado["feito"] or numero > estado["limite"]:
+            chave = _chave(corrigido, agente, tipo, assunto, severidade)
+            contas[chave] = contas.get(chave, 0) + 1
+    onde = "WHERE intervalo = ? AND agent_uuid = ? AND type = ? AND subject = ? AND severity = ?"
+    for chave, n in contas.items():
+        conn.execute("UPDATE events_summary SET quantos = quantos - ? " + onde, (n,) + chave)
+        conn.execute("DELETE FROM events_summary " + onde + " AND quantos <= 0", chave)
 
 
 def pedir_de_novo(conn):

@@ -67,6 +67,29 @@ def test_evento_nao_fica_depois_do_recebimento(tmp_path, desvio, futuro):
     assert lidos["mau"]["detail"]["a"] == 1 and "clock_refused" not in lidos["certo"]["detail"]
 
 
+@pytest.mark.parametrize("desvio", [5e9, -5e9, float("inf"), float("-inf"), float("nan"), 86400.0 * 40])
+def test_desvio_implausivel_e_recusado_e_dito(tmp_path, desvio):
+    """[F-679] FAILS on 5ec8d2e: an offset of 5e9 took the event to 1868, with no word about it."""
+    agora = time.time()
+    loja = events.EventStore(str(tmp_path / "e.db"))
+    assert loja.add([events.make_event(agora - 60, "x", "u", "s", clock_offset=desvio)]) == 1
+    lido, = loja.timeline(limit=9)
+    assert abs(lido["corrected_ts"] - (agora - 60)) < 5 and "clock_refused" in lido["detail"]
+    assert lido["clock_offset"] == 0 and events.corrected_ts(lido) == lido["corrected_ts"]
+
+
+def test_entrega_atrasada_e_relogio_de_1970_continuam_com_a_data(tmp_path):
+    """[F-679] A capture kept for 40 days by the agent, and a clock in 1970 that says so, are not refused."""
+    agora = time.time()
+    loja = events.EventStore(str(tmp_path / "e.db"))
+    loja.add([events.make_event(agora - 40 * 86400, "x", "tarde", "s", clock_offset=12.0),
+              events.make_event(3600.0, "x", "bateria", "s", clock_offset=7200.0 - agora, observed_at=7100.0)])
+    lidos = dict((e["agent_uuid"], e) for e in loja.timeline(limit=9))
+    assert abs(lidos["tarde"]["corrected_ts"] - (agora - 40 * 86400 - 12)) < 1
+    assert abs(lidos["bateria"]["corrected_ts"] - (agora - 3600)) < 1
+    assert not any("clock_refused" in e["detail"] for e in lidos.values())
+
+
 def test_processos_da_captura_tem_teto_por_usuario_e_o_corte_e_dito():
     """[F-686] FAILS on 6a05f87: one user put 20,000 rows per capture on the timeline."""
     processos = dict((str(i), {"pid": i, "cmd": "/tmp/x%d" % i, "uid": 1000}) for i in range(3, 12000))

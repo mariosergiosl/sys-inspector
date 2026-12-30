@@ -36,6 +36,7 @@ import json
 import time
 import hashlib
 import logging
+import math
 from contextlib import closing
 
 from src.core import events_summary, sqldb
@@ -174,6 +175,9 @@ def corrected_ts(evento):
     hosts requires the correction, otherwise 12 seconds of skew invert the relation
     between cause and effect.
     """
+    # The instant already decided when the event was stored, which may be of the reception.
+    if evento.get("corrected_ts") is not None:
+        return float(evento["corrected_ts"])
     # "or 0": ts ou clock_offset None levantava TypeError (AUD-024B).
     return (float(evento.get("ts") or 0)
             - float(evento.get("clock_offset") or 0.0))
@@ -182,24 +186,39 @@ def corrected_ts(evento):
 # Seconds after the reception still accepted as the time of a fact: the precision of a clock
 # that was measured, and never the future.
 FOLGA_DO_RELOGIO = 300
+# Offset taken at the word of the host. A larger one needs a proof: with it, the observation
+# falls near the reception (a machine whose clock went back to 1970 and says so).
+MAIOR_DESVIO = 86400
 
 
 def _instante_na_ordem(evento, agora):
     """
-    [F-679] (instant that orders the event, detail). A fact cannot be later than its reception:
-    beyond the margin the clock of the host, or the offset it declared, is wrong. The event then
-    takes the instant of the reception, with the refused one in the detail.
+    [F-679] (instant that orders the event, offset in use, detail).
+
+    A fact cannot be later than its reception, nor before 1970, and an offset of years does not
+    take it out of the period in which it was received. What is refused is said in the detail,
+    and the event takes the instant the host wrote, when it is possible, or the one of the
+    reception. An old capture delivered late, with a plausible offset, keeps its date.
     """
-    quando, detalhe = corrected_ts(evento), evento.get("detail") or {}
-    if quando <= agora + FOLGA_DO_RELOGIO:
-        return quando, detalhe
-    return agora, dict(detalhe, clock_refused=quando)
+    ts, desvio = float(evento.get("ts") or 0), float(evento.get("clock_offset") or 0.0)
+    observado, detalhe = float(evento.get("observed_at") or ts), evento.get("detail") or {}
+    if abs(desvio) <= MAIOR_DESVIO or abs(observado - desvio - agora) <= MAIOR_DESVIO:
+        if 0 <= ts - desvio <= agora + FOLGA_DO_RELOGIO:
+            return ts - desvio, desvio, detalhe
+    recusado = ts - desvio
+    detalhe = dict(detalhe, clock_refused=recusado if math.isfinite(recusado) else str(recusado))
+    return (ts if 0 < ts <= agora + FOLGA_DO_RELOGIO else agora), 0.0, detalhe
 
 
 # [F-073] Rows per INSERT. One command per event was three trips to PostgreSQL each, and
 # most of the time of storing a capture (measured on 2026-12-22). SQLite accepts 999
-# values per command in the versions of the supported systems: 50 rows of 11 columns fit.
+# values per command in the versions of the supported systems: 50 rows of 12 columns fit.
 EVENTOS_POR_COMANDO = 50
+
+
+def _finito(valor, agora):
+    """A number of the host that the database can keep; infinity and NaN give the reception."""
+    return valor if math.isfinite(float(valor or 0)) else agora
 
 
 class EventStore(object):
@@ -234,6 +253,9 @@ class EventStore(object):
                 # order", across one or several hosts. The index follows that shape.
                 # [C-157] Instant the fact was observed.
                 sqldb.adicionar_coluna(conn, "events", "observed_at", "REAL")
+                # [F-679] Clock of the server when the event arrived: the retention counts from it.
+                sqldb.adicionar_coluna(conn, "events", "received_at", "REAL")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_recebido ON events(received_at)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_tempo "
                              "ON events(corrected_ts)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_agente "
@@ -263,11 +285,11 @@ class EventStore(object):
         linhas, agora = [], time.time()
         for ev in eventos:
             try:
-                quando, detalhe = _instante_na_ordem(ev, agora)
-                linhas.append((event_fingerprint(ev), ev.get("ts"), quando, ev.get("type"),
+                quando, desvio, detalhe = _instante_na_ordem(ev, agora)
+                linhas.append((event_fingerprint(ev), _finito(ev.get("ts"), agora), quando, ev.get("type"),
                                ev.get("agent_uuid"), ev.get("subject"), json.dumps(detalhe),
-                               ev.get("severity") or "", ev.get("clock_offset") or 0.0,
-                               ev.get("capture_id"), ev.get("observed_at", ev.get("ts"))))
+                               ev.get("severity") or "", desvio,
+                               ev.get("capture_id"), _finito(ev.get("observed_at", ev.get("ts")), agora), agora))
             except Exception:
                 continue
         gravados = 0
@@ -332,10 +354,10 @@ class EventStore(object):
         """One INSERT with all the rows; returns how many were new."""
         cur = conn.execute(
             "INSERT INTO events (fingerprint, ts, corrected_ts, type, agent_uuid, subject, detail, "
-            "severity, clock_offset, capture_id, observed_at) VALUES %s "
+            "severity, clock_offset, capture_id, observed_at, received_at) VALUES %s "
             # A form shared by SQLite and PostgreSQL; it was INSERT OR IGNORE, which only
             # SQLite knows.
-            "ON CONFLICT DO NOTHING" % ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(linhas)),
+            "ON CONFLICT DO NOTHING" % ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(linhas)),
             [valor for linha in linhas for valor in linha])
         # cursor.rowcount, not conn.total_changes: the latter is CUMULATIVE for the
         # connection and also counted the events ignored as duplicates. The log had been

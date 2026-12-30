@@ -325,16 +325,19 @@ class RetentionPolicy(object):
             with closing(self._conn()) as conn:
                 if "events" not in sqldb.tabelas(conn):
                     return 0
-                sqldb.travar_para_escrita(conn, "events")
-                if "events_summary" in sqldb.tabelas(conn):
-                    events_summary.esquecer(conn, corte)
-                conn.commit()
+                com_resumo = "events_summary" in sqldb.tabelas(conn)
+                vencidos = self._vencidos(conn)
                 while True:
                     sqldb.travar_para_escrita(conn, "events")
-                    n = conn.execute(
-                        "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE corrected_ts < ? "
-                        "AND id < (SELECT MAX(id) FROM events) ORDER BY corrected_ts LIMIT ?)",
-                        (corte, EVENTOS_POR_LOTE)).rowcount or 0
+                    lote = [tuple(r) for r in conn.execute(
+                        "SELECT id, corrected_ts, agent_uuid, type, subject, severity FROM events WHERE "
+                        + vencidos + " ORDER BY id LIMIT ?", (corte, corte, EVENTOS_POR_LOTE))]
+                    n = len(lote)
+                    for i in range(0, n, 500):
+                        ids = [r[0] for r in lote[i:i + 500]]
+                        conn.execute("DELETE FROM events WHERE id IN (%s)" % ", ".join("?" * len(ids)), ids)
+                    if com_resumo:
+                        events_summary.subtrair(conn, lote)
                     conn.commit()
                     total += n
                     if n < EVENTOS_POR_LOTE or time.monotonic() >= fim:
@@ -342,15 +345,29 @@ class RetentionPolicy(object):
         except Exception as exc:
             LOG.error("[RETENTION] Removing old events failed: %s", exc)
         if total:
-            LOG.info("[RETENTION] %d event(s) older than %d days removed", total, self.events_max_age_days)
+            LOG.info("[RETENTION] %d event(s) received more than %d days ago removed", total, self.events_max_age_days)
         return total
+
+    @staticmethod
+    def _vencidos(conn):
+        """
+        [F-679] Condition of the events past the age, with the cut twice. The age counts from the
+        reception, by the clock of the server: the date of the event is written by the host, and one
+        in 1868 was removed in the next cleanup. Rows of earlier versions only have that date.
+        """
+        antigos = "corrected_ts < ?"
+        if "received_at" in sqldb.colunas(conn, "events"):
+            antigos = "received_at < ? OR (received_at IS NULL AND corrected_ts < ?)"
+        else:
+            antigos += " AND corrected_ts < ?"
+        return "(%s) AND id < (SELECT MAX(id) FROM events)" % antigos
 
     def _eventos_previstos(self, conn):
         corte = self._corte_dos_eventos()
         if corte is None or "events" not in sqldb.tabelas(conn):
             return 0
-        return conn.execute("SELECT COUNT(*) FROM events WHERE corrected_ts < ? "
-                            "AND id < (SELECT MAX(id) FROM events)", (corte,)).fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM events WHERE " + self._vencidos(conn),
+                            (corte, corte)).fetchone()[0]
 
     def previsao(self):
         """

@@ -7933,8 +7933,6 @@ INGLES = {
         '%d difference(s) between the two captures left out of the timeline, above the server ceiling; the comparison of the two shows all of them',
     'diferencas fora da linha do tempo':
         'differences left out of the timeline',
-    'O horario informado pelo host ficava depois do recebimento: o evento mostra o horario do servidor.':
-        'The time given by the host was later than the reception: the event shows the time of the server.',
     'Ha outros processos acima deste na cadeia.':
         'There are other processes above this one in the chain.',
     'Nenhum achado foi produzido nesta captura, e ela nao comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de leitura.':
@@ -7987,6 +7985,8 @@ INGLES = {
         'collector version %s; operator %s; not recorded: case',
     'versao do coletor %s; caso %s; operador %s':
         'collector version %s; case %s; operator %s',
+    'O horario ou o desvio de relogio informado pelo host nao era possivel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.':
+        'The time or the clock offset given by the host was not possible and was refused: the event shows the time written by the host, without the offset, or the time of the reception.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11579,8 +11579,6 @@ PORTUGUES = {
         '%d diferen\xe7a(s) entre as duas capturas fora da linha do tempo, acima do teto do servidor; a compara\xe7\xe3o das duas mostra todas',
     'diferencas fora da linha do tempo':
         'diferen\xe7as fora da linha do tempo',
-    'O horario informado pelo host ficava depois do recebimento: o evento mostra o horario do servidor.':
-        'O hor\xe1rio informado pelo host ficava depois do recebimento: o evento mostra o hor\xe1rio do servidor.',
     'Ha outros processos acima deste na cadeia.':
         'H\xe1 outros processos acima deste na cadeia.',
     'Nenhum achado foi produzido nesta captura, e ela nao comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de leitura.':
@@ -11623,6 +11621,8 @@ PORTUGUES = {
         'vers\xe3o do coletor %s; operador %s; n\xe3o registrado: caso',
     'versao do coletor %s; caso %s; operador %s':
         'vers\xe3o do coletor %s; caso %s; operador %s',
+    'O horario ou o desvio de relogio informado pelo host nao era possivel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.':
+        'O hor\xe1rio ou o desvio de rel\xf3gio informado pelo host n\xe3o era poss\xedvel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

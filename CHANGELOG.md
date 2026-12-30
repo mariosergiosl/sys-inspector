@@ -497,6 +497,11 @@ Before upgrading:
   say how many items were cut. The method of the capture is only met
   with version, case and operator, and a capture that detected nothing
   no longer declares the detection check as gauged.
+- **A wrong clock offset took an event out of the timeline.** A host
+  that declared an offset of many years had its events stored in 1868,
+  and the next cleanup removed them. An offset that is not possible is
+  refused, and the event says so; the period of the events now counts
+  from their reception by the server.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

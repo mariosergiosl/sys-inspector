@@ -453,7 +453,7 @@ A política de retenção (`src/core/retention.py`) opera em dois modos declarad
 - **`forensic`:** nenhum payload é removido (`RetentionPolicy.apply()` retorna `purged: 0`).
 - **`security` (padrão):** aplica tetos combinados por tipo de captura (completa: `max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`; escalada: 365, 4096, 200; cenário: 30, 2048, 100; batimentos ociosos: 7 dias). A remoção automática vem ligada só para os batimentos ociosos; os demais tipos dependem de `auto: true` ou da tela `/retencao`. Nunca executa `DELETE` bruto sobre a tabela `snapshots`. O conteúdo cifrado é substituído pelo marcador `TOMBSTONE` com registro de `purged_at`, preservando `digest`, `previous_digest`, `signature`, `agent_key_fingerprint` e carimbos para que a cadeia continue verificável ponta a ponta.
 
-Os eventos da Linha do tempo não fazem parte da cadeia: são tirados das capturas quando elas chegam. No modo `security`, os que passam de `retention.events_max_age_days` (365 dias de fábrica) são apagados; no modo `forensic`, nenhum. Quem precisa da linha do tempo por mais tempo aumenta o prazo ou usa `0`, que guarda todos.
+Os eventos da Linha do tempo não fazem parte da cadeia: são tirados das capturas quando elas chegam. No modo `security`, os recebidos há mais de `retention.events_max_age_days` (365 dias de fábrica) são apagados; o prazo conta do recebimento, pelo relógio do servidor, e não da data que o host escreveu; no modo `forensic`, nenhum. Quem precisa da linha do tempo por mais tempo aumenta o prazo ou usa `0`, que guarda todos.
 
 ### 6.4 Medição de desvio de relógio
 

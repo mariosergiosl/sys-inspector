@@ -137,7 +137,7 @@ def test_events_written_without_the_summary_are_noticed_at_the_start(destino):
     store.add(_eventos(500))
     with closing(sqldb.conectar(destino)) as con:
         EventStore._inserir(con, [("fora", INICIO + 5, INICIO + 5, "finding.raised", "h9", "novo", "{}",
-                                   "High", 0.0, 1, INICIO + 5)])
+                                   "High", 0.0, 1, INICIO + 5, INICIO + 5)])
         con.commit()
     store = EventStore(destino)
     _confere(store)
@@ -215,6 +215,13 @@ def _quantos(destino):
                 conn.execute("SELECT COALESCE(SUM(quantos), 0) FROM events_summary").fetchone()[0])
 
 
+def _recebidos_na_data(destino):
+    """[F-679] The retention counts from the reception: here, on the day of the event itself."""
+    with closing(sqldb.conectar(destino)) as conn:
+        conn.execute("UPDATE events SET received_at = corrected_ts")
+        conn.commit()
+
+
 def _politica(destino, dias=None, **mais):
     return RetentionPolicy(destino, {"retention": dict({} if dias is None else {"events_max_age_days": dias}, **mais)})
 
@@ -223,6 +230,7 @@ def test_old_events_leave_with_their_part_of_the_summary(destino):
     DatabaseManager(db_path=destino)
     store = EventStore(destino)
     assert store.add(_por_dias([900, 400, 366, 300, 10, 1])) == 6
+    _recebidos_na_data(destino)
     politica = _politica(destino)
     assert politica.previsao()["events"] == 3
     assert politica.apply()["events"] == 3
@@ -241,6 +249,7 @@ def test_old_events_leave_with_their_part_of_the_summary(destino):
 def test_events_that_never_leave(destino, dias, mais):
     DatabaseManager(db_path=destino)
     EventStore(destino).add(_por_dias([900, 400, 1]))
+    _recebidos_na_data(destino)
     politica = _politica(destino, dias, **mais)
     assert politica.previsao()["events"] == 0 and politica.apply()["events"] == 0
     assert _quantos(destino) == (3, 3)
@@ -250,6 +259,7 @@ def test_a_long_cleanup_goes_on_in_the_next_rounds(destino, monkeypatch):
     """The first cleanup of an old database may have millions of rows: each round stops at its time."""
     DatabaseManager(db_path=destino)
     EventStore(destino).add(_por_dias([400 + i for i in range(25)] + [1]))
+    _recebidos_na_data(destino)
     monkeypatch.setattr(retention, "EVENTOS_POR_LOTE", 10)
     politica = _politica(destino)
     assert [politica._limpar_eventos(segundos=0) for _ in range(4)] == [10, 10, 5, 0]
@@ -262,8 +272,10 @@ def test_the_newest_row_stays_even_when_it_is_old(destino):
     store = EventStore(destino)
     store.add(_por_dias([1]))
     store.add(_por_dias([500]))
+    _recebidos_na_data(destino)
     assert _politica(destino).apply()["events"] == 0 and _quantos(destino)[0] == 2
     store.add(_por_dias([2]))
+    _recebidos_na_data(destino)
     assert _politica(destino).apply()["events"] == 1 and _quantos(destino) == (2, 2)
 
 
@@ -271,6 +283,7 @@ def test_events_do_not_ask_for_the_file_to_be_compacted(destino, monkeypatch):
     """Compacting rewrites the whole database: with events leaving every day, it would happen all the time."""
     DatabaseManager(db_path=destino)
     EventStore(destino).add(_por_dias([400 + i for i in range(30)] + [1]))
+    _recebidos_na_data(destino)
     politica = _politica(destino, vacuum_every=5)
     monkeypatch.setattr(politica, "reclaim_space", lambda: pytest.fail("compacted"))
     assert politica.apply()["events"] == 30
@@ -299,3 +312,15 @@ def test_retention_screen_says_the_period_of_the_events(tmp_path, idioma, ligado
     finally:
         i18n.definir("pt")
     assert ligado in com and "2 " in com and parado in sem
+
+
+def test_a_retencao_conta_da_recepcao_e_o_resumo_acompanha(destino):
+    """[F-679] FAILS on 5ec8d2e: an event received today, with an old date, left in the next cleanup."""
+    DatabaseManager(db_path=destino)
+    EventStore(destino).add(_por_dias([900, 400, 1]))
+    politica = _politica(destino)
+    assert politica.previsao()["events"] == 0 and politica.apply()["events"] == 0
+    with closing(sqldb.conectar(destino)) as conn:
+        conn.execute("UPDATE events SET received_at = ? WHERE id = 1", (time.time() - 400 * 86400,))
+        conn.commit()
+    assert politica.apply()["events"] == 1 and _quantos(destino) == (2, 2)
