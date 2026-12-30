@@ -342,6 +342,29 @@ def test_laco_de_ptrace_nao_esconde_quem_toma_outro_processo(nome):
     assert esperados <= set(vistos), sorted(esperados - set(vistos))
 
 
+def test_corte_pequeno_de_chamada_rara_fica_na_lista(monkeypatch):
+    """FAILS on 90eaf46 (F-807): 200 users with a larger cut of a frequent class pushed it out."""
+    from src.core.cota_das_sondas import CLASSES, achados_da_cota
+    from src.core.forma_da_captura import sanear_captura
+    cortes = dict(((0, 5000 + i), 1000 + i) for i in range(300))
+    cortes[(8, 1000)] = 1
+    cortes[(11, 1000)] = 2
+    m = _motor(monkeypatch, _Cotas({}, cortes))
+    m._ler_cortes()
+    m._ler_cortes()
+    bloco = m.recolher_vigilancia()
+    assert bloco["cortados_por_usuario"][:2] == [{"tipo": "rara", "uid": 1000, "quantos": 1},
+                                                 {"tipo": "data", "uid": 1000, "quantos": 2}]
+    assert dict((nome, V.ORDEM_DOS_CORTES[nome] == 0) for nome in CLASSES) == dict(
+        (nome, severidade == "Medium") for nome, (severidade, _o_que) in CLASSES.items())
+    assert len(bloco["cortados_por_usuario"]) == 200 and bloco["cortados"] == sum(cortes.values())
+    assert [a.severity for a in achados_da_cota(bloco)] == ["Medium", "Info"]
+    captura = {"eventos_entre_capturas": {"registros": [{"tipo": "S", "cortados": "<i>"}, {"cortados": 7}]}}
+    sanear_captura(captura)
+    ruim, bom = captura["eventos_entre_capturas"]["registros"]
+    assert ruim.get("cortados") != "<i>" and bom["cortados"] == 7
+
+
 def test_corte_de_programa_setuid_pede_captura(monkeypatch):
     m = _motor(monkeypatch, _Cotas({(V.COTA_SETUID, 1000): 7}, {(V.COTA_SETUID, 1000): 7, (4, 1000): 9}))
     m.em_janela, avisos = False, []

@@ -79,6 +79,10 @@ COTA_DO_HOST = 0xffffffff
 CLASSES_DA_COTA = {0: "outros", 1: "pedido", COTA_EXECUTA: "execucao", 3: "fim", 4: "credencial", 5: "nome",
                    6: "descarte", COTA_SETUID: "setuid", 8: "rara", 9: "ptrace",
                    10: "escuta", 11: "data"}
+# [F-807] In a list with a ceiling, first the classes whose cut hides what comes before an exploit,
+# then the ones whose cut is an informative finding, and the others: the cuts of many users in a
+# frequent class do not push the first ones out.
+ORDEM_DOS_CORTES = {"setuid": 0, "credencial": 0, "rara": 0, "execucao": 1, "ptrace": 1, "escuta": 1, "data": 1}
 NOME_DA_CLASSE = {
     "outros": "arquivos, conexoes e outras chamadas", "pedido": "pedidos de execucao", "execucao": "programa executado",
     "fim": "fim de processo", "credencial": "troca de credencial", "nome": "nomes de DNS e TLS",

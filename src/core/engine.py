@@ -31,7 +31,7 @@ from src.utils.config_loader import load_config
 from src.probes.backend import bytes_do_campo, MAPAS_EM_ANDAMENTO
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
 from src.core.execucoes import Execucoes, Pedido
-from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, COTA_DO_HOST, COTA_EXECUTA, COTA_SETUID,
+from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, COTA_DO_HOST, COTA_EXECUTA, COTA_SETUID,
                                  registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
@@ -51,6 +51,12 @@ from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, enc
 MAX_CORTES = 200                # users and kinds listed; the total has all of them
 MONTAGENS = Montagens()
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
+
+
+def _ordem_do_corte(item):
+    """[F-807] By kind first, then by quantity: a small cut of a rare call stays in the list."""
+    (classe, _uid), quantos = item
+    return ORDEM_DOS_CORTES.get(CLASSES_DA_COTA.get(classe), 2), -quantos
 
 
 class SysInspectorEngine:
@@ -374,7 +380,7 @@ class SysInspectorEngine:
             if cortes:
                 bloco["cortados_por_usuario"] = [
                     {"tipo": CLASSES_DA_COTA.get(classe, "outros"), "uid": None if uid == COTA_DO_HOST else uid,
-                     "quantos": n} for (classe, uid), n in sorted(cortes.items(), key=lambda i: -i[1])[:MAX_CORTES]]
+                     "quantos": n} for (classe, uid), n in sorted(cortes.items(), key=_ordem_do_corte)[:MAX_CORTES]]
                 bloco["cortados"] = sum(cortes.values())
             medidas = self._medidas_perdidas()
             if medidas:
