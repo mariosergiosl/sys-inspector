@@ -15,6 +15,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import os
 # import sys
 import time
@@ -32,10 +33,10 @@ from src.probes.backend import bytes_do_campo
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
 from src.core.vigilancia import (Vigilancia, registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
-                                 NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
+                                 NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS, uid_do_processo,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO)
 from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
-                               descreve_truncate, MAX_NOMES_POR_PROCESSO,
+                               descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
@@ -43,6 +44,7 @@ from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, enc
 # from src.collectors.system_inventory import collect_full_inventory
 
 
+MAX_ARGS_PENDENTES = 4096       # texts of execve that wait for the event of the program
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
 
 
@@ -57,6 +59,8 @@ class SysInspectorEngine:
     The central controller for the Sys-Inspector agent.
     Manages the lifecycle of BPF probes and data collection loops.
     """
+
+    args_perdidos = 0       # [F-602] texts of execve dropped before their execution arrived
 
     def __init__(self, config_or_path="/etc/sys-inspector/config.yaml"):
         # Check if config is already a dictionary (from main.py)
@@ -91,7 +95,7 @@ class SysInspectorEngine:
         self.eventos_perdidos = 0
         # [C-168] execve arguments that arrived through their own channel before
         # the main event (different channels do not guarantee order).
-        self._args_pendentes = {}
+        self._args_pendentes = collections.OrderedDict()
         # Start of the window in progress, so CPU is computed over the measured
         # duration (it was a fixed 30 s, with capture_duration of 15 by default).
         self._inicio_janela = None
@@ -218,9 +222,12 @@ class SysInspectorEngine:
                 else:
                     if self.vigilancia.completar_args(pid, texto):
                         return
-                if len(self._args_pendentes) > 1024:
-                    self._args_pendentes.clear()
+                self._args_pendentes.pop(pid, None)
                 self._args_pendentes[pid] = texto
+                if len(self._args_pendentes) > MAX_ARGS_PENDENTES:
+                    # [F-602] Only the oldest one leaves, and it is counted.
+                    self._args_pendentes.popitem(last=False)
+                    self.args_perdidos += 1
         except Exception as exc:
             print("[!] eBPF: falha ao tratar argumentos do execve: %s" % exc)
 
@@ -302,6 +309,8 @@ class SysInspectorEngine:
             bloco = self.vigilancia.recolher(self.modo)
             bloco["eventos_perdidos"] = self.eventos_perdidos
             self.eventos_perdidos = 0
+            if self.args_perdidos:
+                bloco["argumentos_perdidos"], self.args_perdidos = self.args_perdidos, 0
             return bloco
 
     def _collect_io_counters(self):
@@ -542,9 +551,7 @@ class SysInspectorEngine:
         if ev_type == 'E':  # Execve (proto 1: execveat, F-436)
             if int(getattr(event, "proto", 0)) == 1:
                 alvo = filename or "(descritor %d)" % _com_sinal(getattr(event, "valor", 0))
-                if (alvo not in node.execveat_calls
-                        and len(node.execveat_calls) < MAX_NOMES_POR_PROCESSO):
-                    node.execveat_calls.append(alvo)
+                self._guardar(node, "execveat_calls", alvo)
                 filename = filename or alvo
             node.cmd, node.cmd_cut = filename, {}
             node._exec_caminho = filename
@@ -657,19 +664,17 @@ class SysInspectorEngine:
             alvo = self._texto_do_evento(event, ev_type, filename)
             if int(event.prio) == 1:
                 node.files_renamed += 1
-                lista = node.renamed_names
+                lista = "renamed_names"
             else:
                 node.files_deleted += 1
-                lista = node.deleted_names
-            if alvo and alvo not in lista and len(lista) < MAX_NOMES_POR_PROCESSO:
-                lista.append(alvo)
+                lista = "deleted_names"
+            if alvo:
+                self._guardar(node, lista, alvo)
 
         elif ev_type in ('H', 'J', 'V'):  # [C-170] file anti-forensics
             alvo = self._texto_do_evento(event, ev_type, filename)
-            lista = {'H': node.time_changes, 'J': node.truncations,
-                     'V': node.special_files}[ev_type]
-            if alvo and alvo not in lista and len(lista) < MAX_NOMES_POR_PROCESSO:
-                lista.append(alvo)
+            if alvo:
+                self._guardar(node, {'H': "time_changes", 'J': "truncations", 'V': "special_files"}[ev_type], alvo)
 
         elif ev_type == 'C':  # namespace (fuga de conteiner)
             node.ns_changes += 1
@@ -698,17 +703,13 @@ class SysInspectorEngine:
 
         elif ev_type == 'F':  # [F-436] setuid ou setgid ligado
             marca = self._texto_do_evento(event, ev_type, filename)
-            if (marca not in node.setid_changes
-                    and len(node.setid_changes) < MAX_NOMES_POR_PROCESSO):
-                node.setid_changes.append(marca)
+            self._guardar(node, "setid_changes", marca)
 
         elif ev_type == 'I':  # [F-436] io_uring ou userfaultfd
             valor = int(getattr(event, "valor", 0))
             marca = ("userfaultfd (flags 0x%x)" % valor if int(event.prio) == 1
                      else "io_uring_setup (%d entradas)" % valor)
-            if (marca not in node.kernel_primitives
-                    and len(node.kernel_primitives) < MAX_NOMES_POR_PROCESSO):
-                node.kernel_primitives.append(marca)
+            self._guardar(node, "kernel_primitives", marca)
 
         elif ev_type == 'R':  # Read
             node.read_bytes_delta += event.io_bytes
@@ -836,7 +837,7 @@ class SysInspectorEngine:
         if self.modo != MODO_CONTINUO or int(evento.pid) == os.getpid():
             return
         comm = bytes(bytearray(evento.comm)).split(b"\0", 1)[0].decode("utf-8", "replace")
-        self.vigilancia.registrar(registro_do_evento(tipo, evento.pid, 0, 0, comm, nome))
+        self.vigilancia.registrar(registro_do_evento(tipo, evento.pid, 0, uid_do_processo(evento.pid), comm, nome))
 
     def _poll_loop(self):
         """Background thread loop to drain perf buffers."""

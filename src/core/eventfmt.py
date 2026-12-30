@@ -307,7 +307,6 @@ def nome_sni(payload, tamanho=None):
 # ------------------------------------------------------------------------------
 TAMANHO_DA_PASTA = 64      # SI_PASTA do base_trace.c
 TAMANHO_DO_ARGUMENTO = 48  # SI_ARG do base_trace.c
-MAX_NOMES_POR_PROCESSO = 50
 
 
 def _texto_c(bruto):

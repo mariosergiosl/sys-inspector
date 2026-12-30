@@ -81,6 +81,8 @@ PARTES_DA_RESERVA = 5
 MAX_USUARIOS_NOS_REGISTROS = 64
 OUTROS_USUARIOS = -1
 MAX_ARQUIVOS_POR_PROCESSO = 50
+# [F-607] Executions whose arguments have not arrived yet, on their own channel.
+MAX_EXECUCOES_A_COMPLETAR = 4096
 # [AUD-076] Ceiling of processes in the continuous mode sum; above it, counted.
 MAX_PROCESSOS_SOMADOS = 2000
 
@@ -276,7 +278,8 @@ class RegistrosComReserva(object):
 
     def guardar(self, registro, gatilho, nome):
         """Keeps the record of the event type or rule `nome`; above the ceiling, one leaves."""
-        dono = self._dono(registro.get("uid"))
+        uid = registro.get("uid")
+        dono = None if uid is None else self._dono(uid)      # None: the user is not known, a place of its own
         if dono != 0 and dono not in self._donos:
             if len(self._donos) < MAX_USUARIOS_NOS_REGISTROS:
                 self._donos.add(dono)
@@ -328,7 +331,7 @@ class Vigilancia(object):
         self.escalada = None         # [F-528] the Escalada whose systemd exemption applies
         self._agora = agora
         self._registros = self._novos_registros()
-        self._ultimas_execucoes = collections.deque(maxlen=50)
+        self._ultimas_execucoes = collections.OrderedDict()      # {pid: its last execution}
         self._temporarios_do_servidor = 0
         self._somados = {}
         self._somados_descartados = 0
@@ -345,17 +348,20 @@ class Vigilancia(object):
         if regra is not None:
             registro["gatilho"] = regra
         if registro.get("tipo") == "E":
-            self._ultimas_execucoes.append(registro)
+            self._ultimas_execucoes.pop(registro.get("pid"), None)
+            self._ultimas_execucoes[registro.get("pid")] = registro
+            if len(self._ultimas_execucoes) > MAX_EXECUCOES_A_COMPLETAR:
+                self._ultimas_execucoes.popitem(last=False)
         self._registros.guardar(registro, regra is not None, regra or registro.get("tipo"))
         return regra
 
     def completar_args(self, pid, texto):
-        """[C-168] Arguments that arrived after the execve: True when its record is a recent one."""
-        for registro in reversed(self._ultimas_execucoes):
-            if registro.get("pid") == pid:
-                registro.setdefault("args", texto)
-                return True
-        return False
+        """[C-168] Arguments that arrived after the execve: True when its record was still without them."""
+        registro = self._ultimas_execucoes.pop(pid, None)
+        if registro is None:
+            return False
+        registro.setdefault("args", texto)
+        return True
 
     def somar(self, pid, comm, tipo, valor=0, arquivo=""):
         """Continuous mode: I/O, network and opened files summed per process."""
@@ -371,9 +377,11 @@ class Vigilancia(object):
         elif tipo in ("TX", "RX"):
             chave = "enviados" if tipo == "TX" else "recebidos"
             item[chave] = item.get(chave, 0) + int(valor or 0)
-        elif tipo == "O" and arquivo and arquivo not in item["arquivos"] \
-                and len(item["arquivos"]) < MAX_ARQUIVOS_POR_PROCESSO:
-            item["arquivos"].append(arquivo)
+        elif tipo == "O" and arquivo and arquivo not in item["arquivos"]:
+            if len(item["arquivos"]) < MAX_ARQUIVOS_POR_PROCESSO:
+                item["arquivos"].append(arquivo)
+            else:
+                item["arquivos_fora"] = item.get("arquivos_fora", 0) + 1
 
     def contar_temporario(self):
         """[F-400] A temporary file of the server database: counted, not recorded."""
@@ -468,11 +476,23 @@ def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc"
     return b"--mode" in args[:-1] and args[args.index(b"--mode") + 1] == b"server"
 
 
+def uid_do_processo(pid):
+    """[F-597] Uid of a living process, or None: a DNS or SNI event does not bring the user."""
+    try:
+        with open("/proc/%d/status" % int(pid), "r") as arq:
+            for linha in arq:
+                if linha.startswith("Uid:"):
+                    return int(linha.split()[1])
+    except (IOError, OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **extra):
     """Durable record of a kernel event observed outside the window."""
     reg = {"ts": float(agora if agora is not None else time.time()), "tipo": tipo,
            "descricao": NOME_DO_TIPO.get(tipo, tipo), "pid": int(pid), "ppid": int(ppid),
-           "uid": int(uid), "comm": str(comm or "")[:16], "arquivo": str(arquivo or "")[:256]}
+           "uid": None if uid is None else int(uid), "comm": str(comm or "")[:16], "arquivo": str(arquivo or "")[:256]}
     for chave, valor in extra.items():
         if valor not in (None, ""):
             reg[chave] = valor

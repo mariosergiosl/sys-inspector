@@ -7831,6 +7831,16 @@ INGLES = {
         'kernel module loaded, confirmed by the module list: %s',
     'imagem de kernel carregada por kexec, confirmada':
         'kernel image loaded by kexec, confirmed',
+    'usuario nao identificado':
+        'user not identified',
+    '%d abertura(s) de arquivo acima do limite por processo, contadas e nao listadas':
+        '%d file opening(s) above the limit per process, counted and not listed',
+    '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
+        '%d measure(s) of processes above the limit of summed processes, not kept',
+    'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
+        'arguments of %d execution(s) without the matching record, dropped',
+    'e mais %d na captura':
+        'and %d more in the capture',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11378,6 +11388,14 @@ PORTUGUES = {
         'tentativa de troca do kernel (kexec) por usu\xe1rio comum, n\xe3o confirmada',
     'modulo de kernel carregado, confirmado pela lista de modulos: %s':
         'm\xf3dulo de kernel carregado, confirmado pela lista de m\xf3dulos: %s',
+    'usuario nao identificado':
+        'usu\xe1rio n\xe3o identificado',
+    '%d abertura(s) de arquivo acima do limite por processo, contadas e nao listadas':
+        '%d abertura(s) de arquivo acima do limite por processo, contadas e n\xe3o listadas',
+    '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
+        '%d medida(s) de processos acima do limite de processos somados, n\xe3o guardadas',
+    'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
+        'argumentos de %d execu\xe7\xe3o(\xf5es) sem o registro correspondente, descartados',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

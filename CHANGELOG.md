@@ -338,6 +338,13 @@ Before upgrading:
   escalation captures of the rule. Calls that are not of root now have a
   rule and a quota of their own, described as an attempt, and the module
   list confirms them.
+- **Probe events left out without a word.** Names above 50 in a process
+  (deleted files, changed dates, setuid bits), files above 50 in the
+  continuous mode, processes above the limit of the sums and arguments
+  of a program without their record were dropped and not said. They are
+  counted and shown. The names asked to the DNS and seen in TLS were
+  recorded as if of root; they now carry the user of the process, or
+  none when it has already ended.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

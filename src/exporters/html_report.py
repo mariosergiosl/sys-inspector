@@ -735,6 +735,13 @@ _EXPLICACAO_RISCO_POR_CHAVE = {
 }
 
 
+def _nomes_na_tela(valores):
+    """The first names of a list of the probes; how many more the capture has is said."""
+    texto = ", ".join(_esc(traduzir_frase(v) if isinstance(v, str) else v) for v in list(valores)[:MAX_NOMES_NA_TELA])
+    resto = len(valores) - MAX_NOMES_NA_TELA
+    return texto + (", " + _esc(t("e mais %d na captura") % resto) if resto > 0 else "")
+
+
 def _render_probe_signals(node):
     """
     Raw data of the 2026-08-17 probes that still has no block of its own in the
@@ -774,7 +781,7 @@ def _render_probe_signals(node):
                      % (ESTADO_VAZIO[1], _esc(ESTADO_VAZIO[2]),
                         ESTADO_VAZIO[0]))
         elif modo == "list":
-            texto = ", ".join(_esc(traduzir_frase(v) if isinstance(v, str) else v) for v in valor)
+            texto = _nomes_na_tela(valor)
         elif modo == "count":
             texto = str(valor)
         else:  # "count_with_args:<campo_da_lista>"
@@ -782,7 +789,7 @@ def _render_probe_signals(node):
             args = getattr(node, campo_args, None)
             texto = str(valor)
             if args:
-                texto += " - " + ", ".join(_esc(traduzir_frase(a) if isinstance(a, str) else a) for a in args)
+                texto += " - " + _nomes_na_tela(args)
         significado = _EXPLICACAO_RISCO_POR_CHAVE.get(chave_risco, "")
         # [2026-08-18, request] The icon of the SAME badge that showed
         # in the tree goes next to the label here: "which information is related
@@ -3051,6 +3058,7 @@ def _contador_de_findings(acima_de_info, so_info):
 
 
 MAX_REGISTROS_NA_TELA = 200
+MAX_NOMES_NA_TELA = 200
 MAX_DESCARTES_NA_TELA = 10
 
 
@@ -3083,7 +3091,8 @@ def _descartados_por(linhas):
     def frase(linha):
         nome = REGRAS.get(linha.get("regra")) or NOME_DO_TIPO.get(linha.get("tipo")) or "?"
         uid = linha.get("uid")
-        dono = t("outros usuarios") if uid == OUTROS_USUARIOS else "UID %s" % uid
+        dono = (t("outros usuarios") if uid == OUTROS_USUARIOS else
+                t("usuario nao identificado") if uid is None else "UID %s" % uid)
         return "%s, %s: %d" % (traduzir_frase(nome), dono, numero_finito(linha.get("quantos")) or 0)
     resto = sum(int(numero_finito(d.get("quantos")) or 0) for d in linhas[MAX_DESCARTES_NA_TELA:])
     return " (%s%s)" % ("; ".join(frase(d) for d in linhas[:MAX_DESCARTES_NA_TELA]),
@@ -3137,6 +3146,15 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     somados = bloco.get("somados_por_processo") or {}
     if somados:
         notas.append(t("I/O e arquivos de %d processo(s) somados") % len(somados))
+        fora = sum(int(numero_finito(p.get("arquivos_fora")) or 0) for p in somados.values() if isinstance(p, dict))
+        if fora:
+            notas.append(t("%d abertura(s) de arquivo acima do limite por processo, contadas e nao listadas") % fora)
+    if int(numero_finito(bloco.get("somados_descartados")) or 0):
+        notas.append(t("%d medida(s) de processos acima do limite de processos somados, nao guardadas")
+                     % int(numero_finito(bloco["somados_descartados"])))
+    if int(numero_finito(bloco.get("argumentos_perdidos")) or 0):
+        notas.append(t("argumentos de %d execucao(oes) sem o registro correspondente, descartados")
+                     % int(numero_finito(bloco["argumentos_perdidos"])))
     if bloco.get("temporarios_do_servidor"):
         notas.append(t("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, "
                        "contados e nao listados") % int(bloco["temporarios_do_servidor"]))
