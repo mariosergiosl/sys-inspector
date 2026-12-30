@@ -203,6 +203,11 @@ def detectar(contexto):
         if papel(contexto, no, cache):
             continue      # sshd, lightdm, sudo and the setuid programs themselves
         desfecho, passos = seguir(contexto, processos, no, cache, desfechos)
+        if desfecho != "login" and no.get("root_sem_oficio"):
+            # The chain leaves the doubt, and the kernel saw the change itself.
+            from src.collectors.process_security import achado_troca_para_root
+            achados.append(achado_troca_para_root(pid, no))
+            continue
         if desfecho == "mediador":
             continue
         so_efetivo = _uid(no.get("uid")) != 0

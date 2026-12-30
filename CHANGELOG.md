@@ -1048,6 +1048,11 @@ Before upgrading:
   order, and one made before the change put the old user back: a program
   that had left root could end the capture as root. The user now follows
   the time of the kernel, and the change event itself.
+- **Service that becomes root.** A process of a service that reached root and
+  stayed root had no finding, because the rules looked at common users and at
+  login sessions. The kernel record of the change now decides: a change to
+  root by a program that is not one of the setuid programs of the system is
+  a High finding, even when the process ends or runs another program later.
 - **Return probes that cannot attach.** When the `fexit` of one function is
   refused, only that function goes back to its `kprobe`.
 - **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the

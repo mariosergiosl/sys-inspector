@@ -976,6 +976,10 @@ FRASES_EM_INGLES = {
         'Contas com senha vazia',
     'Address space layout randomization disabled':
         'Aleatoriza\xe7\xe3o do espa\xe7o de endere\xe7os (ASLR) desligada',
+    'Process became root without sudo, su or another known program (PID %s)':
+        'Processo virou root sem sudo, su nem outro programa conhecido (PID %s)',
+    'The kernel recorded this process going from a common user to root, and the program that did it is not one of the setuid programs of the system (sudo, su, pkexec and the others). An exploited service, a kernel bug or a setuid file left behind does this. A setuid program installed in another folder, such as /opt, looks the same: check who installed it.':
+        'O kernel registrou este processo passando de usu\xe1rio comum a root, e o programa que fez a troca n\xe3o \xe9 um dos programas setuid do sistema (sudo, su, pkexec e os demais). Um servi\xe7o explorado, uma falha do kernel ou um arquivo setuid deixado para tr\xe1s fazem isso. Um programa setuid instalado em outra pasta, como /opt, tem a mesma apar\xeancia: confira quem o instalou.',
     'Non-root process holds high-impact capabilities (PID %s)':
         'Processo sem root com capabilities de alto impacto (PID %s)',
     'Credential file opened by an unexpected program (PID %s)':

@@ -242,6 +242,12 @@ DIRS_DE_MEDIADOR = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/",
 # [F-493, F-496] Programs that hold capabilities on behalf of a common user while
 # they do their job: sudo waiting for the command, su with an open session, sshd
 # checking a login. Narrower than the credential list on purpose.
+DESCRICAO_TROCA_PARA_ROOT = (
+    "The kernel recorded this process going from a common user to root, and the program that did it is not one of "
+    "the setuid programs of the system (sudo, su, pkexec and the others). An exploited service, a kernel bug or a "
+    "setuid file left behind does this. A setuid program installed in another folder, such as /opt, looks the same: "
+    "check who installed it.")
+
 MEDIADORES_DE_PRIVILEGIO = (
     "sshd", "sshd-session", "sshd-auth", "login", "su", "sudo", "sudo-rs", "sudoedit",
     "passwd", "chage", "gpasswd", "newgrp", "unix_chkpwd", "unix2_chkpwd")
@@ -387,12 +393,32 @@ def _tentativa_de_leitura(pid, proc, nome, cmd, arquivos):
     return achado
 
 
+def achado_troca_para_root(pid, proc):
+    """A common user that the kernel showed reaching root by no known way (root_sem_oficio, of the engine)."""
+    return Finding(
+        title="Process became root without sudo, su or another known program (PID %s)" % pid,
+        severity=SEV_HIGH, source=SRC_HEURISTIC, category="privilege", target="pid:%s" % pid,
+        description=DESCRICAO_TROCA_PARA_ROOT,
+        evidence={"pid": pid, "uid": proc.get("uid"), "uid_antes": proc.get("root_sem_oficio"),
+                  "programa_da_troca": proc.get("programa_da_troca") or "", "cmd": (proc.get("cmd") or "")[:160],
+                  "loginuid": proc.get("loginuid"), "cred_changes": proc.get("cred_changes") or []},
+        technique="T1068", confidence=CONF_CONFIRMED)
+
+
+def _da_sessao_de_um_usuario(proc):
+    """Root process with the login of a common user: root_sem_mediador answers for it."""
+    from src.detections.root_sem_mediador import candidato
+    return candidato(proc)
+
+
 def collect_process_security(processos, contexto=None):
     """
     Findings from what the tree already collected (env_risco and seguranca).
 
     - A non-root account with a high-impact capability: High, confirmed (the
       kernel declared the capability); Low when they are only the network ones.
+    - A common user that reached root by no known way: High, confirmed (the
+      kernel recorded the change and the program that made it).
     - LD_PRELOAD or LD_AUDIT in the environment: Medium, heuristic (there are
       legitimate uses, such as fakeroot and memory allocators).
 
@@ -432,6 +458,8 @@ def collect_process_security(processos, contexto=None):
                           "seccomp": seg.get("seccomp"),
                           "packaged_service": servico},
                 technique="T1548", confidence=CONF_CONFIRMED))
+        elif proc.get("root_sem_oficio") and not _da_sessao_de_um_usuario(proc):
+            achados.append(achado_troca_para_root(pid, proc))
         abertos = [f for f in (proc.get("open_files") or [])
                    if str(f) in ARQUIVOS_DE_CREDENCIAL]
         programa = _programa(proc)

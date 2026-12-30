@@ -105,7 +105,7 @@ ACHADO = _junta(
                        _campos(N, "size hash_bytes excerpt_bytes uid"), _campos(D, "mtime ctime")),
      "textos": {"*": [V]}})
 PROCESSO = _junta(
-    _campos(T, "cmd container_id container_type duration_str exe_path exec_args exec_path loginuser md5 "
+    _campos(T, "cmd programa_da_troca container_id container_type duration_str exe_path exec_args exec_path loginuser md5 "
                "security_context start_ts_abs state username"),
     _campos(N, "anomaly_score bpf_calls cpu_start_ticks cpu_usage_pct established_total exe_size exec_mem_grants "
                "exit_code files_deleted files_renamed io_latency_tot io_ops_count kernel_module_loads kexec_calls "
@@ -113,7 +113,7 @@ PROCESSO = _junta(
                "read_bytes_delta rss start_ticks tcp_drops tcp_retrans uid vsz write_bytes_delta tree_io_latency "
                "tree_max_score tree_net_rx tree_net_tx tree_read tree_read_delta tree_tcp_drops tree_tcp_retrans "
                "tree_write tree_write_delta first_seen start_time exe_deleted exe_memfd exited gpu_usage "
-               "is_inspected is_inspector is_new tree_has_alert foi_root virou_root"),
+               "is_inspected is_inspector is_new tree_has_alert foi_root virou_root root_sem_oficio"),
     _campos(D, "exe_atime exe_ctime exe_mtime start_epoch"),
     dict((nome, [T]) for nome in
          "accepted cgroups connections context_tags cred_changes deleted_names detection_reasons dns_queries "

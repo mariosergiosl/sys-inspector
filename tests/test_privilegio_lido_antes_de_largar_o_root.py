@@ -115,6 +115,7 @@ def _motor(monkeypatch):
                         _status(0, 0, TODAS) if caminho.endswith("/status") else None)
     motor = engine.SysInspectorEngine.__new__(engine.SysInspectorEngine)
     motor.lock, motor.tree, motor.em_janela, motor.secundario = threading.RLock(), process_tree.ProcessTree(), True, None
+    motor._execucoes = engine.Execucoes()
     return motor
 
 
@@ -151,3 +152,76 @@ def test_user_that_reached_root_and_left_is_still_a_finding(_motor, eventos):
     assert no["uid"] == 33 and no["virou_root"]
     achado, = [a for a in P.collect_process_security({"10": no}) if a.title.startswith(TITULO)]
     assert achado.severity == "High"
+
+
+VIROU = "Process became root without sudo"
+SUDO_INODE, OUTRO_INODE = 5, 6
+SETUID, PRIVILEGIADO = 16, 1                # SI_M_PROG_SETUID, SI_M_PRIVILEGIADO
+
+
+def _troca(motor, monkeypatch, trocas, loginuid=4294967295, depois=()):
+    """Credential changes (uid, euid before is in the marks, new uid, new euid, marks, inode), then other events."""
+    from src.core import vigilancia
+    from src.probes.backend_core import EventoT
+    monkeypatch.setattr(vigilancia, "_setuid_do_host", {(0, SUDO_INODE, 0): "/usr/bin/sudo"})
+    pid = os.getpid() + 100000
+    eventos = [dict(type_id=b"S", uid=u, new_uid=n, new_euid=e, marcas=m, exe_ino=i) for u, n, e, m, i in trocas]
+    for ordem, campos in enumerate(eventos + [dict(type_id=b"E", uid=0, filename=nome) for nome in depois]):
+        evento = EventoT()
+        for nome, valor in dict(dict(pid=pid, ppid=1, comm=b"teste", prio=120, loginuid=loginuid,
+                                     quando=10 + ordem), **campos).items():
+            setattr(evento, nome, valor)
+        motor._trata_evento_bpf(evento)
+    no = json.loads(json.dumps(motor.tree.to_json()))[str(pid)]
+    return no, [a for a in P.collect_process_security({str(pid): no}) if a.category == "privilege"]
+
+
+SEM_PROGRAMA = [(33, 0, 0, 0, 0)]                                   # a kernel bug: no setuid program at all
+PROGRAMA_ESTRANHO = [(33, 33, 0, SETUID, OUTRO_INODE), (33, 0, 0, SETUID | PRIVILEGIADO, OUTRO_INODE)]
+
+
+@pytest.mark.parametrize("trocas", [SEM_PROGRAMA, PROGRAMA_ESTRANHO, PROGRAMA_ESTRANHO[1:]])
+@pytest.mark.parametrize("depois", [(), (b"/usr/bin/sleep",)])
+def test_service_that_becomes_root_and_stays_root(_motor, monkeypatch, trocas, depois):
+    """FAILS on 8451a75: the process is root in the capture, and no rule looked at a root process of a service."""
+    no, achados = _troca(_motor, monkeypatch, trocas, depois=depois)
+    assert no["uid"] == 0
+    achado, = achados
+    assert achado.severity == "High" and achado.title.startswith(VIROU)
+    assert achado.evidence["uid_antes"] == 33
+
+
+@pytest.mark.parametrize("trocas", [
+    [(33, 33, 0, SETUID, SUDO_INODE), (33, 0, 0, SETUID | PRIVILEGIADO, SUDO_INODE)],     # sudo
+    [(33, 0, 0, PRIVILEGIADO, 0)],                                                        # a daemon with root saved
+    [(0, 33, 33, PRIVILEGIADO, 0), (33, 0, 0, PRIVILEGIADO, 0)],                          # goes and comes back
+])
+@pytest.mark.parametrize("depois", [(), (b"/usr/bin/sleep",)])
+def test_known_way_to_root_is_not_a_finding(_motor, monkeypatch, trocas, depois):
+    """sudo runs the command in its own PID: who judges is the program at the time of the change."""
+    no, achados = _troca(_motor, monkeypatch, trocas, depois=depois)
+    assert no["uid"] == 0 and "root_sem_oficio" not in no and achados == []
+
+
+@pytest.mark.parametrize("pai,titulo", [("sshd", "Root process in a user session"), ("sudo", VIROU), (None, VIROU)])
+def test_session_of_a_user_has_one_high_finding(_motor, monkeypatch, pai, titulo):
+    """root_sem_mediador answers for the session; the kernel ends the doubt of the orphan and of the child of sudo."""
+    from types import SimpleNamespace
+    from src.detections import root_sem_mediador as R
+    monkeypatch.setattr(R, "_instalado", lambda contexto, no, cache: no.get("exe_path") or "")
+    no, achados = _troca(_motor, monkeypatch, SEM_PROGRAMA, loginuid=1000)
+    assert achados == []
+    processos = {str(no["pid"]): no, "1": {"pid": 1, "ppid": 0, "uid": 0}}
+    if pai:
+        no["ppid"] = 50
+        processos["50"] = {"pid": 50, "ppid": 1, "uid": 0, "exe_path": "/usr/bin/" + pai}
+    achado, = R.detectar(SimpleNamespace(processos=processos, raiz="/"))
+    assert achado.severity == "High" and achado.title.startswith(titulo)
+
+
+def test_new_fields_are_in_the_shape_of_the_capture_and_the_text_is_translated(_motor, monkeypatch):
+    from src.core import forma_da_captura, i18n
+    no, (achado,) = _troca(_motor, monkeypatch, SEM_PROGRAMA)
+    assert {"root_sem_oficio", "programa_da_troca", "virou_root"} <= set(no) & set(forma_da_captura.PROCESSO)
+    assert "Processo virou root" in i18n.traduzir_texto(achado.title, "pt-BR")
+    assert i18n.traduzir_texto(achado.description, "pt-BR") != achado.description

@@ -36,7 +36,8 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA, M_NA_ABERTURA,
-                                 fatos_do_evento, letras_sem_procedencia, troca_sem_oficio)
+                                 fatos_do_evento, letras_sem_procedencia, programa_do_evento, troca_sem_oficio,
+                                 virou_root_sem_oficio)
 from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
@@ -757,6 +758,9 @@ class SysInspectorEngine:
                 self.tree.troca_uid(node, novo, int(getattr(event, "quando", 0) or 0))
                 if anterior != 0 and novo == 0:
                     node.virou_root = True      # said by the kernel, whatever was seen before
+                if virou_root_sem_oficio(event):    # judged now: the process may run another program later
+                    node.root_sem_oficio = anterior
+                    node.programa_da_troca = programa_do_evento(event) or getattr(node, "programa_da_troca", "")
                 if not marca and efetivo == 0 and troca_sem_oficio(event):
                     marca = "%d->%d (euid 0)" % (anterior, novo)       # [F-594]
                 if marca:

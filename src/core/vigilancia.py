@@ -291,6 +291,27 @@ def troca_sem_oficio(event):
     return virou_root(registro) and not _troca_por_oficio(registro)
 
 
+def virou_root_sem_oficio(event):
+    """
+    True when a common user reached root and the kernel shows no known way to it.
+
+    A setuid program from outside the list of the system counts even when it already had the
+    effective uid of root: it may have started before the capture.
+    """
+    registro = dict(fatos_do_evento("S", event), uid=int(event.uid), ppid=int(event.ppid),
+                    comm=event.comm.decode("utf-8", "backslashreplace"))
+    if not virou_root(registro):
+        return False
+    return not _troca_por_oficio(registro) or bool(
+        registro["marcas"] & M_PROG_SETUID and not registro.get("programa"))
+
+
+def programa_do_evento(event):
+    """Path of the program that made the change, while the process still runs it; else ""."""
+    inode = int(getattr(event, "exe_ino", 0) or 0)
+    return (_programa(event.pid) or "") if inode and _tem_o_inode("/proc/%d/exe" % event.pid, inode) else ""
+
+
 def letras_sem_procedencia(marcas_do_modulo):
     """Letters of a module without a valid signature, out of the tree or forced ("" when none)."""
     return "".join(letra for letra, bit in LETRAS_SEM_PROCEDENCIA if int(marcas_do_modulo or 0) & bit)
