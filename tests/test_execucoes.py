@@ -131,7 +131,9 @@ def test_so_o_que_o_kernel_executou_troca_o_processo(nome, monkeypatch):
     m.modo, m.vigilancia, m.eventos_perdidos = V.MODO_HIBRIDO, V.Vigilancia(), 0
     m._execucoes = X.Execucoes()
     try:
-        b.definir_filtro(2 ** 31 - 1)
+        # Without this filter, on a host with no name cache each event makes this process open
+        # /etc/passwd, which is another event, and the reading never ends.
+        b.definir_filtro(os.getpid())
         b.abrir_canais({"events": m._handle_bpf_event, "args_events": m._handle_args_event}, lambda *_a: None)
 
         def le(segundos):
