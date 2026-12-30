@@ -62,6 +62,12 @@ class Execucoes(object):
         self._por_dono = {}
         self._recusados = []
         self.perdidos = 0                               # requests dropped above the ceiling
+        self.sem_resposta = 0                           # it is not known whether they were executed
+        self._duvida = -1
+
+    def duvida(self, agora):
+        """An execution may have been lost until now: the requests that wait are not attempts."""
+        self._duvida = agora
 
     def pedido(self, pedido):
         """A request arrived: completes the execution that waits for it, or waits."""
@@ -130,7 +136,10 @@ class Execucoes(object):
 
     def _recusa(self, pedido):
         self._conta(pedido, -1)
-        self._recusados.append(pedido)
+        if pedido.quando <= self._duvida:
+            self.sem_resposta += 1
+        else:
+            self._recusados.append(pedido)
 
     def _descarta_um(self):
         """Above the ceiling, the oldest one of the user that holds the most; root only when it is alone."""

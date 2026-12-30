@@ -203,6 +203,8 @@ BPF_PERF_OUTPUT(args_events);
 
 // Event Buffer (High bandwidth events)
 BPF_PERF_OUTPUT(events);
+// [F-695] Rare events that matter to a detection: a burst of the frequent ones does not reach it.
+BPF_PERF_OUTPUT(events_raros);
 
 // DNS query event, in a channel OF ITS OWN.
 //
@@ -548,6 +550,130 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 // PROBES: PROCESS & FILE SYSTEM
 // ============================================================================
 
+/*
+ * Events per second of each user, counted before the event leaves the kernel (F-695, F-702,
+ * F-706). One user that repeats a call is cut alone, and what is cut is counted and reported.
+ * Root of the host has no quota. Packets dropped have one for the whole host, because the
+ * process that is running when a packet is dropped is not the one that caused it.
+ */
+#define SI_COTA_OUTROS   0
+#define SI_COTA_PEDIDO   1      /* request to execute a program */
+#define SI_COTA_EXECUTA  2      /* program executed: above the requests, so an execution is not cut alone */
+#define SI_COTA_FIM      3      /* end of a process */
+#define SI_COTA_TROCA    4      /* change of credentials: apart, so other events do not take its place */
+#define SI_COTA_NOME     5      /* DNS query, TLS name */
+#define SI_COTA_DESCARTE 6      /* packet dropped */
+#define SI_COTA_DO_HOST  0xffffffff
+
+struct si_cota_t {
+    u64 inicio;                /* start of the second in progress */
+    u64 cortados;              /* total, never cleared: the agent takes the difference */
+    u32 usados;
+    u32 reservado;
+};
+
+BPF_TABLE("lru_hash", u64, struct si_cota_t, si_cota, 10240);
+
+/**
+ * si_dono() - User of the host that answers for the current process.
+ *
+ * The uids of a user namespace count for who created it: any user can have thousands of them.
+ * One created by root (a container with its own range) counts for each uid.
+ */
+static __always_inline u32 si_dono(void) {
+    u32 uid = bpf_get_current_uid_gid();
+    if (!uid) return 0;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    const struct cred *cred = NULL;
+    struct user_namespace *ns = NULL, *pai = NULL;
+    int nivel = 0;
+    u32 dono = 0;
+    SAFE_KREAD(&cred, &task->cred);
+    if (cred) SAFE_KREAD(&ns, &cred->user_ns);
+    if (ns) SAFE_KREAD(&nivel, &ns->level);
+    if (nivel <= 0) return uid;
+#pragma unroll
+    for (int i = 0; i < 8; i++) {
+        if (nivel <= 1) break;
+        pai = NULL;
+        SAFE_KREAD(&pai, &ns->parent);
+        if (!pai) break;
+        ns = pai;
+        SAFE_KREAD(&nivel, &ns->level);
+    }
+    SAFE_KREAD(&dono, &ns->owner.val);
+    return dono ? dono : uid;
+}
+
+static __always_inline u32 si_limite_por_segundo(int classe) {
+    switch (classe) {
+    case SI_COTA_PEDIDO: case SI_COTA_NOME: return 500;
+    case SI_COTA_EXECUTA: case SI_COTA_FIM: return 1000;
+    case SI_COTA_TROCA: case SI_COTA_DESCARTE: return 200;
+    }
+    return 2000;
+}
+
+/** si_cabe() - One more event of this user in this second; when it does not fit, it is counted. */
+static __always_inline int si_cabe(int classe) {
+    u32 dono = classe == SI_COTA_DESCARTE ? SI_COTA_DO_HOST : si_dono();
+    if (!dono) return 1;
+    u64 chave = ((u64)classe << 32) | dono, agora = bpf_ktime_get_ns();
+    struct si_cota_t *c = si_cota.lookup(&chave);
+    if (!c) {
+        struct si_cota_t nova = {};
+        nova.inicio = agora;
+        nova.usados = 1;
+        si_cota.insert(&chave, &nova);
+        return 1;
+    }
+    if (agora - c->inicio >= 1000000000ULL) {
+        c->inicio = agora;
+        c->usados = 0;
+    }
+    if (c->usados >= si_limite_por_segundo(classe)) {
+        __sync_fetch_and_add(&c->cortados, 1);
+        return 0;
+    }
+    __sync_fetch_and_add(&c->usados, 1);
+    return 1;
+}
+
+/**
+ * si_raro() - The event goes to the channel of its own, that the frequent ones cannot fill.
+ *
+ * What a user cannot repeat at will: a module or a kernel accepted or asked for with
+ * permission, a process that becomes root, and the infrequent events of root.
+ */
+static __always_inline int si_raro(struct event_data_t *data) {
+    switch (data->type_id) {
+    case 'M': case 'K':
+        return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) != 0;
+    case 'S':
+        return data->uid == 0 || data->new_uid == 0 || data->new_euid == 0;
+    case 'P': case 'G': case 'B': case 'C': case 'T': case 'L':
+    case 'H': case 'J': case 'V': case 'F': case 'I':
+        return data->uid == 0;
+    }
+    return 0;
+}
+
+static __always_inline int si_classe(char tipo) {
+    switch (tipo) {
+    case 'E': return SI_COTA_EXECUTA;
+    case 'X': return SI_COTA_FIM;
+    case 'S': return SI_COTA_TROCA;
+    }
+    return SI_COTA_OUTROS;
+}
+
+/** si_envia() - The only way out of an event: quota of the user, and the channel. */
+static __always_inline void si_envia(void *ctx, struct event_data_t *data) {
+    if (!si_cabe(data->type_id == 'D' ? SI_COTA_DESCARTE : si_classe(data->type_id))) return;
+    if (si_raro(data)) events_raros.perf_submit(ctx, data, sizeof(*data));
+    else events.perf_submit(ctx, data, sizeof(*data));
+}
+
 // One pointer of the argv: a 32-bit program keeps them with 4 bytes each.
 static __always_inline int si_ponteiro_do_argv(const char __user *const __user *argv, int i,
                                                int curto, const char **saida) {
@@ -601,7 +727,7 @@ static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int 
         si_ponteiro_do_argv(argv, 5, curto, &seguinte);
         ae->mais = seguinte ? 1 : 0;
     }
-    args_events.perf_submit(ctx, ae, sizeof(*ae));
+    if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));
     return 0;
 }
 
@@ -620,7 +746,7 @@ TRACEPOINT_PROBE(sched, sched_process_exec) {
     if (populate_basic_info(data)) return 0;
     data->type_id = 'E';
     SAFE_KREAD_STR(&data->filename, sizeof(data->filename), (char *)args + (args->data_loc_filename & 0xffff));
-    events.perf_submit(args, data, sizeof(*data));
+    si_envia(args, data);
     return 0;
 }
 
@@ -639,7 +765,7 @@ static __always_inline int si_c_openat(struct pt_regs *ctx, int dfd, const char 
     data->type_id = 'O';
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)filename);
     
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -863,7 +989,7 @@ int si_kp_tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
     data->saddr = sk->__sk_common.skc_rcv_saddr;
     data->sport = sk->__sk_common.skc_num;
 
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -895,7 +1021,7 @@ int si_kp_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
 
     data->sport = sk->__sk_common.skc_num;
 
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -938,7 +1064,7 @@ TRACEPOINT_PROBE(sched, sched_process_exit) {
     if (!lider || (marcas & SIGNAL_GROUP_EXIT)) lider = tarefa;
     SAFE_KREAD_N(&data->exit_code, sizeof(data->exit_code), &lider->exit_code);
 
-    events.perf_submit(args, data, sizeof(*data));
+    si_envia(args, data);
     return 0;
 }
 
@@ -984,7 +1110,7 @@ int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     if (si_tem_permissao(antes, SI_CAP_SETUID)) data->marcas |= SI_M_CAP_SETUID;
     si_marca_programa(data, task);
 
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1001,7 +1127,7 @@ static __always_inline int si_c_init_module(struct pt_regs *ctx) {
     if (populate_basic_info(data)) return 0;
     data->type_id = 'M';
     si_marca_carga(data, SI_CAP_SYS_MODULE);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1020,7 +1146,7 @@ static __always_inline int si_c_finit_module(struct pt_regs *ctx, int fd,
     // The module name is not in the argument; what exists is the file
     // descriptor. The parameters are kept, since they usually identify the load.
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), args_u);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1041,7 +1167,7 @@ TRACEPOINT_PROBE(module, module_load) {
     data->marcas |= SI_M_ACEITO;
     data->valor = args->taints;
     SAFE_KREAD_STR(&data->filename, 64, (char *)args + (args->data_loc_name & 0xffff));
-    events.perf_submit(args, data, sizeof(*data));
+    si_envia(args, data);
     return 0;
 }
 
@@ -1078,7 +1204,7 @@ static __always_inline int si_c_bind(struct pt_regs *ctx, int fd, struct sockadd
         data->ip_ver = 0;
     }
 
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1114,7 +1240,7 @@ int si_kr_inet_csk_accept(struct pt_regs *ctx) {
         data->saddr = sk->__sk_common.skc_rcv_saddr;
     }
     data->sport = sk->__sk_common.skc_num;
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1129,7 +1255,7 @@ static __always_inline int si_c_ptrace(struct pt_regs *ctx, long request, long p
     data->type_id = 'P';
     data->inspector_pid = (u32)pid_alvo;   // whoever is being read
     data->prio = (int)request;             // operacao pedida
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1145,7 +1271,7 @@ static __always_inline int si_c_process_vm_readv(struct pt_regs *ctx, long pid_a
     data->type_id = 'P';
     data->inspector_pid = (u32)pid_alvo;
     data->prio = -1;                       // marks the alternative ptrace path
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1162,7 +1288,7 @@ static __always_inline int si_c_memfd_create(struct pt_regs *ctx, const char __u
     if (populate_basic_info(data)) return 0;
     data->type_id = 'G';
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1188,7 +1314,7 @@ static __always_inline int si_c_mprotect(struct pt_regs *ctx, unsigned long inic
     data->type_id = 'Z';
     data->valor = (u64)tamanho;             // [F-211] tamanho da regiao
     data->prio = (int)prot;
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1206,7 +1332,7 @@ static __always_inline int si_c_bpf(struct pt_regs *ctx, int cmd) {
     if (populate_basic_info(data)) return 0;
     data->type_id = 'B';
     data->prio = cmd;
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1252,7 +1378,7 @@ int si_kp_vfs_unlink(struct pt_regs *ctx) {
 #else
     si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), data);
 #endif
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1273,7 +1399,7 @@ int si_kp_vfs_rename(struct pt_regs *ctx) {
 #else
     si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), data);
 #endif
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1287,7 +1413,7 @@ static __always_inline int si_c_setns(struct pt_regs *ctx, int fd, int tipo_ns) 
     if (populate_basic_info(data)) return 0;
     data->type_id = 'C';
     data->prio = tipo_ns;
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1302,7 +1428,7 @@ static __always_inline int si_c_unshare(struct pt_regs *ctx, unsigned long flags
     if (populate_basic_info(data)) return 0;
     data->type_id = 'C';
     data->prio = (int)flags;
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1319,7 +1445,7 @@ static __always_inline int si_c_kexec_load(struct pt_regs *ctx) {
     if (populate_basic_info(data)) return 0;
     data->type_id = 'K';
     si_marca_carga(data, SI_CAP_SYS_BOOT);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1416,7 +1542,7 @@ static __always_inline int si_consulta_dns(struct pt_regs *ctx, struct sock *sk,
             return 0;
     }
 
-    dns_events.perf_submit(ctx, &dns, sizeof(dns));
+    if (si_cabe(SI_COTA_NOME)) dns_events.perf_submit(ctx, &dns, sizeof(dns));
     return 0;
 }
 
@@ -1533,7 +1659,7 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base))
         return 0;
 
-    tls_events.perf_submit(ctx, ev, sizeof(*ev));
+    if (si_cabe(SI_COTA_NOME)) tls_events.perf_submit(ctx, ev, sizeof(*ev));
     return 0;
 }
 
@@ -1560,7 +1686,7 @@ static __always_inline int si_c_mount(struct pt_regs *ctx, const char __user *or
     // The DESTINATION is what matters to the investigation: it is where the content
     // started to show. The source without the destination does not say where the data became accessible.
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), destino);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1633,7 +1759,7 @@ static __always_inline int si_c_utimensat(struct pt_regs *ctx, int dfd, const ch
     data->prio = dfd;                        // no name (futimens): the descriptor
     if (nome) SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
     else si_caminho_do_fd(dfd, data);        // [F-402]
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1650,7 +1776,7 @@ static __always_inline int si_c_truncate(struct pt_regs *ctx, const char __user 
     data->type_id = 'J';
     data->valor = (u64)tamanho;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), caminho);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1667,7 +1793,7 @@ static __always_inline int si_c_ftruncate(struct pt_regs *ctx, unsigned int fd, 
     data->valor = (u64)tamanho;
     data->prio = (int)fd;                    // no path: the descriptor
     si_caminho_do_fd((int)fd, data);         // [F-402]
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1684,7 +1810,7 @@ static __always_inline int si_c_mknodat(struct pt_regs *ctx, int dfd, const char
     data->type_id = 'V';
     data->valor = (u64)modo;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1701,7 +1827,7 @@ static __always_inline int si_c_mknod(struct pt_regs *ctx, const char __user *no
     data->type_id = 'V';
     data->valor = (u64)modo;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1718,7 +1844,7 @@ static __always_inline int si_c_pivot_root(struct pt_regs *ctx, const char __use
     data->type_id = 'T';
     data->prio = 1;                          // 1 = pivot_root
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nova_raiz);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1757,7 +1883,7 @@ static __always_inline int si_c_process_vm_writev(struct pt_regs *ctx, long pid_
     data->type_id = 'P';
     data->inspector_pid = (u32)pid_alvo;
     data->prio = -2;                         // -2 = escrita (writev)
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1776,7 +1902,7 @@ int syscall__kexec_file_load(struct pt_regs *ctx, int kernel_fd, int initrd_fd,
     si_marca_carga(data, SI_CAP_SYS_BOOT);
     data->valor = (u64)tamanho;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), linha);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1790,7 +1916,7 @@ static __always_inline int si_c_chmod(struct pt_regs *ctx, const char __user *no
     data->type_id = 'F';
     data->valor = (u64)modo;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1809,7 +1935,7 @@ static __always_inline int si_c_fchmodat(struct pt_regs *ctx, int dfd, const cha
     data->prio = 1;                          // 1 = fchmodat
     data->valor = (u64)modo;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1825,7 +1951,7 @@ static __always_inline int si_c_io_uring_setup(struct pt_regs *ctx, u32 entradas
     data->type_id = 'I';
     data->prio = 0;                          // 0 = io_uring_setup
     data->valor = (u64)entradas;
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1841,7 +1967,7 @@ static __always_inline int si_c_userfaultfd(struct pt_regs *ctx, int flags) {
     data->type_id = 'I';
     data->prio = 1;                          // 1 = userfaultfd
     data->valor = (u64)flags;
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -1974,7 +2100,7 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
         
         // Submit individual Drop events to Perf Buffer.
         // The Python engine will filter or aggregate these to show "Process X had Y drops"
-        events.perf_submit(args, data, sizeof(*data));
+        si_envia(args, data);
     }
 
     return 0;
@@ -2004,7 +2130,7 @@ static __always_inline int si_abertura(struct pt_regs *ctx, const char __user *n
     if (populate_basic_info(data)) return 0;
     data->type_id = 'O';
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -2042,7 +2168,7 @@ static __always_inline int si_c_fchmod(struct pt_regs *ctx, unsigned int fd, uns
     data->prio = (int)fd;
     data->valor = (u64)modo;
     si_caminho_do_fd((int)fd, data);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 
@@ -2061,7 +2187,7 @@ static __always_inline int si_c_fchmodat2(struct pt_regs *ctx, int dfd, const ch
     data->prio = dfd;
     data->valor = (u64)modo;
     SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
-    events.perf_submit(ctx, data, sizeof(*data));
+    si_envia(ctx, data);
     return 0;
 }
 

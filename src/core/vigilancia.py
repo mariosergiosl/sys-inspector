@@ -71,6 +71,17 @@ NOME_DO_TIPO = {
     "Q": "consulta DNS", "Y": "nome do destino TLS (SNI)",
 }
 
+# [F-702] Classes of the quota per second and per user of the probes (SI_COTA_* in common.h).
+COTA_EXECUTA = 2
+COTA_DO_HOST = 0xffffffff
+CLASSES_DA_COTA = {0: "outros", 1: "pedido", COTA_EXECUTA: "execucao", 3: "fim", 4: "credencial", 5: "nome",
+                   6: "descarte"}
+NOME_DA_CLASSE = {
+    "outros": "arquivos, conexoes e outras chamadas", "pedido": "pedidos de execucao", "execucao": "programa executado",
+    "fim": "fim de processo", "credencial": "troca de credencial", "nome": "nomes de DNS e TLS",
+    "descarte": "pacotes descartados",
+}
+
 # Ceiling of records kept between two captures. Above it, what was discarded
 # is counted: the loss is stated, never silent.
 MAX_REGISTROS = 5000

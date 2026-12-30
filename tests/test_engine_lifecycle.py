@@ -49,7 +49,7 @@ def _backend_com_bpf_falso():
     abertos = []
     b = B.BackendBcc(log=lambda *_a: None)
     b.bpf = {nome: _CanalFalso(nome, abertos) for nome in
-             ("events", "dns_events", "tls_events", "args_events")}
+             ("events", "events_raros", "dns_events", "tls_events", "args_events")}
     return b, abertos
 
 
@@ -64,8 +64,8 @@ def test_the_perf_buffer_is_opened_only_once():
     tratadores = dict((c, lambda *a: None) for c in
                       ("events", "dns_events", "tls_events", "args_events"))
     for _ciclo in range(3):
-        b.abrir_canais(tratadores, lambda n: None)
-    assert sorted(n for n, _l in abertos) == sorted(tratadores)
+        b.abrir_canais(tratadores, lambda *_a: None)
+    assert sorted(n for n, _l in abertos) == sorted(list(tratadores) + ["events_raros"])
 
 
 def test_the_flag_starts_false():

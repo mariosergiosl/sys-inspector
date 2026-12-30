@@ -31,7 +31,8 @@ from src.utils.config_loader import load_config
 from src.probes.backend import bytes_do_campo
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
 from src.core.execucoes import Execucoes, Pedido
-from src.core.vigilancia import (Vigilancia, registro_do_evento, temporario_do_servidor, modo_da_config,
+from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, COTA_DO_HOST, COTA_EXECUTA,
+                                 registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS, uid_do_processo,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO,
@@ -45,6 +46,7 @@ from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, enc
 # from src.collectors.system_inventory import collect_full_inventory
 
 
+MAX_CORTES = 200                # users and kinds listed; the total has all of them
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
 
 
@@ -218,7 +220,7 @@ class SysInspectorEngine:
 
     def _recolher_recusadas(self):
         """[F-612] Requests no execution answered: an attempt, listed in the process and counted outside."""
-        recusados = self._execucoes.recusados(int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1e9))
+        recusados = self._execucoes.recusados(self._agora_ns())
         for pedido in recusados:
             if not self.em_janela:
                 self.vigilancia.contar_recusada()
@@ -239,8 +241,12 @@ class SysInspectorEngine:
         except Exception as exc:
             print("[!] eBPF: falha ao marcar a janela: %s" % exc)
 
-    def _evento_perdido(self, quantos):
-        """[C-026] Called by BCC when one of the buffers overflowed."""
+    def _agora_ns(self):
+        """Clock of the kernel, the one of the events."""
+        return int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1e9)
+
+    def _evento_perdido(self, quantos, canal="events"):
+        """[C-026] Called by the probe engine when one of the channels overflowed."""
         try:
             quantos = int(quantos)
         except (TypeError, ValueError):
@@ -248,6 +254,31 @@ class SysInspectorEngine:
         # [AUD-076] With the lock: recolher_vigilancia reads and zeroes the counter.
         with self.lock:
             self.eventos_perdidos += quantos
+            por_canal = self.__dict__.setdefault("_perdidos_por_canal", {})
+            por_canal[canal] = por_canal.get(canal, 0) + quantos
+            if canal == "events" and hasattr(self, "_execucoes"):
+                self._execucoes.duvida(self._agora_ns())
+
+    def _ler_cortes(self):
+        """[F-702] What the quota per second cut of each user since the last read."""
+        ler = getattr(getattr(self, "backend", None), "cortes", None)
+        if ler is None:
+            return
+        try:
+            totais = ler()
+        except Exception as exc:
+            print("[!] eBPF: falha ao ler a cota por usuario: %s" % exc)
+            return
+        with self.lock:
+            vistos, somas = self.__dict__.setdefault("_cortes_vistos", {}), self.__dict__.setdefault("_cortes", {})
+            for chave, total in totais.items():
+                # Below the last one: the kernel forgot this user, and the count began again.
+                novos = total - vistos.get(chave, 0) if total >= vistos.get(chave, 0) else total
+                vistos[chave] = total
+                if novos:
+                    somas[chave] = somas.get(chave, 0) + novos
+                    if chave[0] == COTA_EXECUTA:
+                        self._execucoes.duvida(self._agora_ns())
 
     def _fora_da_janela(self, event, ev_type, filename):
         """
@@ -303,10 +334,22 @@ class SysInspectorEngine:
 
     def recolher_vigilancia(self):
         """Records since the previous capture and the lost events; zeroes both."""
+        self._ler_cortes()
         with self.lock:
             bloco = self.vigilancia.recolher(self.modo)
             bloco["eventos_perdidos"] = self.eventos_perdidos
             self.eventos_perdidos = 0
+            perdidos, self._perdidos_por_canal = self.__dict__.get("_perdidos_por_canal"), {}
+            if perdidos:
+                bloco["perdidos_por_canal"] = perdidos
+            cortes, self._cortes = self.__dict__.get("_cortes"), {}
+            if cortes:
+                bloco["cortados_por_usuario"] = [
+                    {"tipo": CLASSES_DA_COTA.get(classe, "outros"), "uid": None if uid == COTA_DO_HOST else uid,
+                     "quantos": n} for (classe, uid), n in sorted(cortes.items(), key=lambda i: -i[1])[:MAX_CORTES]]
+                bloco["cortados"] = sum(cortes.values())
+            if self._execucoes.sem_resposta:
+                bloco["execucoes_sem_resposta"], self._execucoes.sem_resposta = self._execucoes.sem_resposta, 0
             if self._execucoes.perdidos:
                 bloco["argumentos_perdidos"], self._execucoes.perdidos = self._execucoes.perdidos, 0
             return bloco
@@ -891,6 +934,7 @@ class SysInspectorEngine:
                 backend.sondar(200 if secundario is None else 100)
                 if time.monotonic() - conferido > 1.0:
                     conferido = time.monotonic()
+                    self._ler_cortes()
                     with self.lock:
                         self._recolher_recusadas()
                 secundario = self.secundario

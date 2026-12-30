@@ -127,6 +127,11 @@ def reconciliar(payload, margem=MARGEM):
     # Events the kernel lost may be of anybody; a record the agent left out has an owner.
     perderam = None if perdidos else _quem_perdeu(bloco)
     perdidos += _inteiro(bloco.get("descartados"))
+    # [F-702] The quota per second cut executions, each one of a known user.
+    cortadas = [c for c in bloco.get("cortados_por_usuario") or [] if isinstance(c, dict) and c.get("tipo") == "execucao"]
+    perdidos += sum(_inteiro(c.get("quantos")) for c in cortadas)
+    if perderam is not None:
+        perderam = perderam | set(c["uid"] if isinstance(c.get("uid"), int) else OUTROS_USUARIOS for c in cortadas)
     grupos = [[s for s in sem_registro if _sem_conclusao(donos[s["pid"]], perderam) is bool(incerto)]
               for incerto in (0, 1)] if perdidos else [sem_registro, []]
     parcial = perdidos and perderam is not None

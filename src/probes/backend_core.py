@@ -30,7 +30,7 @@ import os
 import platform
 import re
 
-from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_OPCIONAIS,
+from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS,
                                 entradas_de_32_bits)
 
 # Compiled object: next to the code (development copy) or where the
@@ -102,7 +102,15 @@ class IoSomaT(ctypes.Structure):
                 ("latencia_ns", ctypes.c_uint64), ("operacoes", ctypes.c_uint64)]
 
 
-ESTRUTURA_DO_CANAL = {"events": EventoT, "args_events": ArgsT,
+class CotaT(ctypes.Structure):
+    """struct si_cota_t."""
+    _fields_ = [("inicio", ctypes.c_uint64), ("cortados", ctypes.c_uint64),
+                ("usados", ctypes.c_uint32), ("reservado", ctypes.c_uint32)]
+
+
+# Order of the SI_CANAL_* indexes of si_perdidos.
+CANAIS_DAS_PERDAS = ("events", "events_raros", "args_events", "dns_events", "tls_events")
+ESTRUTURA_DO_CANAL = {"events": EventoT, "events_raros": EventoT, "args_events": ArgsT,
                       "dns_events": DnsT, "tls_events": TlsT}
 
 # Object programs: (name in the .bpf.c, symbol recorded in opcionais, description,
@@ -275,7 +283,7 @@ class BackendCore(object):
         self._callbacks = []
         self._canais_abertos = False
         self._fds = {}
-        self._perdidos_vistos = 0
+        self._perdidos_vistos = {}
         self._ao_perder = None
         self.opcionais = {}
         self.sem_limite = {}         # kretprobe replaced by its fexit
@@ -379,7 +387,7 @@ class BackendCore(object):
                 raise RuntimeError("bpf_object__load falhou: %s" % os.strerror(-rc or 1))
             for nome in ("si_nivel", "si_perdidos", "io_start", "io_soma", "net_bytes_sent",
                          "net_bytes_recv", "tcp_retrans_map", "tcp_drop_map",
-                         CANAL_PRINCIPAL) + tuple(c for c, _d in CANAIS_OPCIONAIS):
+                         "si_cota", CANAL_RARO, CANAL_PRINCIPAL) + tuple(c for c, _d in CANAIS_OPCIONAIS):
                 mapa = self.lib.bpf_object__find_map_by_name(obj, nome.encode())
                 if not mapa:
                     raise RuntimeError("mapa %s ausente no objeto" % nome)
@@ -447,7 +455,9 @@ class BackendCore(object):
             return
         self._ao_perder = ao_perder
         rb = None
-        for canal in (CANAL_PRINCIPAL,) + tuple(c for c, _d in CANAIS_OPCIONAIS):
+        tratadores = dict(tratadores)
+        tratadores[CANAL_RARO] = tratadores[CANAL_PRINCIPAL]
+        for canal in (CANAL_RARO, CANAL_PRINCIPAL) + tuple(c for c, _d in CANAIS_OPCIONAIS):
             if canal not in tratadores:
                 continue
             cb = _CALLBACK(self._fazer_callback(canal, tratadores[canal]))
@@ -486,10 +496,11 @@ class BackendCore(object):
             # engine records the stalled read (falha_leitura) instead of spinning silently.
             if rc < 0 and rc != -errno.EINTR:
                 raise OSError(-rc, "ring_buffer__poll: %s" % os.strerror(-rc))
-        perdidos = self._ler_u64("si_perdidos", 0)
-        if perdidos > self._perdidos_vistos and self._ao_perder is not None:
-            self._ao_perder(perdidos - self._perdidos_vistos)
-        self._perdidos_vistos = max(self._perdidos_vistos, perdidos)
+        for i, canal in enumerate(CANAIS_DAS_PERDAS):
+            perdidos, vistos = self._ler_u64("si_perdidos", i), self._perdidos_vistos.get(canal, 0)
+            if perdidos > vistos and self._ao_perder is not None:
+                self._ao_perder(perdidos - vistos, canal)
+            self._perdidos_vistos[canal] = max(vistos, perdidos)
 
     def evento(self, canal, dados):
         """Compatibility: decodes raw bytes of a channel."""
@@ -528,6 +539,15 @@ class BackendCore(object):
             if not self.lib.bpf_map_lookup_elem(fd, ctypes.byref(k), ctypes.byref(v)):
                 yield (int(k.value), int(v.lidos), int(v.gravados), int(v.latencia_ns),
                        int(v.operacoes))
+
+    def cortes(self):
+        """[F-702] {(class, user): events cut by the quota per second, since the probes were loaded}."""
+        fd, saida = self._fds["si_cota"], {}
+        for k in self._chaves(fd, ctypes.c_uint64):
+            v = CotaT()
+            if not self.lib.bpf_map_lookup_elem(fd, ctypes.byref(k), ctypes.byref(v)) and v.cortados:
+                saida[(k.value >> 32, k.value & 0xffffffff)] = int(v.cortados)
+        return saida
 
     def por_pid(self, mapa):
         """(pid, value) from a per-process count map."""

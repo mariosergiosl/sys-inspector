@@ -1,0 +1,218 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_cota_e_canal_raro.py
+# DESCRIPTION: F-695, F-696, F-702, F-706. One user that repeats a call does not take from the
+#              others the place in the channels of the probes: rare events have a channel, each
+#              user has a quota per second, and what was cut or lost is said by user and channel.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import ctypes
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from src.core import i18n
+from src.core import vigilancia as V
+
+COMUM = 54321
+SO_ROOT = pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="loading probes needs root")
+REPETE = {
+    "pedido": "try: os.execv('/tmp/nao-existe-si', ['x', 'argumento-comum'])\n except OSError: pass",
+    "abre": "try: os.open('/tmp/nao-existe-si-%d' % i, 0)\n except OSError: pass"}
+
+
+def _motor(monkeypatch, bpf=None):
+    E = pytest.importorskip("src.core.engine", reason="the engine reads /proc (Linux only)")
+    P = pytest.importorskip("src.collectors.process_tree")
+    monkeypatch.setattr(P.ProcessNode, "update_static_info", lambda self: None)
+    m = E.SysInspectorEngine({})
+    m.backend, m.em_janela = bpf, True
+    return m
+
+
+@SO_ROOT
+@pytest.mark.parametrize("chamada", ["pedido", "abre"])
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_rajada_de_um_usuario_nao_tira_a_execucao_de_root(nome, chamada, monkeypatch):
+    """FAILS on 6a05f87 and on 4a3889e: the executions of root were lost, or were left without arguments."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    b.carregar()
+    m = _motor(monkeypatch, b)
+    codigo = "import os\ni = 0\nwhile 1:\n i += 1\n " + REPETE[chamada]
+    rajada = []
+    try:
+        b.definir_filtro(os.getpid())
+        b.abrir_canais({"events": m._handle_bpf_event, "args_events": m._handle_args_event}, m._evento_perdido)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        rajada = [subprocess.Popen([sys.executable, "-c", codigo], preexec_fn=lambda: os.setuid(COMUM),
+                                   stderr=subprocess.DEVNULL) for _ in range(3)]
+        acabou = []
+
+        def root():
+            time.sleep(1.5)
+            for i in range(60):
+                subprocess.call(["/bin/true", "marca-%d" % i])
+                time.sleep(0.02)
+            acabou.append(time.time())
+        fio = threading.Thread(target=root)
+        fio.start()
+        while not acabou or time.time() < acabou[0] + 1:
+            b.sondar(50)
+        fio.join()
+        for p in rajada:
+            p.kill()
+            p.wait()
+        bloco = m.recolher_vigilancia()
+    finally:
+        for p in rajada:
+            if p.poll() is None:
+                p.kill()
+        b.descarregar()
+    com_args = set(n.exec_args for n in m.tree.nodes.values() if n.exec_args.startswith("marca-"))
+    assert len(com_args) == 60
+    cortes = [c for c in bloco["cortados_por_usuario"] if c["uid"] == COMUM]
+    assert cortes[0]["tipo"] == {"pedido": "pedido", "abre": "outros"}[chamada] and cortes[0]["quantos"] > 1000
+    assert not [c for c in bloco["cortados_por_usuario"] if c["uid"] == 0]
+
+
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome):
+    from tests.test_programas_de_32_bits import _motor as sondas
+    libc = ctypes.CDLL(None, use_errno=True)
+    pronto, vai = os.pipe(), os.pipe()
+    filho = os.fork()
+    if filho == 0:
+        try:
+            os.setgid(COMUM)
+            os.setuid(COMUM)
+            ok = libc.unshare(0x10000000) == 0          # CLONE_NEWUSER
+            os.write(pronto[1], b"1" if ok else b"0")
+            os.read(vai[0], 1)
+            os.setuid(5)
+            fim = time.time() + 1.5
+            while time.time() < fim:
+                try:
+                    os.open("/tmp/nao-existe-si", 0)
+                except OSError:
+                    pass
+        finally:
+            os._exit(0)
+    b = sondas(nome)
+    try:
+        if os.read(pronto[0], 1) != b"1":
+            pytest.skip("this host does not let a common user create a user namespace")
+        with open("/proc/%d/uid_map" % filho, "w") as f:
+            f.write("0 3000000 1000\n")
+        b.carregar()
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda ev: None}, lambda *_a: None)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        os.write(vai[1], b"1")
+        fim = time.time() + 2
+        while time.time() < fim:
+            b.sondar(50)
+        cortes = b.cortes()
+    finally:
+        os.kill(filho, signal.SIGKILL)
+        os.waitpid(filho, 0)
+        for fd in pronto + vai:
+            os.close(fd)
+        b.descarregar()
+    assert cortes.get((0, COMUM), 0) > 100
+    assert not [uid for _c, uid in cortes if 3000000 <= uid < 3001000]
+
+
+# ------------------------------------------------------------------------------
+# What the agent does with the counts
+# ------------------------------------------------------------------------------
+class _Cotas(object):
+    def __init__(self, *leituras):
+        self.leituras = list(leituras)
+
+    def cortes(self):
+        return self.leituras.pop(0) if self.leituras else {}
+
+
+def test_cortes_somados_por_usuario_e_usuario_esquecido_pelo_kernel(monkeypatch):
+    # The third read: the kernel forgot the user (LRU) and the count began again.
+    m = _motor(monkeypatch, _Cotas({(0, 1000): 10}, {(0, 1000): 25, (6, V.COTA_DO_HOST): 3}, {(0, 1000): 4}))
+    m._ler_cortes()
+    m._ler_cortes()
+    bloco = m.recolher_vigilancia()
+    assert bloco["cortados"] == 32
+    assert bloco["cortados_por_usuario"] == [{"tipo": "outros", "uid": 1000, "quantos": 29},
+                                             {"tipo": "descarte", "uid": None, "quantos": 3}]
+    assert "cortados" not in m.recolher_vigilancia()
+
+
+def test_pedido_sem_resposta_com_perda_no_intervalo_nao_e_tentativa(monkeypatch):
+    """The execution may be among the lost ones: it is not known whether the program ran."""
+    m = _motor(monkeypatch, _Cotas({(V.COTA_EXECUTA, 1000): 1}))
+    from src.core.execucoes import ESPERA_NS, Pedido
+    agora = m._agora_ns()
+    m.em_janela = False
+    for quando in (agora - ESPERA_NS - 1, agora + 60 * 10 ** 9):
+        m._execucoes.pedido(Pedido(7, 1000, quando, "/bin/x", "", False, 0))
+    m._evento_perdido(5, "events")
+    m._evento_perdido(2, "args_events")
+    m._recolher_recusadas()
+    monkeypatch.setattr(m, "_agora_ns", lambda: agora + 100 * 10 ** 9)
+    m._recolher_recusadas()
+    bloco = m.recolher_vigilancia()
+    assert bloco["execucoes_sem_resposta"] == 1 and bloco["execucoes_recusadas"] == 1
+    assert bloco["eventos_perdidos"] == 7 and bloco["perdidos_por_canal"] == {"events": 5, "args_events": 2}
+
+
+@pytest.mark.parametrize("modo", ["captura", "hibrido"])
+def test_relatorio_diz_o_canal_e_o_usuario(modo):
+    from src.exporters.html_report import render_eventos_entre_capturas
+    bloco = {"modo": modo, "desde": 1.0, "ate": 2.0, "registros": [], "descartados": 0,
+             "perdidos_por_canal": {"args_events": 2, "events": 5, "<b>": 1}, "cortados": 40,
+             "execucoes_sem_resposta": 1,
+             "cortados_por_usuario": [{"tipo": "outros", "uid": 1000, "quantos": 29}, {"tipo": "<i>", "quantos": 1}]}
+    antes = i18n.atual()
+    try:
+        i18n.definir("en")
+        html = render_eventos_entre_capturas(bloco, 8)
+    finally:
+        i18n.definir(antes)
+    assert "8 event(s) dropped by the kernel" in html and "requests of execution: 2" in html
+    assert "40 event(s) above the quota per second" in html and "UID 1000: 29" in html and "others: 10" in html
+    assert "<i>" not in html and "<b>:" not in html
+
+
+def test_execucao_cortada_deixa_o_usuario_sem_conclusao_na_conferencia():
+    """A program without a record is not a finding when the record of its user may have been cut."""
+    from src.core.reconciliacao import reconciliar
+    processos = dict((str(p), {"pid": p, "ppid": 1, "uid": uid, "cmd": "x", "exe_path": "/usr/bin/x%d" % p,
+                               "start_epoch": 500.0}) for p, uid in ((10, 1000), (11, 0)))
+    bloco = {"modo": "hibrido", "desde": 100.0, "ate": 900.0, "descartados": 0,
+             "registros": [V.registro_do_evento("E", 5, 1, 0, "y", "/usr/bin/y", agora=300.0)]}
+    payload = {"processes": processos, "eventos_entre_capturas": bloco, "timestamp": 1000.0, "capture_duration": 15}
+    assert not (reconciliar(payload)[0] or {}).get("usuarios_sem_conclusao")
+    bloco["cortados_por_usuario"] = [{"tipo": "execucao", "uid": 1000, "quantos": 3}]
+    assert reconciliar(payload)[0]["usuarios_sem_conclusao"] == [1000]
+
+
+def test_execucoes_em_sequencia_nao_repetem_a_leitura_dos_arquivos(monkeypatch):
+    """[F-702] Each execution of a process read again the owner of every file it had opened."""
+    P = pytest.importorskip("src.collectors.process_tree")
+    lidos = []
+    monkeypatch.setattr(P.os, "stat", lambda f, **_k: lidos.append(f) or os.lstat("/"))
+    no = P.ProcessNode(os.getpid(), 1, "/usr/bin/x", 1000)
+    no.open_files = set("/home/ana/%d" % i for i in range(300))
+    no.update_static_info()
+    primeira = len([f for f in lidos if str(f).startswith("/home/ana/")])
+    no.update_static_info()
+    assert primeira == 300 and len([f for f in lidos if str(f).startswith("/home/ana/")]) == 300

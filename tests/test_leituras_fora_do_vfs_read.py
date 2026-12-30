@@ -274,7 +274,7 @@ def test_vetor_e_muitas_leituras_ao_mesmo_tempo(motor):
     vivo = [True]
     try:
         b.definir_filtro(os.getpid())
-        b.abrir_canais({"events": lambda ev: None}, lambda n: None)
+        b.abrir_canais({"events": lambda ev: None}, lambda *_a: None)
         b.ajustar(1, 1)
         b.ajustar(0, 2)
         fio = threading.Thread(target=lambda: [b.sondar(50) for _ in iter(lambda: vivo[0], False)])

@@ -999,6 +999,9 @@ class ProcessNode:
         # Capture Metadata (Owner/Perms) for open files
         raiz, remotas = _raiz_do_processo(self.pid, self.ns_diff)
         for f in self.open_files:
+            # [F-702] Only what is new: a process that executes programs in sequence comes here each time.
+            if f in self.file_metadata:
+                continue
             if f.startswith("/"):
                 if _em_montagem_remota(f, remotas):
                     # No stat on a network or FUSE mount (AUD-018B).

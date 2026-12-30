@@ -211,7 +211,7 @@ def test_todo_envio_das_sondas_passa_pelo_nivel():
     funcoes = c.split("\n}\n")
     quantas = 0
     for corpo in funcoes:
-        if "events.perf_submit(" not in corpo or "dns_events.perf_submit" in corpo or "tls_events" in corpo:
+        if "si_envia(" not in corpo and "args_events.perf_submit(" not in corpo or "void si_envia(" in corpo:
             continue
         # The request to execute a program goes through its own channel, with the level of 'E'.
         tipo, = set(re.findall(r"data->type_id = '(\w)'", corpo)) or "E"

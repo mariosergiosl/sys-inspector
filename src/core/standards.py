@@ -214,6 +214,9 @@ def _medir_volatilidade(data):
     if perdidos:
         partes.append(t("%d evento(s) descartado(s) pelo kernel") % perdidos)
         return ATENCAO, "; ".join(partes)
+    if entre.get("cortados"):
+        partes.append(t("%d evento(s) acima da cota por segundo") % entre["cortados"])
+        return ATENCAO, "; ".join(partes)
     # Network is the second most volatile item (RFC 3227, 2.1): without it, the order of
     # volatility was not fully followed (AUD-090).
     if not tem_rede:

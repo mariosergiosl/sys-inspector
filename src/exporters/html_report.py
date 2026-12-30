@@ -3132,6 +3132,39 @@ def _descartados_por(linhas):
                         "; " + t("outros: %d") % resto if resto else "")
 
 
+NOME_DO_CANAL = {"events": "eventos", "events_raros": "eventos raros", "args_events": "pedidos de execucao",
+                 "dns_events": "DNS", "tls_events": "TLS"}
+
+
+def _perdas_das_sondas(bloco, perdidos):
+    """
+    [C-026, F-695, F-702] What was seen by the probes and did not reach the agent: the channel
+    that was full, and the events of a user above the quota per second.
+    """
+    bloco = bloco if isinstance(bloco, dict) else {}
+    texto = ""
+    if int(numero_finito(perdidos) or 0) > 0:
+        texto = t("%d evento(s) descartado(s) pelo kernel por buffer cheio") % int(numero_finito(perdidos))
+        canais = [(NOME_DO_CANAL.get(c, "?"), int(numero_finito(n) or 0))
+                  for c, n in sorted((bloco.get("perdidos_por_canal") or {}).items())]
+        if canais:
+            texto += " (%s)" % "; ".join("%s: %d" % (t(c), n) for c, n in canais)
+        texto += ". "
+    if int(numero_finito(bloco.get("cortados")) or 0) > 0:
+        from src.core.vigilancia import NOME_DA_CLASSE
+        linhas = [c for c in bloco.get("cortados_por_usuario") or [] if isinstance(c, dict)]
+        partes = ["%s, %s: %d" % (t(NOME_DA_CLASSE.get(c.get("tipo")) or "?"),
+                                  t("todo o host") if c.get("uid") is None else "UID %s" % c["uid"],
+                                  int(numero_finito(c.get("quantos")) or 0)) for c in linhas[:MAX_DESCARTES_NA_TELA]]
+        resto = int(bloco["cortados"]) - sum(int(numero_finito(c.get("quantos")) or 0)
+                                             for c in linhas[:MAX_DESCARTES_NA_TELA])
+        if resto > 0:
+            partes.append(t("outros: %d") % resto)
+        texto += t("%d evento(s) acima da cota por segundo, contados e nao listados") % int(bloco["cortados"])
+        texto += " (%s)." % "; ".join(partes)
+    return " <b style='color:#ff8c42'>%s</b>" % _esc(texto.strip()) if texto else ""
+
+
 def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     """
     [F-241, C-155] What the probes saw outside the window since the previous
@@ -3142,13 +3175,7 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
               so the PID of each event becomes a link (UX-043); None keeps the
               bare number.
     """
-    perda = ""
-    try:
-        if int(perdidos or 0) > 0:
-            perda = (" <b style='color:#ff8c42'>%d evento(s) descartado(s) pelo "
-                     "kernel por buffer cheio.</b>" % int(perdidos))
-    except (TypeError, ValueError):
-        perda = ""
+    perda = _perdas_das_sondas(bloco, perdidos)
     if not isinstance(bloco, dict):
         return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Fora da "
                 "janela de captura: nao observado (agente sem a vigilancia entre "
@@ -3199,6 +3226,9 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     if int(numero_finito(bloco.get("execucoes_recusadas")) or 0):
         notas.append(t("%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao "
                        "listados") % int(numero_finito(bloco["execucoes_recusadas"])))
+    if int(numero_finito(bloco.get("execucoes_sem_resposta")) or 0):
+        notas.append(t("%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se "
+                       "foram executados") % int(numero_finito(bloco["execucoes_sem_resposta"])))
     if bloco.get("temporarios_do_servidor"):
         notas.append(t("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, "
                        "contados e nao listados") % int(bloco["temporarios_do_servidor"]))

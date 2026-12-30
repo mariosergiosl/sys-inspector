@@ -224,4 +224,34 @@ struct io_uring_nome_t {
     __u64 user_data;
 };
 
+/*
+ * Events per second of each user, counted before the event leaves the kernel (F-695, F-702,
+ * F-706). One user that repeats a call is cut alone, and what is cut is counted and reported.
+ * Root of the host has no quota. Packets dropped have one for the whole host, because the
+ * process that is running when a packet is dropped is not the one that caused it.
+ */
+#define SI_COTA_OUTROS   0
+#define SI_COTA_PEDIDO   1      /* request to execute a program */
+#define SI_COTA_EXECUTA  2      /* program executed: above the requests, so an execution is not cut alone */
+#define SI_COTA_FIM      3      /* end of a process */
+#define SI_COTA_TROCA    4      /* change of credentials: apart, so other events do not take its place */
+#define SI_COTA_NOME     5      /* DNS query, TLS name */
+#define SI_COTA_DESCARTE 6      /* packet dropped */
+#define SI_COTA_DO_HOST  0xffffffff
+
+struct si_cota_t {
+    __u64 inicio;                /* start of the second in progress */
+    __u64 cortados;              /* total, never cleared: the agent takes the difference */
+    __u32 usados;
+    __u32 reservado;
+};
+
+/* Losses, by channel: indexes of si_perdidos. */
+#define SI_CANAL_EVENTOS 0
+#define SI_CANAL_RAROS   1
+#define SI_CANAL_ARGS    2
+#define SI_CANAL_DNS     3
+#define SI_CANAL_TLS     4
+#define SI_CANAIS        5
+
 #endif /* SI_CORE_COMMON_H */

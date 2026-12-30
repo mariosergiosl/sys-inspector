@@ -154,6 +154,7 @@ def formato_uring_conhecido(ler=None):
 # Event channels: the main one is mandatory; the others depend on optional
 # probes, and their absence does not take down the collection.
 CANAL_PRINCIPAL = "events"
+CANAL_RARO = "events_raros"     # [F-695] same structure and same handler as the main one
 CANAIS_OPCIONAIS = (("dns_events", "DNS"), ("tls_events", "TLS/SNI"),
                     ("args_events", "argumentos do execve"))
 
@@ -318,20 +319,24 @@ class BackendBcc(object):
     def abrir_canais(self, tratadores, ao_perder):
         """
         Opens the channels once in the process lifetime. tratadores: {channel:
-        function(event)}; ao_perder(count) receives the buffer-full warning
+        function(event)}; ao_perder(count, channel) receives the buffer-full warning
         (C-026).
         """
         if self._canais_abertos:
             return
         self.bpf[CANAL_PRINCIPAL].open_perf_buffer(
             self._decodifica(CANAL_PRINCIPAL, tratadores[CANAL_PRINCIPAL]),
-            page_cnt=paginas_por_cpu(os.cpu_count()), lost_cb=ao_perder)
+            page_cnt=paginas_por_cpu(os.cpu_count()), lost_cb=lambda n: ao_perder(n, CANAL_PRINCIPAL))
+        # [F-696] Without page_cnt BCC gives 8 pages, 32 KiB, to each CPU.
+        paginas = max(paginas_por_cpu(os.cpu_count()) // 4, 8)
+        self.bpf[CANAL_RARO].open_perf_buffer(self._decodifica(CANAL_RARO, tratadores[CANAL_PRINCIPAL]),
+                                              page_cnt=paginas, lost_cb=lambda n: ao_perder(n, CANAL_RARO))
         for canal, desc in CANAIS_OPCIONAIS:
             if canal not in tratadores:
                 continue
             try:
-                self.bpf[canal].open_perf_buffer(self._decodifica(canal, tratadores[canal]),
-                                                 lost_cb=ao_perder)
+                self.bpf[canal].open_perf_buffer(self._decodifica(canal, tratadores[canal]), page_cnt=paginas,
+                                                 lost_cb=lambda n, canal=canal: ao_perder(n, canal))
             except Exception as exc:
                 self._log("[!] eBPF: canal %s indisponivel: %s" % (desc, exc))
         self._canais_abertos = True
@@ -354,6 +359,11 @@ class BackendBcc(object):
         for k, v in self.bpf["io_soma"].items():
             yield (k.value, int(v.lidos), int(v.gravados), int(v.latencia_ns),
                    int(v.operacoes))
+
+    def cortes(self):
+        """[F-702] {(class, user): events cut by the quota per second, since the probes were loaded}."""
+        return dict(((k.value >> 32, k.value & 0xffffffff), int(v.cortados))
+                    for k, v in self.bpf["si_cota"].items() if v.cortados)
 
     def por_pid(self, mapa):
         """(pid, value) from a per-process count map."""

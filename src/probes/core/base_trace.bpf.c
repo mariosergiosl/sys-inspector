@@ -113,10 +113,16 @@ struct {
     __uint(max_entries, 1 << 22);
 } events SEC(".maps");
 
-/** Dedicated ring buffer for execve/execveat argv[1..4] captures (C-168). */
+/** Rare events that matter to a detection: a burst of the frequent ones does not reach it (F-695). */
 struct {
     __uint(type, BPF_MAP_TYPE_RINGBUF);
-    __uint(max_entries, 1 << 20);
+    __uint(max_entries, 1 << 21);
+} events_raros SEC(".maps");
+
+/** Dedicated ring buffer for the requests of execve/execveat, with argv[1..4] (C-168, F-612). */
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 22);
 } args_events SEC(".maps");
 
 /** Dedicated ring buffer for raw UDP/53 DNS query prefixes (D-030). */
@@ -234,13 +240,21 @@ struct {
     __type(value, __u32);
 } si_nivel SEC(".maps");
 
-/** Events that did not fit in a ring buffer (reported by the agent as lost, C-026). */
+/** Events that did not fit in a ring buffer, by channel (reported by the agent as lost, C-026). */
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
-    __uint(max_entries, 1);
+    __uint(max_entries, SI_CANAIS);
     __type(key, __u32);
     __type(value, __u64);
 } si_perdidos SEC(".maps");
+
+/** Events of each user in the second in progress; key: class << 32 | user that answers for it. */
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u64);
+    __type(value, struct si_cota_t);
+} si_cota SEC(".maps");
 
 /**
  * si_filtro() - PID of the agent, excluded from observation (si_nivel index 2).
@@ -288,13 +302,116 @@ static __always_inline int si_descende_do_agente(struct task_struct *task) {
 /**
  * si_saida() - Copy a record into a ring buffer; a full ring is counted.
  */
-static __always_inline void si_saida(void *ring, void *dado, __u64 tamanho) {
+static __always_inline void si_saida(void *ring, __u32 canal, void *dado, __u64 tamanho) {
     if (bpf_ringbuf_output(ring, dado, tamanho, 0) != 0) {
-        __u32 zero = 0;
-        __u64 *n = bpf_map_lookup_elem(&si_perdidos, &zero);
+        __u64 *n = bpf_map_lookup_elem(&si_perdidos, &canal);
         if (n)
             __sync_fetch_and_add(n, 1);
     }
+}
+
+/**
+ * si_dono() - User of the host that answers for the current process.
+ *
+ * The uids of a user namespace count for who created it: any user can have thousands of them.
+ * One created by root (a container with its own range) counts for each uid.
+ */
+static __always_inline __u32 si_dono(void) {
+    __u32 uid = (__u32)bpf_get_current_uid_gid();
+    if (!uid)
+        return 0;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    struct user_namespace *ns = BPF_CORE_READ(task, cred, user_ns), *pai;
+    int nivel = BPF_CORE_READ(ns, level);
+    if (nivel <= 0)
+        return uid;
+#pragma unroll
+    for (int i = 0; i < 8; i++) {
+        if (nivel <= 1)
+            break;
+        pai = BPF_CORE_READ(ns, parent);
+        if (!pai)
+            break;
+        ns = pai;
+        nivel = BPF_CORE_READ(ns, level);
+    }
+    __u32 dono = BPF_CORE_READ(ns, owner.val);
+    return dono ? dono : uid;
+}
+
+static __always_inline __u32 si_limite_por_segundo(int classe) {
+    switch (classe) {
+    case SI_COTA_PEDIDO: case SI_COTA_NOME: return 500;
+    case SI_COTA_EXECUTA: case SI_COTA_FIM: return 1000;
+    case SI_COTA_TROCA: case SI_COTA_DESCARTE: return 200;
+    }
+    return 2000;
+}
+
+/** si_cabe() - One more event of this user in this second; when it does not fit, it is counted. */
+static __noinline int si_cabe(int classe) {
+    __u32 dono = classe == SI_COTA_DESCARTE ? SI_COTA_DO_HOST : si_dono();
+    if (!dono)
+        return 1;
+    __u64 chave = ((__u64)classe << 32) | dono, agora = bpf_ktime_get_ns();
+    struct si_cota_t *c = bpf_map_lookup_elem(&si_cota, &chave);
+    if (!c) {
+        struct si_cota_t nova = { .inicio = agora, .usados = 1 };
+        bpf_map_update_elem(&si_cota, &chave, &nova, BPF_NOEXIST);
+        return 1;
+    }
+    if (agora - c->inicio >= 1000000000ULL) {
+        c->inicio = agora;
+        c->usados = 0;
+    }
+    if (c->usados >= si_limite_por_segundo(classe)) {
+        __sync_fetch_and_add(&c->cortados, 1);
+        return 0;
+    }
+    __sync_fetch_and_add(&c->usados, 1);
+    return 1;
+}
+
+/**
+ * si_raro() - The event goes to the channel of its own, that the frequent ones cannot fill.
+ *
+ * What a user cannot repeat at will: a module or a kernel accepted or asked for with
+ * permission, a process that becomes root, and the infrequent events of root.
+ */
+static __always_inline int si_raro(struct event_data_t *data) {
+    switch (data->type_id) {
+    case 'M': case 'K':
+        return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) != 0;
+    case 'S':
+        return data->uid == 0 || data->new_uid == 0 || data->new_euid == 0;
+    case 'P': case 'G': case 'B': case 'C': case 'T': case 'L':
+    case 'H': case 'J': case 'V': case 'F': case 'I':
+        return data->uid == 0;
+    }
+    return 0;
+}
+
+static __always_inline int si_classe(char tipo) {
+    switch (tipo) {
+    case 'E': return SI_COTA_EXECUTA;
+    case 'X': return SI_COTA_FIM;
+    case 'S': return SI_COTA_TROCA;
+    }
+    return SI_COTA_OUTROS;
+}
+
+/**
+ * si_envia() - The only way out of an event: quota of the user, and the channel.
+ *
+ * A function of its own, not repeated inside each probe: the object is a third smaller.
+ */
+static __noinline void si_envia(struct event_data_t *data) {
+    if (!si_cabe(data->type_id == 'D' ? SI_COTA_DESCARTE : si_classe(data->type_id)))
+        return;
+    if (si_raro(data))
+        si_saida(&events_raros, SI_CANAL_RAROS, data, sizeof(*data));
+    else
+        si_saida(&events, SI_CANAL_EVENTOS, data, sizeof(*data));
 }
 
 /* ============================================================================
@@ -622,7 +739,8 @@ static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int 
         if (si_ponteiro_do_argv(argv, 5, curto, &next_arg) == 0 && next_arg)
             ae->mais = 1;
     }
-    si_saida(&args_events, ae, sizeof(*ae));
+    if (si_cabe(SI_COTA_PEDIDO))
+        si_saida(&args_events, SI_CANAL_ARGS, ae, sizeof(*ae));
     return 0;
 }
 
@@ -650,7 +768,7 @@ int si_tp_sched_process_exec(struct trace_event_raw_sched_process_exec *ctx) {
     data->type_id = 'E';
     __u32 onde = BPF_CORE_READ(ctx, __data_loc_filename) & 0xffff;
     bpf_probe_read_kernel_str(&data->filename, sizeof(data->filename), (void *)ctx + onde);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -673,7 +791,7 @@ int BPF_KPROBE_SYSCALL(si_sys_openat, int dfd, const char *filename) {
 
     data->type_id = 'O';
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1063,7 +1181,7 @@ int BPF_KPROBE(si_kp_tcp_v4_connect, struct sock *sk, struct sockaddr *uaddr) {
     bpf_probe_read_kernel(&data->dport, sizeof(data->dport), &dst->sin_port);
     data->saddr = BPF_CORE_READ(sk, __sk_common.skc_rcv_saddr);
     data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1084,7 +1202,7 @@ int BPF_KPROBE(si_kp_tcp_v6_connect, struct sock *sk, struct sockaddr *uaddr) {
                           &dst->sin6_addr.in6_u.u6_addr8);
     bpf_probe_read_kernel(&data->dport, sizeof(data->dport), &dst->sin6_port);
     data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1117,7 +1235,7 @@ int si_tp_sched_process_exit(void *ctx) {
         task = BPF_CORE_READ(task, group_leader);
     data->type_id = 'X';
     data->exit_code = BPF_CORE_READ(task, exit_code);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1152,7 +1270,7 @@ int BPF_KPROBE(si_kp_commit_creds, struct cred *new_cred) {
     if (si_tem_permissao(antes, SI_CAP_SETUID))
         data->marcas |= SI_M_CAP_SETUID;
     si_marca_programa(data, task);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1168,7 +1286,7 @@ int BPF_KPROBE(si_sys_init_module) {
 
     data->type_id = 'M';
     si_marca_carga(data, SI_CAP_SYS_MODULE);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1186,7 +1304,7 @@ int BPF_KPROBE_SYSCALL(si_sys_finit_module, int fd, const char *mod_args) {
     data->type_id = 'M';
     si_marca_carga(data, SI_CAP_SYS_MODULE);
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), mod_args);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1217,7 +1335,7 @@ int si_tp_module_load(struct trace_event_raw_module_load___si *ctx) {
     data->valor = BPF_CORE_READ(ctx, taints);
     __u32 onde = BPF_CORE_READ(ctx, __data_loc_name) & 0xffff;
     bpf_probe_read_kernel_str(&data->filename, 64, (void *)ctx + onde);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1251,7 +1369,7 @@ int BPF_KPROBE_SYSCALL(si_sys_bind, int fd, struct sockaddr *addr) {
         data->ip_ver = 0;
     }
 
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1275,7 +1393,7 @@ static __always_inline int si_conexao_aceita(struct sock *sk) {
         data->saddr = BPF_CORE_READ(sk, __sk_common.skc_rcv_saddr);
     }
     data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1314,7 +1432,7 @@ int BPF_KPROBE_SYSCALL(si_sys_ptrace, long request, long target_pid) {
     data->type_id = 'P';
     data->inspector_pid = (__u32)target_pid;
     data->prio = (__s32)request;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1331,7 +1449,7 @@ int BPF_KPROBE_SYSCALL(si_sys_process_vm_readv, long target_pid) {
     data->type_id = 'P';
     data->inspector_pid = (__u32)target_pid;
     data->prio = -1;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1347,7 +1465,7 @@ int BPF_KPROBE_SYSCALL(si_sys_memfd_create, const char *name) {
 
     data->type_id = 'G';
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), name);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1366,7 +1484,7 @@ int BPF_KPROBE_SYSCALL(si_sys_mprotect, unsigned long addr,
     data->type_id = 'Z';
     data->valor = (__u64)len;
     data->prio = (__s32)prot;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1382,7 +1500,7 @@ int BPF_KPROBE_SYSCALL(si_sys_bpf, int cmd) {
 
     data->type_id = 'B';
     data->prio = cmd;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1404,7 +1522,7 @@ int BPF_KPROBE(si_kp_vfs_unlink) {
     } else {
         read_dentry_name((struct dentry *)PT_REGS_PARM2(ctx), data);
     }
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1427,7 +1545,7 @@ int BPF_KPROBE(si_kp_vfs_rename) {
     } else {
         read_dentry_name((struct dentry *)PT_REGS_PARM2(ctx), data);
     }
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1444,7 +1562,7 @@ int BPF_KPROBE_SYSCALL(si_sys_setns, int fd, int nstype) {
 
     data->type_id = 'C';
     data->prio = nstype;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1460,7 +1578,7 @@ int BPF_KPROBE_SYSCALL(si_sys_unshare, unsigned long flags) {
 
     data->type_id = 'C';
     data->prio = (__s32)flags;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1477,7 +1595,7 @@ int BPF_KPROBE(si_sys_kexec_load) {
     data->type_id = 'K';
     data->prio = 0;
     si_marca_carga(data, SI_CAP_SYS_BOOT);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1523,7 +1641,8 @@ static __always_inline int si_dns_query(struct sock *sk, struct msghdr *msg, siz
             return 0;
     }
 
-    si_saida(&dns_events, &dns, sizeof(dns));
+    if (si_cabe(SI_COTA_NOME))
+        si_saida(&dns_events, SI_CANAL_DNS, &dns, sizeof(dns));
     return 0;
 }
 
@@ -1612,7 +1731,8 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
     if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base) != 0)
         return 0;
 
-    si_saida(&tls_events, ev, sizeof(*ev));
+    if (si_cabe(SI_COTA_NOME))
+        si_saida(&tls_events, SI_CANAL_TLS, ev, sizeof(*ev));
     return 0;
 }
 
@@ -1637,7 +1757,7 @@ int BPF_KPROBE_SYSCALL(si_sys_mount, const char *source, const char *target,
     data->prio = 0;
     data->valor = (__u64)flags;
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), target);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1657,7 +1777,7 @@ int BPF_KPROBE_SYSCALL(si_sys_utimensat, int dfd, const char *pathname) {
         bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
     else
         read_fd_path(dfd, data);    /* futimens: only the descriptor (F-402) */
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1674,7 +1794,7 @@ int BPF_KPROBE_SYSCALL(si_sys_truncate, const char *path, long length) {
     data->type_id = 'J';
     data->valor = (__u64)length;
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), path);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1692,7 +1812,7 @@ int BPF_KPROBE_SYSCALL(si_sys_ftruncate, unsigned int fd, long length) {
     data->valor = (__u64)length;
     data->prio = (__s32)fd;
     read_fd_path((int)fd, data);    /* F-402 */
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1710,7 +1830,7 @@ int BPF_KPROBE_SYSCALL(si_sys_mknodat, int dfd, const char *pathname, unsigned i
     data->type_id = 'V';
     data->valor = (__u64)mode;
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1727,7 +1847,7 @@ int BPF_KPROBE_SYSCALL(si_sys_mknod, const char *pathname, unsigned int mode) {
     data->type_id = 'V';
     data->valor = (__u64)mode;
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1745,7 +1865,7 @@ int BPF_KPROBE_SYSCALL(si_sys_pivot_root, const char *new_root, const char *put_
     data->type_id = 'T';
     data->prio = 1;
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), new_root);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1840,7 +1960,7 @@ int si_tp_kfree_skb(struct trace_event_raw_kfree_skb *args) {
 
         data->sport = ports[0];
         data->dport = ports[1];
-        si_saida(&events, data, sizeof(*data));
+        si_envia(data);
     }
     return 0;
 }
@@ -1880,7 +2000,7 @@ int BPF_KPROBE_SYSCALL(si_sys_process_vm_writev, long target_pid) {
     data->type_id = 'P';
     data->inspector_pid = (__u32)target_pid;
     data->prio = -2;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1903,7 +2023,7 @@ int BPF_KPROBE_SYSCALL(si_sys_kexec_file_load, int kernel_fd, int initrd_fd,
     data->valor = (__u64)cmdline_len;
     if (cmdline)
         bpf_probe_read_user_str(&data->filename, sizeof(data->filename), cmdline);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1922,7 +2042,7 @@ int BPF_KPROBE_SYSCALL(si_sys_chmod, const char *filename, unsigned int mode) {
     data->valor = (__u64)mode;
     if (filename)
         bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1941,7 +2061,7 @@ int BPF_KPROBE_SYSCALL(si_sys_fchmodat, int dfd, const char *filename, unsigned 
     data->valor = (__u64)mode;
     if (filename)
         bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1958,7 +2078,7 @@ int BPF_KPROBE_SYSCALL(si_sys_io_uring_setup, __u32 entries) {
     data->type_id = 'I';
     data->prio = 0;
     data->valor = (__u64)entries;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1975,7 +2095,7 @@ int BPF_KPROBE_SYSCALL(si_sys_userfaultfd, int flags) {
     data->type_id = 'I';
     data->prio = 1;
     data->valor = (__u64)flags;
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -1991,7 +2111,7 @@ static __always_inline int si_abertura(const char *filename) {
         return 0;
     data->type_id = 'O';
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -2025,7 +2145,7 @@ int BPF_KPROBE_SYSCALL(si_sys_fchmod, unsigned int fd, unsigned int mode) {
     data->prio = (int)fd;
     data->valor = (__u64)mode;
     read_fd_path((int)fd, data);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 
@@ -2041,7 +2161,7 @@ int BPF_KPROBE_SYSCALL(si_sys_fchmodat2, int dfd, const char *filename, unsigned
     data->prio = dfd;
     data->valor = (__u64)mode;
     bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
-    si_saida(&events, data, sizeof(*data));
+    si_envia(data);
     return 0;
 }
 

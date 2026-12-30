@@ -8022,6 +8022,30 @@ INGLES = {
         '%d request(s) to execute a program without an execution confirmed by the kernel, counted and not listed',
     'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':
         'Program asked for and not executed: the process asked for the execution and the kernel did not confirm it (file that does not exist, no permission or invalid format). The process went on with the program it had. The search of a command in the folders of PATH is not here.',
+    '%d evento(s) descartado(s) pelo kernel por buffer cheio':
+        '%d event(s) dropped by the kernel because the buffer was full',
+    '%d evento(s) acima da cota por segundo, contados e nao listados':
+        '%d event(s) above the quota per second, counted and not listed',
+    '%d evento(s) acima da cota por segundo':
+        '%d event(s) above the quota per second',
+    '%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se foram executados':
+        '%d request(s) of execution without an answer, with events lost in the interval: it is not known whether they were executed',
+    'todo o host':
+        'the whole host',
+    'eventos':
+        'events',
+    'eventos raros':
+        'rare events',
+    'pedidos de execucao':
+        'requests of execution',
+    'arquivos, conexoes e outras chamadas':
+        'files, connections and other calls',
+    'nomes de DNS e TLS':
+        'DNS and TLS names',
+    'fim de processo':
+        'end of process',
+    'pacotes descartados':
+        'dropped packets',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11684,6 +11708,14 @@ PORTUGUES = {
         '%d pedido(s) de execu\xe7\xe3o de programa sem execu\xe7\xe3o confirmada pelo kernel, contados e n\xe3o listados',
     'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':
         'Programa pedido e n\xe3o executado: o processo pediu a execu\xe7\xe3o e o kernel n\xe3o a confirmou (arquivo inexistente, sem permiss\xe3o ou formato inv\xe1lido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH n\xe3o entra aqui.',
+    '%d evento(s) acima da cota por segundo, contados e nao listados':
+        '%d evento(s) acima da cota por segundo, contados e n\xe3o listados',
+    '%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se foram executados':
+        '%d pedido(s) de execu\xe7\xe3o sem resposta, com perda de eventos no intervalo: n\xe3o se sabe se foram executados',
+    'pedidos de execucao':
+        'pedidos de execu\xe7\xe3o',
+    'arquivos, conexoes e outras chamadas':
+        'arquivos, conex\xf5es e outras chamadas',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

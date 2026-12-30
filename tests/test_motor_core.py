@@ -159,11 +159,12 @@ def test_bcc_entrega_o_evento_decodificado():
         def open_perf_buffer(self, cb, page_cnt=64, lost_cb=None):
             self.cb = cb
     b = BackendBcc(log=lambda *_a: None)
-    b.bpf = dict((c, _Tabela()) for c in ("events", "dns_events", "tls_events", "args_events"))
+    b.bpf = dict((c, _Tabela()) for c in ("events", "events_raros", "dns_events", "tls_events", "args_events"))
     recebidos = []
-    b.abrir_canais({"events": recebidos.append}, lambda n: None)
+    b.abrir_canais({"events": recebidos.append}, lambda *_a: None)
     b.bpf["events"].cb(3, b"cru", 3)
-    assert recebidos == [("decodificado", b"cru")]
+    b.bpf["events_raros"].cb(3, b"raro", 4)         # [F-695] the same handler
+    assert recebidos == [("decodificado", b"cru"), ("decodificado", b"raro")]
 
 
 def _motor_sem_init():
@@ -377,7 +378,7 @@ def test_core_carrega_ve_execucao_e_solta():
         b.abrir_canais({"events": lambda ev: vistos.append(
             (ev.type_id, ev.filename.decode(errors="replace"), int(ev.proto))),
             "args_events": lambda ev: args.append(bytes(ev.args).split(b"\0")[0])},
-            lambda n: None)
+            lambda *_a: None)
         subprocess.call(["/bin/true", "marca_si_core"])
         fim = time.time() + 3
         while time.time() < fim and not any(f == "/bin/true" for _t, f, _p in vistos):

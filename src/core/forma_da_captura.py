@@ -147,7 +147,9 @@ CAPTURA = _junta(
                         "fontes_de_tarefa": [T], "servicos_habilitados": [T],
                         "tarefas": [_campos(T, "arquivo sha256")], "erro": T},
      "eventos_entre_capturas": {"desde": D, "ate": D, "descartados": N, "modo": T,
-                                "temporarios_do_servidor": N, "execucoes_recusadas": N, "registros": [REGISTRO]},
+                                "temporarios_do_servidor": N, "execucoes_recusadas": N, "execucoes_sem_resposta": N,
+                                "cortados": N, "perdidos_por_canal": {"*": N},
+                                "cortados_por_usuario": [{"tipo": T, "uid": N, "quantos": N}], "registros": [REGISTRO]},
      "hw": {"cpu": T, "mem_mb": N},
      "inspection_waits": _junta(
          _campos(N, "leituras leituras_com_espera leituras_incompletas total_esperando"),

@@ -186,7 +186,7 @@ def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
     codigo = "\n".join(l for l in corpo.splitlines() if not l.strip().startswith("//"))
     assert "__builtin_memset" not in codigo
     # AUD-077: an empty argv[1] does not discard the others. F-612: the request goes even without arguments.
-    assert "\n    args_events.perf_submit(ctx, ae, sizeof(*ae));" in corpo
+    assert "\n    if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));" in corpo
 
 
 # ------------------------------------------------------------------------------
@@ -213,8 +213,8 @@ def test_dns_e_sni_consultam_o_nivel_antes_de_copiar(assinatura, letra):
     assert primeira.startswith("if (!si_pode_enviar('%s')) return 0;" % letra)
 
 
-def test_perda_contada_nos_quatro_canais():
-    """The four channels open with the engine loss counter (measured, C-025)."""
+def test_perda_contada_em_cada_canal():
+    """Every channel opens with the engine loss counter (measured, C-025), and says which one it is (F-695)."""
     B = pytest.importorskip("src.probes.backend", reason="backend importa bcc")
     abertos = []
 
@@ -223,12 +223,15 @@ def test_perda_contada_nos_quatro_canais():
             self.nome = nome
 
         def open_perf_buffer(self, tratador, page_cnt=64, lost_cb=None):
-            abertos.append((self.nome, lost_cb))
+            abertos.append((self.nome, page_cnt))
+            lost_cb(1)
     b = B.BackendBcc(log=lambda *_a: None)
-    b.bpf = {n: _Canal(n) for n in ("events", "dns_events", "tls_events", "args_events")}
-    perda = object()
-    b.abrir_canais(dict((n, None) for n in b.bpf), perda)
-    assert len(abertos) == 4 and all(l is perda for _n, l in abertos)
+    b.bpf = {n: _Canal(n) for n in ("events", "events_raros", "dns_events", "tls_events", "args_events")}
+    perdas = []
+    b.abrir_canais(dict((n, None) for n in b.bpf), lambda n, canal: perdas.append(canal))
+    assert perdas == [n for n, _p in abertos] and set(perdas) == set(b.bpf)
+    # [F-696] FAILS on 6a05f87: DNS, TLS and the arguments had 32 KiB for each CPU.
+    assert all(p >= 16 for _n, p in abertos)
 
 
 def test_perda_contada_com_a_trava():
