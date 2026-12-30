@@ -27,6 +27,7 @@ import shutil
 import logging
 import subprocess
 import tempfile
+import time
 
 LOG = logging.getLogger("Integrity")
 
@@ -43,6 +44,10 @@ _CMD_TIMEOUT = 10
 # count before and after, and past the ceiling nobody is asked again in the capture.
 _silencios = [0]
 MAX_SILENCIOS = 3
+# [F-669] Seconds the package manager may take in one capture, all its answers together. After
+# them nobody is asked again, and what was left counts as a query without an answer.
+TETO_DE_CONSULTAS_S = 120.0
+_gasto = [0.0]
 _DPKG_STATUS = "/var/lib/dpkg/status"
 
 # [F-580] Files asked in one run of the package manager. One run per file took 8 ms (rpm) to
@@ -109,10 +114,12 @@ def _perguntar(cmd, respondeu):
     """
     rc, out = RC_SEM_RESPOSTA, ""
     for _tentativa in range(2):
-        if _silencios[0] >= MAX_SILENCIOS:
+        if _silencios[0] >= MAX_SILENCIOS or _gasto[0] >= TETO_DE_CONSULTAS_S:
             _silencios[0] += 1
             return RC_SEM_RESPOSTA, ""
+        inicio = time.monotonic()
         rc, out = _run(cmd)
+        _gasto[0] += time.monotonic() - inicio
         if respondeu(rc, out):
             return rc, out
         _silencios[0] += 1
@@ -297,7 +304,7 @@ def _rpm_owns(path):
     """
     if not shutil.which("rpm"):
         return False
-    rc, out = _run(["rpm", "-qf", path])
+    rc, out = _perguntar(["rpm", "-qf", path], lambda c, s: c == 0 or bool(s) or not os.path.exists(path))
     return rc == 0 and "not owned" not in out
 
 
@@ -390,13 +397,13 @@ def verify_file(path):
     if real in _verify_cache:
         return _verify_cache[real]
 
-    result = None
+    result, antes = None, sem_resposta()
     # Only verifies when rpm itself owns the file. Running rpm -Vf on a
     # dpkg file produces empty output, which would be read as "intact" and would hide
     # tampering on a Debian/Ubuntu host. With no rpm owner, the result stays
     # None (unknown), which is the honest answer.
     if _rpm_owns(real):
-        rc, out = _run(["rpm", "-Vf", real])
+        rc, out = _perguntar(["rpm", "-Vf", real], lambda c, s: c != RC_SEM_RESPOSTA)
         if rc == RC_SEM_RESPOSTA:
             # [AUD-143] No answer from rpm: unknown, never intact.
             result = None
@@ -424,7 +431,9 @@ def verify_file(path):
     elif shutil.which("dpkg"):
         result = _verificar_pelo_dpkg(path, real)
 
-    _verify_cache[real] = result
+    if result is not None or sem_resposta() == antes:
+        # [F-666] No answer is not kept: the next one to ask may have it.
+        _verify_cache[real] = result
     return result
 
 
@@ -442,7 +451,10 @@ def _verificar_pelo_dpkg(path, real):
     # reuse the output), and the name with the architecture (pkg:amd64): without it
     # dpkg refuses a package installed for more than one architecture.
     if pacote not in _dpkg_verify_cache:
-        _dpkg_verify_cache[pacote] = _run(["dpkg", "--verify", pacote])
+        resposta = _perguntar(["dpkg", "--verify", pacote], lambda c, s: c != RC_SEM_RESPOSTA)
+        if resposta[0] == RC_SEM_RESPOSTA:
+            return None
+        _dpkg_verify_cache[pacote] = resposta
     rc, out = _dpkg_verify_cache[pacote]
     if rc not in (0, 1):
         return None
@@ -503,6 +515,7 @@ def describe_provenance(path):
     Keys: package (owner or None), packaged (bool), verified (True/False/None)
     and issues (list of differences when tampered).
     """
+    antes = sem_resposta()
     owner = package_owner(path)
     info = {
         "package": owner,
@@ -510,6 +523,8 @@ def describe_provenance(path):
         "verified": None,
         "issues": [],
     }
+    if owner is None and sem_resposta() != antes:
+        info["unanswered"] = True       # [F-647] nobody said that it is of no package
     if owner:
         issues = verify_file(path)
         if issues is None:
@@ -526,3 +541,4 @@ def clear_cache():
     _verify_cache.clear()
     _dpkg_verify_cache.clear()
     _silencios[0] = 0
+    _gasto[0] = 0.0

@@ -37,6 +37,10 @@ CAMPOS = ("name", "epoch", "version", "release", "arch", "vendor", "license",
 
 PRAZO_S = 30          # maximum time of each rpm or dpkg call
 LOTE_DE_CAMINHOS = 200  # paths per rpm -qf call
+MAX_BYTES_DO_LOTE = 100000  # characters of the paths of one call
+# [F-643] Of the files one common user maps, in all its processes together.
+MAX_LINHAS_POR_USUARIO = 500000
+MOTIVO_USO = "arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario"
 MAX_PIDS = 20         # processes listed per package (the total goes in "n")
 PROC = "/proc"
 
@@ -208,13 +212,55 @@ def listar_pacotes(tipo):
     return itens, None
 
 
-def arquivos_em_uso(proc=PROC):
+def _apagado(alvo, *do_processo):
+    """
+    [F-652] Whether the file of a link that ends in " (deleted)" left the disk. A file may have
+    that very name: then it is on the disk, with the same device and inode.
+    """
+    try:
+        st = os.stat(alvo)
+    except (OSError, ValueError):
+        return True
+    return (st.st_dev, st.st_ino) != tuple(do_processo)
+
+
+def _exe_apagado(alvo, link):
+    """The same, from the link /proc/PID/exe, which reaches the file even after it left the disk."""
+    try:
+        st = os.stat(link)
+    except OSError:
+        return True
+    return _apagado(alvo, st.st_dev, st.st_ino)
+
+
+def _apagado_no_mapa(caminho, partes):
+    """The same, from the device (major:minor) and inode of a line of /proc/PID/maps."""
+    try:
+        maior, menor = [int(p, 16) for p in partes[3].split(":")]
+        return _apagado(caminho, os.makedev(maior, menor), int(partes[4]))
+    except (ValueError, AttributeError):
+        return True
+
+
+def _dono_do_pid(proc, nome):
+    try:
+        return os.stat(os.path.join(proc, nome)).st_uid
+    except OSError:
+        return 0
+
+
+def arquivos_em_uso(proc=PROC, cortes=None):
     """
     {path: {"pids": set, "exe": bool, "apagado": bool}} of the live processes.
 
     Reads /proc/PID/exe and /proc/PID/maps. A mapping marked "(deleted)" is a
     file that left the disk and stays in the process memory.
+
+    PARAMETER cortes: list that receives the pid of each process of a common user whose maps
+        were not read, above MAX_LINHAS_POR_USUARIO.
     """
+    from src.collectors.tetos_da_captura import Tetos
+    tetos, linhas, cortes = Tetos(), {}, [] if cortes is None else cortes
     uso = {}
 
     def anota(caminho, pid, exe=False, apagado=False):
@@ -232,24 +278,31 @@ def arquivos_em_uso(proc=PROC):
         if not nome.isdigit():
             continue
         pid = int(nome)
+        dono = tetos.dono(_dono_do_pid(proc, nome))
         try:
             alvo = os.readlink(os.path.join(proc, nome, "exe"))
             apagado = alvo.endswith(" (deleted)")
+            if apagado:
+                apagado = _exe_apagado(alvo, os.path.join(proc, nome, "exe"))
             if apagado:
                 alvo = alvo[:-len(" (deleted)")]
             if alvo.startswith("/"):
                 anota(alvo, pid, exe=True, apagado=apagado)
         except OSError:
             pass
+        if dono != 0 and linhas.get(dono, 0) >= MAX_LINHAS_POR_USUARIO:
+            cortes.append(pid)
+            continue
         try:
             with open(os.path.join(proc, nome, "maps"), "r", encoding="utf-8",
                       errors="replace") as arq:
                 for linha in arq:
+                    linhas[dono] = linhas.get(dono, 0) + 1
                     partes = linha.split(None, 5)
                     if len(partes) < 6:
                         continue
                     caminho = partes[5].strip()
-                    apagado = caminho.endswith(" (deleted)")
+                    apagado = caminho.endswith(" (deleted)") and _apagado_no_mapa(caminho, partes)
                     if apagado:
                         caminho = caminho[:-len(" (deleted)")]
                     if (caminho.startswith("/") and not caminho.startswith(
@@ -417,7 +470,7 @@ def _consultar_donos_rpm(lote):
                                timeout=PRAZO_S, env=env)
             saida = r.stdout.decode("utf-8", "replace")
         except (subprocess.TimeoutExpired, OSError):
-            return donos
+            return {}       # no answer: asked again in the next capture
         donos.update(ler_donos_rpm(existentes, saida, marcador))
     finally:
         try:
@@ -444,40 +497,17 @@ def ler_saida_dpkg_s(texto):
     return donos
 
 
-def _candidatos_dpkg(caminho):
-    """Mesmas grafias que integrity._dpkg_owner tenta: original, resolvido, usrmerge."""
-    from src.collectors.integrity import _usrmerge_variant
-    try:
-        real = os.path.realpath(caminho)
-    except Exception:
-        real = caminho
-    candidatos = []
-    for base in (caminho, real):
-        if not base:
-            continue
-        for cand in (base, _usrmerge_variant(base)):
-            if cand and cand not in candidatos:
-                candidatos.append(cand)
-    return candidatos
-
-
 def _consultar_donos_dpkg(lote):
     """
     Owner of each path of the batch in a single "dpkg -S" call (AUD-096: before
     it was one subprocess per path, thousands per capture on Debian and Ubuntu).
+
+    [F-645] The same query as the check of setuid files, which takes the name of a file as
+    text: "/tmp/*" was a pattern, and gave the owner of another file. Empty when dpkg did not
+    answer: it is asked again in the next capture.
     """
-    por_caminho = dict((c, _candidatos_dpkg(c)) for c in lote)
-    todos = []
-    for cands in por_caminho.values():
-        for cand in cands:
-            if cand not in todos:
-                todos.append(cand)
-    # A path not found only shows on stderr, and the exit code becomes 1
-    # even with the others found: what came out on stdout is what counts.
-    _rc, saida = _rodar(["dpkg", "-S"] + todos)
-    achados = ler_saida_dpkg_s(saida)
-    return dict((c, next((achados[x] for x in cands if x in achados), None))
-                for c, cands in por_caminho.items())
+    from src.collectors.integrity import _lote_dpkg
+    return _lote_dpkg(lote) or {}
 
 
 def donos_dos_arquivos(tipo, caminhos):
@@ -486,16 +516,24 @@ def donos_dos_arquivos(tipo, caminhos):
     if marca != _MARCA_DO_BANCO[0]:
         _DONOS.clear()
         _MARCA_DO_BANCO[0] = marca
-    faltam = sorted(c for c in caminhos if c not in _DONOS)
-    for inicio in range(0, len(faltam), LOTE_DE_CAMINHOS):
-        lote = faltam[inicio:inicio + LOTE_DE_CAMINHOS]
-        if tipo == "rpm":
-            _DONOS.update(_consultar_donos_rpm(lote))
-        elif tipo == "dpkg":
-            _DONOS.update(_consultar_donos_dpkg(lote))
-        for caminho in lote:
-            _DONOS.setdefault(caminho, None)
-    return {c: _DONOS.get(c) for c in caminhos}
+    # [F-643] Only the paths in use now stay in memory: programs of ever new names made it grow.
+    pedidos = set(caminhos)
+    for caminho in [c for c in _DONOS if c not in pedidos]:
+        del _DONOS[caminho]
+    # [F-662] A line break in the name mixes with the lines of the answer; no package has one.
+    faltam = sorted(c for c in pedidos if c not in _DONOS and "\n" not in c)
+    lote, tamanho = [], 0
+    for caminho in faltam + [None]:
+        if lote and (caminho is None or len(lote) >= LOTE_DE_CAMINHOS or tamanho > MAX_BYTES_DO_LOTE):
+            if tipo == "rpm":
+                _DONOS.update(_consultar_donos_rpm(lote))
+            elif tipo == "dpkg":
+                _DONOS.update(_consultar_donos_dpkg(lote))
+            lote, tamanho = [], 0
+        if caminho is not None:
+            lote.append(caminho)
+            tamanho += len(caminho)
+    return {c: _DONOS.get(c) for c in pedidos}
 
 
 def pacotes_em_uso(tipo, uso, escutando=None):
@@ -558,8 +596,11 @@ def collect_packages(config=None):
         bloco["listening"] = {}
         erros.append("sockets em escuta: %s" % exc)
     try:
-        bloco["in_use"] = (pacotes_em_uso(tipo, arquivos_em_uso(), bloco["listening"])
+        cortes = []
+        bloco["in_use"] = (pacotes_em_uso(tipo, arquivos_em_uso(cortes=cortes), bloco["listening"])
                            if tipo else {})
+        if cortes:
+            erros.append(MOTIVO_USO % len(cortes))
     except Exception as exc:   # the inventory does not take down the capture
         bloco["in_use"] = {}
         erros.append("pacotes em uso: %s" % exc)

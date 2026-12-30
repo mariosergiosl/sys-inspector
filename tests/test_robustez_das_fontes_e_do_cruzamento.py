@@ -110,12 +110,14 @@ def test_dpkg_consultado_em_lote(monkeypatch):
     """It was one "dpkg -S" subprocess per path."""
     chamadas = []
 
-    def rodar(cmd, prazo=None):
+    from src.collectors import integrity
+
+    def rodar(cmd, ambiente=None):
         chamadas.append(cmd)
         return 1, ("libc6:amd64: /usr/lib/x86_64-linux-gnu/libc.so.6\n"
                    "diversion by dash from: /bin/sh\n"
                    "openssh-server, outro: /usr/sbin/sshd\n")
-    monkeypatch.setattr(packages, "_rodar", rodar)
+    monkeypatch.setattr(integrity, "_run", rodar)
     donos = packages._consultar_donos_dpkg(["/usr/lib/x86_64-linux-gnu/libc.so.6",
                                             "/usr/sbin/sshd", "/opt/nada"])
     assert len(chamadas) == 1 and chamadas[0][:2] == ["dpkg", "-S"]

@@ -870,6 +870,10 @@ FRASES_EM_INGLES = {
         'A captura anterior n\xe3o leu este arquivo at\xe9 o fim, porque ele estava acima do limite de tamanho ou de linhas. Estas chaves podem j\xe1 estar l\xe1 ou ser novas: n\xe3o h\xe1 como dizer, ent\xe3o compare-as com as que a conta deve ter.',
     'Attempt to open a credential file with no permission to read it (PID %s)':
         'Tentativa de abrir arquivo de credencial sem permiss\xe3o de leitura (PID %s)',
+    'A systemd unit of this account runs a program from a world-writable directory whenever the account logs in.':
+        'Uma unidade do systemd desta conta executa um programa de uma pasta em que todos gravam sempre que a conta faz login.',
+    'The package manager did not answer, so it is not known whether this artifact belongs to a package.':
+        'O gerenciador de pacotes n\xe3o respondeu; por isso n\xe3o se sabe se este artefato pertence a um pacote.',
     'Setuid or setgid bit set by %s':
         'Bit setuid ou setgid aplicado por %s',
     'Account and SSH key baseline recorded':
@@ -970,6 +974,8 @@ MOTIVOS_EM_INGLES = {
     "world-writable": "grav\u00e1vel por qualquer usu\u00e1rio",
     "hidden name": "nome oculto",
     "modified in the last 24h": "modificado nas \u00faltimas 24h",
+    "changed in the last 24h with an older modification date":
+        "mudado nas \u00faltimas 24h, com data de modifica\u00e7\u00e3o mais antiga",
 }
 
 
@@ -7889,6 +7895,16 @@ INGLES = {
         'auditd events above the limit of %s: the most recent ones are kept, half for root and the rest shared among the users',
     'auditd lido so nos ultimos %s MiB do arquivo, que nao alcancam o inicio do intervalo':
         'auditd read only in the last %s MiB of the file, which do not reach the start of the interval',
+    'Unidade do systemd de %s executa de caminho inseguro':
+        'systemd unit of %s runs from an unsafe path',
+    'Unidade do systemd de %s com atributos suspeitos':
+        'systemd unit of %s with suspicious attributes',
+    'unidades do systemd de %s lidas so ate %s':
+        'systemd units of %s read only up to %s',
+    'conexoes abertas sem ler em %s processos: limite de %s segundos por usuario':
+        'open connections not read in %s processes: limit of %s seconds per user',
+    'arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario':
+        'files in use: %d processes of common users not read, above the limit per user',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11464,6 +11480,12 @@ PORTUGUES = {
         'eventos do auditd acima do limite de %s: ficam os mais recentes, metade para root e o resto dividido entre os usu\xe1rios',
     'auditd lido so nos ultimos %s MiB do arquivo, que nao alcancam o inicio do intervalo':
         'auditd lido s\xf3 nos \xfaltimos %s MiB do arquivo, que n\xe3o alcan\xe7am o in\xedcio do intervalo',
+    'unidades do systemd de %s lidas so ate %s':
+        'unidades do systemd de %s lidas s\xf3 at\xe9 %s',
+    'conexoes abertas sem ler em %s processos: limite de %s segundos por usuario':
+        'conex\xf5es abertas sem ler em %s processos: limite de %s segundos por usu\xe1rio',
+    'arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario':
+        'arquivos em uso: %d processos de usu\xe1rios comuns n\xe3o lidos, acima do limite por usu\xe1rio',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
