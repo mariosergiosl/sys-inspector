@@ -158,10 +158,11 @@ def test_so_o_repassador_na_captura_continua_achado(tmp_path):
     assert achado.evidence["pid"] == 5
 
 
-def test_shell_reverso_mostra_o_destino(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pid", [1, 4194305])     # one that is in the machine, and one above pid_max
+def test_shell_reverso_mostra_o_destino(pid, monkeypatch):
     monkeypatch.setattr(shell_reverso, "descritores_em_socket", lambda c, p: {"0": "socket:[1]", "1": "socket:[1]"})
-    monkeypatch.setattr(shell_reverso, "inodes_de_rede", lambda c: {"1"})
-    achado, = shell_reverso.detectar(Contexto(processos={9: _p(9, "bash -i", "/usr/bin/bash", established=[FORA])}))
+    monkeypatch.setattr(shell_reverso, "inodes_de_rede", lambda c, _pid=None: {"1"})
+    achado, = shell_reverso.detectar(Contexto(processos={pid: _p(pid, "bash -i", "/usr/bin/bash", established=[FORA])}))
     assert achado.evidence["conexoes"] == [FORA]
 
 
