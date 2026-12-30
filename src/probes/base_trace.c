@@ -1532,6 +1532,12 @@ int syscall__mprotect(struct pt_regs *ctx, unsigned long inicio, size_t tamanho,
     return si_c_mprotect(ctx, inicio, tamanho, prot);
 }
 
+// [F-816] pkey_mprotect: the same effect, with a protection key or without one.
+int syscall__pkey_mprotect(struct pt_regs *ctx, unsigned long inicio, size_t tamanho,
+        unsigned long prot) {
+    return si_c_mprotect(ctx, inicio, tamanho, prot);
+}
+
 // bpf(): eBPF-based rootkit. The tool uses eBPF; an attacker can too.
 // Not recording this would blind exactly the mechanism the tool stands on.
 static __always_inline int si_c_bpf(struct pt_regs *ctx, int cmd) {
@@ -1663,6 +1669,47 @@ static __always_inline int si_c_unshare(struct pt_regs *ctx, unsigned long flags
 
 int syscall__unshare(struct pt_regs *ctx, unsigned long flags) {
     return si_c_unshare(ctx, flags);
+}
+
+// [F-816] A child created in new namespaces, by clone and clone3. CLONE_NEWNS, CGROUP, UTS, IPC,
+// USER, PID and NET; CLONE_NEWTIME is only of clone3: in clone, its bit is of the signal sent at
+// the end of the child. Every other process and thread creation stops at the flags.
+#define SI_CLONE_NOVOS   0x7e020000ULL
+#define SI_CLONE_NEWTIME 0x00000080ULL
+static __always_inline int si_filho_isolado(struct pt_regs *ctx, u64 flags) {
+    if (!si_pode_enviar('C')) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'C';
+    data->prio = (int)flags;
+    data->valor = flags;
+    si_envia(ctx, data);
+    return 0;
+}
+
+static __always_inline int si_c_clone(struct pt_regs *ctx, u64 flags) {
+    if (!(flags & SI_CLONE_NOVOS)) return 0;
+    return si_filho_isolado(ctx, flags);
+}
+
+static __always_inline int si_c_clone3(struct pt_regs *ctx, const void __user *args) {
+    u64 flags = 0;
+    if (SAFE_UREAD_N(&flags, sizeof(flags), args)) return 0;
+    if (!(flags & (SI_CLONE_NOVOS | SI_CLONE_NEWTIME))) return 0;
+    return si_filho_isolado(ctx, flags);
+}
+
+int syscall__clone(struct pt_regs *ctx, unsigned long primeiro, unsigned long segundo) {
+#ifdef CONFIG_CLONE_BACKWARDS2
+    return si_c_clone(ctx, segundo);
+#else
+    return si_c_clone(ctx, primeiro);
+#endif
+}
+
+int syscall__clone3(struct pt_regs *ctx, const void __user *args) {
+    return si_c_clone3(ctx, args);
 }
 
 // kexec_load: replaces the kernel that will be loaded. It is persistence below
@@ -2140,6 +2187,19 @@ int syscall__utimensat(struct pt_regs *ctx, int dfd, const char __user *nome) {
     return si_c_utimensat(ctx, dfd, nome);
 }
 
+// [F-816] The older calls of the same effect.
+int syscall__utime(struct pt_regs *ctx, const char __user *nome) {
+    return si_c_utimensat(ctx, -100, nome);
+}
+
+int syscall__utimes(struct pt_regs *ctx, const char __user *nome) {
+    return si_c_utimensat(ctx, -100, nome);
+}
+
+int syscall__futimesat(struct pt_regs *ctx, int dfd, const char __user *nome) {
+    return si_c_utimensat(ctx, dfd, nome);
+}
+
 static __always_inline int si_c_truncate(struct pt_regs *ctx, const char __user *caminho,
         long tamanho) {
     if (!si_pode_enviar('J')) return 0;
@@ -2597,6 +2657,7 @@ static __always_inline u32 si_a32(struct pt_regs *ctx, int n) {
     if (n == 1) SAFE_KREAD(&v, &regs->bx);
     else if (n == 2) SAFE_KREAD(&v, &regs->cx);
     else if (n == 3) SAFE_KREAD(&v, &regs->dx);
+    else if (n == 5) SAFE_KREAD(&v, &regs->di);
     else SAFE_KREAD(&v, &regs->si);
     return (u32)v;
 }
@@ -2659,6 +2720,43 @@ int si_32_mknodat(struct pt_regs *ctx) {
 int si_32_mount(struct pt_regs *ctx) {
     return si_c_mount(ctx, (void *)(unsigned long)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx,
         2), (void *)(unsigned long)si_a32(ctx, 3), (int)si_a32(ctx, 4));
+}
+
+int si_32_move_mount(struct pt_regs *ctx) {
+    return si_c_move_mount(ctx, (int)si_a32(ctx, 3), (void *)(unsigned long)si_a32(ctx, 4), si_a32(ctx, 5));
+}
+
+int si_32_mount_setattr(struct pt_regs *ctx) {
+    return si_c_mount_setattr(ctx, (void *)(unsigned long)si_a32(ctx, 2),
+        (void *)(unsigned long)si_a32(ctx, 4));
+}
+
+int si_32_fsconfig(struct pt_regs *ctx) {
+    return si_c_fsconfig(ctx, (int)si_a32(ctx, 1), si_a32(ctx, 2));
+}
+
+int si_32_utime(struct pt_regs *ctx) {
+    return si_c_utimensat(ctx, -100, (void *)(unsigned long)si_a32(ctx, 1));
+}
+
+int si_32_utimes(struct pt_regs *ctx) {
+    return si_c_utimensat(ctx, -100, (void *)(unsigned long)si_a32(ctx, 1));
+}
+
+int si_32_futimesat(struct pt_regs *ctx) {
+    return si_c_utimensat(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+int si_32_pkey_mprotect(struct pt_regs *ctx) {
+    return si_c_mprotect(ctx, si_a32(ctx, 1), si_a32(ctx, 2), si_a32(ctx, 3));
+}
+
+int si_32_clone(struct pt_regs *ctx) {
+    return si_c_clone(ctx, si_a32(ctx, 1));
+}
+
+int si_32_clone3(struct pt_regs *ctx) {
+    return si_c_clone3(ctx, (void *)(unsigned long)si_a32(ctx, 1));
 }
 
 int si_32_pivot_root(struct pt_regs *ctx) {

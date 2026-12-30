@@ -48,6 +48,29 @@ sc(431, os.open("/etc/passwd", os.O_RDONLY), 7, None, None, 0)   # not a context
 attr = struct.pack("QQQQ", 1, 0, 0, 0)                           # MOUNT_ATTR_RDONLY
 print("setattr", sc(442, -100, pasta, 0, attr, 32), flush=True)
 """
+DATAS = COMECO + """
+os.chdir(sys.argv[1])
+for n, args in ((132, (b"por_utime", None)), (235, (b"por_utimes", None)), (261, (-100, b"por_futimesat", None)),
+                (261, (os.open("sem_nome", os.O_RDWR), None, None))):
+    assert sc(n, *args) == 0, n
+import mmap
+m = mmap.mmap(-1, 12288)
+assert sc(329, ctypes.addressof(ctypes.c_char.from_buffer(m)), 12288, 7, -1) == 0
+subprocess.check_call(["true"])
+import threading
+t = threading.Thread(target=int); t.start(); t.join()
+sys.stdout.write("comuns\\n"); sys.stdout.flush()
+pid = sc(56, 0x4000000 | 17, 0, 0, 0, 0)
+if not pid:
+    os._exit(0)
+os.waitpid(pid, 0)
+pid = sc(435, struct.pack("8Q", 0x8000000 | 0x4000000, 0, 0, 0, 17, 0, 0, 0), 64)
+if not pid:
+    os._exit(0)
+if pid > 0:
+    os.waitpid(pid, 0)
+print("clone3", pid)
+"""
 CONSULTAS = COMECO + """
 import mmap
 def consulta(*rotulos):
@@ -216,6 +239,19 @@ def test_montagem_pelo_comando_da_distribuicao(sondas, tmp_path):
                            % (ponto, ponto)])
     _le(sondas)
     assert [e for e in sondas.recebidos if e.type_id == b"T" and _nome(e) == ponto and e.prio in (0, 2)]
+
+
+def test_data_memoria_e_namespace_por_outra_chamada(sondas, tmp_path):
+    for nome in ("por_utime", "por_utimes", "por_futimesat", "sem_nome"):
+        (tmp_path / nome).write_text("x")
+    pid, saida = _roda(sondas, DATAS, tmp_path)
+    meus = [e for e in sondas.recebidos if e.pid == pid]
+    datas = [_texto(e) for e in meus if e.type_id == b"H"]
+    assert datas[:3] == ["por_utime", "por_utimes", "por_futimesat"] and datas[3].endswith("/sem_nome")
+    assert [(int(e.valor), e.prio) for e in meus if e.type_id == b"Z" and e.valor == 12288] == [(12288, 7)]
+    # subprocess and thread before them, without CLONE_NEW*, are not of a namespace.
+    esperado = [0x4000011] + ([0xc000000] if "clone3 -38" not in saida else [])
+    assert [int(e.valor) for e in meus if e.type_id == b"C"] == esperado
 
 
 def test_consulta_dns_em_mais_de_um_buffer(sondas):

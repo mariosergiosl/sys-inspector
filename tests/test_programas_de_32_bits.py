@@ -36,6 +36,16 @@ ACOES_DE_32_BITS = (
     ("bpf", 357, (77, 0, 0), ("B", None, None)),
     ("utimensat", 320, (-100, "alvo", 0, 0), ("H", "alvo", None)),
     ("socketcall", 102, (2, "chamada"), ("L", None, None)),
+    ("move_mount", 429, (-1, "nome", -100, "ponto", 0x10), ("T", "ponto32", 0x10)),
+    ("mount_setattr", 442, (-100, "opcoes", 0, "atributos", 32), ("T", "opcoes32", 0x200001)),
+    ("fsconfig", 431, (-1, 7, 0, 0, 0), ("T", "", 0)),
+    ("utime", 30, ("data1", 0), ("H", "data_a", None)),
+    ("utimes", 271, ("data2", 0), ("H", "data_b", None)),
+    ("futimesat", 299, (-100, "data3", 0), ("H", "data_c", None)),
+    ("pkey_mprotect", 380, (0, 12288, 5, -1), ("Z", None, 12288)),
+    # CLONE_NEWNS with CLONE_FS: refused after the probe saw it, so no other program is born.
+    ("clone", 120, (0x20200, 0, 0, 0, 0), ("C", None, 0x20200)),
+    ("clone3", 435, ("filho", 64), ("C", None, 0x4020200)),
 )
 
 
@@ -53,14 +63,16 @@ def test_entradas_escolhidas_pelos_simbolos_do_kernel():
 
 def _programa(pasta):
     """32-bit program, without a C library, that makes every action and then execve with arguments."""
-    regs = ("ebx", "ecx", "edx", "esi")
+    regs = ("ebx", "ecx", "edx", "esi", "edi")
     textos = {"nome": "marca32", "alvo": pasta + "/alvo", "fifo": pasta + "/fifo", "prog": "/bin/true",
+              "ponto": "/ponto32", "opcoes": "/opcoes32", "data1": "/data_a", "data2": "/data_b", "data3": "/data_c",
               "a1": "um", "a2": "dois", "a3": "tres", "a4": "quatro", "a5": "cinco"}
     s = ".globl _start\n.data\n" + "".join('%s: .asciz "%s"\n' % par for par in sorted(textos.items()))
     # sockaddr_in: AF_INET, port 4660 (0x1234), address 127.0.0.1.
     s += (".balign 8\nende: .short 2\n.byte 0x12,0x34,127,0,0,1\n.zero 8\nchamada: .long 99, ende, 16\n"
+          "atributos: .quad 0x200001, 0, 0, 0\nfilho: .quad 0x4020200, 0, 0, 0, 0, 0, 0, 0\n"
           "argv: .long prog, a1, a2, a3, a4, a5, 0\n.text\n_start:\n"
-          "  movb nome, %al\n")         # the page in memory: a probe cannot wait for the disk
+          "  movb a1, %al\n  movb nome, %al\n  movb argv, %al\n")   # the pages in memory: a probe cannot wait
 
     def chama(numero, args):
         partes = ["mov $%s, %%%s" % (a, r) for a, r in zip(args, regs)]

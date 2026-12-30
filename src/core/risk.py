@@ -102,7 +102,7 @@ SINAIS = (
      "Chamada a bpf() por um processo que nao e o proprio coletor. E a mesma "
      "capacidade usada por rootkits modernos de eBPF; raro em processo comum."),
     (524288, "ns_change", "mudou de namespace", SEV_HIGH,
-     "setns ou unshare. E o movimento central de uma fuga de conteiner: sair "
+     "setns, unshare ou clone. E o movimento central de uma fuga de conteiner: sair "
      "do isolamento para o namespace do host ou de outro conteiner."),
     (1024, "kmod_load", "carregou modulo de kernel", SEV_HIGH,
      "init_module ou finit_module fora do boot. Vetor classico de rootkit de "
@@ -139,7 +139,7 @@ SINAIS = (
     # rename: touch, cp -p, tar, logrotate and mkfifo do the same; the weight
     # comes from the rule that crosses it with the rest of the process.
     (33554432, "time_change", "alterou data de arquivo", SEV_LOW,
-     "utimensat: a data de acesso ou de modificacao de um arquivo foi "
+     "utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi "
      "trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para "
      "esconder quando um arquivo foi plantado (timestomp, T1070.006)."),
     (67108864, "file_truncated", "zerou ou cortou arquivo", SEV_LOW,
@@ -176,7 +176,7 @@ SINAIS = (
      "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime "
      "de conteiner iniciando um conteiner, e o passo que transforma uma troca "
      "de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda "
-     "metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem "
+     "metade de uma fuga de conteiner: a primeira (setns/unshare/clone) ja tem "
      "sinal proprio, e as duas no mesmo processo descrevem a fuga inteira."),
     (8388608, "mount_op", "montou sistema de arquivos", SEV_LOW,
      "mount() executado por este processo. Volume normal e alto (systemd, "

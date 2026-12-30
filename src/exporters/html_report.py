@@ -720,7 +720,7 @@ _PROBE_SIGNAL_ROWS = (
     ("bpf_calls", "BPF Calls", "count", "bpf_use"),
     ("files_deleted", "Files Deleted", "count_with_args:deleted_names", "file_deleted"),
     ("files_renamed", "Files Renamed", "count_with_args:renamed_names", "file_renamed"),
-    ("time_changes", "File Times Changed (utimensat)", "list", "time_change"),
+    ("time_changes", "File Times Changed (utimensat/utimes)", "list", "time_change"),
     ("truncations", "Files Truncated", "list", "file_truncated"),
     ("special_files", "Special Files Created (mknod)", "list", "special_file"),
     ("execveat_calls", "Executed by Descriptor (execveat)", "list", "execveat"),

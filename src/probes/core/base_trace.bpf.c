@@ -4,13 +4,13 @@
  * FILE: src/probes/core/base_trace.bpf.c
  * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
  *              Provides 100% parity with src/probes/base_trace.c (37 probes,
- *              15 BPF maps) plus 26 later probes, kept in both engines
- *              (70 probes total; 7 are fexit alternatives, so up to 63 run at once):
- *                - 32 syscall probes (ksyscall)
+ *              15 BPF maps) plus 35 later probes, kept in both engines
+ *              (79 probes total; 7 are fexit alternatives, so up to 72 run at once):
+ *                - 41 syscall probes (ksyscall)
  *                - 23 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
  *                - 8 kernel tracepoints (tp)
- *              and, for the same syscalls made by 32-bit programs, 34 more
+ *              and, for the same syscalls made by 32-bit programs, 43 more
  *              programs (si_32_*) at the end of this file.
  *
  *              Zero compile-time LINUX_VERSION_CODE conditionals: all kernel
@@ -1661,11 +1661,8 @@ int BPF_KPROBE_SYSCALL(si_sys_memfd_create, const char *name) {
     return 0;
 }
 
-/** Probe 18: mprotect() syscall -> emits 'Z' only when PROT_EXEC is requested (F-211). */
-SEC("ksyscall/mprotect")
-int BPF_KPROBE_SYSCALL(si_sys_mprotect, unsigned long addr,
-                       size_t len, unsigned long prot) {
-    (void)addr;
+/** Body of mprotect() and pkey_mprotect(): 'Z' only when PROT_EXEC is requested (F-211). */
+static __always_inline int si_memoria_executavel(size_t len, unsigned long prot) {
     if (!(prot & PROT_EXEC) || !si_should_emit('Z'))
         return 0;
 
@@ -1678,6 +1675,20 @@ int BPF_KPROBE_SYSCALL(si_sys_mprotect, unsigned long addr,
     data->prio = (__s32)prot;
     si_envia(data);
     return 0;
+}
+
+/** Probe 18: mprotect() syscall -> emits 'Z'. */
+SEC("ksyscall/mprotect")
+int BPF_KPROBE_SYSCALL(si_sys_mprotect, unsigned long addr, size_t len, unsigned long prot) {
+    (void)addr;
+    return si_memoria_executavel(len, prot);
+}
+
+/** pkey_mprotect() syscall -> emits 'Z': the same effect, with a protection key or without one (F-816). */
+SEC("ksyscall/pkey_mprotect")
+int BPF_KPROBE_SYSCALL(si_sys_pkey_mprotect, unsigned long addr, size_t len, unsigned long prot) {
+    (void)addr;
+    return si_memoria_executavel(len, prot);
 }
 
 /** Probe 19: bpf() syscall -> emits 'B' third-party eBPF activity event. */
@@ -1772,6 +1783,46 @@ int BPF_KPROBE_SYSCALL(si_sys_unshare, unsigned long flags) {
     data->prio = (__s32)flags;
     si_envia(data);
     return 0;
+}
+
+/* include/uapi/linux/sched.h: CLONE_NEWNS, CGROUP, UTS, IPC, USER, PID and NET. CLONE_NEWTIME is only of
+ * clone3(): in clone(), its bit is of the signal sent at the end of the child. */
+#define SI_CLONE_NOVOS   0x7e020000ULL
+#define SI_CLONE_NEWTIME 0x00000080ULL
+
+/** A child created in new namespaces (F-816); every other process and thread creation stops at the flags. */
+static __always_inline int si_filho_isolado(__u64 flags) {
+    if (!si_should_emit('C'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'C';
+    data->prio = (__s32)flags;
+    data->valor = flags;
+    si_envia(data);
+    return 0;
+}
+
+/** clone() syscall -> emits 'C' only with CLONE_NEW*. */
+SEC("ksyscall/clone")
+int BPF_KPROBE_SYSCALL(si_sys_clone, unsigned long primeiro, unsigned long segundo) {
+#if defined(__TARGET_ARCH_s390)
+    __u64 flags = segundo;          /* CONFIG_CLONE_BACKWARDS2 */
+#else
+    __u64 flags = primeiro;
+    (void)segundo;
+#endif
+    return flags & SI_CLONE_NOVOS ? si_filho_isolado(flags) : 0;
+}
+
+/** clone3() syscall -> emits 'C' only with CLONE_NEW* (kernel 5.3 and newer). */
+SEC("ksyscall/clone3")
+int BPF_KPROBE_SYSCALL(si_sys_clone3, const void *args) {
+    __u64 flags = 0;
+    if (bpf_probe_read_user(&flags, sizeof(flags), args) != 0)
+        return 0;
+    return flags & (SI_CLONE_NOVOS | SI_CLONE_NEWTIME) ? si_filho_isolado(flags) : 0;
 }
 
 /** Probe 24: kexec_load() syscall -> emits 'K' (prio=0) kernel replacement attempt. */
@@ -2106,16 +2157,13 @@ int BPF_KPROBE_SYSCALL(si_sys_fsconfig, int fd, unsigned int cmd) {
     return 0;
 }
 
-/** Probe 28: utimensat() syscall -> emits 'H' timestomping event. */
-SEC("ksyscall/utimensat")
-int BPF_KPROBE_SYSCALL(si_sys_utimensat, int dfd, const char *pathname) {
+/** Date of a file changed, by utimensat() or by the older calls of the same effect (F-816): emits 'H'. */
+static __always_inline int si_data_alterada(int dfd, const char *pathname) {
     if (!si_should_emit('H'))
         return 0;
-
     struct event_data_t *data = alloc_and_populate_event();
     if (!data)
         return 0;
-
     data->type_id = 'H';
     data->prio = dfd;
     if (pathname)
@@ -2124,6 +2172,30 @@ int BPF_KPROBE_SYSCALL(si_sys_utimensat, int dfd, const char *pathname) {
         read_fd_path(dfd, data);    /* futimens: only the descriptor (F-402) */
     si_envia(data);
     return 0;
+}
+
+/** utime() syscall -> emits 'H'. */
+SEC("ksyscall/utime")
+int BPF_KPROBE_SYSCALL(si_sys_utime, const char *pathname) {
+    return si_data_alterada(-100, pathname);
+}
+
+/** utimes() syscall -> emits 'H'. */
+SEC("ksyscall/utimes")
+int BPF_KPROBE_SYSCALL(si_sys_utimes, const char *pathname) {
+    return si_data_alterada(-100, pathname);
+}
+
+/** futimesat() syscall -> emits 'H'. */
+SEC("ksyscall/futimesat")
+int BPF_KPROBE_SYSCALL(si_sys_futimesat, int dfd, const char *pathname) {
+    return si_data_alterada(dfd, pathname);
+}
+
+/** Probe 28: utimensat() syscall -> emits 'H' timestomping event. */
+SEC("ksyscall/utimensat")
+int BPF_KPROBE_SYSCALL(si_sys_utimensat, int dfd, const char *pathname) {
+    return si_data_alterada(dfd, pathname);
 }
 
 /** Probe 29: truncate() syscall -> emits 'J' log/file truncation event by path. */
@@ -2545,6 +2617,7 @@ static __always_inline __u32 si_a32(struct pt_regs *ctx, int n) {
     case 1: return (__u32)BPF_CORE_READ(regs, bx);
     case 2: return (__u32)BPF_CORE_READ(regs, cx);
     case 3: return (__u32)BPF_CORE_READ(regs, dx);
+    case 5: return (__u32)BPF_CORE_READ(regs, di);
     }
     return (__u32)BPF_CORE_READ(regs, si);
 }
@@ -2621,6 +2694,54 @@ SEC("kprobe")
 int si_32_mount(struct pt_regs *ctx) {
     return ____si_sys_mount(ctx, (void *)(unsigned long)si_a32(ctx, 1),
         (void *)(unsigned long)si_a32(ctx, 2), (void *)(unsigned long)si_a32(ctx, 3), (int)si_a32(ctx, 4));
+}
+
+SEC("kprobe")
+int si_32_move_mount(struct pt_regs *ctx) {
+    return ____si_sys_move_mount(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2),
+        (int)si_a32(ctx, 3), (void *)(unsigned long)si_a32(ctx, 4), si_a32(ctx, 5));
+}
+
+SEC("kprobe")
+int si_32_mount_setattr(struct pt_regs *ctx) {
+    return ____si_sys_mount_setattr(ctx, (int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2),
+        si_a32(ctx, 3), (void *)(unsigned long)si_a32(ctx, 4));
+}
+
+SEC("kprobe")
+int si_32_fsconfig(struct pt_regs *ctx) {
+    return ____si_sys_fsconfig(ctx, (int)si_a32(ctx, 1), si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_utime(struct pt_regs *ctx) {
+    return si_data_alterada(-100, (void *)(unsigned long)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_utimes(struct pt_regs *ctx) {
+    return si_data_alterada(-100, (void *)(unsigned long)si_a32(ctx, 1));
+}
+
+SEC("kprobe")
+int si_32_futimesat(struct pt_regs *ctx) {
+    return si_data_alterada((int)si_a32(ctx, 1), (void *)(unsigned long)si_a32(ctx, 2));
+}
+
+SEC("kprobe")
+int si_32_pkey_mprotect(struct pt_regs *ctx) {
+    return si_memoria_executavel(si_a32(ctx, 2), si_a32(ctx, 3));
+}
+
+SEC("kprobe")
+int si_32_clone(struct pt_regs *ctx) {
+    __u64 flags = si_a32(ctx, 1);
+    return flags & SI_CLONE_NOVOS ? si_filho_isolado(flags) : 0;
+}
+
+SEC("kprobe")
+int si_32_clone3(struct pt_regs *ctx) {
+    return ____si_sys_clone3(ctx, (void *)(unsigned long)si_a32(ctx, 1));
 }
 
 SEC("kprobe")

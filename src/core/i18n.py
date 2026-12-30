@@ -392,7 +392,7 @@ ROTULOS_EM_INGLES = {
     'BPF Calls': 'Chamadas bpf()',
     'Files Deleted': 'Arquivos apagados',
     'Files Renamed': 'Arquivos renomeados',
-    'File Times Changed (utimensat)': 'Datas de arquivo alteradas (utimensat)',
+    'File Times Changed (utimensat/utimes)': 'Datas de arquivo alteradas (utimensat/utimes)',
     'Files Truncated': 'Arquivos zerados ou cortados',
     'Special Files Created (mknod)': 'Arquivos especiais criados (mknod)',
     'Executed by Descriptor (execveat)': 'Executado por descritor (execveat)',
@@ -3662,11 +3662,11 @@ INGLES = {
         "is the usual way to bring a host path into a container.",
     "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e "
     "o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda "
-    "metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem sinal proprio, e as duas no mesmo processo "
+    "metade de uma fuga de conteiner: a primeira (setns/unshare/clone) ja tem sinal proprio, e as duas no mesmo processo "
     "descrevem a fuga inteira.":
         "pivot_root replaces the root the process sees. Outside a container runtime starting a container, it is "
         "the step that turns a namespace change into effective access to another file tree, and it is the second "
-        "half of a container escape: the first (setns/unshare) already has its own signal, and both in the same "
+        "half of a container escape: the first (setns/unshare/clone) already has its own signal, and both in the same "
         "process describe the whole escape.",
     "Ver processo":
         "View process",
@@ -3736,9 +3736,9 @@ INGLES = {
         "DNS does not: a destination resolved from cache, a fixed address without a lookup, or resolution through "
         "DoH. Plain record, like DNS: the value is in cross-checking the name with threat lists and in tying the "
         "name to the flow that actually happened, and not to a lookup made next to it.",
-    "utimensat: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, "
+    "utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, "
     "e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T%d.%d).":
-        "utimensat: the access or modification date of a file was changed. It is what touch -d and cp -p do, and "
+        "utimensat or utimes: the access or modification date of a file was changed. It is what touch -d and cp -p do, and "
         "also what is done to hide when a file was planted (timestomp, T%d.%d).",
     "Apagar, mover ou editar o arquivo destroi o inode e as datas (mtime, ctime), que sustentam a linha do tempo. "
     "Copiar com hash e metadados antes.":
@@ -3962,10 +3962,10 @@ INGLES = {
         "inspector answers). Prolonged freezing may be the EDR itself stuck, or a denial of service attack against "
         "it: the incident may be in the inspector, not in the target.",
     "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de "
-    "toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos "
+    "toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare/clone) no mesmo processo ou nos "
     "descendentes dele.":
         "Process inside a container (identified by the cgroup). It is isolated from the host, but it is also the "
-        "starting point of every container escape: the next step to check is the NS_CHANGE badge (setns/unshare) "
+        "starting point of every container escape: the next step to check is the NS_CHANGE badge (setns/unshare/clone) "
         "in the same process or in its descendants.",
     "Clique num icone da barra de Filters para isolar so os processos com aquele sinal. Esta lista e a mesma fonte "
     "que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos botoes ao lado.":
@@ -4662,9 +4662,9 @@ INGLES = {
         "Replacement of the running kernel by another, without a full reboot. Legitimate use exists (kdump, live "
         "update), but it is rare outside boot and it is the only point that gives an attacker full control of the "
         "kernel without bringing the machine down.",
-    "setns ou unshare. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host "
+    "setns, unshare ou clone. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host "
     "ou de outro conteiner.":
-        "setns or unshare. It is the central move of a container escape: leaving the isolation for the namespace "
+        "setns, unshare or clone. It is the central move of a container escape: leaving the isolation for the namespace "
         "of the host or of another container.",
     "init_module ou finit_module fora do boot. Vetor classico de rootkit de kernel; administracao legitima "
     "normalmente passa por modprobe no boot.":
@@ -4834,8 +4834,8 @@ INGLES = {
         "Deleted a file (vfs_unlink)",
     "Renomeou arquivo (vfs_rename)":
         "Renamed a file (vfs_rename)",
-    "Mudou de namespace (setns/unshare)":
-        "Changed namespace (setns/unshare)",
+    "Mudou de namespace (setns/unshare/clone)":
+        "Changed namespace (setns/unshare/clone)",
     "Carregou kernel via kexec_load":
         "Loaded a kernel via kexec_load",
     "Consulta DNS observada":
@@ -4844,10 +4844,10 @@ INGLES = {
         "Mounted a file system (mount)",
     "Trocou a raiz do sistema de arquivos (pivot_root)":
         "Changed the file system root (pivot_root)",
-    "Alterou data de arquivo (utimensat)":
-        "Changed a file date (utimensat)",
-    "utimensat: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T1070.006).":
-        "utimensat: the access or modification date of a file was changed. It is what touch -d and cp -p do, and also what is done to hide when a file was planted (timestomp, T1070.006).",
+    "Alterou data de arquivo (utimensat/utimes)":
+        "Changed a file date (utimensat/utimes)",
+    "utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T1070.006).":
+        "utimensat or utimes: the access or modification date of a file was changed. It is what touch -d and cp -p do, and also what is done to hide when a file was planted (timestomp, T1070.006).",
     "Criou arquivo especial (mknod)":
         "Created a special file (mknod)",
     "Executou por descritor (execveat)":
@@ -8072,6 +8072,18 @@ INGLES = {
         'rare calls (memfd, bpf, namespaces, mounts, refused module, access to another process)',
     'data de arquivo alterada e arquivo cortado':
         'date of a file changed and file cut',
+    '%s -> pid %d (pid %d no espaco de PID de quem chamou)':
+        '%s -> pid %d (pid %d in the PID namespace of the caller)',
+    '%s -> pid %d no espaco de PID de quem chamou, sem o numero do host':
+        '%s -> pid %d in the PID namespace of the caller, without the number in the host',
+    'pid %d (pid %d no espaco de PID de quem chamou)':
+        'pid %d (pid %d in the PID namespace of the caller)',
+    'pid %d no espaco de PID de quem chamou, sem o numero do host':
+        'pid %d in the PID namespace of the caller, without the number in the host',
+    '%s (remontagem, fsconfig)':
+        '%s (mounted again, fsconfig)',
+    '%s (zerado na abertura, tinha %d bytes)':
+        '%s (emptied when opened, it had %d bytes)',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -8338,10 +8350,10 @@ PORTUGUES = {
         'cont\xeainer, automontagem de m\xeddia). O que muda a leitura \xe9 a companhia: montagem com MS_BIND '
         'logo depois de uma troca de namespace \xe9 a forma corrente de trazer um caminho do host para dentro '
         'de um cont\xeainer.',
-    "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.":
+    "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de conteiner: a primeira (setns/unshare/clone) ja tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.":
         'pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de cont\xeainer iniciando um '
         'cont\xeainer, \xe9 o passo que transforma uma troca de namespace em acesso efetivo a outra \xe1rvore '
-        'de arquivos, e \xe9 a segunda metade de uma fuga de cont\xeainer: a primeira (setns/unshare) j\xe1 '
+        'de arquivos, e \xe9 a segunda metade de uma fuga de cont\xeainer: a primeira (setns/unshare/clone) j\xe1 '
         'tem sinal pr\xf3prio, e as duas no mesmo processo descrevem a fuga inteira.',
     "abrir o relatorio do host":
         "abrir o relat\u00f3rio do host",
@@ -8433,10 +8445,10 @@ PORTUGUES = {
         'log de autentica\xe7\xe3o do host, n\xe3o no badge isolado.',
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, nao no alvo.":
         "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo at\u00e9 o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, n\u00e3o no alvo.",
-    "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.":
+    "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare/clone) no mesmo processo ou nos descendentes dele.":
         'Processo dentro de um cont\xeainer (identificado pelo cgroup). Isola do host, mas tamb\xe9m \xe9 o '
         'ponto de partida de toda fuga de cont\xeainer: o pr\xf3ximo passo a checar e o badge NS_CHANGE '
-        '(setns/unshare) no mesmo processo ou nos descendentes dele.',
+        '(setns/unshare/clone) no mesmo processo ou nos descendentes dele.',
     "Clique num icone da barra de Filters para isolar so os processos com aquele sinal. Esta lista e a mesma fonte que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos botoes ao lado.":
         'Clique num \xedcone da barra de Filters para isolar s\xf3 os processos com aquele sinal. Esta lista '
         '\xe9 a mesma fonte que desenha os \xedcones (src/core/badges.py): nunca fica desatualizada em '
@@ -8696,8 +8708,8 @@ PORTUGUES = {
     "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e tecnica corrente para impedir analise (ATT&CK T1070.004).":
         'O execut\xe1vel sumiu do disco com o processo vivo. Apagar a amostra ap\xf3s executar e t\xe9cnica '
         'corrente para impedir an\xe1lise (ATT&CK T1070.004).',
-    "setns ou unshare. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host ou de outro conteiner.":
-        "setns ou unshare. E o movimento central de uma fuga de cont\u00eainer: sair do isolamento para o namespace do host ou de outro cont\u00eainer.",
+    "setns, unshare ou clone. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host ou de outro conteiner.":
+        "setns, unshare ou clone. E o movimento central de uma fuga de cont\u00eainer: sair do isolamento para o namespace do host ou de outro cont\u00eainer.",
     "truncate ou ftruncate: o arquivo continua existindo e o conteudo some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tambem (T1070.002).":
         "truncate ou ftruncate: o arquivo continua existindo e o conte\u00fado some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tamb\u00e9m (T1070.002).",
     "Cadeia de custodia (Decreto-Lei 3.689/1941, redacao da Lei 13.964/2019)":
@@ -11350,14 +11362,14 @@ PORTUGUES = {
     'o pedido esta na fila; o servidor NUNCA inicia conexao com o host inspecionado, quem busca e o agente.':
         'o pedido est\xe1 na fila; o servidor NUNCA inicia conex\xe3o com o host inspecionado, quem busca \xe9 '
         'o agente.',
-    'utimensat: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p '
+    'utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p '
     'fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T%d.%d).':
-        'utimensat: a data de acesso ou de modifica\xe7\xe3o de um arquivo foi trocada. \xc9 o que o touch -d '
+        'utimensat ou utimes: a data de acesso ou de modifica\xe7\xe3o de um arquivo foi trocada. \xc9 o que o touch -d '
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T%d.%d).',
-    'utimensat: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p '
+    'utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p '
     'fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T1070.006).':
-        'utimensat: a data de acesso ou de modifica\xe7\xe3o de um arquivo foi trocada. \xc9 o que o touch -d '
+        'utimensat ou utimes: a data de acesso ou de modifica\xe7\xe3o de um arquivo foi trocada. \xc9 o que o touch -d '
         'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
         'T1070.006).',
     # [F-532]
@@ -11752,6 +11764,14 @@ PORTUGUES = {
         'Fun\xe7\xf5es com o limite de chamadas simult\xe2neas do kernel: %s',
     'chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado, acesso a outro processo)':
         'chamadas raras (memfd, bpf, namespaces, montagem, m\xf3dulo recusado, acesso a outro processo)',
+    '%s -> pid %d (pid %d no espaco de PID de quem chamou)':
+        '%s -> pid %d (pid %d no espa\xe7o de PID de quem chamou)',
+    '%s -> pid %d no espaco de PID de quem chamou, sem o numero do host':
+        '%s -> pid %d no espa\xe7o de PID de quem chamou, sem o n\xfamero do host',
+    'pid %d (pid %d no espaco de PID de quem chamou)':
+        'pid %d (pid %d no espa\xe7o de PID de quem chamou)',
+    'pid %d no espaco de PID de quem chamou, sem o numero do host':
+        'pid %d no espa\xe7o de PID de quem chamou, sem o n\xfamero do host',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

@@ -81,7 +81,7 @@ TAG_MAP = {
                   "Processo dentro de um cont\u00eainer (identificado pelo "
                   "cgroup). Isola do host, mas tambem e o ponto de partida "
                   "de toda fuga de cont\u00eainer: o proximo passo a checar e o "
-                  "badge NS_CHANGE (setns/unshare) no mesmo processo ou "
+                  "badge NS_CHANGE (setns/unshare/clone) no mesmo processo ou "
                   "nos descendentes dele."),
     "ZOMBIE": ("🧟", "t-zombie", "Zombie Process", _sig("zombie")),
     "IMMUTABLE": ("🔒", "t-immutable", "Immutable File Attribute", _sig("immutable")),
@@ -116,7 +116,7 @@ TAG_MAP = {
                      _sig("file_deleted")),
     "FILE_RENAMED": ("✏️", "t-filerename", "Renomeou arquivo (vfs_rename)",
                      _sig("file_renamed")),
-    "NS_CHANGE": ("🚪", "t-nschange", "Mudou de namespace (setns/unshare)",
+    "NS_CHANGE": ("🚪", "t-nschange", "Mudou de namespace (setns/unshare/clone)",
                   _sig("ns_change")),
     # [2026-08-20] An icon of ITS OWN. Before, it shared the radioactive one with UNSAFE, and
     # the KEXEC_LOAD filter was reported as broken on seeing the same symbol
@@ -136,7 +136,7 @@ TAG_MAP = {
                    _sig("pivot_root")),
     # [C-170] Icons built with chr(): the new code stays US-ASCII.
     "TIME_CHANGE": (chr(0x23F1) + chr(0xFE0F), "t-timechange",
-                    "Alterou data de arquivo (utimensat)", _sig("time_change")),
+                    "Alterou data de arquivo (utimensat/utimes)", _sig("time_change")),
     "FILE_TRUNCATED": (chr(0x2702) + chr(0xFE0F), "t-truncate",
                        "Zerou ou cortou arquivo (truncate)", _sig("file_truncated")),
     "SPECIAL_FILE": (chr(0x1F529), "t-specialfile",

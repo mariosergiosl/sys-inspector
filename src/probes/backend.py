@@ -61,6 +61,13 @@ SYSCALLS_OPCIONAIS = (
     ("fsconfig", "syscall__fsconfig", "remontagem de sistema de arquivos"),
     # [C-170] File anti-forensics.
     ("utimensat", "syscall__utimensat", "data de arquivo alterada"),
+    # [F-816] Other calls with the effect of one that is observed.
+    ("utime", "syscall__utime", "data de arquivo alterada"),
+    ("utimes", "syscall__utimes", "data de arquivo alterada"),
+    ("futimesat", "syscall__futimesat", "data de arquivo alterada"),
+    ("pkey_mprotect", "syscall__pkey_mprotect", "memoria virando executavel"),
+    ("clone", "syscall__clone", "processo criado em namespace novo"),
+    ("clone3", "syscall__clone3", "processo criado em namespace novo"),
     ("truncate", "syscall__truncate", "arquivo zerado ou cortado"),
     ("ftruncate", "syscall__ftruncate", "arquivo zerado ou cortado por descritor"),
     ("mknodat", "syscall__mknodat", "arquivo especial criado"),
@@ -90,8 +97,12 @@ ENTRADAS_DE_32_BITS = tuple((c, (c,)) for c in (
     "fchmodat2", "memfd_create", "truncate", "ftruncate", "mknod", "mknodat", "mount",
     "pivot_root", "bind", "socketcall", "ptrace", "process_vm_readv", "process_vm_writev",
     "mprotect", "bpf", "setns", "unshare", "init_module", "finit_module", "kexec_load",
-    "io_uring_setup", "userfaultfd")) + (
+    "io_uring_setup", "userfaultfd", "move_mount", "mount_setattr", "fsconfig", "pkey_mprotect", "clone3")) + (
     ("utimensat", ("utimensat", "utimensat_time32")),
+    ("utime", ("utime", "utime32")),
+    ("utimes", ("utimes", "utimes_time32")),
+    ("futimesat", ("futimesat", "futimesat_time32")),
+    ("clone", ("clone", "ia32_clone", "x86_clone")),
     ("truncate64", ("ia32_truncate64", "x86_truncate64")),
     ("ftruncate64", ("ia32_ftruncate64", "x86_ftruncate64")))
 

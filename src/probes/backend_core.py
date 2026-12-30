@@ -163,6 +163,13 @@ PROGRAMAS = (
     ("si_sys_move_mount", "sys:move_mount", "montagem de sistema de arquivos", False),
     ("si_sys_mount_setattr", "sys:mount_setattr", "opcoes de montagem alteradas", False),
     ("si_sys_fsconfig", "sys:fsconfig", "remontagem de sistema de arquivos", False),
+    # [F-816] Other calls with the effect of one that is observed.
+    ("si_sys_utime", "sys:utime", "data de arquivo alterada", False),
+    ("si_sys_utimes", "sys:utimes", "data de arquivo alterada", False),
+    ("si_sys_futimesat", "sys:futimesat", "data de arquivo alterada", False),
+    ("si_sys_pkey_mprotect", "sys:pkey_mprotect", "memoria virando executavel", False),
+    ("si_sys_clone", "sys:clone", "processo criado em namespace novo", False),
+    ("si_sys_clone3", "sys:clone3", "processo criado em namespace novo", False),
     ("si_sys_utimensat", "sys:utimensat", "data de arquivo alterada", False),
     ("si_sys_truncate", "sys:truncate", "arquivo zerado ou cortado", False),
     ("si_sys_ftruncate", "sys:ftruncate", "arquivo zerado ou cortado por descritor", False),

@@ -73,9 +73,10 @@
  * @type_id:       Single-character event discriminator:
  *                 'E'=execve/execveat, 'O'=openat, 'N'=tcp_connect, 'X'=exit,
  *                 'S'=commit_creds, 'M'=module load, 'L'=bind, 'A'=accept,
- *                 'P'=ptrace/vm_readv/vm_writev, 'G'=memfd_create, 'Z'=mprotect(EXEC),
- *                 'B'=bpf(), 'U'=unlink/rename, 'C'=setns/unshare, 'K'=kexec,
- *                 'T'=mount/pivot_root, 'H'=utimensat, 'J'=truncate/ftruncate,
+ *                 'P'=ptrace/vm_readv/vm_writev, 'G'=memfd_create, 'Z'=mprotect/pkey_mprotect(EXEC),
+ *                 'B'=bpf(), 'U'=unlink/rename, 'C'=setns/unshare/clone(CLONE_NEW*), 'K'=kexec,
+ *                 'T'=mount/pivot_root/move_mount/mount_setattr/fsconfig (prio 0 to 4),
+ *                 'H'=utimensat/utimes/utime/futimesat, 'J'=truncate/ftruncate,
  *                 'V'=mknod/mknodat, 'D'=IPv4 skb drop, 'F'=SUID/SGID chmod,
  *                 'I'=io_uring_setup/userfaultfd.
  * @saddr:         IPv4 source address (network byte order).
