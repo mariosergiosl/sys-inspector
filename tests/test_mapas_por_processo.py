@@ -214,7 +214,9 @@ def test_fora_da_janela_nada_e_somado(b):
     b.ajustar(1, 0)
     p = subprocess.Popen([sys.executable, "-c", DESCARTE_E_CHMOD.split("pasta =")[0] + "open('/etc/hostname').read()"])
     assert p.wait() == 0
-    assert not list(b.somas_de_io()) and not [x for mapa in REDES for x in b.por_pid(mapa)]
+    # The other processes of the host may have entered before the window was closed.
+    assert not [x for x in b.somas_de_io() if x[0] == p.pid]
+    assert not [x for mapa in REDES for x in b.por_pid(mapa) if x[0] == p.pid]
 
 
 def test_esvaziar_mapas_cheios_e_rapido(b):
@@ -231,7 +233,8 @@ def test_esvaziar_mapas_cheios_e_rapido(b):
     b.zerar(*REDES)
     gasto = time.time() - t
     print("esvaziar 4 mapas de 32000: %.2f s" % gasto)
-    assert not list(b.por_pid(REDES[0])) and gasto < 2.0, gasto
+    # The packets of the host go on entering; only the entries of the test have no start.
+    assert not [x for x in b.por_pid(REDES[0]) if not x[2]] and gasto < 2.0, gasto
 
 
 def test_remocao_traz_o_caminho_inteiro(b, tmp_path):

@@ -292,7 +292,7 @@ def test_vetor_e_muitas_leituras_ao_mesmo_tempo(motor):
         fio.join()
         b.descarregar()
     assert soma, ("processo fora da soma", detalhe)
-    _pid, lidos, gravados, latencia, operacoes = soma[0]
+    _pid, lidos, gravados, latencia, operacoes, _inicio = soma[0]
     assert lidos >= 300 * 8192 and gravados >= 300 * 8192, detalhe
     if motor == "core":
         assert "si_kr_vfs_read" in detalhe[1], detalhe
