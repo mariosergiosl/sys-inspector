@@ -182,12 +182,19 @@ def test_tipos_de_seguranca_iguais_no_kernel_e_no_python():
 
 def test_todo_envio_das_sondas_passa_pelo_nivel():
     c = io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
-    for linha in c.splitlines():
-        if ".perf_submit(" in linha and not linha.strip().startswith("//"):
-            # dns, tls and args: filtered by early return in the same function (si_pode_enviar('Q'), ('Y') and the
-            # execve one).
-            assert "si_pode_enviar" in linha or "dns_events" in linha or \
-                "tls_events" in linha or "args_events" in linha, linha
+    # [F-699] FAILS on 6a05f87: the event was filled in, with its reads of the memory of the process,
+    # and only then the level was asked.
+    funcoes = c.split("\n}\n")
+    quantas = 0
+    for corpo in funcoes:
+        if "events.perf_submit(" not in corpo or "dns_events.perf_submit" in corpo or "tls_events" in corpo:
+            continue
+        tipo, = set(re.findall(r"data->type_id = '(\w)'", corpo))
+        pergunta = corpo.index("if (!si_pode_enviar('%s')) return 0;" % tipo)
+        assert pergunta < corpo.index("si_evento_zerado()") < corpo.index("populate_basic_info(data)"
+                                                                          if tipo != "D" else "data->pid"), corpo[:80]
+        quantas += 1
+    assert quantas >= 38
     # The DNS body has two entries, IPv4 and IPv6, and each one asks the level first.
     assert c.count("return si_consulta_dns(") == 2 and c.count("si_pode_enviar('Q')") == 2
     assert c.count("si_pode_enviar('Y')") == 1
