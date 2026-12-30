@@ -218,7 +218,7 @@ Until 2.0.3, a common user that repeated a call hundreds of thousands of times p
 | `ptrace` (other `ptrace` requests and `process_vm_readv`) | 2,000 | `Info` finding |
 | `escuta` (ports bound) | 500 | `Info` finding |
 | `data` (dates of files changed and files cut) | 2,000 | `Info` finding |
-| Requests of execution and DNS and TLS names | 500 each | count |
+| Requests of execution, and DNS and TLS names (a TLS name in pieces counts each piece) | 500 each | count |
 | End of process | 1,000 | count |
 | Dropped packets with address and port, for the whole host | 200 | count; the sum per process goes on |
 | Files opened, removals, connections and the other calls | 2,000 | count |

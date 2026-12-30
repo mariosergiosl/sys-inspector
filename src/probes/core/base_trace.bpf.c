@@ -1813,7 +1813,7 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
     void *base = iter_ptr;
     __u64 no_buffer = size, resta = size;
     __u8 primeiro = 0;
-    int vetor = 0, coube = 0;
+    int vetor = 0;
     if (!bpf_core_enum_value_exists(enum iter_type___ubuf, ITER_UBUF___ubuf)
         || bpf_probe_read_user(&primeiro, sizeof(primeiro), base) != 0) {
         vetor = 1;
@@ -1847,9 +1847,9 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
         barrier_var(n);
         if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base) != 0)
             break;
-        if (!coube && !si_cabe(SI_COTA_NOME))
+        /* By piece: each one is work for the agent. */
+        if (!si_cabe(SI_COTA_NOME))
             break;
-        coube = 1;
         si_saida(&tls_events, SI_CANAL_TLS, ev, sizeof(*ev));
         pos += n;
         resta -= n;

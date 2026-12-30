@@ -218,7 +218,7 @@ Até a 2.0.3, um usuário comum que repetisse uma chamada centenas de milhares d
 | `ptrace` (outros pedidos de `ptrace` e `process_vm_readv`) | 2.000 | achado `Info` |
 | `escuta` (portas abertas) | 500 | achado `Info` |
 | `data` (datas de arquivo alteradas e arquivos cortados) | 2.000 | achado `Info` |
-| Pedidos de execução e nomes de DNS e TLS | 500 cada | contagem |
+| Pedidos de execução, e nomes de DNS e TLS (o nome TLS em partes conta cada parte) | 500 cada | contagem |
 | Fim de processo | 1.000 | contagem |
 | Pacotes descartados com endereço e porta, no host inteiro | 200 | contagem; a soma por processo continua |
 | Arquivos abertos, remoções, conexões e as demais chamadas | 2.000 | contagem |

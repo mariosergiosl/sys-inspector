@@ -1798,7 +1798,7 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     void *base = ponteiro;
     u64 no_buffer = tamanho, resta = tamanho;
     u8 primeiro = 0;
-    int vetor = 0, coube = 0;
+    int vetor = 0;
     if (SI_SO_VETOR || SAFE_UREAD_N(&primeiro, sizeof(primeiro), base)) {
         vetor = 1;
         no_buffer = 0;
@@ -1824,8 +1824,8 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
         // Keeps the compiler from dropping the mask below, that the verifier needs.
         asm volatile("" : "=r"(n) : "0"(n));
         if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base)) break;
-        if (!coube && !si_cabe(SI_COTA_NOME)) break;
-        coube = 1;
+        // By piece: each one is work for the agent.
+        if (!si_cabe(SI_COTA_NOME)) break;
         tls_events.perf_submit(ctx, ev, sizeof(*ev));
         pos += n;
         resta -= n;

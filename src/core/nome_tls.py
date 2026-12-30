@@ -19,8 +19,60 @@ ESPERA_S = 10.0             # a connection without the rest of the pieces is for
 POR_USUARIO = 64            # connections waiting for a piece, of one common user
 DE_COMUNS = 768             # of all of them together
 DE_ROOT = 256
-MAX_FEITAS = 4096           # connections whose name was read: their other pieces are not kept
+MAX_FEITAS = 4096           # connections already looked at: their other pieces are not kept
 _HANDSHAKE = 0x16
+
+
+class _Juntada(object):
+    """
+    Pieces of one connection, each byte looked at once (F-808).
+
+    The name is looked for a single time, when the message is complete or the limit of bytes
+    is reached: a program that sends one byte at a time costs the same for each of them.
+    """
+
+    def __init__(self, uid, quando):
+        self.uid, self.quando = uid, quando
+        self.junto = bytearray()        # from the beginning of the connection, without gaps
+        self._soltos = {}               # place -> bytes that arrived before the ones in front
+        self._bytes_soltos = 0
+        self._cabecalho = 0             # place of the header of the next TLS record
+        self._mensagem = bytearray()    # type and size of the handshake message
+        self._lidos = 0                 # bytes of the message in the records already seen
+
+    def por(self, posicao, trecho):
+        """Puts the piece in its place; one that would go over the limit is left out."""
+        if posicao > len(self.junto):
+            if posicao not in self._soltos and self._bytes_soltos + len(trecho) <= TRECHO_TLS:
+                self._soltos[posicao] = trecho
+                self._bytes_soltos += len(trecho)
+            return
+        while trecho is not None:
+            self.junto += trecho[len(self.junto) - posicao:]
+            posicao = len(self.junto)
+            trecho = self._soltos.pop(posicao, None)
+            self._bytes_soltos -= len(trecho or b"")
+
+    def acabou(self):
+        """True when no other piece can change the answer."""
+        if len(self.junto) >= TRECHO_TLS:
+            return True
+        while len(self.junto) >= self._cabecalho + 5:
+            i = self._cabecalho
+            if self.junto[i] != _HANDSHAKE:
+                return True
+            tamanho = (self.junto[i + 3] << 8) | self.junto[i + 4]
+            falta = min(tamanho, 4 - len(self._mensagem))
+            if len(self.junto) < i + 5 + falta:
+                return False            # the header of the message is still to come
+            self._mensagem += self.junto[i + 5:i + 5 + falta]
+            if len(self._mensagem) == 4:
+                total = 4 + (self._mensagem[1] << 16 | self._mensagem[2] << 8 | self._mensagem[3])
+                if self._lidos + tamanho >= total:
+                    return len(self.junto) >= i + 5 + total - self._lidos
+            self._lidos += tamanho
+            self._cabecalho = i + 5 + tamanho
+        return False
 
 
 class NomesTls(object):
@@ -33,13 +85,13 @@ class NomesTls(object):
 
     def __init__(self, relogio=time.time):
         self._relogio = relogio
-        self._pendentes = OrderedDict()      # connection -> [uid, when, {place: bytes}]
+        self._pendentes = OrderedDict()      # connection -> _Juntada
         self._feitas = OrderedDict()
         self._por_usuario = {}
         self.deixados = {}
 
     def _tira(self, chave):
-        uid = self._pendentes.pop(chave)[0]
+        uid = self._pendentes.pop(chave).uid
         self._por_usuario[uid] -= 1
         if not self._por_usuario[uid]:
             del self._por_usuario[uid]
@@ -56,7 +108,7 @@ class NomesTls(object):
         else:
             return
         if quem is not None:
-            self._tira(next(c for c, item in self._pendentes.items() if item[0] == quem))
+            self._tira(next(c for c, item in self._pendentes.items() if item.uid == quem))
             self.deixados[quem] = self.deixados.get(quem, 0) + 1
 
     def receber(self, chave, uid, posicao, trecho):
@@ -64,30 +116,27 @@ class NomesTls(object):
         agora = self._relogio()
         while self._pendentes:
             antiga = next(iter(self._pendentes))
-            if 0 <= agora - self._pendentes[antiga][1] < ESPERA_S:
+            if 0 <= agora - self._pendentes[antiga].quando < ESPERA_S:
                 break
             self._tira(antiga)
         if posicao == 0:
             self._feitas.pop(chave, None)
             if not trecho or bytearray(trecho)[0] != _HANDSHAKE:
                 return None
-            if chave in self._pendentes and 0 in self._pendentes[chave][2]:
+            if chave in self._pendentes and self._pendentes[chave].junto:
                 self._tira(chave)            # the address was used again, by another connection
         elif chave in self._feitas:
             return None
         if chave not in self._pendentes:
             self._abre_lugar(uid)
-            self._pendentes[chave] = [uid, agora, {}]
+            self._pendentes[chave] = _Juntada(uid, agora)
             self._por_usuario[uid] = self._por_usuario.get(uid, 0) + 1
-        pedacos = self._pendentes[chave][2]
-        pedacos[posicao] = trecho
-        junto = b""
-        while len(junto) in pedacos and pedacos[len(junto)]:
-            junto += pedacos[len(junto)]
-        nome = nome_sni(junto[:TRECHO_TLS])
-        if nome or len(junto) >= TRECHO_TLS:
-            self._tira(chave)
-            self._feitas[chave] = True
-            while len(self._feitas) > MAX_FEITAS:
-                self._feitas.popitem(last=False)
-        return nome
+        juntada = self._pendentes[chave]
+        juntada.por(posicao, trecho)
+        if not juntada.acabou():
+            return None
+        self._tira(chave)
+        self._feitas[chave] = True
+        while len(self._feitas) > MAX_FEITAS:
+            self._feitas.popitem(last=False)
+        return nome_sni(bytes(juntada.junto[:TRECHO_TLS]))

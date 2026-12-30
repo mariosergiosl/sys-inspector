@@ -260,6 +260,34 @@ def test_remocao_traz_o_caminho_inteiro(b, tmp_path):
         subprocess.call(["umount", pasta])
 
 
+PARTES_DE_UM_BYTE = """
+import os, socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.44", 443))
+s.listen(1)
+os.setuid(%d)
+c = socket.create_connection(("127.0.0.44", 443))
+c.sendall(b"\\x16")
+for _ in range(340):
+    c.sendmsg([b"x"] * 6)
+""" % COMUM
+
+
+def test_cota_do_nome_tls_conta_cada_parte(b):
+    """FAILS on 5551e69: each send counted once, whatever the number of pieces in it."""
+    antes = time.time()
+    p = subprocess.Popen([sys.executable, "-c", PARTES_DE_UM_BYTE])
+    _espera(b, lambda: p.poll() is not None)
+    segundos = int(time.time() - antes) + 2
+    # The channel of the BCC engine can also lose pieces: what the quota refused is counted apart.
+    cortadas = b.cortes().get((5, COMUM), 0)
+    assert p.wait() == 0
+    b.sondar(300)
+    meus = [e for e in b.trechos if e.pid == p.pid]
+    assert 400 <= len(meus) <= 500 * segundos and cortadas > 100, (len(meus), segundos, cortadas)
+
+
 CLIENTE_TLS = """
 import socket, sys, time
 s = socket.socket()

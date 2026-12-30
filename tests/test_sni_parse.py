@@ -23,6 +23,7 @@
 # ==============================================================================
 
 import struct
+import time
 
 from src.core.eventfmt import nome_sni
 from src.core import nome_tls as NT
@@ -200,6 +201,43 @@ def test_pedacos_juntados_pela_posicao():
     # The address of the socket is used again.
     assert n.receber(7, 1000, 0, hello) == "exemplo.com"
     assert n.receber(8, 1000, 0, b"GET / HTTP/1.1") is None and not n._pendentes
+
+
+def test_partes_de_um_byte_custam_o_mesmo_do_inicio_ao_fim(monkeypatch):
+    """FAILS on 5551e69: everything was joined and read again at each piece, 0.24 ms at the end."""
+    buscas = []
+    monkeypatch.setattr(NT, "nome_sni", lambda dados: buscas.append(len(dados)) or nome_sni(dados))
+    longo = _client_hello("exemplo.com", extensoes_antes=300)
+    assert len(longo) > NT.TRECHO_TLS
+
+    def partes(quantas):
+        n, gasto = NT.NomesTls(), []
+        for i in range(NT.TRECHO_TLS):
+            antes = time.perf_counter()
+            assert n.receber(7, 1000, i, longo[i:i + 1]) is None
+            gasto.append(time.perf_counter() - antes)
+        assert not n._pendentes
+        return sorted(gasto[100:600])[250], sorted(gasto[-600:-100])[250]
+    inicio, fim = min((partes(i) for i in range(5)), key=lambda x: x[1])
+    assert buscas == [NT.TRECHO_TLS] * 5
+    assert fim < 3 * inicio, (inicio, fim)
+
+
+def test_partes_em_qualquer_corte_e_ordem():
+    """The end of the message comes from its own size, also with a header of the record in two pieces."""
+    hello = _client_hello("exemplo.com")
+    corpo = hello[5:]
+    varios = b"".join(b"\x16\x03\x01" + struct.pack(">H", len(p)) + p for p in (corpo[:2], b"", corpo[2:60], corpo[60:]))
+    for texto in (hello, varios):
+        for tamanho in (1, 2, 3, 7, 50, 511):
+            for ordem in (1, -1):
+                n = NT.NomesTls()
+                pedacos = [(i, texto[i:i + tamanho]) for i in range(0, len(texto), tamanho)][::ordem]
+                vistos = [n.receber(7, 1000, i, p) for i, p in pedacos]
+                assert vistos == [None] * (len(pedacos) - 1) + ["exemplo.com"], (tamanho, ordem)
+    # Complete and without a name: nothing more is waited for.
+    n = NT.NomesTls()
+    assert n.receber(7, 1000, 0, _client_hello("x", com_sni=False)) is None and not n._pendentes
 
 
 def test_conexoes_de_um_usuario_nao_tiram_a_de_outro():
