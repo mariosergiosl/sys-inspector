@@ -312,6 +312,12 @@ Before upgrading:
   by ptrace, process_vm_readv or process_vm_writev was shown with the number
   of the PID namespace of the caller, which in the host is another process.
   The report now shows the number in the host, and the one the caller used.
+- **Type of namespace in the record outside the capture window.** The record
+  of clone, unshare and setns said "namespace changed or created" for all of
+  them. It now says which one happened and the types of namespace.
+- **unshare without a namespace.** A program that called unshare only for what
+  its threads share (CLONE_FS, CLONE_FILES) was said to have changed namespace,
+  High. It no longer is.
 - **32-bit programs outside the probes.** A program of 32 bits, or one of 64
   bits that uses `int $0x80`, enters the kernel through other functions, and
   neither engine saw it: it created a file in memory, set the setuid bit,

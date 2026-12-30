@@ -56,6 +56,13 @@ NAMESPACES_DO_CLONE = ((0x10000000, "user"), (0x00020000, "mnt"), (0x20000000, "
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
 
 
+def _unshare_sem_namespace(event):
+    """[F-822] unshare of what threads share (CLONE_FS, CLONE_FILES, CLONE_SYSVSEM), with no namespace."""
+    prio = int(event.prio)
+    return (event.type_id[:1] == b'C' and prio != 0 and not int(getattr(event, "valor", 0))
+            and not any(prio & bit for bit, _nome in NAMESPACES_DO_CLONE))
+
+
 def _ordem_do_corte(item):
     """[F-807] By kind first, then by quantity: a small cut of a rare call stays in the list."""
     (classe, _uid), quantos = item
@@ -199,9 +206,13 @@ class SysInspectorEngine:
                                      int(getattr(event, "valor", 0)) & 0o7777)
         if ev_type == 'T' and int(event.prio) > 1:
             return self._texto_da_montagem(event, filename)
-        if ev_type == 'C' and int(getattr(event, "valor", 0)):
-            novos = [n for bit, n in NAMESPACES_DO_CLONE if int(event.valor) & bit]
-            return "processo filho em namespace novo: %s" % ", ".join(novos)
+        if ev_type == 'C':
+            valor = int(getattr(event, "valor", 0))
+            tipos = ", ".join(n for bit, n in NAMESPACES_DO_CLONE if (valor or int(event.prio)) & bit)
+            if valor:
+                return "processo filho em namespace novo: %s" % tipos
+            # setns accepts 0, any type: the kernel takes the one of the descriptor.
+            return "mudou de namespace: %s" % tipos if tipos else "mudou de namespace (tipo nao informado na chamada)"
         if ev_type == 'P' and int(getattr(event, "valor", 0)):
             # [F-815] The caller is in a PID namespace of its own: both numbers, or whose number it is.
             pedido = int(event.valor)
@@ -360,10 +371,10 @@ class SysInspectorEngine:
                 self.vigilancia.somar(event.pid, comm, 'O', arquivo=filename,
                                       inicio=int(event.inicio) // 10000000 & 0xffffffff)
             return
-        if ev_type not in tipos:
+        if ev_type not in tipos or _unshare_sem_namespace(event):
             return
         extra = {}
-        if ev_type in ('U', 'H', 'J', 'V', 'F', 'I', 'T'):
+        if ev_type in ('U', 'H', 'J', 'V', 'F', 'I', 'T', 'C'):
             filename = self._texto_do_evento(event, ev_type, filename)
         if ev_type == 'U' and temporario_do_servidor(event.pid, filename, uid=int(event.uid)):
             self.vigilancia.contar_temporario()
@@ -822,7 +833,7 @@ class SysInspectorEngine:
             if int(getattr(event, "valor", 0)):
                 # [F-820] clone and clone3: the namespace is of the child, the caller did not move.
                 self._guardar(node, "ns_children", self._texto_do_evento(event, ev_type, filename))
-            else:
+            elif not _unshare_sem_namespace(event):
                 node.ns_changes += 1
 
         elif ev_type == 'T':  # mount / pivot_root (C-023), and the newer calls (F-813)

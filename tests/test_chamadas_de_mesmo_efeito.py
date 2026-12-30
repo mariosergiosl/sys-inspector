@@ -316,11 +316,13 @@ subprocess.check_call(["sh", "-c", "> pelo_shell"])
 
 
 def test_arquivo_zerado_na_abertura(sondas, tmp_path):
+    pasta = "corte"             # the one pytest makes fills the 31 letters of a segment, and gets the mark of a cut
+    tmp_path = tmp_path / pasta
+    tmp_path.mkdir()
     for nome, tamanho in (("cheio", 11), ("outro", 7), ("pelo_shell", 4321)):
         (tmp_path / nome).write_text("x" * tamanho)
     pid, _s = _roda(sondas, CORTES, tmp_path)
     vistos = [_texto(e) for e in sondas.recebidos if e.type_id == b"J" and pid in (e.pid, e.ppid)]
-    pasta = os.path.basename(str(tmp_path))
     assert [t[t.index(pasta):] if pasta in t else t for t in vistos] == [
         pasta + "/cheio (zerado na abertura, tinha 11 bytes)", "outro (zerado)",
         pasta + "/pelo_shell (zerado na abertura, tinha 4321 bytes)"]
@@ -397,7 +399,24 @@ def test_quem_cria_um_filho_isolado_nao_mudou_de_namespace():
     assert no.ns_changes == 1 and no.ns_children == [] and risk.level(no.anomaly_score) == SEV_HIGH
 
 
-def test_registro_do_filho_isolado_fora_da_janela():
-    e = EventoT(type_id=b"C", valor=0x10000000 | 17, prio=0x10000000)
-    assert _texto(e) == "processo filho em namespace novo: user"
-    assert _texto(EventoT(type_id=b"C", valor=0, prio=0x10000000)) == ""
+def test_unshare_sem_namespace_nao_e_troca_de_namespace():
+    """[F-822] FAILS on 1bdb9ff: unshare(CLONE_FS), of what threads share, was a change of namespace, High."""
+    no = _processo_apos((0, 0x200), (0, 0x400), (0, 0x40000), (0, 0x600))
+    assert no.ns_changes == 0 and "NS_CHANGE" not in no.context_tags
+    no = _processo_apos((0, 0x20200), (0, 0))
+    assert no.ns_changes == 2
+    m = _agente()
+    m.modo, m.vigilancia, m.ao_gatilho = "hibrido", _Vigia(), None
+    m._fora_da_janela(_evento(type_id=b"C", prio=0x200), "C", "")
+    assert m.vigilancia.vistos == []
+
+
+def test_registro_de_namespace_fora_da_janela_diz_a_chamada_e_o_tipo():
+    """[F-821] FAILS on 1bdb9ff: the records of clone, unshare and setns were equal, with no type."""
+    m = _agente()
+    m.modo, m.vigilancia, m.ao_gatilho = "hibrido", _Vigia(), None
+    for valor, prio in ((0x10000000 | 17, 0x10000011), (0, 0x10020000), (0, 0x40000000), (0, 0)):
+        m._fora_da_janela(_evento(type_id=b"C", valor=valor, prio=prio), "C", "")
+    assert [r["arquivo"] for r in m.vigilancia.vistos] == [
+        "processo filho em namespace novo: user", "mudou de namespace: user, mnt", "mudou de namespace: net",
+        "mudou de namespace (tipo nao informado na chamada)"]

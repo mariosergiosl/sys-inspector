@@ -8095,6 +8095,10 @@ INGLES = {
         'Created a process in a new namespace (clone)',
     'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele.':
         'clone or clone3 with CLONE_NEW*. The caller stays where it was; the one born in the new namespace is the child process. systemd, container runtimes, bwrap and browsers do it routinely. What matters is what the child does next: mount, root switch and module have a signal of their own in it.',
+    'mudou de namespace: %s':
+        'changed namespace: %s',
+    'mudou de namespace (tipo nao informado na chamada)':
+        'changed namespace (type not given in the call)',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11787,6 +11791,8 @@ PORTUGUES = {
         'troca ou cria\xe7\xe3o de namespace',
     'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele.':
         'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo \xe9 o processo filho. O systemd, os runtimes de cont\xeainer, o bwrap e os navegadores fazem isso na rotina. O que importa \xe9 o que o filho faz depois: montagem, troca de raiz e m\xf3dulo t\xeam sinal pr\xf3prio nele.',
+    'mudou de namespace (tipo nao informado na chamada)':
+        'mudou de namespace (tipo n\xe3o informado na chamada)',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
