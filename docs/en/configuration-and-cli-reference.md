@@ -145,7 +145,7 @@ Control automatic capture escalation from security triggers and on-demand OpenSC
 | `daemon.escalation.max_chain` | int | `3` | Maximum captures of the same rule within `chain_window`. The whole chain has twice as many, and the first capture of each rule is always kept. Up to 2.0.3 it was the total of the chain: a host with `max_chain: 3` may now have up to 6 captures in a chain, plus the first one of a rule that had none. |
 | `daemon.escalation.chain_window` | int | `3600` | Window in seconds for an escalation chain. |
 | `daemon.escalation.capture_duration` | int | `30` | Duration in seconds of each escalation capture. |
-| `daemon.escalation.rules` | list | 6 rules | Enabled rules: `modulo_de_kernel`, `root_sem_trocador`, `memoria_alheia`, `executavel_inseguro`, `conta_alterada`, `kexec`. |
+| `daemon.escalation.rules` | list | 6 rules | Enabled rules: `modulo_de_kernel`, `root_sem_trocador`, `memoria_alheia`, `executavel_inseguro`, `conta_alterada`, `kexec`. The attempts of a common user (`tentativa_de_modulo`, `tentativa_de_kexec`) follow the matching rule of root. |
 | `daemon.escalation.load_per_cpu` | float | `4.0` | 5-minute load-per-CPU heartbeat threshold. |
 | `daemon.escalation.disk_percent` | int | `95` | `/var` disk usage percentage heartbeat threshold. |
 | `daemon.escalation.mode` | string | `"auto"` | `auto` (starts capture) or `suggest` (records suggestion on `/ocioso/<agent>`). |

@@ -25,6 +25,7 @@ import threading
 
 import pytest
 
+from src.core import i18n
 from src.core import vigilancia as V
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,8 +48,8 @@ def test_modo_da_config(config, esperado):
 
 
 @pytest.mark.parametrize("registro, regra", [
-    (_reg("M", "insmod", "x.ko"), "modulo_de_kernel"),
-    (_reg("K"), "kexec"),
+    (_reg("M", "insmod", "x.ko", uid=0), "modulo_de_kernel"),
+    (_reg("K", uid=0), "kexec"),
     (_reg("P", "gdb", pid_alvo=1), "memoria_alheia"),
     (_reg("S", "bash", uid_novo=0), "root_sem_trocador"),
     (_reg("S", "sudo", uid_novo=0), None),             # trocador conhecido
@@ -199,7 +200,7 @@ def test_vigilancia_guarda_conta_o_teto_e_zera():
     relogio = [100.0]
     v = V.Vigilancia(maximo=2, agora=lambda: relogio[0])
     assert v.registrar(_reg("E", "ls", "/usr/bin/ls")) is None
-    assert v.registrar(_reg("M")) == "modulo_de_kernel"
+    assert v.registrar(_reg("M", uid=0)) == "modulo_de_kernel"
     v.registrar(_reg("E"))
     v.somar(5, "dd", "W", 4096)
     v.somar(5, "dd", "O", arquivo="/etc/x")
@@ -256,6 +257,68 @@ def test_regras_de_usuario_comum_nao_gastam_a_captura_do_modulo_e_do_kexec(regra
     info = e.iniciar()
     assert (info["cadeia"], info["max_cadeia"], info["total_da_cadeia"], info["max_geral"]) == (1, 2, 6, 4)
     assert e.pedir({"regra": regra}) is False
+
+
+@pytest.mark.parametrize("tipo, regra", [("M", "modulo_de_kernel"), ("K", "kexec")])
+def test_chamada_recusada_de_usuario_comum_nao_gasta_a_captura_do_root(tipo, regra):
+    """[F-585] FAILS on 6a05f87: three refused calls of a common user used up the rule of the module."""
+    relogio = [1000.0]
+    e = _escalada(relogio)
+
+    def chamada(uid):
+        reg = V.registro_do_evento(tipo, 50, 1, uid, "x", "")
+        return e.pedir({"regra": V.regra_disparada(reg, set(V.REGRAS)), "registro": reg})
+    capturas = 0
+    for _i in range(6):
+        capturas += bool(chamada(1000) and e.iniciar())
+        relogio[0] += 61
+    assert capturas == e.max_cadeia
+    assert chamada(0) and e.iniciar()["gatilho"]["regra"] == regra
+    assert "tentativa" in V.REGRAS[V.TENTATIVA_DE[regra]]
+
+
+def test_a_tentativa_acompanha_a_regra_do_root():
+    reg = V.registro_do_evento("M", 50, 1, 1000, "x", "")
+    assert V.regra_disparada(reg, {"modulo_de_kernel"}) == "tentativa_de_modulo"
+    assert V.regra_disparada(reg, {"kexec", "executavel_inseguro"}) is None
+
+
+def test_a_lista_de_modulos_confirma_a_tentativa(tmp_path):
+    lista, relogio = tmp_path / "modules", [1000.0]
+    lista.write_text("xfs 1 0 - Live 0x0\n")
+    carga = V.CargaNoKernel(str(lista), agora=lambda: relogio[0])
+    lista.write_text("xfs 1 0 - Live 0x0\nmau 1 0 - Loading 0x0\n")
+    assert carga.conferir() == []                       # no call seen, nothing is read
+    carga.anotar({"tipo": "M", "uid": 1000})
+    gatilho, = carga.conferir()
+    assert gatilho["regra"] == "modulo_de_kernel" and gatilho["modulos"] == ["mau"]
+    assert "confirmed by the module list: mau" in i18n.traduzir_frase(gatilho["descricao"], "en")
+    assert carga.conferir() == []
+    carga.anotar({"tipo": "M", "uid": 0})               # the load of root already asked for its capture
+    lista.write_text("xfs 1\nmau 1\noutro 1\n")
+    assert carga.conferir() == []
+    lista.unlink()
+    relogio[0] += 5
+    assert carga.conferir() == []
+
+
+def test_carga_confirmada_pede_captura_mesmo_com_a_cota_da_tentativa_gasta(tmp_path):
+    """A setuid program that loads a module after another user spent the quota of the attempts."""
+    d = _agente()
+    lista = tmp_path / "modules"
+    lista.write_text("xfs 1\n")
+    d._carga_no_kernel = V.CargaNoKernel(str(lista))
+    reg = V.registro_do_evento("M", 50, 1, 1000, "x", "")
+    for _i in range(d.escalada.max_cadeia + 1):
+        d._gatilho({"regra": "tentativa_de_modulo", "descricao": "t", "registro": reg})
+        d._conferir_carga_no_kernel()
+        if d.escalada.tem_pendente():
+            d.escalada.iniciar()
+    assert d.escalada.teto_atingido and not d.escalada.tem_pendente()
+    d._gatilho({"regra": "tentativa_de_modulo", "descricao": "t", "registro": reg})
+    lista.write_text("xfs 1\nmau 1\n")
+    d._conferir_carga_no_kernel()
+    assert d.escalada.pendente["modulos"] == ["mau"]
 
 
 def test_uma_regra_sozinha_tem_o_max_chain_e_nao_o_geral():

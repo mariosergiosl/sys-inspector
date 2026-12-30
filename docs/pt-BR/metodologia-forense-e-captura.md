@@ -189,8 +189,8 @@ O acumulador `Vigilancia` aplica tetos rígidos com contabilidade de descarte: `
 
 No modo `hibrido` ou `continuo`, cada evento registrado passa por seis regras de gatilho (`REGRAS` em `src/core/vigilancia.py`):
 
-1. `modulo_de_kernel`: carregamento de módulo (`init_module` ou `finit_module`).
-2. `kexec`: chamada a `kexec_load`.
+1. `modulo_de_kernel`: carregamento de módulo (`init_module` ou `finit_module`) por root. A mesma chamada feita por outro usuário entra em `tentativa_de_modulo`, com cota própria: a sonda vê a chamada antes de o kernel aceitá-la. Se um módulo novo aparece em `/proc/modules` até 10 segundos depois, a carga passa a ser dada como confirmada e pede captura pela regra de root.
+2. `kexec`: chamada a `kexec_load` ou `kexec_file_load` por root; de outro usuário, `tentativa_de_kexec`, confirmada por `/sys/kernel/kexec_loaded`.
 3. `memoria_alheia`: `ptrace` ou `process_vm_readv` sobre outro processo.
 4. `root_sem_trocador`: transição de UID não zero para `uid_novo == 0` fora da lista fechada `TROCADORES_CONHECIDOS` (`sudo`, `su`, `pkexec`, `sshd`, `login`, `systemd`, `cron`, `crond`, `atd`, `polkitd`, `doas`, `run0`, `systemd-logind`, `passwd`, `dbus-daemon` e correlatos).
 5. `executavel_inseguro`: execução de binário a partir de `/tmp/`, `/dev/shm/`, `/var/tmp/` ou `/run/user/`.

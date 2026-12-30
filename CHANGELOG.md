@@ -332,6 +332,12 @@ Before upgrading:
   the largest size it had, and with a short disk that dropped captures
   in every round. The free space inside the file now counts as room, and
   the file is compacted when most of it is empty.
+- **Refused module calls that used up the captures of a module load.**
+  The probe sees `init_module` and `kexec_load` before the kernel
+  accepts them, so three refused calls of a common user took the
+  escalation captures of the rule. Calls that are not of root now have a
+  rule and a quota of their own, described as an attempt, and the module
+  list confirms them.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

@@ -199,7 +199,14 @@ REGRAS = {
     "executavel_inseguro": "programa executado de /tmp, /dev/shm ou /var/tmp",
     "conta_alterada": "ferramenta de conta executada (useradd, usermod, ...)",
     "kexec": "kexec_load (troca do kernel em execucao)",
+    "tentativa_de_modulo": "tentativa de carga de modulo por usuario comum, nao confirmada",
+    "tentativa_de_kexec": "tentativa de troca do kernel (kexec) por usuario comum, nao confirmada",
 }
+# [F-585] The probe sees the call before the kernel accepts it, and any user can make a call
+# that is refused. A call of who is not root has a rule, and a quota, of its own: it cannot use
+# up the captures of a load made by root. It still asks for its first capture, because a setuid
+# program keeps the uid of who runs it. Turned on and off with the rule of root.
+TENTATIVA_DE = {"modulo_de_kernel": "tentativa_de_modulo", "kexec": "tentativa_de_kexec"}
 
 
 def modo_da_config(config):
@@ -220,11 +227,12 @@ def regra_disparada(registro, ligadas=None, isencao=ISENCAO_PADRAO):
     comm = str(registro.get("comm") or "")
     arquivo = str(registro.get("arquivo") or "")
     candidatos = []
-    if tipo == "M":
-        candidatos.append("modulo_de_kernel")
-    elif tipo == "K":
-        candidatos.append("kexec")
-    elif tipo == "P":
+    if tipo in ("M", "K"):
+        nome = "modulo_de_kernel" if tipo == "M" else "kexec"
+        if ligadas is not None and nome not in ligadas:
+            return None
+        return nome if registro.get("uid") == 0 else TENTATIVA_DE[nome]
+    if tipo == "P":
         candidatos.append("memoria_alheia")
     elif tipo == "S":
         if registro.get("uid_novo") == 0 and registro.get("uid") not in (0, None) \
@@ -478,6 +486,66 @@ def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **ext
 REGRAS_DE_ROOT = ("modulo_de_kernel", "kexec")
 # Captures of a whole chain: this many times max_chain, plus the first one of each rule.
 FATOR_DO_GERAL = 2
+
+
+class CargaNoKernel(object):
+    """
+    [F-585] Tells whether a call seen by the probe changed the kernel: a module that was not in
+    /proc/modules, or a kernel image loaded by kexec. The calls of common users are only an
+    attempt until this confirms them, and the ones above their quota are confirmed here too.
+    """
+
+    ESPERA = 10.0                # a module enters the list some time after the call
+    ARQUIVOS_DO_KEXEC = ("/sys/kernel/kexec_loaded", "/sys/kernel/kexec_crash_loaded")
+
+    def __init__(self, modulos="/proc/modules", agora=time.time):
+        self._modulos = modulos
+        self._agora = agora
+        self._ate = 0.0
+        self._do_root = 0.0
+        self._visto = self._ler()
+
+    def _ler(self):
+        """(names of the modules, images loaded by kexec); a part that cannot be read is None."""
+        try:
+            with open(self._modulos, "r") as arq:
+                nomes = frozenset(linha.split(" ", 1)[0] for linha in arq)
+        except (IOError, OSError):
+            nomes = None
+        imagens = set()
+        for caminho in self.ARQUIVOS_DO_KEXEC:
+            try:
+                with open(caminho, "r") as arq:
+                    if arq.read(8).strip() not in ("", "0"):
+                        imagens.add(os.path.basename(caminho))
+            except (IOError, OSError):
+                continue
+        return nomes, frozenset(imagens)
+
+    def anotar(self, registro):
+        """A load or kexec call arrived: the list is worth reading for the next seconds."""
+        if registro.get("tipo") in ("M", "K"):
+            self._ate = self._agora() + self.ESPERA
+            if registro.get("uid") == 0:
+                self._do_root = self._agora()      # it already has its own trigger
+
+    def conferir(self):
+        """[trigger] of what entered the kernel since the last look; nothing is read without a call."""
+        agora = self._agora()
+        if agora > self._ate:
+            return []
+        antes, self._visto = self._visto, self._ler()
+        if agora - self._do_root < self.ESPERA:
+            return []
+        gatilhos = []
+        novos = sorted(self._visto[0] - antes[0]) if None not in (self._visto[0], antes[0]) else []
+        if novos:
+            gatilhos.append({"regra": "modulo_de_kernel", "modulos": novos,
+                             "descricao": "modulo de kernel carregado, confirmado pela lista de modulos: %s"
+                                          % ", ".join(novos)[:200]})
+        if self._visto[1] - antes[1]:
+            gatilhos.append({"regra": "kexec", "descricao": "imagem de kernel carregada por kexec, confirmada"})
+        return gatilhos
 
 
 class Escalada(object):

@@ -41,7 +41,7 @@ from src.core.custody import build_for_capture
 from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
                                CMD_CADENCE, CMD_SCAP, CMD_PLAN)
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
-from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
+from src.core.vigilancia import CargaNoKernel, Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
 
 # [F-491] Seconds the shutdown waits for the delivery thread.
@@ -349,6 +349,7 @@ class DaemonController:
             # [F-241] Surveillance triggers and escalation limits.
             self.escalada = Escalada(self.config)
             self._acorda = threading.Event()
+            self._carga_no_kernel = CargaNoKernel()
             self._achados_conhecidos = set()
             self._iniciar_entrega()
             # Engine without surveillance (previous version, or test engine): the
@@ -708,6 +709,7 @@ class DaemonController:
         acorda = getattr(self, "_acorda", None)
         limite = time.time() + float(segundos or 0)
         while not self.shutdown_event.is_set() and time.time() < limite:
+            self._conferir_carga_no_kernel()
             if acorda is not None and acorda.is_set():
                 acorda.clear()
                 if not getattr(self, "_acordou_por_comando", False):
@@ -723,6 +725,13 @@ class DaemonController:
                     return
             self.shutdown_event.wait(min(1.0, max(0.0, limite - time.time())))
 
+    def _conferir_carga_no_kernel(self):
+        """[F-585] An attempt to load a module, or a kexec, that did change the kernel becomes a trigger of root."""
+        carga = getattr(self, "_carga_no_kernel", None)
+        for gatilho in carga.conferir() if carga is not None else ():
+            if gatilho["regra"] in self.escalada.regras:
+                self._gatilho(gatilho)
+
     def _gatilho(self, gatilho):
         """
         [F-241] Called by the engine when a record from outside the window hits
@@ -730,6 +739,9 @@ class DaemonController:
         During the test scenario the trigger is noted and ignored, because the
         scenario plants exactly what the rules look for (F-367).
         """
+        carga = getattr(self, "_carga_no_kernel", None)
+        if carga is not None and gatilho.get("registro"):
+            carga.anotar(gatilho["registro"])
         ate = getattr(self, "_cenario_ate", 0) or 0
         if ate and time.time() < ate:
             self.escalada.ignorar_no_cenario(gatilho)

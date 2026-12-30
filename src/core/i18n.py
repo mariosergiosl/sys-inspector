@@ -7823,6 +7823,14 @@ INGLES = {
         'Cut in the capture',
     'perdida no agente: captura maior do que o servidor aceita':
         'lost on the agent: capture larger than the server accepts',
+    'tentativa de carga de modulo por usuario comum, nao confirmada':
+        'attempt by a common user to load a module, not confirmed',
+    'tentativa de troca do kernel (kexec) por usuario comum, nao confirmada':
+        'attempt by a common user to replace the kernel (kexec), not confirmed',
+    'modulo de kernel carregado, confirmado pela lista de modulos: %s':
+        'kernel module loaded, confirmed by the module list: %s',
+    'imagem de kernel carregada por kexec, confirmada':
+        'kernel image loaded by kexec, confirmed',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -11364,6 +11372,12 @@ PORTUGUES = {
         'descritores n\xe3o lidos em %s processos, acima do limite (usu\xe1rios: %s)',
     '%s: %s registros nao guardados, acima do limite':
         '%s: %s registros n\xe3o guardados, acima do limite',
+    'tentativa de carga de modulo por usuario comum, nao confirmada':
+        'tentativa de carga de m\xf3dulo por usu\xe1rio comum, n\xe3o confirmada',
+    'tentativa de troca do kernel (kexec) por usuario comum, nao confirmada':
+        'tentativa de troca do kernel (kexec) por usu\xe1rio comum, n\xe3o confirmada',
+    'modulo de kernel carregado, confirmado pela lista de modulos: %s':
+        'm\xf3dulo de kernel carregado, confirmado pela lista de m\xf3dulos: %s',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

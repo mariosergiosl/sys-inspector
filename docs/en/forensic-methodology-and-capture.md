@@ -189,8 +189,8 @@ The `Vigilancia` accumulator enforces strict caps with drop accounting: `MAX_REG
 
 In `hibrido` or `continuo` mode, each recorded event is evaluated against six trigger rules (`REGRAS` in `src/core/vigilancia.py`):
 
-1. `modulo_de_kernel`: module load (`init_module` or `finit_module`).
-2. `kexec`: call to `kexec_load`.
+1. `modulo_de_kernel`: module load (`init_module` or `finit_module`) by root. The same call made by another user goes to `tentativa_de_modulo`, with a quota of its own: the probe sees the call before the kernel accepts it. If a new module shows up in `/proc/modules` within 10 seconds, the load is taken as confirmed and asks for a capture through the rule of root.
+2. `kexec`: call to `kexec_load` or `kexec_file_load` by root; by another user, `tentativa_de_kexec`, confirmed by `/sys/kernel/kexec_loaded`.
 3. `memoria_alheia`: `ptrace` or `process_vm_readv` targeting another process.
 4. `root_sem_trocador`: transition from non-zero UID to `uid_novo == 0` outside the closed list `TROCADORES_CONHECIDOS` (`sudo`, `su`, `pkexec`, `sshd`, `login`, `systemd`, `cron`, `crond`, `atd`, `polkitd`, `doas`, `run0`, `systemd-logind`, `passwd`, `dbus-daemon`, and equivalents).
 5. `executavel_inseguro`: execution of a binary from `/tmp/`, `/dev/shm/`, `/var/tmp/`, or `/run/user/`.

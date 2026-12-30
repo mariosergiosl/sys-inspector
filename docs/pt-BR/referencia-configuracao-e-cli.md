@@ -145,7 +145,7 @@ Controlam a auto-escalada de capturas a partir de gatilhos de segurança e a exe
 | `daemon.escalation.max_chain` | int | `3` | Máximo de capturas da mesma regra dentro de `chain_window`. A cadeia inteira tem o dobro, e a primeira captura de cada regra é sempre garantida. Até a 2.0.3 era o total da cadeia: um host com `max_chain: 3` pode ter agora até 6 capturas numa cadeia, mais a primeira de uma regra que não teve nenhuma. |
 | `daemon.escalation.chain_window` | int | `3600` | Janela em segundos da cadeia de escalada. |
 | `daemon.escalation.capture_duration` | int | `30` | Duração em segundos de cada captura iniciada por escalada. |
-| `daemon.escalation.rules` | lista | 6 regras | Regras ativas: `modulo_de_kernel`, `root_sem_trocador`, `memoria_alheia`, `executavel_inseguro`, `conta_alterada`, `kexec`. |
+| `daemon.escalation.rules` | lista | 6 regras | Regras ativas: `modulo_de_kernel`, `root_sem_trocador`, `memoria_alheia`, `executavel_inseguro`, `conta_alterada`, `kexec`. As tentativas de usuário comum (`tentativa_de_modulo`, `tentativa_de_kexec`) seguem a regra de root correspondente. |
 | `daemon.escalation.load_per_cpu` | float | `4.0` | Gatilho de carga de 5 minutos por CPU no batimento. |
 | `daemon.escalation.disk_percent` | int | `95` | Gatilho de uso percentual de `/var` no batimento. |
 | `daemon.escalation.mode` | string | `"auto"` | `auto` (inicia captura) ou `suggest` (registra sugestão na tela `/ocioso/<agente>`). |
