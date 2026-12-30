@@ -426,6 +426,7 @@ static __always_inline struct event_data_t *si_evento_zerado(void) {
 #define SI_M_PROG_SETUID 16     // the program in execution is owned by root and setuid
 #define SI_M_ACEITO      32     // 'M': the kernel accepted the module
 #define SI_M_PID_DE_FORA 64     // 'P': inspector_pid is of the PID namespace of the caller
+#define SI_M_NA_ABERTURA 128    // 'J': emptied by open(O_TRUNC); name as in 'U', net_len the size it had
 #define SI_CAP_SETUID 7
 #define SI_CAP_SYS_MODULE 16
 #define SI_CAP_SYS_BOOT 22
@@ -2215,6 +2216,40 @@ static __always_inline int si_c_truncate(struct pt_regs *ctx, const char __user 
 
 int syscall__truncate(struct pt_regs *ctx, const char __user *caminho, long tamanho) {
     return si_c_truncate(ctx, caminho, tamanho);
+}
+
+// [F-817] A file with content emptied by open(O_TRUNC), as in "> file" and in cp: it appeared only
+// as an opening. truncate and ftruncate also come here, without ATTR_OPEN: they have probes of
+// their own. The size of a file of sysfs is always of one page, and nothing of it is lost.
+#define SI_SYSFS_MAGIC 0x62656572
+int si_kp_do_truncate(struct pt_regs *ctx) {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,12,0)
+    struct dentry *de = (struct dentry *)PT_REGS_PARM2(ctx);
+    u32 atributos = (u32)PT_REGS_PARM4(ctx);
+#else
+    struct dentry *de = (struct dentry *)PT_REGS_PARM1(ctx);
+    u32 atributos = (u32)PT_REGS_PARM3(ctx);
+#endif
+    if (!(atributos & ATTR_OPEN) || !de) return 0;
+    struct inode *no = NULL;
+    struct super_block *sb = NULL;
+    loff_t tinha = 0;
+    unsigned long magico = 0;
+    SAFE_KREAD(&no, &de->d_inode);
+    if (no) SAFE_KREAD(&tinha, &no->i_size);
+    SAFE_KREAD(&sb, &de->d_sb);
+    if (sb) SAFE_KREAD(&magico, &sb->s_magic);
+    if (tinha <= 0 || magico == SI_SYSFS_MAGIC) return 0;
+    if (!si_pode_enviar('J')) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'J';
+    data->marcas |= SI_M_NA_ABERTURA;
+    data->net_len = (u64)tinha;
+    si_nome_do_dentry(de, data);
+    si_envia(ctx, data);
+    return 0;
 }
 
 // Keeps the folder behind the descriptor as the root of the host.

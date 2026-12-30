@@ -152,6 +152,7 @@ PROGRAMAS = (
     ("si_sys_bpf", "sys:bpf", "uso de eBPF por terceiros", False),
     ("si_kp_vfs_unlink", "vfs_unlink", "arquivo apagado", False),
     ("si_kp_vfs_rename", "vfs_rename", "arquivo renomeado", False),
+    ("si_kp_do_truncate", "do_truncate", "arquivo zerado na abertura", False),
     ("si_sys_setns", "sys:setns", "entrada em namespace alheio", False),
     ("si_sys_unshare", "sys:unshare", "criacao de namespace", False),
     ("si_sys_kexec_load", "sys:kexec_load", "troca de kernel", False),

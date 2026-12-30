@@ -119,7 +119,7 @@ _banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None,
 # [F-593, F-594, F-797] What the probe read from the kernel about the caller, at the instant of
 # the event (SI_M_* of src/probes/core/common.h).
 M_PRIVILEGIADO, M_CAP_SETUID, M_DO_KERNEL, M_PERMITIDO, M_PROG_SETUID, M_ACEITO = 1, 2, 4, 8, 16, 32
-M_PID_DE_FORA = 64
+M_PID_DE_FORA, M_NA_ABERTURA = 64, 128
 # Letters of /proc/modules and bits of the kernel (Documentation/admin-guide/tainted-kernels.rst)
 # of a module without a valid signature, out of the tree or loaded by force.
 LETRAS_SEM_PROCEDENCIA = (("F", 1 << 1), ("O", 1 << 12), ("E", 1 << 13))

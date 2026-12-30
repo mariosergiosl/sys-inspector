@@ -301,6 +301,31 @@ def test_alvo_do_ptrace_no_espaco_do_host_fica_como_estava(sondas):
     assert _texto(meus[0]) == "pid 999999"
 
 
+CORTES = COMECO + """
+os.chdir(sys.argv[1])
+def abre(nome, flags):
+    os.close(os.open(nome, flags, 0o644))
+abre("cheio", os.O_WRONLY | os.O_TRUNC)
+abre("cheio", os.O_WRONLY | os.O_TRUNC)                     # already empty: nothing is lost
+abre("novo", os.O_WRONLY | os.O_TRUNC | os.O_CREAT)
+abre("outro", os.O_RDWR)
+abre("/sys/kernel/mm/transparent_hugepage/enabled", os.O_WRONLY | os.O_TRUNC)
+os.truncate("outro", 0)
+subprocess.check_call(["sh", "-c", "> pelo_shell"])
+"""
+
+
+def test_arquivo_zerado_na_abertura(sondas, tmp_path):
+    for nome, tamanho in (("cheio", 11), ("outro", 7), ("pelo_shell", 4321)):
+        (tmp_path / nome).write_text("x" * tamanho)
+    pid, _s = _roda(sondas, CORTES, tmp_path)
+    vistos = [_texto(e) for e in sondas.recebidos if e.type_id == b"J" and pid in (e.pid, e.ppid)]
+    pasta = os.path.basename(str(tmp_path))
+    assert [t[t.index(pasta):] if pasta in t else t for t in vistos] == [
+        pasta + "/cheio (zerado na abertura, tinha 11 bytes)", "outro (zerado)",
+        pasta + "/pelo_shell (zerado na abertura, tinha 4321 bytes)"]
+
+
 class _Vigia(object):
     def __init__(self):
         self.vistos = []

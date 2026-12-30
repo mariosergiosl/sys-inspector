@@ -129,6 +129,7 @@ FUNCOES_OPCIONAIS = (
     ("commit_creds", "si_kp_commit_creds", "mudanca de credencial"),
     ("vfs_unlink", "si_kp_vfs_unlink", "arquivo apagado"),
     ("vfs_rename", "si_kp_vfs_rename", "arquivo renomeado"),
+    ("do_truncate", "si_kp_do_truncate", "arquivo zerado na abertura"),
     ("udp_sendmsg", "si_kp_udp_sendmsg", "consulta DNS (nome do destino)"),
     ("udpv6_sendmsg", "si_kp_udpv6_sendmsg", "consulta DNS a servidor IPv6"),
     # [C-022] SNI: the name stated BY the TLS connection, which covers the case

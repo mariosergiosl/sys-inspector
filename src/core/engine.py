@@ -35,7 +35,7 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
-                                 TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA,
+                                 TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA, M_NA_ABERTURA,
                                  fatos_do_evento, letras_sem_procedencia, troca_sem_oficio)
 from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
@@ -167,6 +167,10 @@ class SysInspectorEngine:
 
     def _texto_do_evento(self, event, ev_type, filename):
         """Readable target of the new events (F-202, C-170); the others, filename."""
+        if ev_type == 'J' and int(getattr(event, "marcas", 0) or 0) & M_NA_ABERTURA:
+            caminho = caminho_da_remocao(self._filename_bruto(event), getattr(event, "proto", 0),
+                                         lambda c: MONTAGENS.no_host(int(event.valor), c))
+            return "%s (zerado na abertura, tinha %d bytes)" % (caminho, int(event.net_len))
         if ev_type in ('H', 'J') and int(getattr(event, "proto", 0) or 0) & MARCA_CAMINHO_DO_FD:
             # [F-402] futimens and ftruncate: the probe read the path from the descriptor.
             caminho = caminho_do_descritor(self._filename_bruto(event), getattr(event, "proto", 0))

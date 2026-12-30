@@ -362,7 +362,7 @@ def test_as_marcas_sao_as_mesmas_nos_dois_motores_e_no_python():
     for fonte in ("src/probes/core/common.h", "src/probes/base_trace.c"):
         c = io.open(os.path.join(RAIZ, fonte), encoding="utf-8").read()
         marcas = dict((n, int(v)) for n, v in re.findall(r"#define SI_(M_\w+)\s+(\d+)", c))
-        assert marcas == dict((n, getattr(V, n)) for n in marcas) and len(marcas) == 7, fonte
+        assert marcas == dict((n, getattr(V, n)) for n in marcas) and len(marcas) == 8, fonte
 
 
 def test_fatos_do_evento_viram_o_registro():

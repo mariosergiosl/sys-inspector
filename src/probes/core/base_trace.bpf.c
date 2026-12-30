@@ -4,8 +4,8 @@
  * FILE: src/probes/core/base_trace.bpf.c
  * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
  *              Provides 100% parity with src/probes/base_trace.c (37 probes,
- *              15 BPF maps) plus 35 later probes, kept in both engines
- *              (79 probes total; 7 are fexit alternatives, so up to 72 run at once):
+ *              15 BPF maps) plus 36 later probes, kept in both engines
+ *              (80 probes total; 7 are fexit alternatives, so up to 73 run at once):
  *                - 41 syscall probes (ksyscall)
  *                - 23 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
@@ -2229,6 +2229,44 @@ static __always_inline void si_mostra_raiz(unsigned int fd) {
     __u32 zero = 0;
     __u64 raiz = (__u64)BPF_CORE_READ(file, f_path.dentry);
     bpf_map_update_elem(&si_raiz, &zero, &raiz, BPF_ANY);
+}
+
+#define SI_ATTR_OPEN   (1 << 15)        /* include/linux/fs.h */
+#define SI_SYSFS_MAGIC 0x62656572
+
+/**
+ * do_truncate() -> emits 'J' for a file with content emptied by open(O_TRUNC) (F-817).
+ *
+ * It is how "> file" and cp empty a log, and it appeared only as an opening. truncate() and
+ * ftruncate() also come here, without ATTR_OPEN: they have probes of their own. The size of a
+ * file of sysfs is always of one page, and nothing of it is lost.
+ */
+SEC("kprobe/do_truncate")
+int BPF_KPROBE(si_kp_do_truncate) {
+    /* Linux >= 5.12 added idmap/mnt_userns as arg1 (same release as struct renamedata). */
+    /* All read before the choice: the verifier refuses a context with an offset that varies. */
+    __u64 p1 = PT_REGS_PARM1(ctx), p2 = PT_REGS_PARM2(ctx), p3 = PT_REGS_PARM3(ctx), p4 = PT_REGS_PARM4(ctx);
+    barrier_var(p1);
+    barrier_var(p2);
+    barrier_var(p3);
+    barrier_var(p4);
+    int novo = bpf_core_type_exists(struct renamedata);
+    struct dentry *de = (struct dentry *)(novo ? p2 : p1);
+    __u32 atributos = (__u32)(novo ? p4 : p3);
+    if (!(atributos & SI_ATTR_OPEN))
+        return 0;
+    __s64 tinha = BPF_CORE_READ(de, d_inode, i_size);
+    if (tinha <= 0 || BPF_CORE_READ(de, d_sb, s_magic) == SI_SYSFS_MAGIC || !si_should_emit('J'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'J';
+    data->marcas |= SI_M_NA_ABERTURA;
+    data->net_len = (__u64)tinha;
+    read_dentry_name(de, data);
+    si_envia(data);
+    return 0;
 }
 
 /** Probe 30: ftruncate() syscall -> emits 'J' log/file truncation event by fd. */
