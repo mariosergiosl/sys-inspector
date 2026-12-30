@@ -231,7 +231,13 @@ forensics:
     # Budget for the WHOLE capture. Without it, a host with 200 findings would
     # acquire 200 times the per-artifact cap and the per-artifact cap would mean
     # nothing.
+    # Of this budget and of the next one, a common user takes at most a quarter
+    # and all common users together three quarters; the rest is kept for root.
     capture_max_bytes: 4194304
+
+    # Bytes READ in the whole capture to compute the hashes. Past it the hash
+    # covers only the excerpt, and the report states that.
+    read_max_bytes: 268435456
 
     # Where preserved copies land. Created with mode 0700, files with 0400.
     dir: "/var/lib/sys-inspector/acquired"

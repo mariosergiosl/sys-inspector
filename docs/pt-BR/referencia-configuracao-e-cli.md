@@ -174,6 +174,7 @@ Definem recursos opcionais de coleta no agente, inventário de pacotes, logs loc
 | `forensics.acquisition.hash_max_bytes` | int | `16777216` | Limite (16 MiB) para cálculo de hash integral do arquivo. |
 | `forensics.acquisition.copy_max_bytes` | int | `262144` | Limite (256 KiB) para cópia completa do artefato. |
 | `forensics.acquisition.capture_max_bytes` | int | `4194304` | Orçamento total (4 MiB) de aquisição por captura. |
+| `forensics.acquisition.read_max_bytes` | int | `268435456` | Bytes lidos por captura para calcular os hashes (256 MiB). Acima dele, o hash cobre só o recorte. |
 | `forensics.acquisition.dir` | string | `"/var/lib/sys-inspector/acquired"` | Diretório local das cópias preservadas (pasta `0700`, arquivos `0400`). |
 | `forensics.yara.rules_dir` | string | *(opcional)* | Diretório local de regras `.yar`/`.yara` entregues pelo gerenciador de configuração para `yara_arquivos.py`. |
 | `forensics.yara.enabled` | bool | `false` | Liga a detecção por regras YARA. A pasta sozinha não basta. |

@@ -174,6 +174,7 @@ Configure optional agent collectors, package inventory, host logs and targeted e
 | `forensics.acquisition.hash_max_bytes` | int | `16777216` | Full-file hashing cap (16 MiB). |
 | `forensics.acquisition.copy_max_bytes` | int | `262144` | Full-copy cap per artifact (256 KiB). |
 | `forensics.acquisition.capture_max_bytes` | int | `4194304` | Total acquisition budget per capture (4 MiB). |
+| `forensics.acquisition.read_max_bytes` | int | `268435456` | Bytes read per capture to compute the hashes (256 MiB). Past it, the hash covers only the excerpt. |
 | `forensics.acquisition.dir` | string | `"/var/lib/sys-inspector/acquired"` | Local directory for preserved copies (directory `0700`, files `0400`). |
 | `forensics.yara.rules_dir` | string | *(optional)* | Local directory of `.yar`/`.yara` rules delivered by configuration management for `yara_arquivos.py`. |
 | `forensics.yara.enabled` | bool | `false` | Turns on the detection by YARA rules. The folder alone is not enough. |
