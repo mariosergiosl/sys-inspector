@@ -1454,6 +1454,10 @@ static __always_inline int si_conexao_aceita(struct sock *sk) {
         data->saddr = BPF_CORE_READ(sk, __sk_common.skc_rcv_saddr);
     }
     data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
+    /* The client can give up before the server
+     * accepts: the kernel has cleared skc_num by then, and inet_sport stays (F-804). */
+    if (!data->sport)
+        data->sport = bpf_ntohs(BPF_CORE_READ((struct inet_sock *)sk, inet_sport));
     si_envia(data);
     return 0;
 }

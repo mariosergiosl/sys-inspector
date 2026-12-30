@@ -178,6 +178,23 @@ def test_pacote_descartado_diz_a_versao_do_ip_e_chmod_a_pasta(b, tmp_path):
     assert 77 in [c[2] for c in copias if c[0] == "F"], [c for c in copias if c[0] == "F"]
 
 
+def test_conexao_aceita_depois_de_o_cliente_desistir_tem_a_porta(b):
+    """FAILS on 6a05f87 (F-804): the port of the server came as 0."""
+    codigo = ("import socket, struct, time\n"
+              "s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(5)\n"
+              "print(s.getsockname()[1], flush=True)\n"
+              "c = socket.socket(); c.setsockopt(1, 13, struct.pack('ii', 1, 0))\n"
+              "c.connect(s.getsockname()); c.close(); time.sleep(0.3); s.accept()\n")
+    p = subprocess.Popen([sys.executable, "-c", codigo], stdout=subprocess.PIPE)
+    porta = int(p.communicate()[0])
+    assert p.returncode == 0
+
+    def minhas():
+        return [e.sport for e in b.recebidos if e.pid == p.pid and e.type_id in (b"A", "A")]
+    _espera(b, minhas)
+    assert minhas() == [porta]
+
+
 def test_operacao_assincrona_devolve_o_lugar(b):
     """A place is taken when the operation starts and given back when it ends."""
     p = subprocess.Popen([sys.executable, "-c", ASSINCRONA])

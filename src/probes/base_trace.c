@@ -30,6 +30,7 @@
 #include <linux/fs_struct.h>
 #include <linux/mount.h>
 #include <net/sock.h>
+#include <net/inet_sock.h>
 #include <linux/mm_types.h>
 #include <bcc/proto.h>
 #include <linux/skbuff.h>
@@ -1352,6 +1353,13 @@ int si_kr_inet_csk_accept(struct pt_regs *ctx) {
         data->saddr = sk->__sk_common.skc_rcv_saddr;
     }
     data->sport = sk->__sk_common.skc_num;
+    // The client can give up before the server
+    // accepts: the kernel has cleared skc_num by then, and inet_sport stays (F-804).
+    if (!data->sport) {
+        u16 porta = 0;
+        SAFE_KREAD_N(&porta, sizeof(porta), &((struct inet_sock *)sk)->inet_sport);
+        data->sport = ntohs(porta);
+    }
     si_envia(ctx, data);
     return 0;
 }
