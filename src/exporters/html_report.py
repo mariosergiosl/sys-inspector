@@ -749,7 +749,7 @@ _EXPLICACAO_RISCO_POR_CHAVE.update({
 
 def _nomes_na_tela(valores):
     """The first names of a list of the probes; how many more the capture has is said."""
-    texto = ", ".join(_esc(frase_com_dado(v)) for v in list(valores)[:MAX_NOMES_NA_TELA])
+    texto = ", ".join(_esc(frase_com_dado(v, lista=False)) for v in list(valores)[:MAX_NOMES_NA_TELA])
     resto = len(valores) - MAX_NOMES_NA_TELA
     return texto + (", " + _esc(t("e mais %d na captura") % resto) if resto > 0 else "")
 

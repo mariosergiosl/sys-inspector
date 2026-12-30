@@ -7,6 +7,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 import re
+from html import unescape
 from urllib import request
 
 import pytest
@@ -63,7 +64,7 @@ def test_regioes_enderecos_gatilhos_e_pids_dizem_quantos_faltam():
     regioes = [{"start": "a%d" % i, "end": "b"} for i in range(7)]
     html = html_report.render_apontamento_aquisicao(
         [{"severity": "High", "category": "memory", "title": "t", "target": "pid:5", "evidence": {"regions": regioes}}])
-    assert "a2-b (+4)" in html
+    assert "a2-b (+4)" in unescape(html)
     esc = {"gatilho": {"regra": "r"}, "outros_gatilhos": [{"regra": "g%d" % i, "descricao": "d%d" % i} for i in range(15)]}
     assert html_report._gatilhos_da_escalada(esc).endswith("d9 (+5)")
     assert "g9 (+5)" in srv.origem_da_escalada({"escalation": esc})

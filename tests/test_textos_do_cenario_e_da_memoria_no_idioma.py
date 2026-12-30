@@ -80,7 +80,7 @@ def test_aviso_de_copiar_a_memoria(idioma, quantos, com_pid):
         assert "Program running" not in pagina
         assert "Copiar a mem\xf3ria antes de conter" in pagina
     else:
-        assert "Copy the memory before containing" in pagina and "region: 0x1-0x2" in pagina
+        assert "Copy the memory before containing" in pagina and "region: 0x1-0x2" in _html.unescape(pagina)
 
 
 @pytest.mark.parametrize("molde", ["Credential file opened by %s: %s", "Attempt to open a credential file by %s: %s"])

@@ -191,7 +191,7 @@ _DADO = re.compile(r"&#0[1-9]\d*;.*?&#00[1-9]\d*;", re.S)
 _NO_LUGAR_DO_DADO = re.compile("\ue000(\\d+)\ue001")
 # Longer texts are looked up every time, so that the memory of the answers has a limit.
 _LEMBRADO_ATE = 200
-# [F-848] First letters that separate the templates in _pontas_dos_moldes.
+# [F-848] First letters that separate the templates in _por_pontas.
 _LETRAS_DA_PONTA = 4
 # [F-848] Limits of a list joined by "; ": pieces of one item and size of the whole list. The
 # template with most "; " has 4, and the kernel taint list, the longest one, has under 5,000.
@@ -199,24 +199,36 @@ _PEDACOS_POR_ITEM = 12
 _LISTA_TETO = 8000
 
 
-_PONTAS = None
+_PONTAS = {}
 
 
-def _pontas_dos_moldes():
+def _por_pontas(nome, moldes):
     """
-    Templates by their first letters, for _pode_ser_traduzido: {first letters: ((start, end, fixed
-    pieces, template, key), ...)}. The ones that start with a value, or with fewer letters, are
-    under "". The key is None in the templates of sentences stored in English.
+    Templates by their first letters: {first letters: ((start, end, fixed pieces, template, key),
+    ...)}, in the order of `moldes`. The ones that start with a value, or with fewer letters, are in
+    every list, and alone under "".
     """
-    global _PONTAS
-    if _PONTAS is None:
-        pontas = {}
-        for padrao, fixos, chave in list(_moldes()) + [(p, f, None) for (p, f), _c in _moldes_em_ingles()]:
-            inicio, fim = padrao[0][0], padrao[0][-1]
-            letras = inicio[:_LETRAS_DA_PONTA] if len(inicio) >= _LETRAS_DA_PONTA else ""
-            pontas.setdefault(letras, []).append((inicio, fim, fixos, padrao, chave))
-        _PONTAS = dict((letras, tuple(lista)) for letras, lista in pontas.items())
-    return _PONTAS
+    if nome not in _PONTAS:
+        soltos, pontas = [], {}
+        for ordem, (padrao, fixos, chave) in enumerate(moldes()):
+            inicio = padrao[0][0]
+            item = (ordem, (inicio, padrao[0][-1], fixos, padrao, chave))
+            (pontas.setdefault(inicio[:_LETRAS_DA_PONTA], []) if len(inicio) >= _LETRAS_DA_PONTA
+             else soltos).append(item)
+        _PONTAS[nome] = dict((letras, tuple(m for _o, m in sorted(lista + soltos, key=lambda x: x[0])))
+                             for letras, lista in list(pontas.items()) + [("", [])])
+    return _PONTAS[nome]
+
+
+def _que_casam(nome, moldes, texto):
+    """
+    [F-848] Templates that may match the text, most specific first. Going through all of them for
+    each text let a user of the host, who writes names and command lines, hold the report.
+    """
+    pontas = _por_pontas(nome, moldes)
+    for inicio, fim, fixos, padrao, chave in pontas.get(texto[:_LETRAS_DA_PONTA]) or pontas[""]:
+        if texto.startswith(inicio) and texto.endswith(fim) and all(x in texto for x in fixos):
+            yield padrao, chave
 
 
 def _chave_muda(chave, texto, idioma):
@@ -254,20 +266,19 @@ def _pode_ser_traduzido(texto, idioma, fundo=0):
     partes = _separa_moldura(texto)
     if partes and (partes[0] or partes[2]):
         pares += [(partes[1], partes[1]), (sem_acento(partes[1]), partes[1])]
-    pontas = _pontas_dos_moldes()
     for c, original in collections.OrderedDict.fromkeys(pares):
         if c.startswith(_TITULOS_DE_CREDENCIAL):
             return True
         # A value inside a sentence is not a key: it stays as it came (_valor_no_idioma).
         if (not fundo or " " in c) and _chave_muda(c, original, idioma):
             return True
-        for inicio, fim, fixos, padrao, chave in pontas.get(c[:_LETRAS_DA_PONTA], ()) + pontas.get("", ()):
-            if not (c.startswith(inicio) and c.endswith(fim) and all(x in c for x in fixos)):
-                continue
+        if idioma == PT and any(_casar_molde(p, c) is not None for p, _c in _que_casam("en", _moldes_em_ingles, c)):
+            return True
+        for padrao, chave in _que_casam("pt", _moldes, c):
             valores = _casar_molde(padrao, c, original)
-            if valores is None or (chave is None and idioma != PT):
+            if valores is None:
                 continue
-            if chave is None or _preenchido(t(chave, idioma), valores) != original:
+            if _preenchido(t(chave, idioma), valores) != original:
                 return True
             if any(" " in v and _pode_ser_traduzido(v, idioma, fundo + 1) for v in valores):
                 return True
@@ -407,7 +418,7 @@ def _usos_dos_requisitos():
     return _USOS
 
 
-def _valor_no_idioma(valor, idioma, fundo):
+def _valor_no_idioma(valor, idioma, fundo, lista=True):
     """
     [F-486] Template value that is itself a whole product sentence (it matches a
     template, such as a kernel taint flag with its explanation), in the language.
@@ -419,12 +430,12 @@ def _valor_no_idioma(valor, idioma, fundo):
         return valor
     if sem_acento(valor) in _usos_dos_requisitos():
         return t(sem_acento(valor), idioma)
-    novo = _pelo_molde(valor, idioma, fundo + 1)
+    novo = _pelo_molde(valor, idioma, fundo + 1, None, lista)
     if novo is None and sem_acento(valor) != valor:
-        novo = _pelo_molde(sem_acento(valor), idioma, fundo + 1, valor)
+        novo = _pelo_molde(sem_acento(valor), idioma, fundo + 1, valor, lista)
     if novo is not None:
         return novo
-    if "; " in valor and len(valor) <= _LISTA_TETO:
+    if lista and "; " in valor and len(valor) <= _LISTA_TETO:
         # An item may itself hold "; " (a taint flag explanation does): pieces are
         # joined until the run matches a template, and any leftover keeps it all.
         trocadas, juntando = [], []
@@ -447,7 +458,7 @@ def _valor_no_idioma(valor, idioma, fundo):
     return valor
 
 
-def _pelo_molde(texto, idioma, fundo=0, original=None):
+def _pelo_molde(texto, idioma, fundo=0, original=None, lista=True):
     """Text translated by the template that matches, or None."""
     # [REV-040] A template matches the whole node, fixed text included, and every
     # accepted template has at least _MOLDE_LETRAS fixed letters: a node with fewer
@@ -456,18 +467,15 @@ def _pelo_molde(texto, idioma, fundo=0, original=None):
     if len(_LETRA_ASCII.findall(texto)) < _MOLDE_LETRAS:
         return None
     longo = len(texto) > _MOLDE_TETO
-    for padrao, fixos, chave in _moldes():
+    for padrao, chave in _que_casam("pt", _moldes, texto):
         # [AUD-215] The ceiling applies to a template with %s; with only %d matching is linear.
         if longo and "%s" in chave:
-            continue
-        # [AUD-195] The regex only runs when all fixed pieces are in the text.
-        if not all(f in texto for f in fixos):
             continue
         valores = _casar_molde(padrao, texto, original)
         if valores is not None:
             destino = _VALOR.sub("%s", t(chave, idioma))
             try:
-                return destino % tuple(_valor_no_idioma(v, idioma, fundo) for v in valores)
+                return destino % tuple(_valor_no_idioma(v, idioma, fundo, lista) for v in valores)
             except (TypeError, ValueError):
                 return None
     return None
@@ -1219,8 +1227,8 @@ def _moldes_em_ingles():
     """[REV-043] Templates of FRASES_EM_INGLES (keys with %s/%d), most specific first."""
     global _MOLDES_EM_INGLES
     if _MOLDES_EM_INGLES is None:
-        lista = [(_molde_de(chave), chave) for chave in FRASES_EM_INGLES if _VALOR.search(chave)]
-        lista.sort(key=lambda m: -sum(len(f) for f in m[0][1]))
+        lista = [_molde_de(chave) + (chave,) for chave in FRASES_EM_INGLES if _VALOR.search(chave)]
+        lista.sort(key=lambda m: -sum(len(f) for f in m[1]))
         _MOLDES_EM_INGLES = tuple(lista)
     return _MOLDES_EM_INGLES
 
@@ -1244,9 +1252,7 @@ def _frase_em_ingles(texto, idioma):
         return _com_acentos(FRASES_EM_INGLES[texto])
     if len(texto) > _MOLDE_TETO:
         return None
-    for (padrao, fixos), chave in _moldes_em_ingles():
-        if not all(f in texto for f in fixos):
-            continue
+    for padrao, chave in _que_casam("en", _moldes_em_ingles, texto):
         valores = _casar_molde(padrao, texto)
         if valores is not None:
             destino = _VALOR.sub("%s", _com_acentos(FRASES_EM_INGLES[chave]))
@@ -1864,12 +1870,13 @@ def traduzir_frase(texto, idioma=None):
     return _no_catalogo(texto, idioma or atual()) or texto
 
 
-def frase_com_dado(texto, idioma=None):
+def frase_com_dado(texto, idioma=None, lista=True):
     """
     Text of a capture that is either a sentence of the agent ("aceita de 192.0.2.7 na porta 80")
     or only what the host wrote (a file, a name): the sentence is translated, the rest stays.
+    With lista=False a text joined by "; " is not looked up item by item: the probes never write one.
     """
-    return _valor_no_idioma(texto, idioma or atual(), 0)
+    return _valor_no_idioma(texto, idioma or atual(), 0, lista)
 
 
 def lang_html(idioma=None):

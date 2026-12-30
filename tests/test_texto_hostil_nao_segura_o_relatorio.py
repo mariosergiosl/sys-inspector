@@ -101,6 +101,41 @@ def test_many_values_shaped_like_the_catalogue_do_not_add_up(idioma):
     assert gasto < 6, gasto
 
 
+FORMAS = {"lista": "no dia %d, das 07h; ", "frase": "aceita de %d na porta 80 ", "moldes": None}
+
+
+@pytest.mark.parametrize("idioma", IDIOMAS)
+@pytest.mark.parametrize("forma", sorted(FORMAS))
+def test_lists_of_the_probes_with_names_all_different(idioma, forma):
+    """
+    FAILS on 74f8db8: 27.7 s with 40 processes and 200 names of 250 characters, the 2 MiB that a
+    user may take in a capture. A file name accepts any of these texts.
+    """
+    from src.exporters import html_report as R
+    i18n.definir(idioma)
+    campos = [m[0] for m in R._PROBE_SIGNAL_ROWS if m[2] == "list"]
+    campos += [m[2].split(":", 1)[1] for m in R._PROBE_SIGNAL_ROWS if ":" in m[2]]
+    moldes = [c for _p, _f, c in i18n._moldes()]
+
+    def nome(n, hostil):
+        if not hostil:
+            return "/tmp/%d/%s" % (n, "b" * 235)
+        texto = FORMAS[forma] or re.sub("%[sd]", lambda m: "x; %d" if m.group(0) == "%s" else "%d",
+                                        moldes[n % len(moldes)])
+        return (texto.replace("%d", str(n)) * 250)[:250]
+
+    def captura(hostil):
+        c = _captura("a")
+        for p in range(40):
+            no = dict(copy.deepcopy(c["processes"]["300"]), cmd="x%d" % p)
+            no[campos[p % len(campos)]] = [nome(200 * p + j, hostil) for j in range(200)]
+            c["processes"][str(400 + p)] = no
+        return c
+    comum, _p = _tempo(_paginas, captura(False))
+    gasto, _p = _tempo(_paginas, captura(True))
+    assert gasto < 3 * comum + 3, (gasto, comum)
+
+
 def test_long_list_of_the_agent_is_still_translated():
     """The kernel taint list joins sentences with "; ", some with "; " inside."""
     i18n.definir(i18n.EN)

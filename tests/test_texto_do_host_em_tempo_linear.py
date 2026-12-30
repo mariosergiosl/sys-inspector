@@ -43,7 +43,8 @@ class Arvore(object):
     nodes = {1: ProcessNode(1, 0, "/sbin/init", 0, 120, None),
              50: ProcessNode(50, 1, "/bin/sleep 9" + " " * N + "x", 1000, 120, None)}
 Arvore.nodes[1].children = [Arvore.nodes[50]]
-assert "/bin/sleep" in str(h.detalhe_de_um_processo({}, Arvore(), 50))
+import html
+assert "/bin/sleep" in html.unescape(str(h.detalhe_de_um_processo({}, Arvore(), 50)))
 """
 EVENTOS = """
 from src.core.i18n import traduzir_html
@@ -51,7 +52,8 @@ from src.exporters import html_report as h
 bloco = {"modo": "hibrido", "desde": 1.0, "ate": 9.0, "descartados": 0, "registros": [
     {"ts": 2.0, "tipo": "exec", "descricao": "x", "pid": 50, "comm": "sleep", "arquivo": "/bin/sleep",
      "args": "9" + " " * N + "x"}]}
-assert "/bin/sleep" in traduzir_html(h.render_eventos_entre_capturas(bloco), "en")
+import html
+assert "/bin/sleep" in html.unescape(traduzir_html(h.render_eventos_entre_capturas(bloco), "en"))
 """
 AGENTE = {
     "unit with blank lines": "from src.collectors import persistence as P; "
