@@ -444,7 +444,8 @@ def _dono(caminho):
             cert = x509.load_pem_x509_certificate(f.read(1024 * 1024), default_backend())
         nomes = (cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
                  or cert.subject.get_attributes_for_oid(NameOID.ORGANIZATION_NAME))
-        nome = str(nomes[0].value)[:60] if nomes else ""
+        nome = str(nomes[0].value) if nomes else ""
+        nome = nome if len(nome) <= 60 else nome[:57] + "..."
     except (OSError, ValueError):
         return ""
     try:
@@ -612,8 +613,8 @@ def _so_no_servidor(controller):
 
 
 def _historico(painel, agora):
-    linhas = ""
-    for r in painel.linhas(30):
+    linhas, lidas = "", painel.linhas(31)
+    for r in lidas[:30]:
         estado = (t("cancelada") if r["cancelled_at"] else t("espera ate %s") % _hora(r["effective_at"])
                   if r["effective_at"] > agora else "")
         voltar = (_botao(r["section"], "restaurar", painel.base(r["section"]), "Voltar a esta", [("id", r["id"])])
@@ -623,8 +624,9 @@ def _historico(painel, agora):
             _esc(t(r["action"])), _esc(estado), voltar)
     if not linhas:
         return "<p class='cf-f'>%s</p>" % _esc(t("Nenhuma alteracao feita por esta tela."))
-    return "<table class='cf-t'><tr>%s</tr>%s</table><p class='cf-f'>%s <a href='/admin/acessos'>%s</a></p>" % (
-        "".join("<th>%s</th>" % _esc(t(c)) for c in ("Quando", "Quem", "Secao", "Acao", "Estado", "")), linhas,
+    corte = ("<p class='cf-f'>%s</p>" % _esc(t("Exibindo as 30 alteracoes mais recentes."))) if len(lidas) > 30 else ""
+    return "<table class='cf-t'><tr>%s</tr>%s</table>%s<p class='cf-f'>%s <a href='/admin/acessos'>%s</a></p>" % (
+        "".join("<th>%s</th>" % _esc(t(c)) for c in ("Quando", "Quem", "Secao", "Acao", "Estado", "")), linhas, corte,
         _esc(t("O valor anterior e o novo de cada opcao estao no")), _esc(t("Registro de acessos")))
 
 

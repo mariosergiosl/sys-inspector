@@ -53,6 +53,7 @@ Implemented in `src/controllers/api_publica.py`, the public API exposes JSON dat
 ### 1.1 Authentication, RBAC, and access auditing
 
 - **Personal token:** every request requires the `Authorization: Bearer si_<token>` header. Tokens are created and revoked by the user on the `/conta` page and inherit the full RBAC role (`auditor`, `analista`, or `admin`) of the owning account.
+- **Limits per user:** 20 valid tokens, 300 requests per minute over all the tokens of the user, and two readings of `/findings` at a time. Above them the answer is `429`, with `Retry-After` in seconds. One user does not spend the share of another.
 - **Mandatory nominal trail:** every query that decrypts capture content (such as `/captures/<id>` and `/findings`) writes a `SHA-256`-chained entry to `src/core/acessos.py`, identical to web dashboard reads.
 - **Protection limits:** `LIMITE_PADRAO = 50`, `LIMITE_MAXIMO = 500`, `HOSTS_POR_CONSULTA = 50` (prevents bulk decryption in a single call), and `JANELA_PADRAO = 86400` seconds (`24` hours).
 

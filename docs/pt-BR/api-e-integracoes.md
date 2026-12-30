@@ -53,6 +53,7 @@ Implementada em `src/controllers/api_publica.py`, a API pública expõe dados em
 ### 1.1 Autenticação, RBAC e auditoria de acesso
 
 - **Token pessoal:** toda requisição exige cabeçalho `Authorization: Bearer si_<token>`. Os tokens são criados e revogados pelo próprio usuário na tela `/conta` e herdam integralmente o perfil RBAC (`auditor`, `analista` ou `admin`) da conta dona do token.
+- **Limites por usuário:** 20 tokens válidos, 300 consultas por minuto somando todos os tokens do usuário, e duas leituras de `/findings` ao mesmo tempo. Acima disso a resposta é `429`, com `Retry-After` em segundos. Um usuário não gasta a parte de outro.
 - **Trilha nominal obrigatória:** toda consulta que decifra conteúdo de captura (como `/captures/<id>` e `/findings`) grava entrada encadeada por `SHA-256` em `src/core/acessos.py`, idêntica às leituras pelo painel web.
 - **Limites de proteção:** `LIMITE_PADRAO = 50`, `LIMITE_MAXIMO = 500`, `HOSTS_POR_CONSULTA = 50` (impede decifragem em massa em uma única chamada) e `JANELA_PADRAO = 86400` segundos (`24` horas).
 

@@ -26,7 +26,7 @@ import urllib.parse as urlparse
 
 from src.core import autenticacao as aut
 from src.core.i18n import t, traduzir_texto
-from src.exporters.estilo_comum import pill
+from src.exporters.estilo_comum import aviso_de_corte, pill, texto_cortado
 from src.exporters.html_report import _esc
 
 COOKIE = "si_sessao"
@@ -43,6 +43,12 @@ MAXIMO_DE_RECUSAS = 20
 _recusas = {}
 # The server answers in several threads: the count goes through a lock.
 _trava_recusas = threading.Lock()
+# [F-728] Requests of one user, by all their tokens, in the same window. A collector that reads a
+# route every second fits; the ceiling is per user, so one cannot take the turn of another.
+MAXIMO_DE_CONSULTAS = 300
+_consultas = {}
+# [F-731] One check of the whole record at a time: each one reads every row.
+_trava_da_cadeia = threading.Lock()
 
 
 def e_rota_taxii(rota):
@@ -70,6 +76,17 @@ def _recusas_demais(endereco, agora=None, somar=False):
             if len(_recusas) > 10000:
                 _recusas.clear()
     return n > MAXIMO_DE_RECUSAS
+
+
+def _consultas_demais(usuario, agora=None):
+    """[F-728] Counts one request of the user; seconds to wait when the window is spent, else 0."""
+    agora = time.time() if agora is None else agora
+    with _trava_recusas:
+        inicio, n = _consultas.get(usuario, (agora, 0))
+        if agora - inicio >= JANELA_DE_RECUSAS:
+            inicio, n = agora, 0
+        _consultas[usuario] = (inicio, n + 1)
+    return max(1, int(inicio + JANELA_DE_RECUSAS - agora)) if n >= MAXIMO_DE_CONSULTAS else 0
 
 
 CARTAO = ("background:#1a1a1a;border:1px solid #333;border-radius:6px;padding:10px 14px;"
@@ -264,6 +281,11 @@ def porteiro(h, controller):
             _redireciona(h, "/login?volta=" + urlparse.quote(
                 volta_segura(volta_depois_do_login(h.path)), safe=""))
         return None
+    espera = _consultas_demais(principal["id"]) if e_rota_de_token(rota) else 0
+    if espera:
+        _json_erro(h, 429, "Consultas demais deste usuario; tente de novo em %d s." % espera,
+                   [("Retry-After", str(espera))])
+        return None
     if principal["trocar_senha"] and not rota.startswith(("/conta", "/logout")):
         _redireciona(h, "/conta?aviso_conta=trocar")
         return None
@@ -371,7 +393,7 @@ def oidc_iniciar(h, controller):
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     try:
         destino, estado = controller.oidc.iniciar_com_estado(
-            volta_segura((consulta.get("volta") or ["/"])[0]))
+            volta_segura((consulta.get("volta") or ["/"])[0]), _endereco(h))
     except Exception as exc:
         controller.logger.error("[OIDC] Falha ao iniciar: %s", exc)
         tela_login(h, controller, erro="Provedor corporativo indisponivel.")
@@ -749,7 +771,14 @@ def tela_acessos(h, controller, principal):
         ate_txt = time.strftime("%Y-%m-%d", time.gmtime(ate - 86400.0))
     registro = controller.acessos
     completa = (consulta.get("conferir") or [""])[0] == "1"
-    ok, valor = registro.conferir_cadeia(completa=completa)
+    pediu_completa = completa
+    # Another full check running: this screen does the short one and says so.
+    completa = completa and _trava_da_cadeia.acquire(False)
+    try:
+        ok, valor = registro.conferir_cadeia(completa=completa)
+    finally:
+        if completa:
+            _trava_da_cadeia.release()
     # [F-464] Same visual pattern as the new screens: chain state in a
     # pill, selected filter highlighted, action separate from the filters and the
     # cited capture as a link to its report.
@@ -760,6 +789,9 @@ def tela_acessos(h, controller, principal):
                      t("completa") if completa else t("desde o ultimo ponto conferido"),
                      (t("%d registro(s) conferidos") % valor) if ok
                      else t("rompida na linha %s") % _esc(valor))))
+    if pediu_completa and not completa:
+        cadeia += "<p style='color:#ffd166'>%s</p>" % _esc(t(
+            "Outra conferencia da cadeia inteira esta em andamento. Tente de novo em instantes."))
     linhas = registro.recentes(200, tipo=tipo or None, usuario=usuario or None,
                                antes_de=int(antes) if antes.isdigit() else None,
                                resultado=resultado or None, desde=desde, ate=ate,
@@ -806,7 +838,15 @@ def tela_acessos(h, controller, principal):
                                         ("autenticacao", "login"),
                                         ("administracao", "administracao")))
     try:
-        nomes = registro.usuarios()
+        nomes = registro.usuarios(501)
+        if len(nomes) > 500:
+            # [F-782] A refused login writes the name that was typed: those names must not push the
+            # accounts out of the list.
+            contas = [u["nome"] for u in controller.autenticacao.usuarios()]
+            nomes = sorted(set(contas) | set(nomes[:500]))
+            cadeia += "<p class='aviso-limite' style='color:#ffd166;font-size:12px'>%s</p>" % _esc(t(
+                "O filtro de usuario mostra as contas e os 500 primeiros nomes do registro. Para outro nome, "
+                "use a busca."))
     except Exception:
         nomes = []
     if usuario and usuario not in nomes:
@@ -854,12 +894,13 @@ def tela_certificados(h, controller, principal, aviso=""):
     linhas = "".join(
         "<tr class='item'><td><code>%s</code></td><td><code>%s</code></td><td>%s</td><td>%s</td>"
         "<td>%s</td></tr>"
-        % (_esc(c["agent_uuid"]), _esc(c["serial"][:16]), _esc(c["situacao"]),
+        % (_esc(c["agent_uuid"]), texto_cortado(c["serial"], 16), _esc(c["situacao"]),
            _esc(_hora(c["ate"])),
            _form("revogar", [("serial", c["serial"])], "revogar", "#ff4d4d",
                  destino="/admin/certificados") if c["situacao"] != "revogado" else
            _esc(c.get("motivo") or ""))
         for c in cert.do_agente())
+    todos = cert.tokens()
     tokens = "".join(
         "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%d de %d</td><td>%s</td>"
         "<td>%s</td></tr>"
@@ -867,7 +908,7 @@ def tela_certificados(h, controller, principal, aviso=""):
            int(t["usos_max"]), _esc(_hora(t["vence"])),
            "revogado" if t["revogado"] else _form("revogar_token", [("id", t["id"])], "revogar",
                                                   "#ff4d4d", destino="/admin/certificados"))
-        for t in cert.tokens()[:50])
+        for t in todos[:50])
     campo = ("style='margin:0 8px 0 4px;padding:4px;background:#111;color:#eee;"
              "border:1px solid #444;border-radius:4px'")
     corpo = ("%s<p>Modo: <b>%s</b>, porta dos agentes %s.</p>"
@@ -886,10 +927,10 @@ def tela_certificados(h, controller, principal, aviso=""):
              "informe o uuid dele.</p>"
              "<table><tr><th>Rotulo</th><th>Agente</th><th>Usos</th><th>Vence</th><th>Acao</th>"
              "</tr>"
-             "%s</table>"
+             "%s</table>%s"
              % (("<p style='color:#ffd166'>%s</p>" % aviso) if aviso else "",
                 _esc(controller.modo_dos_agentes), _esc(controller.porta_dos_agentes), linhas,
-                campo, campo, campo, campo, _botao("Gerar"), tokens))
+                campo, campo, campo, campo, _botao("Gerar"), tokens, aviso_de_corte(50, len(todos))))
     _html(h, 200, h._pagina("Certificados dos agentes", corpo, voltar="/conta"))
 
 

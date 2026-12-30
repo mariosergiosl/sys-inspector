@@ -210,7 +210,10 @@ def mascarar(chave, valor):
     if isinstance(valor, dict):
         if chave and _SEGREDO.search(str(chave)):
             return OMITIDO
-        return dict((k, mascarar(k, v)) for k, v in valor.items() if not str(k).startswith("_"))
+        # [F-741] The address of a webhook destination carries its credential in the path.
+        do_webhook = str(valor.get("type") or "").lower() == "webhook"
+        return dict((k, mascarar("webhook_url" if do_webhook and k == "url" else k, v))
+                    for k, v in valor.items() if not str(k).startswith("_"))
     if isinstance(valor, (list, tuple)):
         return [mascarar(chave, v) for v in valor]
     if valor in (None, "") or isinstance(valor, bool):
@@ -342,13 +345,19 @@ class ConfigDoPainel(object):
     # --------------------------------------------------------------------------
     # READING
     # --------------------------------------------------------------------------
-    def linhas(self, limite=200):
-        """Every change, the newest first."""
+    def _ler(self, onde="", valores_=(), limite=None):
+        """Rows of the changes, the newest first."""
         with closing(self._conn()) as conn:
             return [dict(zip(("id", "section", "value", "action", "created_at", "created_by", "effective_at",
                               "cancelled_at"), r)) for r in conn.execute(
                 "SELECT id, section, value, action, created_at, created_by, effective_at, cancelled_at "
-                "FROM panel_settings ORDER BY id DESC LIMIT ?", (limite,)).fetchall()]
+                "FROM panel_settings%s ORDER BY id DESC%s" % (
+                    " WHERE " + onde if onde else "", " LIMIT ?" if limite else ""),
+                tuple(valores_) + ((limite,) if limite else ())).fetchall()]
+
+    def linhas(self, limite=200):
+        """The newest changes, up to the limit."""
+        return self._ler(limite=limite)
 
     def vigentes(self, agora=None):
         """{section: row} of the change in force in each section."""
@@ -368,8 +377,10 @@ class ConfigDoPainel(object):
     def pendentes(self, agora=None):
         """{section: row} of the change that waits for its time."""
         agora = time.time() if agora is None else agora
-        return dict((r["section"], r) for r in reversed(self.linhas())
-                    if self.ligada and r["cancelled_at"] is None and r["effective_at"] > agora)
+        # [F-730] Asked to the database: among the newest rows only, an older one that still waits
+        # disappeared from the screen, and with it the button that cancels it.
+        return dict((r["section"], r) for r in reversed(self._ler(
+            "cancelled_at IS NULL AND effective_at > ?", (agora,)))) if self.ligada else {}
 
     def base(self, nome):
         """Id of the last change of the section: what the screen was showing."""
@@ -488,12 +499,11 @@ class ConfigDoPainel(object):
     def _uso_dos_segredos(self):
         """{secret file: addresses it was already configured with}, in the file and in every change."""
         listas = [secao(self.arquivo, SAIDAS)]
-        for linha in self.linhas(100000):
-            if linha["section"] == SAIDAS:
-                try:
-                    listas.append(self._valor(linha) or {})
-                except ValueError:
-                    continue
+        for linha in self._ler("section = ?", (SAIDAS,)):
+            try:
+                listas.append(self._valor(linha) or {})
+            except ValueError:
+                continue
         uso = {}
         for bloco in listas:
             for d in bloco.get("destinations") or []:
@@ -554,7 +564,7 @@ class ConfigDoPainel(object):
             numero = int(campos.get("id") or 0)
         except ValueError:
             numero = 0
-        linha = next((x for x in self.linhas(100000) if x["id"] == numero and x["section"] == nome), None)
+        linha = next(iter(self._ler("id = ? AND section = ?", (numero, nome))), None)
         if linha is None:
             raise ErroDeConfig(t("Alteracao nao encontrada."))
         try:

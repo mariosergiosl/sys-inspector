@@ -88,6 +88,7 @@ SENHA_MINIMA = 12
 PREFIXO_TOKEN_API = "si_"
 TOKEN_API_DIAS = 90
 TOKEN_API_DIAS_MAXIMO = 365
+TOKENS_API_POR_USUARIO = 20   # valid ones at the same time (F-783)
 PASSO_TOTP = 30
 # Hash of any password, only to spend the same time on a user that
 # does not exist (computed once, the first time it is needed).
@@ -982,6 +983,11 @@ class Autenticacao(object):
         agora = time.time() if agora is None else agora
         valor = PREFIXO_TOKEN_API + secrets.token_urlsafe(32)
         with closing(self._conn()) as conn:
+            n = conn.execute("SELECT COUNT(*) FROM painel_tokens_api WHERE usuario_id = ? AND revogado = 0 "
+                             "AND expira > ?", (int(usuario_id), agora)).fetchone()[0]
+            if int(n) >= TOKENS_API_POR_USUARIO:
+                raise ValueError("Limite de %d tokens validos por usuario: revogue um que nao usa mais."
+                                 % TOKENS_API_POR_USUARIO)
             conn.execute("INSERT INTO painel_tokens_api (hash, usuario_id, nome, criado, expira) "
                          "VALUES (?, ?, ?, ?, ?)",
                          (hashlib.sha256(valor.encode("utf-8")).hexdigest(), int(usuario_id),
@@ -992,12 +998,13 @@ class Autenticacao(object):
         return valor
 
     def tokens_api(self, usuario_id, agora=None):
-        """Tokens of the user (without the value), newest to oldest."""
+        """Tokens of the user (without the value): the valid ones first, then the 50 newest of the others."""
         agora = time.time() if agora is None else agora
         with closing(self._conn()) as conn:
             linhas = conn.execute(
                 "SELECT id, nome, criado, expira, ultimo_uso, revogado FROM painel_tokens_api "
-                "WHERE usuario_id = ? ORDER BY id DESC", (int(usuario_id),)).fetchall()
+                "WHERE usuario_id = ? ORDER BY CASE WHEN revogado = 0 AND expira > ? THEN 0 ELSE 1 END, id DESC "
+                "LIMIT ?", (int(usuario_id), agora, TOKENS_API_POR_USUARIO + 50)).fetchall()
         return [{"id": int(r[0]), "nome": r[1], "criado": float(r[2]), "expira": float(r[3]),
                  "ultimo_uso": float(r[4]) if r[4] is not None else None,
                  "valido": not int(r[5]) and float(r[3]) > agora,

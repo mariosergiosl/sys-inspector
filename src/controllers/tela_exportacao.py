@@ -102,8 +102,8 @@ def saidas_automaticas(controller, admin, agora):
     linhas = ""
     siem = getattr(controller, "siem", None)
     if getattr(siem, "enabled", False):
-        e = _em_memoria(siem)
-        e["last_ok"] = 0
+        e = _em_memoria(siem, last_ok=siem.ultimo_ok, last_error=siem.ultimo_erro,
+                        next_try=siem.proxima_tentativa(), waiting=siem.a_espera())
         linhas += _linha_de_saida("siem", "Syslog CEF", "%s:%s (%s)" % (siem.host, siem.port, siem.protocolo)
                                   if admin else None, siem.min_severity, e, agora)
     fila = getattr(controller, "saidas", None)

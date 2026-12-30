@@ -134,6 +134,9 @@ class SaidaCEF(object):
         self.enviados_total = 0
         self.erros_total = 0
         self.descartados_total = 0
+        # [F-729] State of the output for the Export screen.
+        self.ultimo_ok = 0.0
+        self.ultimo_erro = ""
         self._pausa = 0.0
         self._pausado_ate = 0.0
         self._fila = queue.Queue(FILA_MAXIMA)
@@ -226,15 +229,25 @@ class SaidaCEF(object):
             LOG.error("[SIEM] envio a %s:%s (%s) falhou: %s", self.host, self.port,
                       self.protocolo, exc)
             self.erros_total += 1
+            self.ultimo_erro = str(exc)[:300]
             self._pausa = min(PAUSA_MAXIMA, self._pausa * 2 if self._pausa else PAUSA_INICIAL)
             self._pausado_ate = agora + self._pausa
             return {"sent": 0, "error": str(exc)}
         self._pausa, self._pausado_ate = 0.0, 0.0
         self.enviados_total += len(mensagens)
+        self.ultimo_ok, self.ultimo_erro = agora, ""
         for f in escolhidos:
             self._enviados[(agent_uuid, f.get("fingerprint"))] = agora
         self._podar(agora)
         return {"sent": len(mensagens)}
+
+    def proxima_tentativa(self):
+        """Epoch the output waits for after a failure, or 0."""
+        return self._pausado_ate
+
+    def a_espera(self):
+        """Captures still in the queue."""
+        return self._fila.qsize()
 
     def _podar(self, agora):
         """Forgets what left the window and respects the memory ceiling."""

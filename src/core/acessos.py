@@ -206,7 +206,7 @@ class RegistroDeAcessos(object):
 
         PARAMETER resultado: "ok" (success only) or "erro" (any other result).
         PARAMETER desde, ate: epoch of the instant (UX-042).
-        PARAMETER busca: text searched in action, detail and origin, case-insensitive.
+        PARAMETER busca: text searched in action, detail, origin and user, case-insensitive.
         """
         filtros, params = [], []
         if resultado == "ok":
@@ -228,8 +228,9 @@ class RegistroDeAcessos(object):
                 "%", "!%").replace("_", "!_")
             filtros.append("(LOWER(COALESCE(acao, '')) LIKE ? ESCAPE '!' OR "
                            "LOWER(COALESCE(detalhe, '')) LIKE ? ESCAPE '!' OR "
-                           "LOWER(COALESCE(origem, '')) LIKE ? ESCAPE '!')")
-            params.extend([padrao, padrao, padrao])
+                           "LOWER(COALESCE(origem, '')) LIKE ? ESCAPE '!' OR "
+                           "LOWER(COALESCE(usuario, '')) LIKE ? ESCAPE '!')")
+            params.extend([padrao] * 4)
         if tipo:
             filtros.append("tipo = ?")
             params.append(str(tipo))
