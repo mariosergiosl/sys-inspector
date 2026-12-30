@@ -77,9 +77,11 @@ def _corpo(fonte, inicio):
 
 def test_as_duas_sondas_leem_o_caminho_do_descritor():
     core = _fonte("src", "probes", "core", "base_trace.bpf.c")
-    assert "read_fd_path(dfd, data)" in _corpo(core, "int BPF_KPROBE_SYSCALL(si_sys_utimensat")
+    assert "read_fd_path(dfd, data)" in _corpo(core, "static __always_inline int si_data_alterada")
+    for nome in ("utimensat", "futimesat"):     # [F-816] the calls of the same effect share the body
+        assert "return si_data_alterada(" in _corpo(core, "int BPF_KPROBE_SYSCALL(si_sys_%s" % nome), nome
     assert "read_fd_path((int)fd, data)" in _corpo(core, "int BPF_KPROBE_SYSCALL(si_sys_ftruncate")
-    assert "mnt_mountpoint" in _corpo(core, "static __always_inline void read_fd_path")
+    assert "mnt_mountpoint" in _corpo(core, "static __noinline void read_fd_path")
     bcc = _fonte("src", "probes", "base_trace.c")
     assert "si_caminho_do_fd(dfd, data)" in _corpo(bcc, "int si_c_utimensat")
     assert "si_caminho_do_fd((int)fd, data)" in _corpo(bcc, "int si_c_ftruncate")
@@ -98,5 +100,5 @@ def test_constantes_iguais_nas_sondas_e_no_agente():
 def test_dentry_ou_montagem_nula_encerra_a_leitura():
     """[AUD-265] Neither pointer is followed when null."""
     with io.open(os.path.join(RAIZ, "src/probes/core/base_trace.bpf.c"), encoding="utf-8") as fh:
-        corpo = _corpo(fh.read(), "static __always_inline void read_fd_path")
+        corpo = _corpo(fh.read(), "static __noinline void read_fd_path")
     assert corpo.index("if (!de || !vfs)") < corpo.index("container_of(vfs")
