@@ -57,6 +57,7 @@
 #define SI_M_PERMITIDO    8     /* 'M', 'K': has the capability the call requires, in the host */
 #define SI_M_PROG_SETUID 16     /* the program in execution is owned by root and setuid */
 #define SI_M_ACEITO      32     /* 'M': the kernel accepted the module (filename name, valor taints) */
+#define SI_M_PID_DE_FORA 64     /* 'P': inspector_pid is of the PID namespace of the caller, not of the host */
 
 /** Fixed per-argument slot size (bytes) in args_event_t.args for execve/execveat argv[1..4]. */
 #define SI_ARG_SLOT_LEN   48
@@ -92,7 +93,8 @@
  * @mem_peak_rss:  Peak resident set size in bytes (mm->hiwater_rss << 12).
  * @io_bytes:      Reserved for ABI parity with base_trace.c.
  * @io_latency_ns: Reserved for ABI parity with base_trace.c.
- * @inspector_pid: Target PID for cross-process inspection/injection ('P').
+ * @inspector_pid: Target PID for cross-process inspection/injection ('P'), in the host; see
+ *                 SI_M_PID_DE_FORA. valor has the number the caller used, in a PID namespace.
  * @prio:          Task priority or event-specific sub-discriminator (e.g., ptrace request,
  *                 rename vs unlink, execveat vs execve, userfaultfd vs io_uring_setup).
  * @valor:         Event-specific numeric payload (mount flags, mprotect size, truncate size,

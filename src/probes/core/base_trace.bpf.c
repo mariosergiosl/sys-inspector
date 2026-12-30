@@ -1564,6 +1564,53 @@ int si_fx_inet_csk_accept(unsigned long long *ctx) {
     return si_conexao_aceita((struct sock *)ctx[4]);
 }
 
+/**
+ * si_alvo() - Target of ptrace() and process_vm_*(), by its number in the host (F-815).
+ *
+ * The caller names it by the number of its own PID namespace: PID 2 of a container is another
+ * process in the host. The kernel finds it in the tree of numbers of that namespace, and so
+ * does this walk: four levels of 64 cover every PID. The result is only used when the target
+ * says that it has, in that namespace, the number asked for.
+ */
+static __noinline int si_alvo(struct event_data_t *data, __u32 numero) {
+    if (!data)
+        return 0;
+    data->inspector_pid = numero;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    struct pid *meu = BPF_CORE_READ(task, thread_pid);
+    __u32 nivel = BPF_CORE_READ(meu, level);
+    if (!numero || !nivel || nivel > 32)
+        return 0;
+    data->valor = numero;
+    data->marcas |= SI_M_PID_DE_FORA;
+
+    __u64 lugar = bpf_core_field_offset(struct pid, numbers) + (__u64)nivel * bpf_core_type_size(struct upid);
+    struct pid_namespace *ns = NULL;
+    bpf_probe_read_kernel(&ns, sizeof(ns), (void *)meu + lugar + bpf_core_field_offset(struct upid, ns));
+    void *item = BPF_CORE_READ(ns, idr.idr_rt.xa_head);
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        if (((__u64)item & 3) != 2 || (__u64)item <= 4096)      /* xa_is_node() */
+            break;
+        struct xa_node *no = item - 2;
+        __u32 desloca = BPF_CORE_READ(no, shift);
+        if (desloca > 24 || (!i && (numero >> desloca) > 63))
+            return 0;
+        __u64 posicao = bpf_core_field_offset(struct xa_node, slots) + ((numero >> desloca) & 63) * sizeof(void *);
+        item = NULL;
+        bpf_probe_read_kernel(&item, sizeof(item), (void *)no + posicao);
+    }
+    if (!item || ((__u64)item & 3))
+        return 0;
+    __s32 la = 0, aqui = BPF_CORE_READ((struct pid *)item, numbers[0].nr);
+    bpf_probe_read_kernel(&la, sizeof(la), item + lugar + bpf_core_field_offset(struct upid, nr));
+    if (la == (__s32)numero && aqui > 0) {
+        data->inspector_pid = aqui;
+        data->marcas &= ~SI_M_PID_DE_FORA;
+    }
+    return 0;
+}
+
 /** Probe 15: ptrace() syscall -> emits 'P' cross-process inspection/injection event. */
 SEC("ksyscall/ptrace")
 int BPF_KPROBE_SYSCALL(si_sys_ptrace, long request, long target_pid) {
@@ -1575,7 +1622,7 @@ int BPF_KPROBE_SYSCALL(si_sys_ptrace, long request, long target_pid) {
         return 0;
 
     data->type_id = 'P';
-    data->inspector_pid = (__u32)target_pid;
+    si_alvo(data, (__u32)target_pid);
     data->prio = (__s32)request;
     si_envia(data);
     return 0;
@@ -1592,7 +1639,7 @@ int BPF_KPROBE_SYSCALL(si_sys_process_vm_readv, long target_pid) {
         return 0;
 
     data->type_id = 'P';
-    data->inspector_pid = (__u32)target_pid;
+    si_alvo(data, (__u32)target_pid);
     data->prio = -1;
     si_envia(data);
     return 0;
@@ -2317,7 +2364,7 @@ int BPF_KPROBE_SYSCALL(si_sys_process_vm_writev, long target_pid) {
         return 0;
 
     data->type_id = 'P';
-    data->inspector_pid = (__u32)target_pid;
+    si_alvo(data, (__u32)target_pid);
     data->prio = -2;
     si_envia(data);
     return 0;

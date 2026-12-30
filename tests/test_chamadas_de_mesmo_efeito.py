@@ -19,6 +19,7 @@ import pytest
 
 from src.core import engine as E
 from src.core.eventfmt import nome_dns
+from src.core.vigilancia import M_PID_DE_FORA
 from src.probes.backend_core import DnsT, EventoT
 
 COMECO = """
@@ -85,6 +86,26 @@ mais = consulta(b"primeira", b"exemplo", b"test")
 tenta(mais, 0x8000)                                     # MSG_MORE: the next bytes follow these
 tenta(consulta(b"continuacao", b"exemplo", b"test"), 0)
 """
+# In a PID namespace of its own (or two): the target by the number it has there.
+ALHEIO = COMECO + """
+niveis, numero = int(sys.argv[1]), int(sys.argv[2])
+for _ in range(niveis):
+    assert libc.unshare(0x20000000) == 0
+    pid = os.fork()
+    if pid:
+        os._exit(os.waitpid(pid, 0)[1] >> 8)
+if numero:
+    with open("/proc/sys/kernel/ns_last_pid", "w") as fh:
+        fh.write(str(numero - 1))
+alvo = subprocess.Popen(["sleep", sys.argv[3]])
+assert numero in (0, alvo.pid), alvo.pid
+print(alvo.pid, flush=True)
+print(sc(101, 16, alvo.pid, 0, 0), sc(310, alvo.pid, 0, 0, 0, 0, 0), sc(101, 16, 7777, 0, 0), flush=True)
+sys.stdin.read()
+alvo.kill()
+"""
+
+
 def _motor(nome):
     if not sys.platform.startswith("linux") or os.geteuid() != 0 or platform.machine() != "x86_64":
         pytest.skip("exige root num Linux x86_64")
@@ -207,6 +228,43 @@ def test_consulta_dns_em_mais_de_um_buffer(sondas):
     assert longa.startswith("longa" * 12 + "." + "b" * 40)
 
 
+@pytest.mark.parametrize("niveis,numero", [(1, 0), (2, 0), (1, 70), (1, 5000), (1, 300000)])
+def test_alvo_do_ptrace_em_outro_espaco_de_pid(sondas, niveis, numero):
+    with open("/proc/sys/kernel/pid_max") as fh:
+        if numero >= int(fh.read()):
+            pytest.skip("pid_max")
+    del sondas.recebidos[:]
+    marca = "%d.%d" % (98765, os.getpid())
+    p = subprocess.Popen([sys.executable, "-c", ALHEIO, str(niveis), str(numero), marca], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    la = int(p.stdout.readline() or 0)
+    p.stdout.readline()
+    host = 0
+    for nome in os.listdir("/proc"):
+        try:
+            with open("/proc/%s/cmdline" % nome, "rb") as fh:
+                if nome.isdigit() and fh.read() == b"sleep\0" + marca.encode() + b"\0":
+                    host = int(nome)
+        except (IOError, OSError):
+            pass
+    _s, erro = p.communicate("")
+    assert la and host and la != host, erro
+    _le(sondas)
+    meus = [e for e in sondas.recebidos if e.type_id == b"P" and int(e.valor) in (la, 7777)]
+    assert [(e.prio, int(e.inspector_pid), int(e.valor), bool(e.marcas & M_PID_DE_FORA)) for e in meus] == [
+        (16, host, la, False), (-1, host, la, False), (16, 7777, 7777, True)]
+    assert _texto(meus[0]) == "pid %d (pid %d no espaco de PID de quem chamou)" % (host, la)
+    assert _texto(meus[2]) == "pid 7777 no espaco de PID de quem chamou, sem o numero do host"
+
+
+def test_alvo_do_ptrace_no_espaco_do_host_fica_como_estava(sondas):
+    texto = COMECO + "sc(101, 16, 999999, 0, 0); sc(101, 0, 0, 0, 0)"
+    pid, _s = _roda(sondas, texto)
+    meus = [e for e in sondas.recebidos if e.type_id == b"P" and e.pid == pid]
+    assert [(int(e.inspector_pid), int(e.valor), e.marcas & M_PID_DE_FORA) for e in meus] == [(999999, 0, 0), (0, 0, 0)]
+    assert _texto(meus[0]) == "pid 999999"
+
+
 class _Vigia(object):
     def __init__(self):
         self.vistos = []
@@ -221,6 +279,20 @@ def _evento(**campos):
     for nome, valor in campos.items():
         setattr(e, nome, valor)
     return e
+
+
+def test_registro_fora_da_janela_diz_o_numero_certo():
+    m = _agente()
+    m.modo, m.vigilancia, m.ao_gatilho = "hibrido", _Vigia(), None
+    m._fora_da_janela(_evento(type_id=b"P", inspector_pid=2, valor=2, marcas=M_PID_DE_FORA), "P", "")
+    m._fora_da_janela(_evento(type_id=b"P", inspector_pid=900, valor=2), "P", "")
+    m._fora_da_janela(_evento(type_id=b"P", inspector_pid=900), "P", "")
+    m._fora_da_janela(_evento(type_id=b"T", prio=2, valor=4), "T", "/mnt")
+    m._fora_da_janela(_evento(type_id=b"T", prio=0, valor=4), "T", "/mnt")
+    assert [(r.get("pid_alvo"), r["arquivo"]) for r in m.vigilancia.vistos] == [
+        (None, "pid 2 no espaco de PID de quem chamou, sem o numero do host"),
+        (900, "pid 900 (pid 2 no espaco de PID de quem chamou)"), (900, ""),
+        (None, "/mnt (move_mount, flags 0x4)"), (None, "/mnt")]
 
 
 def test_consulta_que_nao_se_leu_e_contada_por_usuario():

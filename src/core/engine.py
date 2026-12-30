@@ -35,7 +35,7 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
-                                 TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO,
+                                 TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA,
                                  fatos_do_evento, letras_sem_procedencia, troca_sem_oficio)
 from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
@@ -192,6 +192,14 @@ class SysInspectorEngine:
                                      int(getattr(event, "valor", 0)) & 0o7777)
         if ev_type == 'T' and int(event.prio) > 1:
             return self._texto_da_montagem(event, filename)
+        if ev_type == 'P' and int(getattr(event, "valor", 0)):
+            # [F-815] The caller is in a PID namespace of its own: both numbers, or whose number it is.
+            pedido = int(event.valor)
+            if int(getattr(event, "marcas", 0)) & M_PID_DE_FORA:
+                return "pid %d no espaco de PID de quem chamou, sem o numero do host" % pedido
+            return "pid %d (pid %d no espaco de PID de quem chamou)" % (int(event.inspector_pid), pedido)
+        if ev_type == 'P':
+            return "pid %d" % int(event.inspector_pid)
         if ev_type == 'I':
             valor = int(getattr(event, "valor", 0))
             return ("userfaultfd (flags 0x%x)" % valor if int(event.prio) == 1
@@ -353,7 +361,11 @@ class SysInspectorEngine:
         if ev_type in ('S', 'M', 'K'):
             extra.update(fatos_do_evento(ev_type, event))
         elif ev_type == 'P':
-            extra["pid_alvo"] = int(getattr(event, "inspector_pid", 0))
+            # The number of a PID namespace is never given as one of the host.
+            if not int(getattr(event, "marcas", 0)) & M_PID_DE_FORA:
+                extra["pid_alvo"] = int(getattr(event, "inspector_pid", 0))
+            if int(getattr(event, "valor", 0)):
+                filename = self._texto_do_evento(event, ev_type, filename)
         elif ev_type in ('N', 'A', 'L'):
             try:
                 if ev_type == 'L':
@@ -762,11 +774,10 @@ class SysInspectorEngine:
                       "PID %s: %s" % (pid, exc))
 
         elif ev_type == 'P':  # ptrace / process_vm_readv
-            alvo_pid = int(event.inspector_pid)
             # prio -1 read, -2 write (F-436), 0 ptrace.
             via = {-1: "process_vm_readv", -2: "process_vm_writev"}.get(
                 int(event.prio), "ptrace")
-            marca = "%s -> pid %d" % (via, alvo_pid)
+            marca = "%s -> %s" % (via, self._texto_do_evento(event, ev_type, filename))
             self._guardar(node, "mem_access", marca)
 
         elif ev_type == 'G':  # memfd_create (fileless)

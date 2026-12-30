@@ -38,6 +38,8 @@
 #include <linux/ip.h>
 #include <linux/tcp.h>
 #include <linux/udp.h>
+#include <linux/pid.h>
+#include <linux/pid_namespace.h>
 // [PATCH] Include Version to handle Kernel 6.x logic
 #include <linux/version.h>
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
@@ -423,6 +425,7 @@ static __always_inline struct event_data_t *si_evento_zerado(void) {
 #define SI_M_PERMITIDO    8     // 'M', 'K': has the capability the call requires, in the host
 #define SI_M_PROG_SETUID 16     // the program in execution is owned by root and setuid
 #define SI_M_ACEITO      32     // 'M': the kernel accepted the module
+#define SI_M_PID_DE_FORA 64     // 'P': inspector_pid is of the PID namespace of the caller
 #define SI_CAP_SETUID 7
 #define SI_CAP_SYS_MODULE 16
 #define SI_CAP_SYS_BOOT 22
@@ -1401,6 +1404,55 @@ int si_kr_inet_csk_accept(struct pt_regs *ctx) {
     return 0;
 }
 
+// [F-815] Target of ptrace() and process_vm_*(), by its number in the host. The caller names it by
+// the number of its own PID namespace: PID 2 of a container is another process in the host. The
+// kernel finds it in the tree of numbers of that namespace, and so does this walk: four levels of
+// 64 cover every PID. The result is only used when the target says that it has, in that namespace,
+// the number asked for; without it, the mark says of which namespace the number is.
+static __always_inline void si_alvo(struct event_data_t *data, u32 numero) {
+    struct task_struct *t = (struct task_struct *)bpf_get_current_task();
+    struct pid *meu = NULL;
+    u32 nivel = 0;
+    data->inspector_pid = numero;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0)
+    SAFE_KREAD(&meu, &t->thread_pid);
+#else
+    SAFE_KREAD(&meu, &t->pids[PIDTYPE_PID].pid);
+#endif
+    if (!meu) return;
+    SAFE_KREAD(&nivel, &meu->level);
+    if (!numero || !nivel || nivel > 32) return;
+    data->valor = numero;
+    data->marcas |= SI_M_PID_DE_FORA;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
+    u64 lugar = offsetof(struct pid, numbers) + (u64)nivel * sizeof(struct upid);
+    struct pid_namespace *ns = NULL;
+    void *item = NULL;
+    SAFE_KREAD_N(&ns, sizeof(ns), (void *)meu + lugar + offsetof(struct upid, ns));
+    if (!ns) return;
+    SAFE_KREAD_N(&item, sizeof(item), &ns->idr.idr_rt.xa_head);
+    #pragma unroll
+    for (int i = 0; i < 4; i++) {
+        if (((u64)item & 3) != 2 || (u64)item <= 4096) break;       // xa_is_node()
+        void *no = item - 2;
+        u8 desloca = 0;
+        SAFE_KREAD_N(&desloca, sizeof(desloca), no + offsetof(struct xa_node, shift));
+        if (desloca > 24 || (!i && (numero >> desloca) > 63)) return;
+        u64 posicao = offsetof(struct xa_node, slots) + ((numero >> desloca) & 63) * sizeof(void *);
+        item = NULL;
+        SAFE_KREAD_N(&item, sizeof(item), no + posicao);
+    }
+    if (!item || ((u64)item & 3)) return;
+    int la = 0, aqui = 0;
+    SAFE_KREAD_N(&la, sizeof(la), item + lugar + offsetof(struct upid, nr));
+    SAFE_KREAD_N(&aqui, sizeof(aqui), item + offsetof(struct pid, numbers) + offsetof(struct upid, nr));
+    if (la == (int)numero && aqui > 0) {
+        data->inspector_pid = aqui;
+        data->marcas &= ~SI_M_PID_DE_FORA;
+    }
+#endif
+}
+
 // ptrace: injection into and reading of another process's memory. A process reading
 // another one's memory is legitimate in a debugger and hardly anything else; on a
 // server it is one of the most direct signs of credential theft and code injection.
@@ -1410,7 +1462,7 @@ static __always_inline int si_c_ptrace(struct pt_regs *ctx, long request, long p
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'P';
-    data->inspector_pid = (u32)pid_alvo;   // whoever is being read
+    si_alvo(data, (u32)pid_alvo);          // whoever is being read
     data->prio = (int)request;             // operacao pedida
     si_envia(ctx, data);
     return 0;
@@ -1426,7 +1478,7 @@ static __always_inline int si_c_process_vm_readv(struct pt_regs *ctx, long pid_a
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'P';
-    data->inspector_pid = (u32)pid_alvo;
+    si_alvo(data, (u32)pid_alvo);
     data->prio = -1;                       // marks the alternative ptrace path
     si_envia(ctx, data);
     return 0;
@@ -2229,7 +2281,7 @@ static __always_inline int si_c_process_vm_writev(struct pt_regs *ctx, long pid_
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'P';
-    data->inspector_pid = (u32)pid_alvo;
+    si_alvo(data, (u32)pid_alvo);
     data->prio = -2;                         // -2 = escrita (writev)
     si_envia(ctx, data);
     return 0;
