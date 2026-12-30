@@ -62,7 +62,8 @@ class DepoisDeGravar(object):
         """
         from src.controllers.server_controller import captura_ja_encadeada, custodia_anterior
         c = self.c
-        dados = self._dados(snap_id, payload)
+        # The digest is of the content as it came. The other steps read the checked copy.
+        dados = c.decrypt_original(payload.get("bundle"))
         falhou = bool(dados is None and c.priv_key and payload.get("bundle"))
         registro = payload.get("custody") or {}
         assinatura = erro = None

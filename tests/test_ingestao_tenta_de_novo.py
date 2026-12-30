@@ -208,6 +208,8 @@ def _servidor(tmp_path, db, **outros):
 
         def decrypt(self, pacote):
             return pacote
+
+        decrypt_original = decrypt
     c = _C()
     c.db, c.notifier, c.siem, c.saidas, c.scap = db, _Lista(), _Lista(), _Lista(), _Scap()
     c.chaves = ChavesDosAgentes(db.db_path)

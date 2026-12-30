@@ -43,6 +43,7 @@ from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.entrada_do_agente import (inteiro_tolerante, reconstruir_arvore, real_tolerante,
                                         sanear_host, sanear_resumo_achados)
 from src.core.crypto import load_private_key, decrypt_data
+from src.core.forma_da_captura import sanear_captura
 from src.core.ingest import IngestQueue, TETO_POR_RODADA, drenar
 from src.core.custody import (conferir_serie, conferencia_viva, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
                               SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, SIG_VERIFICADA)
@@ -8054,7 +8055,11 @@ class ServerController:
         return (anterior, dados) if dados else None
 
     def decrypt(self, bundle):
-        """Decrypts an encrypted bundle; returns a plaintext dict or None."""
+        """The capture opened for a screen, a report or an export: each field in its type, or None."""
+        return sanear_captura(self.decrypt_original(bundle))
+
+    def decrypt_original(self, bundle):
+        """Decrypts an encrypted bundle as the agent delivered it, for the check of the custody."""
         if not self.priv_key or not bundle:
             return None
         try:

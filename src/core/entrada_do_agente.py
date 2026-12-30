@@ -24,6 +24,9 @@ import math
 
 from src.core.findings import SEVERITY_ORDER
 
+# No measure of a host passes it, and a larger one overflows a conversion or a date.
+MAIOR_NUMERO = 2 ** 70
+
 # Numeric columns of the capture summary (collectors/manager.summarize_metrics).
 METRICAS_INTEIRAS = ("pids", "score")
 METRICAS_REAIS = ("cpu", "mem")
@@ -44,9 +47,9 @@ def numero_finito(valor):
     if isinstance(valor, bool):
         return int(valor)
     if isinstance(valor, int):
-        return valor
+        return valor if abs(valor) <= MAIOR_NUMERO else None
     if isinstance(valor, float) and math.isfinite(valor):
-        return valor
+        return valor if abs(valor) <= MAIOR_NUMERO else None
     return None
 
 
@@ -267,6 +270,9 @@ def reconstruir_arvore(json_data, tree_cls, node_cls):
                 setattr(node, campo, ajustado)
             elif campo not in invalidos:
                 invalidos.append(campo)
+        # [F-748] And the ones that left before, when the capture was opened (forma_da_captura).
+        antes = pdata.get("invalid_fields")
+        invalidos += [c for c in (antes if isinstance(antes, list) else []) if isinstance(c, str) and c not in invalidos]
         if invalidos:
             node.invalid_fields = sorted(invalidos)
         tree.nodes[pid] = node

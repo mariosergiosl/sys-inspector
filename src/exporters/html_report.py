@@ -3202,6 +3202,21 @@ def render_reconciliacao(resumo):
             % ("#ff8c42" if faltam else "#a0a0a0", _esc(texto)))
 
 
+def render_dados_recusados(recusados):
+    """
+    [F-745] Names of the data of this capture that came in another type and were left out.
+    Without it, a missing value would read as nothing found.
+    """
+    if not isinstance(recusados, dict) or not recusados.get("total"):
+        return ""
+    nomes = [str(n) for n in recusados.get("fields") or []]
+    return ("<div class='blk-recusados' style='border-left:3px solid #ffd166;padding:4px 10px;margin:6px 0;"
+            "font-size:12px'>%s <code>%s</code></div>"
+            % (_esc(t("%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. "
+                      "A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:")
+                    % recusados["total"]), _esc(", ".join(nomes))))
+
+
 def render_desfecho_coletores(desfecho):
     """
     [F-282] Line that says which collectors ran in this capture.
@@ -3440,13 +3455,13 @@ def generate_report(inventory, process_tree, output_file, version,
     # [F-480] A finding with a template (title and description) in the request language; the
     # received inventory does not change.
     if isinstance(inventory, dict) and inventory.get('findings'):
-        inventory = dict(inventory, findings=achados_no_idioma(inventory['findings']))
+        inventory = dict(inventory, findings=achados_no_idioma(inventory.get('findings') or []))
     try:
-        os_c = render_os_block(inventory['os'], inventory['hw'],
+        os_c = render_os_block(inventory.get('os') or {}, inventory.get('hw') or {},
                                inventory.get('agent_uuid'))
-        net_c = render_net_block(inventory['net'])
-        disk_c = render_disk_block(inventory['storage'], inventory.get('disk_times'))
-        mounts = inventory['storage'].get('mounts', {})
+        net_c = render_net_block(inventory.get('net') or {})
+        disk_c = render_disk_block(inventory.get('storage') or {}, inventory.get('disk_times'))
+        mounts = (inventory.get('storage') or {}).get('mounts') or {}
         dicas = {}
         rows = render_process_rows(process_tree, mounts,
                                    so_com_sinal=detalhe_so_com_sinal, dicas=dicas)
@@ -3467,6 +3482,7 @@ def generate_report(inventory, process_tree, output_file, version,
             + render_aferimento(aferir(inventory.get('chaos_check'),
                                        inventory.get('processes'), findings))
             + render_desfecho_coletores(inventory.get('collector_outcome'))
+            + render_dados_recusados(inventory.get('invalid_in_capture'))
             + render_motor_das_sondas(inventory.get('probe_engine'),
                                       inventory.get('probe_engine_comparison'))
             + render_mecanismos(inventory.get('detections'))
@@ -3495,8 +3511,8 @@ def generate_report(inventory, process_tree, output_file, version,
             # panel. When there is no configured domain, the short name
             # remains the right answer.
             # [SEC-002] Name and time come from the analyzed host: escaped.
-            HOSTNAME=_esc(inventory['os'].get('fqdn')
-                          or inventory['os']['hostname']),
+            HOSTNAME=_esc((inventory.get('os') or {}).get('fqdn')
+                          or (inventory.get('os') or {}).get('hostname') or '?'),
             TIMESTAMP=(_esc(inventory['generated'])
                        + linha_desvio_relogio(inventory)),
             CSS_BLOCK=CSS_BASE,
@@ -3951,7 +3967,7 @@ def _com_aba_de_controles(html, inventory):
 def generate_table_fragment(inventory, process_tree):
     """Generates ONLY the <tbody> rows (For Live Mode AJAX)."""
     try:
-        mounts = inventory['storage'].get('mounts', {})
+        mounts = (inventory.get('storage') or {}).get('mounts') or {}
         return render_process_rows(process_tree, mounts)
     except Exception:
         return ""

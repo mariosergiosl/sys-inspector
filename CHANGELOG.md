@@ -449,6 +449,12 @@ Before upgrading:
   repeated events is escaped when it becomes HTML. A technique without
   an entry in the local catalogue is described as having the right
   format, no longer as valid.
+- **Types of the data of a capture.** When a capture is opened, each
+  field is checked against the type the screens expect. A value of
+  another type, too long or too deep is left out and named in the
+  report, instead of stopping the screen, the export or the list of
+  packages. The stored capture does not change, and the custody check
+  still reads it as it was delivered.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

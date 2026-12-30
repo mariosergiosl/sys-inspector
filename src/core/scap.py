@@ -689,20 +689,32 @@ def achados(bloco):
 # ------------------------------------------------------------------------------
 # SERVIDOR: RODADAS E DERIVA (C-065)
 # ------------------------------------------------------------------------------
+def _ler_resumo(texto):
+    """[F-709] The stored run in the types the screens expect, also when an earlier version stored it."""
+    from src.core.forma_da_captura import RESUMO_SCAP, sanear_bloco
+    try:
+        return sanear_bloco(json.loads(texto), RESUMO_SCAP)
+    except (TypeError, ValueError):
+        return {}
+
+
 def resumo_para_guardar(bloco):
     """What the server keeps of a run (without the remediations, which are kept apart)."""
+    from src.core.forma_da_captura import CAPTURA, sanear_bloco
+    bloco = sanear_bloco(dict(bloco), CAPTURA["scap"])
+    regras = [r for r in bloco.get("regras") or [] if r.get("id") and r.get("resultado")]
     return {"perfil": (bloco.get("perfil") or {}).get("id", ""),
             # Default profile requested and replaced (empty when there was no replacement).
             "perfil_pedido": (bloco.get("perfil") or {}).get("pedido", ""),
             "datastream": os.path.basename((bloco.get("datastream") or {}).get("caminho", "")),
             "contagem": bloco.get("contagem") or {},
-            "regras": dict((r["id"], r["resultado"]) for r in bloco.get("regras") or []),
+            "regras": dict((r["id"], r["resultado"]) for r in regras),
             "cruzamentos": len(bloco.get("cruzamentos") or []),
             # Title and severity only of the violated ones, for the screen table without
             # keeping the text of the hundreds of passed rules.
             "detalhes": dict((r["id"], {"t": r.get("titulo") or "",
                                         "s": r.get("severidade") or "unknown"})
-                             for r in bloco.get("regras") or [] if r.get("resultado") in FALHAS),
+                             for r in regras if r["resultado"] in FALHAS),
             "vistas": sorted(set(c.get("regra") for c in bloco.get("cruzamentos") or []
                                  if c.get("regra"))),
             "pontuacao": bloco.get("pontuacao")}
@@ -793,10 +805,7 @@ class ScapStore(object):
             conn.close()
         saida = []
         for l in linhas:
-            try:
-                resumo = json.loads(l["resumo"])
-            except ValueError:
-                resumo = {}
+            resumo = _ler_resumo(l["resumo"])
             saida.append({"id": l["id"], "capture_id": l["capture_id"], "ts": l["ts"],
                           "perfil": l["perfil"], "resumo": resumo})
         return saida
@@ -824,10 +833,7 @@ class ScapStore(object):
             conn.close()
         saida = []
         for l in linhas:
-            try:
-                resumo = json.loads(l["resumo"])
-            except ValueError:
-                resumo = {}
+            resumo = _ler_resumo(l["resumo"])
             saida.append({"id": l["id"], "agent_uuid": l["agent_uuid"],
                           "capture_id": l["capture_id"], "ts": l["ts"],
                           "perfil": l["perfil"], "resumo": resumo})
