@@ -139,7 +139,10 @@ def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome):
             ok = libc.unshare(0x10000000) == 0          # CLONE_NEWUSER
             os.write(pronto[1], b"1" if ok else b"0")
             os.read(vai[0], 1)
-            os.setuid(5)
+            try:
+                os.setuid(5)
+            except OSError:
+                os._exit(3)     # Ubuntu: AppArmor takes the privileges inside the new namespace
             fim = time.time() + 1.5
             while time.time() < fim:
                 try:
@@ -166,10 +169,12 @@ def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome):
         cortes = b.cortes()
     finally:
         os.kill(filho, signal.SIGKILL)
-        os.waitpid(filho, 0)
+        fim_do_filho = os.waitpid(filho, 0)[1]
         for fd in pronto + vai:
             os.close(fd)
         b.descarregar()
+    if os.WIFEXITED(fim_do_filho) and os.WEXITSTATUS(fim_do_filho) == 3:
+        pytest.skip("this host gives no privilege inside the user namespace of a common user")
     assert cortes.get((0, COMUM), 0) > 100
     assert not [uid for _c, uid in cortes if 3000000 <= uid < 3001000]
 
