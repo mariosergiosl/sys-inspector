@@ -131,10 +131,10 @@ Before upgrading:
   time, with no new probe. The detection set is now 2026.12.8, with 18
   modules (this one and the five below).
 - **Reads and writes that do not go through vfs_read.** The CO-RE object
-  goes from 44 to 80 probes: vector operations (readv, preadv, writev,
+  goes from 44 to 81 probes: vector operations (readv, preadv, writev,
   pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
   fchmodat2, and seven fexit alternatives that replace a probe where the
-  kernel allows. Up to 73 run at once. Measured on 12 distributions, from
+  kernel allows. Up to 74 run at once. Measured on 12 distributions, from
   kernel 5.3 to 7.3.
 - **Program with the name of a kernel thread, and program that runs only
   from memory.** Two findings: a process shown as [kworker/u8:3] that has
