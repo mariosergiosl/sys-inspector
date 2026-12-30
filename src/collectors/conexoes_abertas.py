@@ -19,6 +19,7 @@
 # ==============================================================================
 
 import os
+import time
 
 from src.collectors.packages import _endereco_hex
 
@@ -27,6 +28,11 @@ MAX_POR_PROCESSO = 50           # connections kept per process
 # [F-571] Until 2026-12-29: 64 namespaces and 16 MB of each table, in the order of the
 # processes, with nothing saying when one cut. Measured that day: 1 to 4 namespaces.
 MAX_REDES = 1024                # network namespaces read per capture
+PORTAS_DE_SERVICO = 1024
+# [F-672] Seconds in the tables of the network namespaces of one common user, and in all.
+TETO_POR_USUARIO_S = 5.0
+TETO_S = 20.0
+MOTIVO_TEMPO = "conexoes abertas sem ler em %s processos: limite de %s segundos por usuario"
 MAX_LINHAS = 2000000            # of each table, read line by line
 MOTIVO_REDES = "conexoes abertas lidas so nas primeiras %s redes"
 MOTIVO_LINHAS = "tabela de conexoes %s lida so ate %s linhas"
@@ -38,29 +44,31 @@ def ler_saidas(textos):
     """
     {inode: "IPv4 -> 10.0.0.5:443"} from the tables of one network namespace.
 
-    A connection whose local port is listening in the same namespace came from
-    outside (sshd, web server) and is left out.
+    A connection to an address and port listening in the same namespace came from outside
+    (sshd, web server) and is left out. [F-644] The address counts, and not only the port: a
+    program listening on 127.0.0.1 hid its own connection to another host from the same port.
+    A remote port below 1024 is always a service, so the connection went out.
 
     PARAMETER textos: the tables, each one a text or its lines.
     """
-    linhas, portas_em_escuta = [], set()
+    linhas, em_escuta = [], {}
     for texto in textos:
         for linha in texto.splitlines() if isinstance(texto, str) else texto:
             campos = linha.split()
             if len(campos) < 10 or campos[3] not in (ESTABELECIDA, ESCUTA):
                 continue
-            porta_local = campos[1].rsplit(":", 1)[-1]
+            endereco, _sep, porta_local = campos[1].rpartition(":")
             if campos[3] == ESCUTA:
-                portas_em_escuta.add(porta_local)
+                em_escuta.setdefault(porta_local, set()).add("*" if set(endereco) == {"0"} else endereco)
             elif campos[9] != "0":
-                linhas.append((porta_local, campos[2], campos[9]))
+                linhas.append((endereco, porta_local, campos[2], campos[9]))
     saidas = {}
-    for porta_local, remoto, inode in linhas:
-        if porta_local in portas_em_escuta:
-            continue
+    for endereco, porta_local, remoto, inode in linhas:
         try:
             ip, porta = _endereco_hex(remoto)
         except (ValueError, OSError):
+            continue
+        if porta >= PORTAS_DE_SERVICO and em_escuta.get(porta_local, set()) & {"*", endereco}:
             continue
         if ip.startswith(_IPV4_EM_IPV6) and "." in ip:
             ip = ip[len(_IPV4_EM_IPV6):]
@@ -106,13 +114,15 @@ def _e_local(texto):
     return " 127." in texto or "[::1]" in texto
 
 
-def preencher(nos, proc="/proc", limites=None):
+def preencher(nos, proc="/proc", limites=None, dono=None):
     """
     Fills node.established of each live process of the tree, those of root first.
 
     PARAMETER nos: {pid: ProcessNode}. Returns the number of processes with a connection.
     PARAMETER limites: list for the outcome (desfecho_da_leitura).
+    PARAMETER dono: function that gives the account of a uid (Tetos.dono).
     """
+    dono, gasto, sem_tempo = dono or (lambda uid: uid), {}, 0
     limites = [] if limites is None else limites
     por_rede, com_conexao, sem_ler = {}, 0, False
     for pid, no in sorted(nos.items(), key=lambda x: (getattr(x[1], "uid", 0) != 0, int(x[0]))):
@@ -129,7 +139,14 @@ def preencher(nos, proc="/proc", limites=None):
             if len(por_rede) >= MAX_REDES:
                 sem_ler = True
                 continue
+            uid = dono(getattr(no, "uid", 0))
+            if uid != 0 and (gasto.get(uid, 0) > TETO_POR_USUARIO_S or sum(gasto.values()) > TETO_S):
+                sem_tempo += 1
+                continue
+            inicio = time.monotonic()
             por_rede[rede] = ler_saidas(_tabelas(proc, pid, limites))
+            if uid != 0:
+                gasto[uid] = gasto.get(uid, 0) + time.monotonic() - inicio
         saidas = por_rede[rede]
         vistas = set(saidas[i] for i in inodes if i in saidas) - set(no.connections or [])
         if vistas:
@@ -137,6 +154,8 @@ def preencher(nos, proc="/proc", limites=None):
             no.established = sorted(vistas, key=lambda x: (_e_local(x), x))[:MAX_POR_PROCESSO]
             no.established_total = len(vistas)
             com_conexao += 1
+    if sem_tempo:
+        limites.append((MOTIVO_TEMPO, [sem_tempo, "%g" % TETO_POR_USUARIO_S]))
     if sem_ler:
         limites.append((MOTIVO_REDES, [MAX_REDES]))
     return com_conexao

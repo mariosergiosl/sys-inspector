@@ -1535,7 +1535,7 @@ class DaemonController:
         conexoes = {"coletor": "open connections"}
         try:
             limites = []
-            conexoes_abertas.preencher(engine.tree.nodes, limites=limites)
+            conexoes_abertas.preencher(engine.tree.nodes, limites=limites, dono=tetos().dono)
             conexoes.update(desfecho_da_leitura([], limites))
         except Exception as exc:
             self.logger.error("[CAPTURE] Established connections not read: %s", exc)
