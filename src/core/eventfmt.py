@@ -107,6 +107,14 @@ _DNS_CABECALHO = 12
 _MAX_ROTULOS = 40
 
 
+# [F-639] What the probes copy of each send. A name that goes past the end of the copy is kept
+# with this mark at the end: a long name is just what a tunnel over DNS uses, and it used to
+# vanish. The mark keeps the piece from passing for a whole name.
+TRECHO_DNS = 127
+TRECHO_TLS = 511
+MARCA_DE_CORTE = "..."
+
+
 def nome_dns(payload, tamanho=None):
     """
     Extracts the queried name from a DNS datagram.
@@ -114,7 +122,8 @@ def nome_dns(payload, tamanho=None):
     Receives the RAW piece copied by the probe and returns the name, or None when the
     packet is not a readable query. Parsing happens here, and not in eBPF:
     in user space there is no verifier limiting loops, and a truncated name
-    results in None instead of hanging the kernel (D-030).
+    does not hang the kernel (D-030). A name longer than the copy of the probe
+    ends in MARCA_DE_CORTE; a malformed datagram results in None.
 
     Only reads the QUESTION section, where the name appears uncompressed. Label
     compression only happens in responses, which are not collected.
@@ -137,18 +146,20 @@ def nome_dns(payload, tamanho=None):
     if ((dados[4] << 8) | dados[5]) < 1:
         return None
 
+    copia_cheia = len(dados) >= TRECHO_DNS
     partes = []
     i = _DNS_CABECALHO
     for _ in range(_MAX_ROTULOS):
-        if i >= len(dados):
-            return None            # datagram cut before the end of the name
+        if i >= len(dados):        # datagram cut before the end of the name
+            return ".".join(partes) + "." + MARCA_DE_CORTE if copia_cheia and partes else None
         tam = dados[i]
         if tam == 0:
             break                  # fim do nome
         if tam & 0xC0:
             return None            # compression pointer: does not occur in a question
         i += 1
-        if i + tam > len(dados):
+        cortado = i + tam > len(dados)
+        if cortado and not copia_cheia:
             return None
         # [C-136] Strict, like SNI: a byte outside printable ASCII refuses the
         # whole name. Until 2026-11-24 the label fell into a tolerant decode and
@@ -158,10 +169,12 @@ def nome_dns(payload, tamanho=None):
         if any(b < 0x21 or b > 0x7e for b in bytearray(rotulo)):
             return None
         try:
-            partes.append(rotulo.decode("idna"))
+            partes.append(rotulo.decode("ascii" if cortado else "idna"))
         except Exception:
             return None
         i += tam
+        if cortado:
+            return ".".join(partes) + MARCA_DE_CORTE
     else:
         return None                # exceeded the label ceiling
 
@@ -290,15 +303,15 @@ def nome_sni(payload, tamanho=None):
         if tam_nome is None:
             return None
         j += 3
-        if tam_nome <= 0 or j + tam_nome > len(dados):
-            # The name started inside the copied excerpt and ended outside it.
-            # Returning the piece would be worse than returning nothing: a truncated
-            # domain looks like a valid domain and enters the report as a fact.
+        cortado = j + tam_nome > len(dados)
+        if tam_nome <= 0 or (cortado and len(dados) < TRECHO_TLS):
             return None
         bruto = dados[j:j + tam_nome]
         if not _hostname_valido(bruto):
             return None
-        return bruto.decode("ascii")
+        # The name started inside the copied excerpt and ended outside it: without the mark
+        # the piece would look like a valid domain and enter the report as a fact.
+        return bruto.decode("ascii") + (MARCA_DE_CORTE if cortado else "")
     return None
 
 
@@ -317,9 +330,19 @@ def _texto_c(bruto):
     return dados.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
+def _com_corte(bruto, espaco):
+    """
+    [F-658] The text, with the mark when it filled the space the probe has for it. A text of
+    exactly that size gets the mark too: the probe does not tell the two apart.
+    """
+    texto = _texto_c(bruto)
+    cheio = bruto is not None and len(bytes(bytearray(bruto)).split(b"\0", 1)[0]) >= espaco - 1
+    return texto + MARCA_DE_CORTE if cheio else texto
+
+
 def junta_argumentos(args, mais=0):
-    """argv[1..4] of execve in one line; ellipsis when there were more."""
-    partes = [_texto_c(a) for a in (args or [])]
+    """argv[1..4] of execve in one line; ellipsis when there were more, or when one was cut."""
+    partes = [_com_corte(a, TAMANHO_DO_ARGUMENTO) for a in (args or [])]
     partes = [p for p in partes if p]
     texto = " ".join(partes)
     if texto and mais:
@@ -330,7 +353,7 @@ def junta_argumentos(args, mais=0):
 def pasta_e_nome(filename_bruto):
     """Event U: the first TAMANHO_DA_PASTA bytes are the folder, the rest the name."""
     dados = bytes(bytearray(filename_bruto or b""))
-    pasta = _texto_c(dados[:TAMANHO_DA_PASTA])
+    pasta = _com_corte(dados[:TAMANHO_DA_PASTA], TAMANHO_DA_PASTA)
     nome = _texto_c(dados[TAMANHO_DA_PASTA:])
     if not nome:
         return ""
@@ -370,7 +393,7 @@ def caminho_do_descritor(filename_bruto, marcas):
     dados = bytes(bytearray(filename_bruto or b""))
     partes = []
     for i in range(SEGMENTOS_DO_DESCRITOR):
-        nome = _texto_c(dados[i * TAMANHO_DO_SEGMENTO:(i + 1) * TAMANHO_DO_SEGMENTO])
+        nome = _com_corte(dados[i * TAMANHO_DO_SEGMENTO:(i + 1) * TAMANHO_DO_SEGMENTO], TAMANHO_DO_SEGMENTO)
         if nome and nome != "/":
             partes.append(nome)
     if not partes:
