@@ -111,8 +111,8 @@ def test_findings_panel_escapes_host_controlled_data():
 
 def test_long_evidence_is_truncated():
     """Huge evidence is truncated so as not to inflate the report."""
-    html = render_findings_panel([_finding(evidence={"content": "A" * 5000})])
-    assert "[truncated]" in html
+    painel = render_findings_panel([_finding(evidence={"content": "A" * 5000})])
+    assert "[truncated]" in unescape(painel)
 
 
 def test_item_carries_severity_for_filtering():

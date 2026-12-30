@@ -191,31 +191,108 @@ _DADO = re.compile(r"&#0[1-9]\d*;.*?&#00[1-9]\d*;", re.S)
 _NO_LUGAR_DO_DADO = re.compile("\ue000(\\d+)\ue001")
 # Longer texts are looked up every time, so that the memory of the answers has a limit.
 _LEMBRADO_ATE = 200
+# [F-848] First letters that separate the templates in _pontas_dos_moldes.
+_LETRAS_DA_PONTA = 4
+# [F-848] Limits of a list joined by "; ": pieces of one item and size of the whole list. The
+# template with most "; " has 4, and the kernel taint list, the longest one, has under 5,000.
+_PEDACOS_POR_ITEM = 12
+_LISTA_TETO = 8000
 
 
-def _seria_traduzido(texto, idioma):
-    """True when the catalogue would change this text on a screen in this language."""
-    novo = _no_catalogo(texto, idioma)
-    if novo is None:
-        novo = _emoldurado(texto, idioma)
-    return (texto if novo is None else novo) != texto or _valor_no_idioma(texto, idioma, 0) != texto
+_PONTAS = None
 
 
-_seria_traduzido_lembrado = functools.lru_cache(maxsize=20000)(_seria_traduzido)
+def _pontas_dos_moldes():
+    """
+    Templates by their first letters, for _pode_ser_traduzido: {first letters: ((start, end, fixed
+    pieces, template, key), ...)}. The ones that start with a value, or with fewer letters, are
+    under "". The key is None in the templates of sentences stored in English.
+    """
+    global _PONTAS
+    if _PONTAS is None:
+        pontas = {}
+        for padrao, fixos, chave in list(_moldes()) + [(p, f, None) for (p, f), _c in _moldes_em_ingles()]:
+            inicio, fim = padrao[0][0], padrao[0][-1]
+            letras = inicio[:_LETRAS_DA_PONTA] if len(inicio) >= _LETRAS_DA_PONTA else ""
+            pontas.setdefault(letras, []).append((inicio, fim, fixos, padrao, chave))
+        _PONTAS = dict((letras, tuple(lista)) for letras, lista in pontas.items())
+    return _PONTAS
+
+
+def _chave_muda(chave, texto, idioma):
+    """True when `texto`, which is the key with or without accents, is written otherwise in this language."""
+    if chave in ROTULOS_EM_INGLES:
+        return idioma == PT and ROTULOS_EM_INGLES[chave] != texto
+    if chave in INGLES or chave in PORTUGUES or chave in _usos_dos_requisitos():
+        return t(chave, idioma) != texto
+    return idioma == PT and chave in FRASES_EM_INGLES
+
+
+def _preenchido(chave, valores):
+    """The template with these values, or None when it does not take them."""
+    try:
+        return _VALOR.sub("%s", chave) % valores
+    except (TypeError, ValueError):
+        return None
+
+
+def _pode_ser_traduzido(texto, idioma, fundo=0):
+    """
+    [F-848] False only when the catalogue cannot change this text on a screen in this language; in
+    doubt, True, which costs a mark that nobody sees. Any user of the host writes command lines, so
+    the cost cannot depend on the content: long text, a long list and text with other spacing are
+    not looked up, and the rest is compared with the keys and with the two ends of the templates.
+    """
+    if len(texto) > _MOLDE_TETO or fundo > 2 or " ".join(texto.split()) != texto:
+        return True
+    if len(texto) > _LEMBRADO_ATE and "; " in texto:
+        return True
+    simples = sem_acento(texto)
+    if " ".join(simples.split()) != simples or " This " in simples:
+        return True
+    pares = [(texto, texto), (simples, texto)]
+    partes = _separa_moldura(texto)
+    if partes and (partes[0] or partes[2]):
+        pares += [(partes[1], partes[1]), (sem_acento(partes[1]), partes[1])]
+    pontas = _pontas_dos_moldes()
+    for c, original in collections.OrderedDict.fromkeys(pares):
+        if c.startswith(_TITULOS_DE_CREDENCIAL):
+            return True
+        # A value inside a sentence is not a key: it stays as it came (_valor_no_idioma).
+        if (not fundo or " " in c) and _chave_muda(c, original, idioma):
+            return True
+        for inicio, fim, fixos, padrao, chave in pontas.get(c[:_LETRAS_DA_PONTA], ()) + pontas.get("", ()):
+            if not (c.startswith(inicio) and c.endswith(fim) and all(x in c for x in fixos)):
+                continue
+            valores = _casar_molde(padrao, c, original)
+            if valores is None or (chave is None and idioma != PT):
+                continue
+            if chave is None or _preenchido(t(chave, idioma), valores) != original:
+                return True
+            if any(" " in v and _pode_ser_traduzido(v, idioma, fundo + 1) for v in valores):
+                return True
+    # A list changes only when its first item is a sentence of the catalogue.
+    itens = texto.split("; ", _PEDACOS_POR_ITEM)
+    return any(_pode_ser_traduzido("; ".join(itens[:n]), idioma, fundo + 1)
+               for n in range(1, min(len(itens), _PEDACOS_POR_ITEM + 1)))
+
+
+_pode_ser_traduzido_lembrado = functools.lru_cache(maxsize=20000)(_pode_ser_traduzido)
 
 
 def esc(valor):
     """
     Value escaped for HTML (text or attribute) that stays as it is on the screen. An account
-    called "seguranca" is not a label: when the text is also in the catalogue, it is marked
-    and traduzir_html does not touch it. For text of the product, use esc_rotulo.
+    called "seguranca" is not a label: what the catalogue could change is marked and traduzir_html
+    does not touch it. For text of the product, use esc_rotulo.
     """
     texto = "" if valor is None else str(valor)
     seguro = _html.escape(texto, quote=True)
     miolo = texto.strip()
     if len(miolo) < 2 or not _LETRA_ASCII.search(miolo):
         return seguro
-    if not (_seria_traduzido_lembrado if len(miolo) <= _LEMBRADO_ATE else _seria_traduzido)(miolo, atual()):
+    procura = _pode_ser_traduzido_lembrado if len(texto) <= _LEMBRADO_ATE else _pode_ser_traduzido
+    if not procura(texto, atual()):
         return seguro
     marcado = "&#0%d;%s&#00%d;" % (ord(miolo[0]), _html.escape(miolo[1:-1], quote=True), ord(miolo[-1]))
     inicio = texto.index(miolo)
@@ -347,7 +424,7 @@ def _valor_no_idioma(valor, idioma, fundo):
         novo = _pelo_molde(sem_acento(valor), idioma, fundo + 1, valor)
     if novo is not None:
         return novo
-    if "; " in valor:
+    if "; " in valor and len(valor) <= _LISTA_TETO:
         # An item may itself hold "; " (a taint flag explanation does): pieces are
         # joined until the run matches a template, and any leftover keeps it all.
         trocadas, juntando = [], []
@@ -363,6 +440,8 @@ def _valor_no_idioma(valor, idioma, fundo):
             if novo is not None:
                 trocadas.append(novo)
                 juntando = []
+            elif len(juntando) == _PEDACOS_POR_ITEM:
+                return valor
         if trocadas and not juntando:
             return "; ".join(trocadas)
     return valor

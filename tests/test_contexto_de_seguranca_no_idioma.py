@@ -8,6 +8,8 @@
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
+import html
+
 import pytest
 
 from src.core import i18n
@@ -47,4 +49,4 @@ def test_rotulos_no_ingles_conhecido(idioma):
     assert "[Custom/Other]" in _format_security_context("outro")
     idioma("pt-BR")
     assert "[Nenhum] Sem contexto SELinux / sem confinamento AppArmor" in _format_security_context("unconfined")
-    assert "Usu\xe1rio : Papel : Tipo : N\xedvel" in _format_security_context("a:b:c:d")
+    assert "Usu\xe1rio : Papel : Tipo : N\xedvel" in html.unescape(_format_security_context("a:b:c:d"))
