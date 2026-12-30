@@ -199,6 +199,24 @@ def test_space_is_returned_to_the_system(banco):
     assert os.path.getsize(banco) < antes
 
 
+def test_without_room_on_the_disk_the_database_is_not_compacted(banco, monkeypatch, caplog):
+    """[F-812] FAILS on 8a63b6f: the copy filled the disk of the host, and other services stopped."""
+    from types import SimpleNamespace
+    from src.core import sqldb
+    _inserir(banco, peso=200000, n=10)
+    livre = {"n": 1048576}
+    feitas, original = [], sqldb.compactar
+    monkeypatch.setattr(sqldb, "shutil", SimpleNamespace(disk_usage=lambda p: SimpleNamespace(free=livre["n"])),
+                        raising=False)
+    monkeypatch.setattr(sqldb, "compactar", lambda conn: (feitas.append(1), original(conn)))
+    politica = RetentionPolicy(banco)
+    with caplog.at_level("WARNING"):
+        assert politica.reclaim_space() is False
+    assert not feitas and "more of free disk space needed" in caplog.text
+    livre["n"] = 1 << 30
+    assert politica.reclaim_space() is True and feitas == [1]
+
+
 def test_usage_reports_what_can_still_be_reclaimed(banco):
     _inserir(banco, n=3)
     uso = RetentionPolicy(banco).usage()

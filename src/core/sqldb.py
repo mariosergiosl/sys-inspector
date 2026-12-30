@@ -42,6 +42,7 @@
 import functools
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -844,6 +845,34 @@ def tamanho(conn):
     livres = conn.execute("PRAGMA freelist_count").fetchone()[0]
     pagina = conn.execute("PRAGMA page_size").fetchone()[0]
     return paginas * pagina, livres * pagina
+
+
+def _pasta_temporaria():
+    """Folder where SQLite puts the copy of VACUUM (https://www.sqlite.org/tempfiles.html, section 5)."""
+    for pasta in (os.environ.get("SQLITE_TMPDIR"), os.environ.get("TMPDIR"), "/var/tmp", "/usr/tmp", "/tmp"):
+        if pasta and os.path.isdir(pasta) and os.access(pasta, os.W_OK | os.X_OK):
+            return pasta
+    return "."
+
+
+def falta_para_compactar(conn):
+    """
+    Bytes missing on the disk for compactar(); 0 when it fits, or when the database is not a file.
+
+    VACUUM copies what is in use to a temporary file and then writes it back through the
+    journal: up to twice the database (https://www.sqlite.org/lang_vacuum.html). Without the
+    room it fills the disk of the host before it fails, and the other services stop writing.
+    """
+    if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
+        return 0
+    arquivo = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not arquivo:
+        return 0
+    total, sobra = tamanho(conn)
+    em_uso, pasta, temporaria = int((total - sobra) * 1.1), os.path.dirname(arquivo), _pasta_temporaria()
+    if os.stat(pasta).st_dev == os.stat(temporaria).st_dev:
+        return max(0, em_uso * 2 - shutil.disk_usage(pasta).free)
+    return max(0, em_uso - shutil.disk_usage(pasta).free, em_uso - shutil.disk_usage(temporaria).free)
 
 
 def compactar(conn):

@@ -328,6 +328,10 @@ Before upgrading:
   the server accepts from an address could all be held by a common user of
   that host. The server keeps places apart for connections from ports below
   1024, and the agent uses one of them when it is refused.
+- **Compacting the server database could fill the disk.** The server gave
+  the free space of the file back without looking at the room that the
+  copy needs, up to twice the data in use, and other services of the host
+  stopped writing. Without the room it now only logs how much is missing.
 - **The local database of the agent never got smaller.** Its file kept
   the largest size it had, and with a short disk that dropped captures
   in every round. The free space inside the file now counts as room, and

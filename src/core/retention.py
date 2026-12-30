@@ -507,9 +507,17 @@ class RetentionPolicy(object):
         SQLite marks the page as free and reuses it, but NEVER shrinks the
         file on its own. Without this, deleting captures frees no disk byte and
         the retention policy seems not to work.
+
+        Without room on the disk for the copy that this makes, nothing is done: the free pages
+        stay in the file and the next captures use them.
         """
         try:
             with closing(self._conn()) as conn:
+                falta = sqldb.falta_para_compactar(conn)
+                if falta:
+                    LOG.warning("[RETENTION] Database not compacted: %d MB more of free disk space needed",
+                                falta // 1048576 + 1)
+                    return False
                 sqldb.compactar(conn)
             LOG.info("[RETENTION] Space reclaimed from the database")
             return True
