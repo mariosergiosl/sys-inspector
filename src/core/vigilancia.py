@@ -35,6 +35,8 @@ import stat
 import threading
 import time
 
+from src.collectors.tetos_da_captura import Tetos
+
 MODO_CAPTURA = "captura"
 MODO_HIBRIDO = "hibrido"
 MODO_CONTINUO = "continuo"
@@ -71,10 +73,12 @@ NOME_DO_TIPO = {
 # Ceiling of records kept between two captures. Above it, what was discarded
 # is counted: the loss is stated, never silent.
 MAX_REGISTROS = 5000
-# [F-584] The room is shared by rule and, inside each one, by user: when it is full, the
-# record that leaves is of the rule and of the user that hold the most. Above this many
-# common users in a rule, the others share one place (user namespaces have thousands).
-MAX_USUARIOS_POR_REGRA = 64
+# [F-584] One fifth of the room is guaranteed to root and one fifth to the records without a
+# trigger of the other users, in equal parts among the ones that are there. The rest is of
+# whoever arrives. Above this many common users, the others share one part (user namespaces
+# have thousands).
+PARTES_DA_RESERVA = 5
+MAX_USUARIOS_NOS_REGISTROS = 64
 OUTROS_USUARIOS = -1
 MAX_ARQUIVOS_POR_PROCESSO = 50
 # [AUD-076] Ceiling of processes in the continuous mode sum; above it, counted.
@@ -237,15 +241,77 @@ def regra_disparada(registro, ligadas=None, isencao=ISENCAO_PADRAO):
     return None
 
 
+class RegistrosComReserva(object):
+    """
+    [F-584] Records under one ceiling, in which no user takes the guaranteed part of another.
+
+    A guarantee that is not in use is available to anybody, and comes back when its owner
+    needs it: with the room full, the record that leaves is of the user that holds the most
+    above what is guaranteed to it. Of that user, first one without a trigger, then one of
+    the rule in which it holds the most. Until 2.0.3 the first ones to arrive took the whole
+    room; until 2026-12-29 the room was divided by rule, and one user with a trigger pushed
+    out every record without a trigger of the others, root included.
+    """
+
+    def __init__(self, maximo, dono=None):
+        self.maximo = int(maximo)
+        self.garantia = self.maximo // PARTES_DA_RESERVA
+        self._dono = dono or (lambda uid: uid)
+        self._donos = set()
+        # {(has trigger, rule or event type): {owner: [(order, record)]}}
+        self.grupos = {}
+        self._com, self._sem = {}, {}       # {owner: records with and without a trigger}
+        self.quantos = 0
+        self._ordem = 0
+        self.descartados = 0
+        self.descartados_por = {}
+
+    def guardar(self, registro, gatilho, nome):
+        """Keeps the record of the event type or rule `nome`; above the ceiling, one leaves."""
+        dono = self._dono(registro.get("uid"))
+        if dono != 0 and dono not in self._donos:
+            if len(self._donos) < MAX_USUARIOS_NOS_REGISTROS:
+                self._donos.add(dono)
+            else:
+                dono = OUTROS_USUARIOS
+        self._ordem += 1
+        self.grupos.setdefault((gatilho, nome), {}).setdefault(dono, []).append((self._ordem, registro))
+        conta = self._com if gatilho else self._sem
+        conta[dono] = conta.get(dono, 0) + 1
+        self.quantos += 1
+        if self.quantos > self.maximo:
+            self._descartar_um()
+
+    def _descartar_um(self):
+        """The newest record of whoever holds the most above its guarantee leaves, and is counted."""
+        comuns = sum(1 for dono, n in self._sem.items() if n and dono != 0)
+        parte = self.garantia // max(1, comuns)
+
+        def acima(dono):
+            com, sem = self._com.get(dono, 0), self._sem.get(dono, 0)
+            return com + sem - self.garantia if dono == 0 else com + max(0, sem - parte)
+        dono = max(set(self._com) | set(self._sem), key=lambda d: (acima(d), str(d)))
+        sem = self._sem.get(dono, 0)
+        gatilho = not (sem if dono == 0 else sem > parte)
+        grupo = max((g for g in self.grupos if g[0] is gatilho), key=lambda g: len(self.grupos[g].get(dono, ())))
+        self.grupos[grupo][dono].pop()
+        (self._com if gatilho else self._sem)[dono] -= 1
+        self.quantos -= 1
+        self.descartados += 1
+        chave = grupo + (dono,)
+        self.descartados_por[chave] = self.descartados_por.get(chave, 0) + 1
+
+    def em_ordem(self):
+        """The records kept, in the order in which they arrived."""
+        return [registro for _ordem, registro in
+                sorted((par for donos in self.grupos.values() for lista in donos.values() for par in lista),
+                       key=lambda par: par[0])]
+
+
 class Vigilancia(object):
     """
     Records kept between two captures, with a ceiling and a count of what went past
     the ceiling. One instance per agent; recolher() delivers and resets.
-
-    [F-584] A record with a trigger never leaves for one without it, and a rule or a
-    user with few records keeps them all, however many another one produces. Until
-    2.0.3 the first ones to arrive took the whole room: a common user running programs
-    from /tmp hid the module loaded afterwards.
     """
 
     def __init__(self, maximo=MAX_REGISTROS, regras=None, agora=time.time):
@@ -253,17 +319,16 @@ class Vigilancia(object):
         self.regras = set(regras) if regras is not None else None
         self.escalada = None         # [F-528] the Escalada whose systemd exemption applies
         self._agora = agora
-        # {(has trigger, rule or event type): {uid: [(order, record)]}}
-        self._registros = {}
-        self._quantos = 0
-        self._ordem = 0
+        self._registros = self._novos_registros()
         self._ultimas_execucoes = collections.deque(maxlen=50)
         self._temporarios_do_servidor = 0
-        self._descartados = 0
-        self._descartados_por = {}
         self._somados = {}
         self._somados_descartados = 0
         self._desde = agora()
+
+    def _novos_registros(self):
+        """An empty room. The ranges of /etc/subuid are read again: accounts come and go."""
+        return RegistrosComReserva(self.maximo, Tetos().dono)
 
     def registrar(self, registro):
         """Keeps the record and returns the rule it fires, or None."""
@@ -271,19 +336,9 @@ class Vigilancia(object):
                                 getattr(self.escalada, "isencao_systemd", ISENCAO_PADRAO))
         if regra is not None:
             registro["gatilho"] = regra
-        grupo = (regra is not None, regra or registro.get("tipo"))
-        usuarios = self._registros.setdefault(grupo, {})
-        uid = registro.get("uid")
-        if uid != 0 and uid not in usuarios and len(usuarios) >= MAX_USUARIOS_POR_REGRA:
-            uid = OUTROS_USUARIOS
-        lista = usuarios.setdefault(uid, [])
-        self._ordem += 1
         if registro.get("tipo") == "E":
             self._ultimas_execucoes.append(registro)
-        lista.append((self._ordem, registro))
-        self._quantos += 1
-        if self._quantos > self.maximo:
-            self._descartar_um()
+        self._registros.guardar(registro, regra is not None, regra or registro.get("tipo"))
         return regra
 
     def completar_args(self, pid, texto):
@@ -293,19 +348,6 @@ class Vigilancia(object):
                 registro.setdefault("args", texto)
                 return True
         return False
-
-    def _descartar_um(self):
-        """The room is full: the newest record of whoever holds the most leaves, and is counted."""
-        sem_gatilho = [g for g, u in self._registros.items() if not g[0] and any(u.values())]
-        grupo = max(sem_gatilho or self._registros,
-                    key=lambda g: sum(len(lista) for lista in self._registros[g].values()))
-        usuarios = self._registros[grupo]
-        uid = max(usuarios, key=lambda u: len(usuarios[u]))
-        usuarios[uid].pop()
-        self._quantos -= 1
-        self._descartados += 1
-        chave = grupo + (uid,)
-        self._descartados_por[chave] = self._descartados_por.get(chave, 0) + 1
 
     def somar(self, pid, comm, tipo, valor=0, arquivo=""):
         """Continuous mode: I/O, network and opened files summed per process."""
@@ -332,15 +374,13 @@ class Vigilancia(object):
     def recolher(self, modo):
         """Block that goes in the next capture; resets the accumulated data."""
         agora = self._agora()
-        guardados = sorted((par for usuarios in self._registros.values() for lista in usuarios.values()
-                            for par in lista), key=lambda par: par[0])
+        guardados = self._registros
         bloco = {"modo": modo, "desde": self._desde, "ate": agora,
-                 "registros": [registro for _ordem, registro in guardados],
-                 "descartados": self._descartados}
-        if self._descartados_por:
+                 "registros": guardados.em_ordem(), "descartados": guardados.descartados}
+        if guardados.descartados_por:
             bloco["descartados_por"] = [
                 {"regra": nome if gatilho else "", "tipo": "" if gatilho else nome, "uid": uid, "quantos": n}
-                for (gatilho, nome, uid), n in sorted(self._descartados_por.items(), key=lambda i: -i[1])]
+                for (gatilho, nome, uid), n in sorted(guardados.descartados_por.items(), key=lambda i: -i[1])]
         if self._somados:
             bloco["somados_por_processo"] = dict(
                 (str(k), v) for k, v in self._somados.items())
@@ -349,11 +389,8 @@ class Vigilancia(object):
         if self._temporarios_do_servidor:
             bloco["temporarios_do_servidor"] = self._temporarios_do_servidor
         self._temporarios_do_servidor = 0
-        self._registros = {}
+        self._registros = self._novos_registros()
         self._ultimas_execucoes.clear()
-        self._quantos = 0
-        self._descartados = 0
-        self._descartados_por = {}
         self._somados = {}
         self._somados_descartados = 0
         self._desde = agora

@@ -346,12 +346,14 @@ Before upgrading:
   are answered by one capture, which names them all.
 - **Records between captures pushed out by one user.** The agent kept the
   first 5,000 and only counted the others: programs run from `/tmp` in a
-  loop hid a kernel module loaded afterwards. The room is now shared by rule
-  and by user, a record with a trigger stays before one without it, and the
+  loop hid a kernel module loaded afterwards. Now 1,000 places are
+  guaranteed to root and 1,000 to the records without a trigger of the
+  other users, in equal parts; when the room is full, the record that
+  leaves is of the user that holds the most above its own guarantee. The
   report says how many were left out, by rule and by UID. The server used
   only the first 2,000 in the timeline, without saying so; it now takes
-  5,000, triggers first, and the timeline says how many were left out. The
-  same applies to the host log lines. The finding of a late module load
+  5,000, with the same guarantees, and the timeline says how many were left
+  out. For the host log lines, the most urgent ones stay. The finding of a late module load
   gives the instant of each load the probe saw.
 - **One log line per trigger after the escalation ceiling.** Any user could
   fill the agent log by running a program from `/tmp` in a loop. The log

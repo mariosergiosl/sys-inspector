@@ -93,6 +93,69 @@ def test_gatilho_nao_sai_por_registro_sem_gatilho(vig):
     assert sum(1 for r in regs if r["arquivo"] == "/tmp/v") == 3000
 
 
+def _tres_usuarios(guardar, antes):
+    """300 ordinary records of root and 300 of the uid 1001, before or after 6,000 of the uid 1000 with a trigger."""
+    def poucos():
+        for uid in (0, 1001):
+            for i in range(300):
+                guardar(_reg("E", uid, "/usr/bin/ls", i))
+    if antes:
+        poucos()
+    for i in range(6000):
+        guardar(_reg("E", 1000, "/tmp/v", 400 + i))
+    if not antes:
+        poucos()
+
+
+@pytest.mark.parametrize("antes", [True, False])
+def test_execucoes_de_tmp_nao_tiram_o_registro_sem_gatilho_dos_outros(vig, antes):
+    """FAILS on 6a05f87: 0 of the 300 of root and 0 of the 300 of the other user."""
+    _tres_usuarios(vig.registrar, antes)
+    bloco = vig.recolher("hibrido")
+    por = collections.Counter(r["uid"] for r in bloco["registros"])
+    assert por == {0: 300, 1001: 300, 1000: V.MAX_REGISTROS - 600}
+    assert [d["uid"] for d in bloco["descartados_por"]] == [1000]
+
+
+@pytest.mark.parametrize("antes", [True, False])
+def test_o_servidor_segue_a_mesma_reserva(monkeypatch, antes):
+    """FAILS on 6a05f87: with the ceiling full, every record without a trigger left the timeline."""
+    monkeypatch.setattr(events, "MAX_POR_CAPTURA", 5000)
+    regs = []
+
+    def guardar(reg):
+        regs.append(dict(reg, gatilho="executavel_inseguro") if reg["arquivo"].startswith("/tmp") else reg)
+    _tres_usuarios(guardar, antes)
+    saida = events.events_from_capture({"timestamp": DESDE, "eventos_entre_capturas": {"registros": regs}}, "a")
+    por = collections.Counter(e["detail"]["uid"] for e in saida if e["type"] == events.EV_KERNEL)
+    assert por == {0: 300, 1001: 300, 1000: 4400}
+
+
+def test_garantia_do_root_vale_com_todos_os_outros_cheios(vig):
+    for i in range(1000):
+        vig.registrar(_reg("E", 0, "/usr/bin/ls", i))
+    for uid in range(1000, 1080):
+        _encher(vig, uid, 200, inicio=2000)
+        _encher(vig, uid, 200, "/usr/bin/ls", inicio=2000)
+    por = collections.Counter((r["uid"], "gatilho" in r) for r in vig.recolher("hibrido")["registros"])
+    assert por[(0, False)] == 1000
+    assert all(por[(uid, False)] >= 1000 // 65 for uid in range(1000, 1064))
+
+
+def test_usuario_dentro_de_um_namespace_conta_como_o_dono(vig, monkeypatch):
+    """The 65,536 addresses of /etc/subuid are one account, and not 64 places."""
+    from src.collectors import tetos_da_captura as T
+    monkeypatch.setattr(T, "ler_faixas_de_usuario", lambda *a: [(100000, 165535, 1000)])
+    v = V.Vigilancia(agora=lambda: DESDE)
+    for i in range(6000):
+        v.registrar(_reg("E", 100000 + i, "/usr/bin/ls", i))
+    for uid in range(2000, 2030):
+        v.registrar(_reg("E", uid, "/usr/bin/ls", 7000))
+    bloco = v.recolher("hibrido")
+    assert len(set(r["uid"] for r in bloco["registros"] if 2000 <= r["uid"] < 2030)) == 30
+    assert [d["uid"] for d in bloco["descartados_por"]] == [1000]
+
+
 def test_cada_usuario_e_cada_regra_guardam_o_que_e_seu(vig):
     _encher(vig, uid=1000, quantos=V.MAX_REGISTROS)
     for uid in (0, 1001):
@@ -105,12 +168,12 @@ def test_cada_usuario_e_cada_regra_guardam_o_que_e_seu(vig):
 
 
 def test_milhares_de_usuarios_nao_tiram_o_modulo_nem_crescem_a_conta(vig):
-    """A user namespace gives one common user thousands of UIDs."""
+    """UIDs of no account and of no range of /etc/subuid share one place, above 64."""
     vig.registrar(_reg("E", 0, "/tmp/do-root", 1))
     _modulo(vig, 2)
     for i in range(12000):
-        vig.registrar(_reg("E", 100000 + i, "/tmp/v", 10 + i))
-    assert all(len(u) <= V.MAX_USUARIOS_POR_REGRA + 2 for u in vig._registros.values())
+        vig.registrar(_reg("E", 3000000000 + i, "/tmp/v", 10 + i))
+    assert all(len(u) <= V.MAX_USUARIOS_NOS_REGISTROS + 2 for u in vig._registros.grupos.values())
     bloco = vig.recolher("hibrido")
     assert [r for r in bloco["registros"] if r["tipo"] == "M"] and [r for r in bloco["registros"] if r["uid"] == 0]
     assert len(bloco["descartados_por"]) == 1 and bloco["descartados_por"][0]["uid"] == V.OUTROS_USUARIOS

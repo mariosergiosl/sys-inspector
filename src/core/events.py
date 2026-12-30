@@ -556,6 +556,17 @@ def _ate_o_teto(itens, prioridade):
     return [itens[i] for i in sorted(ficam)], len(itens) - MAX_POR_CAPTURA
 
 
+def _registros_ate_o_teto(regs):
+    """[F-584] The same, for the records of the probes: the guarantees per user of the agent apply here too."""
+    if len(regs) <= MAX_POR_CAPTURA:
+        return regs, 0
+    from src.core.vigilancia import OUTROS_USUARIOS, RegistrosComReserva
+    guarda = RegistrosComReserva(MAX_POR_CAPTURA, lambda uid: uid if isinstance(uid, int) else OUTROS_USUARIOS)
+    for reg in regs:
+        guarda.guardar(reg, bool(reg.get("gatilho")), str(reg.get("gatilho") or reg.get("tipo")))
+    return guarda.em_ordem(), guarda.descartados
+
+
 def _urgencia_do_log(entrada):
     """auditd first, then journald by its priority (0 emergency, 7 debug)."""
     if entrada.get("fonte") == "auditd":
@@ -686,8 +697,7 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     # [C-155] Records from outside the window: each one with the instant the
     # kernel saw it. What triggered escalation comes out as Medium.
     bloco = payload.get("eventos_entre_capturas") or {}
-    regs, fora = _ate_o_teto([r for r in _lista(bloco.get("registros")) if r.get("ts")],
-                             lambda r: not r.get("gatilho"))
+    regs, fora = _registros_ate_o_teto([r for r in _lista(bloco.get("registros")) if r.get("ts")])
     if fora:
         eventos.append(make_event(
             ts_captura, EV_CAPTURE, agent_uuid,
