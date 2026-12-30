@@ -324,6 +324,10 @@ Before upgrading:
 - **A capture above the limit of the server held the queue.** It was
   refused in every attempt, with the later ones behind it. Its content is
   dropped and the loss goes to the server, declared in the series.
+- **One user of a host could stop its deliveries.** The 64 connections
+  the server accepts from an address could all be held by a common user of
+  that host. The server keeps places apart for connections from ports below
+  1024, and the agent uses one of them when it is refused.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

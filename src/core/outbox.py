@@ -40,6 +40,7 @@ import urllib.error
 
 from src.core import database
 from src.core.capabilities import cenario_permitido
+from src.core.conexao_do_agente import abrir
 
 LOG = logging.getLogger("Outbox")
 
@@ -266,8 +267,7 @@ class Outbox(object):
             request.add_header("Authorization", "Bearer " + self.token)
         request.add_header("X-Agent-Id", str(getattr(self.db, "agent_id", "")))
 
-        with urllib.request.urlopen(request, timeout=self.timeout,
-                                    context=self._ssl_context()) as response:
+        with abrir(request, self._ssl_context(), self.timeout) as response:
             body = response.read().decode("utf-8", "replace")
             return json.loads(body) if body else {}
 
@@ -514,8 +514,7 @@ class Outbox(object):
                                     ).encode("utf-8"), method="POST")
                 pedido.add_header("Content-Type", "application/json")
                 pedido.add_header("Authorization", "Bearer " + token)
-                with urllib.request.urlopen(pedido, timeout=self.timeout,
-                                            context=self._ssl_context()) as resp:
+                with abrir(pedido, self._ssl_context(), self.timeout) as resp:
                     resposta = json.loads(resp.read().decode("utf-8"))
                 mtls.trocar_par(self.client_cert, self.client_key,
                                 resposta["cert_pem"].encode("ascii"), chave)

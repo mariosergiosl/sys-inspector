@@ -43,6 +43,8 @@ import tempfile
 import time
 import urllib.request
 
+from src.core import conexao_do_agente
+
 PASTA = "/etc/sys-inspector"
 CONFIG = os.path.join(PASTA, "config.yaml")
 # One file per role since the packages split the configuration: the systemd units
@@ -615,7 +617,7 @@ def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
     """
     if not _host_valido(servidor) or not _porta_valida(porta):
         raise ValueError("servidor ou porta invalidos: %r:%r" % (servidor, porta))
-    abrir = abrir or (lambda req, ctx: urllib.request.urlopen(req, context=ctx, timeout=15))
+    abrir = abrir or (lambda req, ctx: conexao_do_agente.abrir(req, ctx, 15))
     req = urllib.request.Request(
         "https://%s:%d%s" % (host_na_url(servidor), int(porta), PATH_PUBKEY), data=b"{}",
         method="POST",
@@ -666,7 +668,7 @@ def enviar_chave_do_agente(servidor, porta, token, ca, uuid, pem, assinatura, gu
     Sends the public signing key to the server, with where the private one is kept
     ("file" or "tpm"). Returns the state of the enrollment.
     """
-    abrir = abrir or (lambda req, ctx: urllib.request.urlopen(req, context=ctx, timeout=15))
+    abrir = abrir or (lambda req, ctx: conexao_do_agente.abrir(req, ctx, 15))
     corpo = json.dumps({"agent_uuid": uuid, "public_key_pem": pem, "signature": assinatura,
                         "agent_key_store": guarda})
     req = urllib.request.Request(

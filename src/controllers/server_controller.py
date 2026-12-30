@@ -3191,7 +3191,7 @@ class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
 
     def process_request(self, request, client_address):
         """Refuses at once, without a thread, the connection above the limits."""
-        if not self.vagas.ocupar(client_address[0]):
+        if not self.vagas.ocupar(client_address[0], client_address[1]):
             self.shutdown_request(request)
             return
         try:

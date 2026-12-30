@@ -33,6 +33,12 @@ LIMITE_SEM_PROGRESSO = 60
 # Simultaneous connections of each port, and of each address on it. 0: no limit.
 MAXIMO_DE_CONEXOES = 512
 MAXIMO_POR_ENDERECO = 64
+# [F-589] Places above these two, only for a connection that leaves from a port below 1024,
+# which on the host of an agent only root can use: a common user holding the 64 of the
+# address no longer keeps the captures of that host from arriving.
+RESERVA_DE_CONEXOES = 128
+RESERVA_POR_ENDERECO = 16
+PRIMEIRA_PORTA_COMUM = 1024
 # The refusals go to the log once per this number of seconds, with their count.
 INTERVALO_DO_AVISO = 60
 
@@ -102,12 +108,18 @@ class Vagas(object):
         self._recusadas = 0
         self._avisado_em = None
 
-    def ocupar(self, endereco):
-        """True when the connection fits; the caller frees it with liberar."""
+    def ocupar(self, endereco, porta=PRIMEIRA_PORTA_COMUM):
+        """
+        True when the connection fits; the caller frees it with liberar.
+
+        PARAMETER porta: the port the connection comes from.
+        """
+        de_root = 0 < porta < PRIMEIRA_PORTA_COMUM
+        total = self.total and self.total + (RESERVA_DE_CONEXOES if de_root else 0)
+        por_endereco = self.por_endereco and self.por_endereco + (RESERVA_POR_ENDERECO if de_root else 0)
         with self._trava:
             deste = self._abertas.get(endereco, 0)
-            if ((self.total and self._n >= self.total)
-                    or (self.por_endereco and deste >= self.por_endereco)):
+            if (total and self._n >= total) or (por_endereco and deste >= por_endereco):
                 self._recusadas += 1
                 agora = time.monotonic()
                 if self._avisado_em is None or agora - self._avisado_em >= INTERVALO_DO_AVISO:
