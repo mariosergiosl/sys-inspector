@@ -367,6 +367,9 @@ Before upgrading:
   user systemd is now the installed program started by PID 1. A program
   whose file was deleted no longer passes for the installed one, unless
   the image in execution belongs to root.
+- **Escalation behind a long chain of processes.** After 64 parents the
+  chain was cut and an escalation to root was reported as Info. The
+  chain is now followed to its end, and each process is read once.
 - **A long chain of processes stopped the capture.** About a thousand
   processes, each one child of the other, ended the sum of the tree and
   the drawing of the report with an error.

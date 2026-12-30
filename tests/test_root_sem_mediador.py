@@ -180,6 +180,20 @@ def test_systemd_do_usuario_iniciado_pelo_pid_1_continua_adotando(tmp_path):
     assert [(f.severity, f.evidence["desfecho"]) for f in a] == [(SEV_INFO, "adotado")]
 
 
+@pytest.mark.parametrize("programa,exe,severidades", [
+    ("bash", "/usr/bin/bash", [SEV_HIGH] * 300), ("sudo", "/usr/bin/sudo", [])])
+def test_cadeia_comprida_nao_esconde_a_escalada(tmp_path, programa, exe, severidades):
+    """[F-611] FAILS on 6a05f87: after 64 parents the outcome was "adopted", Info. Each parent is read once."""
+    import time
+    niveis = [_p(1000 + i, 999 + i if i else 600, exe if i == 0 else "/usr/bin/bash") for i in range(20000)]
+    fim = 1000 + len(niveis) - 1
+    raizes = [_p(50000 + i, fim, "/usr/bin/vim", uid=0) for i in range(300)]
+    inicio = time.time()
+    a = _achados(tmp_path, niveis + raizes)
+    assert [f.severity for f in a] == severidades and time.time() - inicio < 5
+    assert all(len(f.evidence["cadeia"]) == 20 for f in a)
+
+
 def test_programa_apagado_nao_e_mediador(tmp_path):
     """[F-635] FAILS on 6a05f87: the path without the suffix passed for the installed program."""
     sudo = _p(700, 600, "/usr/bin/sudo", uid=0, exe_deleted=True)

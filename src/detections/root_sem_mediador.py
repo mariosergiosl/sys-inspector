@@ -53,7 +53,7 @@ MEDIADORES = ("sudo", "sudo-rs", "sudoedit", "su", "runuser", "pkexec", "doas", 
 
 DIRS_DO_SISTEMA = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/", "/usr/lib64/", "/usr/libexec/",
                    "/lib/", "/lib64/")
-MAX_NIVEIS = 64
+MAX_PAIS_NA_EVIDENCIA = 20
 
 
 def _dono_de_pacote(exe):
@@ -134,22 +134,21 @@ def candidato(no):
 
 
 def cadeia(processos, no):
-    """Parents of the process, closest first, up to PID 1 or a parent not in the capture."""
-    saida, vistos, atual = [], set(), no
-    for _ in range(MAX_NIVEIS):
+    """Parents of the process, closest first, up to PID 1 or a parent not in the capture (generator)."""
+    vistos, atual = set(), no
+    while True:
         ppid = _uid(atual.get("ppid"))
         if ppid in (None, 0) or ppid in vistos:
             break
         vistos.add(ppid)
         pai = processos.get(ppid) or processos.get(str(ppid))
         if not isinstance(pai, dict):
-            saida.append((ppid, None))
+            yield ppid, None
             break
-        saida.append((ppid, pai))
+        yield ppid, pai
         if ppid == 1:
             break
         atual = pai
-    return saida
 
 
 def _adotado(contexto, pid, no, cache):
@@ -165,30 +164,45 @@ def _adotado(contexto, pid, no, cache):
             and bool(_instalado(contexto, no, cache)))
 
 
+def seguir(contexto, processos, no, cache, desfechos):
+    """
+    (outcome, first parents) of the chain of a process.
+
+    [F-611] The chain is followed to its end: with a ceiling of levels, a user hid an
+    escalation behind that many processes. `desfechos` keeps the outcome from each parent
+    on, so each process is read once, whatever the number of root processes under it.
+    """
+    passos, pais, desfecho = [], [], "adotado"
+    for ppid, pai in cadeia(processos, no):
+        if pai is None:
+            desfecho = "fora_da_captura"
+            break
+        if ppid in desfechos and len(passos) >= MAX_PAIS_NA_EVIDENCIA:
+            desfecho = desfechos[ppid]
+            break
+        funcao = papel(contexto, pai, cache)
+        pais.append(ppid)
+        if len(passos) < MAX_PAIS_NA_EVIDENCIA:
+            passos.append({"pid": ppid, "programa": _nome(pai), "uid": _uid(pai.get("uid")), "papel": funcao})
+        if funcao:
+            desfecho = funcao
+            break
+        if _adotado(contexto, ppid, pai, cache):
+            break
+    desfechos.update((p, desfecho) for p in pais)
+    return desfecho, passos
+
+
 def detectar(contexto):
     achados = []
     processos = contexto.processos or {}
-    cache = {}
+    cache, desfechos = {}, {}
     for pid, no in processos.items():
         if not isinstance(no, dict) or not candidato(no):
             continue
         if papel(contexto, no, cache):
             continue      # sshd, lightdm, sudo and the setuid programs themselves
-        passos, desfecho = [], "adotado"
-        for ppid, pai in cadeia(processos, no):
-            if pai is None:
-                desfecho = "fora_da_captura"
-                break
-            funcao = papel(contexto, pai, cache)
-            passos.append({"pid": ppid, "programa": _nome(pai), "uid": _uid(pai.get("uid")), "papel": funcao})
-            if funcao == "mediador":
-                desfecho = "mediador"
-                break
-            if funcao == "login":
-                desfecho = "login"
-                break
-            if _adotado(contexto, ppid, pai, cache):
-                break
+        desfecho, passos = seguir(contexto, processos, no, cache, desfechos)
         if desfecho == "mediador":
             continue
         so_efetivo = _uid(no.get("uid")) != 0
@@ -205,7 +219,7 @@ def detectar(contexto):
             target=descricao_do_processo(pid, no), description=descricao,
             evidence={"pid": pid, "uid": no.get("uid"), "uid_efetivo": _efetivo(no),
                       "loginuid": no.get("loginuid"), "loginuser": no.get("loginuser"),
-                      "so_efetivo": so_efetivo, "cadeia": passos[:20], "desfecho": desfecho,
+                      "so_efetivo": so_efetivo, "cadeia": passos, "desfecho": desfecho,
                       "encerrado": bool(no.get("exited"))},
             technique="T1068" if severidade == SEV_HIGH else "", confidence=CONF_PROBABLE,
             recommendation=RECOMENDACAO,
