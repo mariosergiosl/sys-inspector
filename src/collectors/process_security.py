@@ -100,7 +100,7 @@ def ler_status_seguranca(texto):
     """
     Effective and bounding capabilities, NoNewPrivs and Seccomp from /proc/<pid>/status.
 
-    Returns a dict with cap_eff and cap_bnd (hex), caps_altas (names), uid_efetivo,
+    Returns a dict with cap_eff and cap_bnd (hex), caps_altas (names), uid_real, uid_efetivo,
     no_new_privs and seccomp (integers, or None when the kernel does not provide the
     line); None without text. cap_bnd (C-204): a privileged container run by a common
     user has CapEff zero, but keeps the bounding set of the host.
@@ -128,6 +128,7 @@ def ler_status_seguranca(texto):
     uids = campos.get("Uid", "").split()
     return {"cap_eff": cap_eff,
             "cap_bnd": campos.get("CapBnd"),
+            "uid_real": int(uids[0]) if uids and uids[0].isdigit() else None,
             "uid_efetivo": int(uids[1]) if len(uids) > 1 and uids[1].isdigit() else None,
             "caps_altas": [n for b, n in sorted(CAPS_ALTAS.items())
                            if bits & (1 << b)],
@@ -201,6 +202,17 @@ def coletar_do_processo(pid, raiz=PROC):
     """(ambiente_de_risco, seguranca) of a PID; each may be None."""
     return (ler_ambiente_de_risco(_le("%s/%d/environ" % (raiz, pid), True)),
             ler_status_seguranca(_le("%s/%d/status" % (raiz, pid))))
+
+
+def privilegio_depois_de_largar_o_root(pid, antes, raiz=PROC):
+    """
+    [F-839] Security of a process that just left root: a new reading when it kept high-impact capabilities.
+
+    Otherwise the reading made as root stays, because other rules use it as evidence that the process
+    was root; uid_real tells whose reading it is.
+    """
+    agora = ler_status_seguranca(_le("%s/%d/status" % (raiz, pid)))
+    return agora if agora and agora["caps_altas"] and agora["uid_real"] else antes
 
 
 # Credential files and who has a reason to open them (C-040). A program
@@ -398,7 +410,9 @@ def collect_process_security(processos, contexto=None):
             uid = int(proc.get("uid"))
         except (TypeError, ValueError):
             uid = None
-        if uid not in (None, 0) and seg.get("caps_altas") and not _mediador_de_privilegio(proc):
+        # [F-839] Capabilities read while it was root say nothing about the user it became.
+        era_root = seg.get("uid_real") == 0
+        if uid not in (None, 0) and seg.get("caps_altas") and not era_root and not _mediador_de_privilegio(proc):
             servico = _servico_de_pacote(proc)
             achados.append(Finding(
                 title="Non-root process holds high-impact capabilities (PID %s)"

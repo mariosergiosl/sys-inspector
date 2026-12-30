@@ -123,7 +123,7 @@ PROCESSO = _junta(
     {"cmd_cut": {"tamanho": N, "sha256": T}, "cut_counts": {"*": N}, "env_risco": {"*": T},
      "file_metadata": {"*": T}, "md5_motivo": {"*": E}, "ns_ids": {"*": E},
      "inspector_data": _campos(T, "mode flags"),
-     "seguranca": _junta(_campos(T, "cap_eff cap_bnd"), _campos(N, "seccomp no_new_privs uid_efetivo"),
+     "seguranca": _junta(_campos(T, "cap_eff cap_bnd"), _campos(N, "seccomp no_new_privs uid_efetivo uid_real"),
                          {"caps_altas": [T]}),
      "pid_history": [_junta(_campos(T, "cmd exe_path"), _campos(N, "uid ppid total_connections"),
                             {"connections": [T]})]})

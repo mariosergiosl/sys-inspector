@@ -1040,6 +1040,10 @@ Before upgrading:
   systemd child counts as one only while it still runs the program of PID 1.
 - **Wait for an inspector.** The inspector waiting for its next event no
   longer counts as a process held by itself.
+- **Program that starts as root and gives root up.** Its capabilities, read
+  while it was still root, were charged to the user it became, as a High
+  finding (`chronyc reload sources` on Fedora 45). A process that keeps
+  high-impact capabilities after leaving root is still a finding.
 - **Return probes that cannot attach.** When the `fexit` of one function is
   refused, only that function goes back to its `kprobe`.
 - **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the
