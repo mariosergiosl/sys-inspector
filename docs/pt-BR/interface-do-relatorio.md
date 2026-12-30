@@ -28,7 +28,7 @@ A tabela abaixo indica onde encontrar os detalhes técnicos subjacentes às info
 
 | Documento | Relação com este manual |
 | --- | --- |
-| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Explica a origem dos 31 bits de risco, dos 18 módulos de detecção, dos níveis de confiança/custódia e da verificação de assinatura/TSA. |
+| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Explica a origem dos 32 bits de risco, dos 18 módulos de detecção, dos níveis de confiança/custódia e da verificação de assinatura/TSA. |
 | [Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades](conformidade-normas.md) | Detalha as regras de priorização OVAL/EPSS/KEV, os quatro estados de mapeamento normativo e os limites da conformidade. |
 | [Catálogo e Arquitetura do Motor de Relatórios](motor-de-relatorios.md) | Catálogo completo dos 28 itens acessíveis na tela `/relatorios` e via `--report`. |
 | [Guia de Equipes de Segurança, Papéis e Casos de Uso](equipes-e-casos-de-uso.md) | Mostra como cada equipe utiliza essas telas no ciclo operacional. |
@@ -91,7 +91,7 @@ Os títulos dos achados e dos eventos aparecem no idioma da tela. O dado guardad
 O relatório organiza a investigação em abas dedicadas e segue a faixa de leitura **Achados -> Processos -> ATT&CK**:
 
 1. **Achados (*Findings*):** lista ordenada por severidade (`Critical` a `Info`), cada item com selo de confiança (`confirmed`, `probable`, `heuristic`), nível de custódia (`none`, `metadata`, `hash`, `full`), pivô bidirecional para o processo na árvore, pivô para a técnica MITRE ATT&CK e bloco **Encaminhamento para análise** (`referral`) quando o achado requer coleta de laboratório.
-2. **Árvore de Processos:** colunas redimensionáveis, cabeçalho fixo com rolagem nos dois eixos, propagação recursiva de alertas de filhos para pais, selos `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]` e painel detalhado dos 31 bits de risco decodificados.
+2. **Árvore de Processos:** colunas redimensionáveis, cabeçalho fixo com rolagem nos dois eixos, propagação recursiva de alertas de filhos para pais, selos `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]` e painel detalhado dos 32 bits de risco decodificados.
 3. **Vulnerabilidades (OVAL):** cruzamento dos pacotes instalados contra OVAL multi-distribuição, CVSS v3.1/v4.0 (com vetor em tooltip), EPSS e CISA KEV, agrupados por prioridade contextual (`imediata`, `alta`, `planejar`, `conferir`), destacando `em_uso`, portas em `escuta` e `copias_apagadas` (serviços que exigem reinício). O pacote vulnerável sem correção publicada aparece como "sem versao corrigida", até 1.000 linhas na página; o restante é contado ali e listado por inteiro no relatório de vulnerabilidades.
 4. **Coleta e Custódia:** exibe os 8 requisitos medidos (`standards.py`), estado da assinatura `rsa-pss-sha256` verificada contra `agent_signing_keys`, estado do carimbo RFC 3161 (`custody.tsa`), desvio de relógio (`clock_offset`) e desfecho individual de cada coletor e módulo de detecção.
 5. **Controles e Normas:** lista contramedidas MITRE D3FEND (com nomes oficiais), controles diretos (NIST SP 800-53r5, CIS v8.1.2), indiretos via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022, PCI DSS) e os blocos próprios de **LGPD** e **GDPR**.

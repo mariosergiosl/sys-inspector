@@ -118,7 +118,7 @@ PROCESSO = _junta(
     dict((nome, [T]) for nome in
          "accepted cgroups connections context_tags cred_changes deleted_names detection_reasons dns_queries "
          "established execveat_calls kernel_primitives libs listening mem_access memfd_names module_args modules_loaded "
-         "mount_ops network_drops_details ns_diff ns_lidos open_files pivot_roots refused_calls refused_execs renamed_names setid_changes special_files "
+         "mount_ops network_drops_details ns_children ns_diff ns_lidos open_files pivot_roots refused_calls refused_execs renamed_names setid_changes special_files "
          "time_changes tls_sni truncations".split()),
     {"cmd_cut": {"tamanho": N, "sha256": T}, "cut_counts": {"*": N}, "env_risco": {"*": T},
      "file_metadata": {"*": T}, "md5_motivo": {"*": E}, "ns_ids": {"*": E},

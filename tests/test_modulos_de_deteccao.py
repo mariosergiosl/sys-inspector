@@ -167,7 +167,9 @@ def test_fuga_de_conteiner(tmp_path):
     from src.detections import fuga_de_conteiner
     procs = {"5": {"container_id": "abc", "ns_changes": 1, "mount_ops": ["/host (flags 0x1000)"]},
              "6": {"container_id": "", "ns_changes": 2},
-             "7": {"container_id": "def"}}
+             "7": {"container_id": "def"},
+             # [F-820] A browser or a nested container: whoever creates the child does not leave its namespace.
+             "8": {"container_id": "ghi", "ns_children": ["processo filho em namespace novo: user, mnt"]}}
     achados = fuga_de_conteiner.detectar(_ctx(tmp_path, procs))
     assert len(achados) == 1 and achados[0].technique == "T1611"
 

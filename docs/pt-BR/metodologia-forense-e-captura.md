@@ -31,7 +31,7 @@
 | 2.5 | 2026-12-23 | Mario Luz | Conexões abertas antes da captura e um achado por programa em pasta temporária. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.6 | 2026-12-24 | Mario Luz | Seção 6.3: prazo dos eventos da Linha do tempo. |
 | 2.7 | 2026-12-29 | Mario Luz | Seção 2.1: chamadas feitas por programas de 32 bits. |
-| 2.8 | 2026-12-30 | Mario Luz | Seção 2: 80 sondas, com `module_load`, `sched_process_exec`, as chamadas novas de montagem e as que têm o mesmo efeito de outra já observada; códigos de evento `F` e `I`; mapas BPF e limites por usuário; regras de gatilho decididas pelo que o kernel diz de quem chamou. Seção 2.5: cota de eventos por usuário e limites conhecidos das sondas. Seção 6.4: limite das datas escritas pelo host. |
+| 2.8 | 2026-12-30 | Mario Luz | Seção 2: 80 sondas, com `module_load`, `sched_process_exec`, as chamadas novas de montagem e as que têm o mesmo efeito de outra já observada; códigos de evento `F` e `I`; mapas BPF e limites por usuário; regras de gatilho decididas pelo que o kernel diz de quem chamou. Seção 2.5: cota de eventos por usuário e limites conhecidos das sondas. Seção 6.4: limite das datas escritas pelo host. Bits de risco: 32, com `ns_child`. |
 
 ---
 
@@ -65,7 +65,7 @@ Quatro princípios de arquitetura governam o método de captura e impedem que a 
 A detecção combina três camadas complementares sem depender de nomes fixos de ferramentas ou hashes isolados:
 
 1. **Comportamental / por primitiva de kernel (núcleo principal):** as `80` sondas eBPF (`CO-RE`/`BCC`) e os `18` detectores modulares (`src/detections/`) observam diretamente a ação no kernel (`memfd_create` + `execveat`, memória `W+X`, shell reverso via `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, `setns`/`unshare` em contêiner e divergência de PID oculto).
-2. **Heurística de risco e correlação:** a máscara de `31` bits de risco (`src/core/risk.py`), o contexto de execução (`CONTAINER`, `SSH`, `SUDO`, binário apagado em disco, utilitário renomeado) e as regras de correlação entre processos e capturas.
+2. **Heurística de risco e correlação:** a máscara de `32` bits de risco (`src/core/risk.py`), o contexto de execução (`CONTAINER`, `SSH`, `SUDO`, binário apagado em disco, utilitário renomeado) e as regras de correlação entre processos e capturas.
 3. **Por assinatura e integridade determinística (camada complementar):** regras YARA sobre arquivos (`src/detections/yara_arquivos.py`), cruzamento OVAL com CISA KEV e EPSS, integridade de pacotes (`rpmverifyfile`/`dpkg`) e hashes `SHA-256`.
 
 ![Diagrama de sequência UML do ciclo completo de captura, custódia, cifra híbrida e conferência no servidor](../assets/diagrams/pt-BR/01_uml_seq_captura_custodia.svg)
@@ -122,7 +122,7 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 | `syscall__kexec_load` | syscall kprobe | `K` | Carregamento de nova imagem de kernel sem reinicialização completa (severidade `Critical`). |
 | `syscall__setns` | syscall kprobe | `C` | Associação a outro namespace (indicador primário de saída de isolamento de contêiner). |
 | `syscall__unshare` | syscall kprobe | `C` | Desassociação de namespaces de execução. |
-| `syscall__clone`, `syscall__clone3` | syscall kprobe | `C` | Processo criado já dentro de namespace novo. Só as chamadas com marca `CLONE_NEW*` geram evento; a criação comum de processo e de thread não gera. |
+| `syscall__clone`, `syscall__clone3` | syscall kprobe | `C` | Processo criado já dentro de namespace novo. Só as chamadas com marca `CLONE_NEW*` geram evento; a criação comum de processo e de thread não gera. Tem sinal próprio, `ns_child`, porque quem chama não muda de namespace. |
 | `syscall__mount` | syscall kprobe | `T` | Operação de montagem de sistema de arquivos (incluindo `MS_BIND` após troca de namespace). |
 | `syscall__move_mount` | syscall kprobe | `T` | Montagem pelas chamadas novas do kernel (`fsopen`, `fsmount`, `open_tree`), com o destino. O comando `mount` do util-linux 2.40 em diante usa só estas. |
 | `syscall__mount_setattr`, `syscall__fsconfig` | syscall kprobe | `T` | Opções de uma montagem alteradas e remontagem de sistema de arquivos. No `fsconfig`, só o pedido de remontagem gera evento, com o ponto de montagem achado pelo dispositivo. |
@@ -347,7 +347,7 @@ Em complemento à cadeia de custódia do agente, o servidor mantém ainda o regi
 
 O campo `anomaly_score` gravado em cada processo **não é uma nota nem uma soma de gravidade**: trata-se de um **campo de bits (bitmask)** interpretado exclusivamente por `src/core/risk.py`. Como esse número frequentemente gera dúvidas quando lido como pontuação convencional, a explicação abaixo progride do conceito intuitivo até a regra exata de computação:
 
-1. **Analogia do painel de interruptores (nível introdutório):** imagine uma régua com 31 interruptores numerados em ordem de instalação. Cada interruptor liga ou desliga uma lâmpada independente (uma pergunta de sim ou não, como "executou de `/tmp`?" ou "processo é defunto?"). O número do interruptor (`1`, `2`, `4`, `8`, ..., `128`, ..., `1073741824`) é **apenas a posição dele na régua**, refletindo a ordem histórica em que o sinal entrou no projeto, e **nunca** o peso ou a gravidade do alerta.
+1. **Analogia do painel de interruptores (nível introdutório):** imagine uma régua com 32 interruptores numerados em ordem de instalação. Cada interruptor liga ou desliga uma lâmpada independente (uma pergunta de sim ou não, como "executou de `/tmp`?" ou "processo é defunto?"). O número do interruptor (`1`, `2`, `4`, `8`, ..., `128`, ..., `2147483648`) é **apenas a posição dele na régua**, refletindo a ordem histórica em que o sinal entrou no projeto, e **nunca** o peso ou a gravidade do alerta.
 2. **Representação binária e operadores bit a bit (nível técnico):** em computação, cada interruptor ocupa uma posição binária (`2^n`). Quando dois sinais disparam juntos, o agente combina suas posições com o operador `OR` bit a bit (`|`), produzindo um único inteiro compacto para armazenamento e indexação no banco. Para saber quais sinais estão ativos, `risk.decode(score)` testa cada bit com `AND` bit a bit (`score & bit`). Assim, `2 | 8 = 10` (`00001010` em binário) codifica sem ambiguidade os sinais das posições `2^1` (`unsafe_exec`) e `2^3` (`deleted_exe`).
 3. **Regra determinística de classificação (`risk.level` em `src/core/risk.py`):**
    - Inteiros negativos são convertidos para `0` (evitando falsa leitura de múltiplos bits em complemento de dois).
@@ -359,7 +359,7 @@ O campo `anomaly_score` gravado em cada processo **não é uma nota nem uma soma
 
 **De onde vêm números como `16777216` (`pivot_root`) e por que eles são fixos:** cada valor decimal da tabela é o resultado matemático de `2` elevado à posição do bit (`1 << n` em deslocamento binário). Por exemplo, `16777216` é exatamente `2^24` (`1 << 24`, ou `0x01000000` em hexadecimal). Ele não foi escolhido por ser "grande" nem por representar gravidade; `pivot_root` recebeu a posição `2^24` exclusivamente porque os bits `2^0` a `2^8` já pertenciam aos primeiros sinais do projeto (`unsafe_lib` a `immutable`), `2^9` a `2^21` foram ocupados pelo lote inicial de sondas eBPF (`cred_change` a `dns_query`) e `2^22` a `2^24` entraram no lote seguinte (`tls_sni`, `mount_op`, `pivot_root`), seguidos por `2^25` a `2^27` (`time_change`, `file_truncated`, `special_file`). **Cada constante é fixa e imutável por decisão arquitetônica:** como capturas históricas armazenam o inteiro bruto no banco de dados, alterar ou reutilizar a posição de um bit quebraria a decodificação retroativa de evidências já coletadas.
 
-A tabela abaixo lista todos os **31 bits de risco** definidos em `src/core/risk.py` (expoentes `2^0` a `2^30`, inclusive), **ordenados por severidade isolada decrescente** (`Critical` até `Info`, e não por expoente crescente), com sua expressão binária (`1 << n`), valor decimal correspondente e significado:
+A tabela abaixo lista todos os **32 bits de risco** definidos em `src/core/risk.py` (expoentes `2^0` a `2^31`, inclusive), **ordenados por severidade isolada decrescente** (`Critical` até `Info`, e não por expoente crescente), com sua expressão binária (`1 << n`), valor decimal correspondente e significado:
 
 | Posição (`1 << n`) | Valor decimal | Chave | Severidade isolada | O que o sinal indica |
 | :---: | ---: | --- | :---: | --- |
@@ -389,6 +389,7 @@ A tabela abaixo lista todos os **31 bits de risco** definidos em `src/core/risk.
 | `2^25` | `33554432` | `time_change` | `Low` | Alteração de data de arquivo (`utimensat`, `T1070.006`). |
 | `2^26` | `67108864` | `file_truncated` | `Low` | Zeramento ou corte de arquivo (`truncate`/`ftruncate`, `T1070.002`). |
 | `2^27` | `134217728` | `special_file` | `Low` | Criação de arquivo especial (`mknod`/`mknodat`). |
+| `2^31` | `2147483648` | `ns_child` | `Low` | Processo criado em namespace novo (`clone` / `clone3`). Quem chama continua onde estava; `systemd`, runtimes de contêiner e navegadores fazem isso na rotina. |
 | `2^4` | `16` | `inspector` | `Info` | Processo identificado como ferramenta EDR/AV presente no host. |
 | `2^7` | `128` | `zombie` | `Info` | Processo encerrado aguardando coleta do status pelo processo pai. |
 | `2^9` | `512` | `cred_change` | `Info` | Troca de UID via `commit_creds` (comum em `sudo`/`su`/serviços). |

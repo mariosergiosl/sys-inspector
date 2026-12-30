@@ -81,7 +81,7 @@ TAG_MAP = {
                   "Processo dentro de um cont\u00eainer (identificado pelo "
                   "cgroup). Isola do host, mas tambem e o ponto de partida "
                   "de toda fuga de cont\u00eainer: o proximo passo a checar e o "
-                  "badge NS_CHANGE (setns/unshare/clone) no mesmo processo ou "
+                  "badge NS_CHANGE (setns/unshare) no mesmo processo ou "
                   "nos descendentes dele."),
     "ZOMBIE": ("🧟", "t-zombie", "Zombie Process", _sig("zombie")),
     "IMMUTABLE": ("🔒", "t-immutable", "Immutable File Attribute", _sig("immutable")),
@@ -116,7 +116,7 @@ TAG_MAP = {
                      _sig("file_deleted")),
     "FILE_RENAMED": ("✏️", "t-filerename", "Renomeou arquivo (vfs_rename)",
                      _sig("file_renamed")),
-    "NS_CHANGE": ("🚪", "t-nschange", "Mudou de namespace (setns/unshare/clone)",
+    "NS_CHANGE": ("🚪", "t-nschange", "Mudou de namespace (setns/unshare)",
                   _sig("ns_change")),
     # [2026-08-20] An icon of ITS OWN. Before, it shared the radioactive one with UNSAFE, and
     # the KEXEC_LOAD filter was reported as broken on seeing the same symbol
@@ -148,6 +148,8 @@ TAG_MAP = {
                   "Ligou bit setuid ou setgid (chmod)", _sig("setid_bit")),
     "KERNEL_PRIMITIVE": (chr(0x1F9F0), "t-kprim",
                          "Criou io_uring ou userfaultfd", _sig("kernel_primitive")),
+    "NS_CHILD": (chr(0x1F95A), "t-nschild",
+                 "Criou processo em namespace novo (clone)", _sig("ns_child")),
 }
 
 # Badges drawn by their own path in _render_badges (they do not come from a

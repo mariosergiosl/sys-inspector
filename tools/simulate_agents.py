@@ -68,7 +68,7 @@ def _processo(pid, sorteio, agora):
         no[campo] = {}
     for campo in ("connections", "listening", "accepted", "dns_queries", "tls_sni", "mount_ops", "pivot_roots",
                   "deleted_names", "renamed_names", "time_changes", "truncations", "special_files", "mem_access",
-                  "execveat_calls", "setid_changes", "kernel_primitives", "memfd_names", "module_args", "ns_diff",
+                  "execveat_calls", "setid_changes", "kernel_primitives", "memfd_names", "module_args", "ns_children", "ns_diff",
                   "ns_lidos", "cred_changes", "network_drops_details"):
         no[campo] = []
     for campo in ("read_bytes_delta", "write_bytes_delta", "net_tx_bytes", "net_rx_bytes", "tcp_retrans", "tcp_drops",

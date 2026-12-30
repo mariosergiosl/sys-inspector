@@ -66,6 +66,7 @@ def test_bits_batem_com_o_coletor():
         "execveat": pt.SCORE_EXECVEAT,
         "setid_bit": pt.SCORE_SETID_BIT,
         "kernel_primitive": pt.SCORE_KERNEL_PRIMITIVE,
+        "ns_child": pt.SCORE_NS_CHILD,
     }
 
     aqui = dict((chave, bit) for bit, chave, _r, _s, _e in risk.SINAIS)

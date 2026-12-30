@@ -28,7 +28,7 @@ The table below points to the technical details underlying the information shown
 
 | Document | Relationship to this manual |
 | --- | --- |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Explains the origin of the 31 risk bits, the 18 detection modules, confidence/custody levels, and signature/TSA verification. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Explains the origin of the 32 risk bits, the 18 detection modules, confidence/custody levels, and signature/TSA verification. |
 | [Standards, Frameworks, and Vulnerability Coverage Matrix](standards-compliance.md) | Details OVAL/EPSS/KEV prioritization rules, the four regulatory mapping states, and compliance boundaries. |
 | [Reporting Engine Catalog and Architecture](reporting-engine.md) | Complete catalog of the 28 items accessible at `/relatorios` and via `--report`. |
 | [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) | Shows how each team uses these screens in the operational cycle. |
@@ -91,7 +91,7 @@ The titles of the findings and of the events show in the language of the screen.
 The report structures the investigation into dedicated tabs and follows the reading strip **Findings -> Processes -> ATT&CK**:
 
 1. **Findings:** list ordered by severity (`Critical` to `Info`), each item carrying a confidence badge (`confirmed`, `probable`, `heuristic`), custody level (`none`, `metadata`, `hash`, `full`), bidirectional pivot to the process in the tree, pivot to the MITRE ATT&CK technique, and an **Analysis referral** block (`referral`) when the finding requires benchtop collection.
-2. **Process Tree:** resizable columns, sticky header with two-axis scrolling, recursive alert propagation from children to ancestors, `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]` badges, and a detailed panel decoding the 31 risk bits.
+2. **Process Tree:** resizable columns, sticky header with two-axis scrolling, recursive alert propagation from children to ancestors, `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]` badges, and a detailed panel decoding the 32 risk bits.
 3. **Vulnerabilities (OVAL):** cross-references installed packages against multi-distribution OVAL feeds, CVSS v3.1/v4.0 (with vector tooltip), EPSS, and CISA KEV, grouped by contextual priority (`imediata`, `alta`, `planejar`, `conferir`), highlighting `em_uso`, `escuta` listening ports, and `copias_apagadas` (services requiring restart). A vulnerable package with no published fix shows as "no fixed version", up to 1,000 rows on the page; the rest is counted there and fully listed in the vulnerability report.
 4. **Collection and Custody:** displays the 8 measured requirements (`standards.py`), `rsa-pss-sha256` signature status verified against `agent_signing_keys`, RFC 3161 timestamp status (`custody.tsa`), clock offset (`clock_offset`), and individual outcomes for each collector and detection module.
 5. **Controls and Standards:** lists MITRE D3FEND countermeasures (with official names), direct controls (NIST SP 800-53r5, CIS v8.1.2), indirect mappings via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022, PCI DSS), and dedicated **LGPD** and **GDPR** sections.

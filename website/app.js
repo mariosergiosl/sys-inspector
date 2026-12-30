@@ -218,7 +218,7 @@
     "dl.l2.idx": "CAMADA 02 \u00b7 CONTEXTO",
     "dl.l2.badge": "HEUR\u00cdSTICA",
     "dl.l2.title": "Heur\u00edstica de Risco e Correla\u00e7\u00e3o",
-    "dl.l2.desc": "Combina 31 bits de risco (src/core/risk.py), contexto de execu\u00e7\u00e3o (cont\u00eainer, SSH, sudo, bin\u00e1rio apagado em disco, utilit\u00e1rio renomeado) e regras de correla\u00e7\u00e3o entre processos e capturas, separando fato observado de confian\u00e7a heur\u00edstica.",
+    "dl.l2.desc": "Combina 32 bits de risco (src/core/risk.py), contexto de execu\u00e7\u00e3o (cont\u00eainer, SSH, sudo, bin\u00e1rio apagado em disco, utilit\u00e1rio renomeado) e regras de correla\u00e7\u00e3o entre processos e capturas, separando fato observado de confian\u00e7a heur\u00edstica.",
     "dl.l3.idx": "CAMADA 03 \u00b7 DETERMIN\u00cdSTICA",
     "dl.l3.badge": "ASSINATURA",
     "dl.l3.title": "Assinatura e Integridade",

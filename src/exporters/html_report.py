@@ -727,6 +727,7 @@ _PROBE_SIGNAL_ROWS = (
     ("setid_changes", "Setuid/Setgid Bit Set (chmod)", "list", "setid_bit"),
     ("kernel_primitives", "io_uring / userfaultfd", "list", "kernel_primitive"),
     ("ns_changes", "Namespace Changes", "count", "ns_change"),
+    ("ns_children", "Processes Created in a New Namespace (clone)", "list", "ns_child"),
     ("kexec_calls", "Kexec Calls", "count", "kexec_load"),
     ("dns_queries", "DNS Queries", "list", "dns_query"),
     # [2026-08-19] SNI right below DNS on purpose: they are the same

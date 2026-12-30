@@ -84,6 +84,8 @@ SCORE_SPECIAL_FILE = 134217728
 SCORE_EXECVEAT = 268435456
 SCORE_SETID_BIT = 536870912
 SCORE_KERNEL_PRIMITIVE = 1073741824
+# [F-820] A child created in a new namespace: whoever calls clone() stays where it was.
+SCORE_NS_CHILD = 2147483648
 
 # Folders from which a legitimate binary is normally NOT executed.
 UNSAFE_EXEC_PREFIXES = PASTAS_TEMPORARIAS
@@ -951,6 +953,7 @@ class ProcessNode:
         self.refused_execs = []         # [F-612] programs asked for and not executed
         self.setid_changes = []
         self.kernel_primitives = []
+        self.ns_children = []           # [F-820] processes created in a new namespace (clone, clone3)
         # [C-168] execve arguments, when the process was not alive
         # for /proc/<pid>/cmdline.
         self.exec_args = ""
@@ -1593,6 +1596,10 @@ class ProcessTree:
         if n.kernel_primitives and "KERNEL_PRIMITIVE" not in n.context_tags:
             n.context_tags.append("KERNEL_PRIMITIVE")
         if "KERNEL_PRIMITIVE" in n.context_tags: n.anomaly_score |= SCORE_KERNEL_PRIMITIVE
+
+        if n.ns_children and "NS_CHILD" not in n.context_tags:
+            n.context_tags.append("NS_CHILD")
+        if "NS_CHILD" in n.context_tags: n.anomaly_score |= SCORE_NS_CHILD
 
     def aggregate_stats(self):
         """Bubble up stats AND BADGES using Recursive DFS."""

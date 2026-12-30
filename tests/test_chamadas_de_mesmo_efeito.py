@@ -368,3 +368,36 @@ def test_consulta_que_nao_se_leu_e_contada_por_usuario():
             m._handle_dns_event(e)
     assert m._medidas_perdidas() == {"UID 1000": 3, "UID 0": 1}
     assert m._medidas_perdidas() == {}
+
+
+def _processo_apos(*marcas):
+    """The process of the tree after one event of namespace per flag: (valor, prio)."""
+    import threading
+    from src.collectors.process_tree import ProcessTree
+    m = _agente()
+    m.lock, m.tree, m.em_janela, m.secundario = threading.RLock(), ProcessTree(), True, None
+    m._execucoes = E.Execucoes()
+    pid = os.getpid() + 100000
+    for valor, prio in marcas:
+        m._trata_evento_bpf(EventoT(type_id=b"C", pid=pid, ppid=1, comm=b"systemd", valor=valor, prio=prio))
+    m.tree.aggregate_stats()
+    return m.tree.nodes[pid]
+
+
+def test_quem_cria_um_filho_isolado_nao_mudou_de_namespace():
+    """[F-820] FAILS on 727e592: systemd, at each daemon-reload, was said to have changed namespace, High."""
+    from src.core import risk
+    from src.core.findings import SEV_HIGH, SEV_LOW
+    no = _processo_apos((0x20000, 0x20000), (0x7e020000, 0x7e020000), (0x20000, 0x20000))
+    assert no.ns_changes == 0 and "NS_CHANGE" not in no.context_tags
+    assert no.ns_children == ["processo filho em namespace novo: mnt",
+                              "processo filho em namespace novo: user, mnt, pid, net, ipc, uts, cgroup"]
+    assert "NS_CHILD" in no.context_tags and risk.level(no.anomaly_score) == SEV_LOW
+    no = _processo_apos((0, 0x20000))
+    assert no.ns_changes == 1 and no.ns_children == [] and risk.level(no.anomaly_score) == SEV_HIGH
+
+
+def test_registro_do_filho_isolado_fora_da_janela():
+    e = EventoT(type_id=b"C", valor=0x10000000 | 17, prio=0x10000000)
+    assert _texto(e) == "processo filho em namespace novo: user"
+    assert _texto(EventoT(type_id=b"C", valor=0, prio=0x10000000)) == ""

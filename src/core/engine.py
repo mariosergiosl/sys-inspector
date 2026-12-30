@@ -50,6 +50,9 @@ from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, enc
 
 MAX_CORTES = 200                # users and kinds listed; the total has all of them
 MONTAGENS = Montagens()
+# include/uapi/linux/sched.h: CLONE_NEW*, by the name of each file of /proc/<pid>/ns.
+NAMESPACES_DO_CLONE = ((0x10000000, "user"), (0x00020000, "mnt"), (0x20000000, "pid"), (0x40000000, "net"),
+                       (0x08000000, "ipc"), (0x04000000, "uts"), (0x02000000, "cgroup"), (0x00000080, "time"))
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
 
 
@@ -196,6 +199,9 @@ class SysInspectorEngine:
                                      int(getattr(event, "valor", 0)) & 0o7777)
         if ev_type == 'T' and int(event.prio) > 1:
             return self._texto_da_montagem(event, filename)
+        if ev_type == 'C' and int(getattr(event, "valor", 0)):
+            novos = [n for bit, n in NAMESPACES_DO_CLONE if int(event.valor) & bit]
+            return "processo filho em namespace novo: %s" % ", ".join(novos)
         if ev_type == 'P' and int(getattr(event, "valor", 0)):
             # [F-815] The caller is in a PID namespace of its own: both numbers, or whose number it is.
             pedido = int(event.valor)
@@ -813,7 +819,11 @@ class SysInspectorEngine:
                 self._guardar(node, {'H': "time_changes", 'J': "truncations", 'V': "special_files"}[ev_type], alvo)
 
         elif ev_type == 'C':  # namespace (fuga de conteiner)
-            node.ns_changes += 1
+            if int(getattr(event, "valor", 0)):
+                # [F-820] clone and clone3: the namespace is of the child, the caller did not move.
+                self._guardar(node, "ns_children", self._texto_do_evento(event, ev_type, filename))
+            else:
+                node.ns_changes += 1
 
         elif ev_type == 'T':  # mount / pivot_root (C-023), and the newer calls (F-813)
             # COLLECTION only, as in the credential case: mounting and switching root

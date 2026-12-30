@@ -398,6 +398,7 @@ ROTULOS_EM_INGLES = {
     'Executed by Descriptor (execveat)': 'Executado por descritor (execveat)',
     'Setuid/Setgid Bit Set (chmod)': 'Bit setuid ou setgid ligado (chmod)',
     'Namespace Changes': 'Trocas de namespace',
+    'Processes Created in a New Namespace (clone)': 'Processos criados em namespace novo (clone)',
     'Kexec Calls': 'Chamadas kexec',
     'DNS Queries': 'Consultas DNS',
     'Mount Operations': 'Montagens',
@@ -3662,11 +3663,11 @@ INGLES = {
         "is the usual way to bring a host path into a container.",
     "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e "
     "o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda "
-    "metade de uma fuga de conteiner: a primeira (setns/unshare/clone) ja tem sinal proprio, e as duas no mesmo processo "
+    "metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem sinal proprio, e as duas no mesmo processo "
     "descrevem a fuga inteira.":
         "pivot_root replaces the root the process sees. Outside a container runtime starting a container, it is "
         "the step that turns a namespace change into effective access to another file tree, and it is the second "
-        "half of a container escape: the first (setns/unshare/clone) already has its own signal, and both in the same "
+        "half of a container escape: the first (setns/unshare) already has its own signal, and both in the same "
         "process describe the whole escape.",
     "Ver processo":
         "View process",
@@ -3962,10 +3963,10 @@ INGLES = {
         "inspector answers). Prolonged freezing may be the EDR itself stuck, or a denial of service attack against "
         "it: the incident may be in the inspector, not in the target.",
     "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de "
-    "toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare/clone) no mesmo processo ou nos "
+    "toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos "
     "descendentes dele.":
         "Process inside a container (identified by the cgroup). It is isolated from the host, but it is also the "
-        "starting point of every container escape: the next step to check is the NS_CHANGE badge (setns/unshare/clone) "
+        "starting point of every container escape: the next step to check is the NS_CHANGE badge (setns/unshare) "
         "in the same process or in its descendants.",
     "Clique num icone da barra de Filters para isolar so os processos com aquele sinal. Esta lista e a mesma fonte "
     "que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos botoes ao lado.":
@@ -4662,9 +4663,9 @@ INGLES = {
         "Replacement of the running kernel by another, without a full reboot. Legitimate use exists (kdump, live "
         "update), but it is rare outside boot and it is the only point that gives an attacker full control of the "
         "kernel without bringing the machine down.",
-    "setns, unshare ou clone. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host "
+    "setns ou unshare. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host "
     "ou de outro conteiner.":
-        "setns, unshare or clone. It is the central move of a container escape: leaving the isolation for the namespace "
+        "setns or unshare. It is the central move of a container escape: leaving the isolation for the namespace "
         "of the host or of another container.",
     "init_module ou finit_module fora do boot. Vetor classico de rootkit de kernel; administracao legitima "
     "normalmente passa por modprobe no boot.":
@@ -4834,8 +4835,8 @@ INGLES = {
         "Deleted a file (vfs_unlink)",
     "Renomeou arquivo (vfs_rename)":
         "Renamed a file (vfs_rename)",
-    "Mudou de namespace (setns/unshare/clone)":
-        "Changed namespace (setns/unshare/clone)",
+    "Mudou de namespace (setns/unshare)":
+        "Changed namespace (setns/unshare)",
     "Carregou kernel via kexec_load":
         "Loaded a kernel via kexec_load",
     "Consulta DNS observada":
@@ -8084,6 +8085,16 @@ INGLES = {
         '%s (mounted again, fsconfig)',
     '%s (zerado na abertura, tinha %d bytes)':
         '%s (emptied when opened, it had %d bytes)',
+    'processo filho em namespace novo: %s':
+        'child process in a new namespace: %s',
+    'troca ou criacao de namespace':
+        'namespace changed or created',
+    'criou processo em namespace novo':
+        'created a process in a new namespace',
+    'Criou processo em namespace novo (clone)':
+        'Created a process in a new namespace (clone)',
+    'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele.':
+        'clone or clone3 with CLONE_NEW*. The caller stays where it was; the one born in the new namespace is the child process. systemd, container runtimes, bwrap and browsers do it routinely. What matters is what the child does next: mount, root switch and module have a signal of their own in it.',
     'pasta(s) nao lida(s): %s':
         'folder(s) not read: %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':
@@ -8350,10 +8361,10 @@ PORTUGUES = {
         'cont\xeainer, automontagem de m\xeddia). O que muda a leitura \xe9 a companhia: montagem com MS_BIND '
         'logo depois de uma troca de namespace \xe9 a forma corrente de trazer um caminho do host para dentro '
         'de um cont\xeainer.',
-    "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de conteiner: a primeira (setns/unshare/clone) ja tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.":
+    "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.":
         'pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de cont\xeainer iniciando um '
         'cont\xeainer, \xe9 o passo que transforma uma troca de namespace em acesso efetivo a outra \xe1rvore '
-        'de arquivos, e \xe9 a segunda metade de uma fuga de cont\xeainer: a primeira (setns/unshare/clone) j\xe1 '
+        'de arquivos, e \xe9 a segunda metade de uma fuga de cont\xeainer: a primeira (setns/unshare) j\xe1 '
         'tem sinal pr\xf3prio, e as duas no mesmo processo descrevem a fuga inteira.',
     "abrir o relatorio do host":
         "abrir o relat\u00f3rio do host",
@@ -8445,10 +8456,10 @@ PORTUGUES = {
         'log de autentica\xe7\xe3o do host, n\xe3o no badge isolado.',
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, nao no alvo.":
         "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo at\u00e9 o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, n\u00e3o no alvo.",
-    "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare/clone) no mesmo processo ou nos descendentes dele.":
+    "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.":
         'Processo dentro de um cont\xeainer (identificado pelo cgroup). Isola do host, mas tamb\xe9m \xe9 o '
         'ponto de partida de toda fuga de cont\xeainer: o pr\xf3ximo passo a checar e o badge NS_CHANGE '
-        '(setns/unshare/clone) no mesmo processo ou nos descendentes dele.',
+        '(setns/unshare) no mesmo processo ou nos descendentes dele.',
     "Clique num icone da barra de Filters para isolar so os processos com aquele sinal. Esta lista e a mesma fonte que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos botoes ao lado.":
         'Clique num \xedcone da barra de Filters para isolar s\xf3 os processos com aquele sinal. Esta lista '
         '\xe9 a mesma fonte que desenha os \xedcones (src/core/badges.py): nunca fica desatualizada em '
@@ -8708,8 +8719,8 @@ PORTUGUES = {
     "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e tecnica corrente para impedir analise (ATT&CK T1070.004).":
         'O execut\xe1vel sumiu do disco com o processo vivo. Apagar a amostra ap\xf3s executar e t\xe9cnica '
         'corrente para impedir an\xe1lise (ATT&CK T1070.004).',
-    "setns, unshare ou clone. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host ou de outro conteiner.":
-        "setns, unshare ou clone. E o movimento central de uma fuga de cont\u00eainer: sair do isolamento para o namespace do host ou de outro cont\u00eainer.",
+    "setns ou unshare. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host ou de outro conteiner.":
+        "setns ou unshare. E o movimento central de uma fuga de cont\u00eainer: sair do isolamento para o namespace do host ou de outro cont\u00eainer.",
     "truncate ou ftruncate: o arquivo continua existindo e o conteudo some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tambem (T1070.002).":
         "truncate ou ftruncate: o arquivo continua existindo e o conte\u00fado some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tamb\u00e9m (T1070.002).",
     "Cadeia de custodia (Decreto-Lei 3.689/1941, redacao da Lei 13.964/2019)":
@@ -11772,6 +11783,10 @@ PORTUGUES = {
         'pid %d (pid %d no espa\xe7o de PID de quem chamou)',
     'pid %d no espaco de PID de quem chamou, sem o numero do host':
         'pid %d no espa\xe7o de PID de quem chamou, sem o n\xfamero do host',
+    'troca ou criacao de namespace':
+        'troca ou cria\xe7\xe3o de namespace',
+    'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele.':
+        'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo \xe9 o processo filho. O systemd, os runtimes de cont\xeainer, o bwrap e os navegadores fazem isso na rotina. O que importa \xe9 o que o filho faz depois: montagem, troca de raiz e m\xf3dulo t\xeam sinal pr\xf3prio nele.',
     'pasta(s) nao lida(s): %s':
         'pasta(s) n\xe3o lida(s): %s',
     '%s: incompleto (pasta(s) nao lida(s): %s)':

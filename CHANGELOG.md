@@ -295,7 +295,8 @@ Before upgrading:
 - **Other calls with the effect of one already observed.** The date of a file
   changed with utime, utimes or futimesat, memory made executable with
   pkey_mprotect, and a process created in a new namespace with clone or
-  clone3 were not recorded.
+  clone3 were not recorded. The last one has a signal of its own, Low: the
+  caller stays where it was, and systemd, podman and browsers do it routinely.
 - **File emptied when it is opened.** "> file" and cp empty a file through
   O_TRUNC, and the event said only that it was opened. A file with content
   emptied this way is now recorded, with the size it had.

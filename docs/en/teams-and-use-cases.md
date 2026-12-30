@@ -31,7 +31,7 @@ The table below guides navigation between this teams guide and the other technic
 
 | Document | Relationship to this guide |
 | --- | --- |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 80 eBPF probes (CO-RE and BCC), detection modules, 31 risk bits, targeted acquisition, and cryptographic chain consumed by SOC, Blue Team, and DFIR. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 80 eBPF probes (CO-RE and BCC), detection modules, 32 risk bits, targeted acquisition, and cryptographic chain consumed by SOC, Blue Team, and DFIR. |
 | [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | Specifies the RBAC model (`admin`, `analista`, `auditor`), TOTP, OIDC, mTLS, nominal access trail (`acessos.py`), containers, PostgreSQL, and project security pipeline. |
 | [Standards, Frameworks, and Vulnerabilities Coverage Matrix](standards-compliance.md) | Details the three normative layers (`standards.py`, `vulndb.py`, `controls.py`), the 35 MITRE ATT&CK techniques, OpenSCAP/ARF, multi-distribution OVAL, LGPD, and GDPR. |
 | [Public Architecture Decision Catalog (ADR)](architecture-decisions.md) | Documents the trade-offs defining usage boundaries for each team, especially passive scope (`D-024`), distributed forensics (`D-027`), and targeted acquisition (`D-032`). |
@@ -70,7 +70,7 @@ The table below consolidates the relationship between each team, the recommended
 | Team / Role | Recommended RBAC role | Primary modules, screens, and commands | Applicable standards and frameworks | Primary boundary (what it does not replace) |
 | --- | :---: | --- | --- | --- |
 | **SOC (L1 to L3)** | `analista` | Alerts dashboard, timeline (`events.py`), `vigilancia.py`, `hibrido` mode, `collect` command. | NIST SP 800-61 Rev. 3, NIST SP 800-92, MITRE ATT&CK. | Does not replace a corporate SIEM, SOAR, or network NDR. |
-| **Blue Team** | `analista` | 80 eBPF probes (`base_trace.bpf.c`), 31 bits (`risk.py`), 18 modules (`src/detections/`), YARA, `snapshot_diff.py`, D3FEND (`controls.py`). | MITRE ATT&CK (35 techniques), MITRE D3FEND, CIS Controls v8.1.2. | Does not block processes or run automated containment (passive scope `D-024`). |
+| **Blue Team** | `analista` | 80 eBPF probes (`base_trace.bpf.c`), 32 bits (`risk.py`), 18 modules (`src/detections/`), YARA, `snapshot_diff.py`, D3FEND (`controls.py`). | MITRE ATT&CK (35 techniques), MITRE D3FEND, CIS Controls v8.1.2. | Does not block processes or run automated containment (passive scope `D-024`). |
 | **DFIR and Forensic Examiners** | `analista` or `auditor` | `custody.py`, `acquisition.py` (`4 KiB` + `referral`), `retention.py` (`TOMBSTONE`), `acessos.py`, `carimbo_tempo.py`, two timestamps per fact, standalone HTML report. | RFC 3227, NIST SP 800-86, ISO/IEC 27037/27042/27043, CPP arts. 158-A to 158-F. | Does not perform full RAM dump (`LiME`) or disk imaging. |
 | **Purple Team** | `analista` | `cobertura.py` (ATT&CK matrix and Atomic Red Team catalog), `src/detections/`, YARA rules, `snapshot_diff.py`. | MITRE ATT&CK, MITRE D3FEND, Atomic Red Team, NIST SP 800-53r5 (`CA-8`). | Covers techniques observable on a Linux host; does not validate phishing, WAF, or cloud controls. |
 | **Red Team** | `analista` (in lab) | `chaos` command (`chaos_maker.sh`), `cobertura.py`, 80 eBPF probes, and evasion modules (`T1620`, `T1611`, `T1036.003`). | MITRE ATT&CK, PTES, OWASP / NIST SP 800-115. | Not an offensive exploitation framework or C2; serves as a reference sensor and noise benchmark. |
@@ -91,7 +91,7 @@ The features below operate directly in L1, L2, and L3 shift routines:
 - **`hibrido` mode with automatic escalation (`src/core/vigilancia.py`):** keeps lightweight probes active between periodic captures and triggers an immediate full capture whenever an event hits severity criteria (such as in-memory execution, reverse shell, or container escape), avoiding blind windows between cycles.
 - **Alerts dashboard and multi-host timeline (`src/core/events.py`):** consolidates events and findings across all monitored hosts with temporal ordering adjusted by `clock_offset` and two timestamps per fact (occurrence time separated from observation time).
 - **Closed `collect` command (`src/core/commands.py`):** lets an L2/L3 analyst request an on-demand capture on a specific host as soon as an external alert (SIEM, firewall, or ticket) flags suspicious activity.
-- **Severity rating and 31 risk bits (`src/core/risk.py`):** summarizes into an auditable score which kernel and posture signals triggered for each process, accelerating L1 triage.
+- **Severity rating and 32 risk bits (`src/core/risk.py`):** summarizes into an auditable score which kernel and posture signals triggered for each process, accelerating L1 triage.
 
 ### Standards and operational example
 

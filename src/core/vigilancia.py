@@ -63,7 +63,7 @@ NOME_DO_TIPO = {
     "E": "programa executado", "S": "troca de credencial",
     "M": "modulo de kernel carregado", "P": "leitura de memoria de outro processo",
     "G": "arquivo so em memoria (memfd)", "Z": "memoria tornada executavel",
-    "B": "uso de bpf()", "C": "troca de namespace", "T": "montagem ou troca de raiz",
+    "B": "uso de bpf()", "C": "troca ou criacao de namespace", "T": "montagem ou troca de raiz",
     "K": "kexec_load", "L": "socket passando a escutar", "U": "arquivo apagado ou renomeado",
     "N": "conexao de saida", "A": "conexao aceita",
     "H": "data de arquivo alterada", "J": "arquivo zerado ou cortado",

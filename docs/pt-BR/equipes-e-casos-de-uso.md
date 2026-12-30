@@ -30,7 +30,7 @@ A tabela abaixo orienta a navegação entre este guia de equipes e os demais doc
 
 | Documento | Relação com este guia |
 | --- | --- |
-| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Detalha as 80 sondas eBPF (CO-RE e BCC), os 18 módulos de detecção, os 31 bits de risco, a aquisição dirigida e a cadeia criptográfica consumidos por SOC, Blue Team e DFIR. |
+| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Detalha as 80 sondas eBPF (CO-RE e BCC), os 18 módulos de detecção, os 32 bits de risco, a aquisição dirigida e a cadeia criptográfica consumidos por SOC, Blue Team e DFIR. |
 | [Dossiê de Arquitetura, Segurança e Modelo de Ameaças](seguranca-e-auditoria.md) | Especifica o modelo RBAC (`admin`, `analista`, `auditor`), TOTP, OIDC, mTLS, trilha nominal de acesso (`acessos.py`), contêineres, PostgreSQL e pipeline de segurança do projeto. |
 | [Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades](conformidade-normas.md) | Detalha as três camadas normativas (`standards.py`, `vulndb.py`, `controls.py`), as 35 técnicas MITRE ATT&CK, OpenSCAP/ARF, OVAL multi-distribuição e LGPD. |
 | [Catálogo Público de Decisões de Arquitetura (ADR)](decisoes-de-arquitetura.md) | Documenta os trade-offs que definem as fronteiras de uso para cada equipe, em especial o escopo passivo (`D-024`), a forense distribuída (`D-027`) e a aquisição dirigida (`D-032`). |
@@ -69,7 +69,7 @@ A tabela abaixo consolida a relação entre cada equipe, o perfil RBAC recomenda
 | Equipe / Papel | Perfil RBAC recomendado | Módulos, telas e comandos principais | Normas e frameworks aplicáveis | Limite principal (o que não substitui) |
 | --- | :---: | --- | --- | --- |
 | **SOC (N1 a N3)** | `analista` | Painel de alertas, linha do tempo (`events.py`), `vigilancia.py`, modo `hibrido`, comando `collect`. | NIST SP 800-61 Rev. 3, NIST SP 800-92, MITRE ATT&CK. | Não substitui SIEM corporativo, SOAR nem NDR de rede. |
-| **Blue Team** | `analista` | 80 sondas eBPF (`base_trace.bpf.c`), 31 bits (`risk.py`), 18 módulos (`src/detections/`), YARA, `snapshot_diff.py`, D3FEND (`controls.py`). | MITRE ATT&CK (35 técnicas), MITRE D3FEND, CIS Controls v8.1.2. | Não bloqueia processos nem executa contenção automática (escopo passivo `D-024`). |
+| **Blue Team** | `analista` | 80 sondas eBPF (`base_trace.bpf.c`), 32 bits (`risk.py`), 18 módulos (`src/detections/`), YARA, `snapshot_diff.py`, D3FEND (`controls.py`). | MITRE ATT&CK (35 técnicas), MITRE D3FEND, CIS Controls v8.1.2. | Não bloqueia processos nem executa contenção automática (escopo passivo `D-024`). |
 | **DFIR e Peritos Forenses** | `analista` ou `auditor` | `custody.py`, `acquisition.py` (`4 KiB` + `referral`), `retention.py` (`TOMBSTONE`), `acessos.py`, dois tempos por fato, relatório HTML autônomo. | RFC 3227, NIST SP 800-86, ISO/IEC 27037/27042/27043, CPP arts. 158-A a 158-F. | Não faz dump integral de RAM (`LiME`) nem imagem de disco; carimbo TSA RFC 3161 opcional (`custody.tsa`, desligado por padrão). |
 | **Purple Team** | `analista` | `cobertura.py` (matriz ATT&CK e catálogo Atomic Red Team), `src/detections/`, regras YARA, `snapshot_diff.py`. | MITRE ATT&CK, MITRE D3FEND, Atomic Red Team, NIST SP 800-53r5 (`CA-8`). | Cobre técnicas observáveis no host Linux; não valida controles de phishing, WAF ou nuvem. |
 | **Red Team** | `analista` (em laboratório) | Comando `chaos` (`chaos_maker.sh`), `cobertura.py`, 80 sondas eBPF e módulos de evasão (`T1620`, `T1611`, `T1036.003`). | MITRE ATT&CK, PTES, OWASP / NIST SP 800-115. | Não é framework de exploração ofensiva nem C2; serve como sensor de referência e medição de ruído. |
@@ -90,7 +90,7 @@ Os recursos abaixo operam diretamente na rotina de turnos N1, N2 e N3:
 - **Modo `hibrido` com escalada automática (`src/core/vigilancia.py`):** mantém sondas leves ativas entre capturas periódicas e dispara captura completa imediata quando um evento atinge critérios de severidade (como execução em memória, shell reverso ou fuga de contêiner), evitando janelas cegas entre ciclos.
 - **Painel de alertas e linha do tempo multi-host (`src/core/events.py`):** consolida eventos e achados de todos os hosts monitorados com ordenação temporal corrigida por `clock_offset` e dois tempos por fato (instante de ocorrência separado do instante de observação).
 - **Comando fechado `collect` (`src/core/commands.py`):** permite ao analista N2/N3 requisitar uma captura sob demanda em um host específico assim que um alerta externo (SIEM, firewall ou chamado) aponta atividade suspeita.
-- **Classificação por severidade e 31 bits de risco (`src/core/risk.py`):** resume em uma pontuação auditável quais sinais de kernel e postura dispararam em cada processo, acelerando a triagem N1.
+- **Classificação por severidade e 32 bits de risco (`src/core/risk.py`):** resume em uma pontuação auditável quais sinais de kernel e postura dispararam em cada processo, acelerando a triagem N1.
 
 ### Normas e exemplo operacional
 

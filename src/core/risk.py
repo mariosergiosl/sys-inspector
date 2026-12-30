@@ -102,7 +102,7 @@ SINAIS = (
      "Chamada a bpf() por um processo que nao e o proprio coletor. E a mesma "
      "capacidade usada por rootkits modernos de eBPF; raro em processo comum."),
     (524288, "ns_change", "mudou de namespace", SEV_HIGH,
-     "setns, unshare ou clone. E o movimento central de uma fuga de conteiner: sair "
+     "setns ou unshare. E o movimento central de uma fuga de conteiner: sair "
      "do isolamento para o namespace do host ou de outro conteiner."),
     (1024, "kmod_load", "carregou modulo de kernel", SEV_HIGH,
      "init_module ou finit_module fora do boot. Vetor classico de rootkit de "
@@ -176,7 +176,7 @@ SINAIS = (
      "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime "
      "de conteiner iniciando um conteiner, e o passo que transforma uma troca "
      "de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda "
-     "metade de uma fuga de conteiner: a primeira (setns/unshare/clone) ja tem "
+     "metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem "
      "sinal proprio, e as duas no mesmo processo descrevem a fuga inteira."),
     (8388608, "mount_op", "montou sistema de arquivos", SEV_LOW,
      "mount() executado por este processo. Volume normal e alto (systemd, "
@@ -184,6 +184,12 @@ SINAIS = (
      "leitura e a companhia: montagem com MS_BIND logo depois de uma troca de "
      "namespace e a forma corrente de trazer um caminho do host para dentro "
      "de um conteiner."),
+    (2147483648, "ns_child", "criou processo em namespace novo", SEV_LOW,
+     # [F-820] Low, as mounting is: measured on four distributions, systemd does it at each daemon-reload,
+     # and podman, bwrap and browsers each time they start something isolated.
+     "clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o "
+     "processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que "
+     "importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele."),
     (4194304, "tls_sni", "nome do destino em conexao TLS (SNI)", SEV_INFO,
      "Nome do servidor declarado em claro pelo proprio ClientHello, no socket "
      "da conexao. Alcanca o que o DNS nao alcanca: destino resolvido por "
