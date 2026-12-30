@@ -111,7 +111,11 @@ def test_tarefa_do_at_que_executa_de_pasta_temporaria_e_critica(monkeypatch, tmp
 
 
 NETPLAN = "/run/systemd/system/netplan-ovs-cleanup.service"
-UNIDADE = "[Service]\nType=oneshot\nExecStart=/usr/sbin/netplan apply --only-ovs-cleanup\n"
+UNIDADE = ("[Unit]\nDescription=OpenVSwitch configuration for cleanup\nDefaultDependencies=no\n"
+           "Wants=ovsdb-server.service\nAfter=ovsdb-server.service\n"
+           "ConditionFileIsExecutable=/usr/bin/ovs-vsctl\nBefore=network.target\nWants=network.target\n\n"
+           "[Service]\nType=oneshot\nTimeoutStartSec=10s\nStartLimitBurst=0\n"
+           "ExecStart=/usr/sbin/netplan apply --only-ovs-cleanup\n")
 
 
 # [F-825] What netplan 1.x writes on Ubuntu 24.04 at each boot.
@@ -134,6 +138,17 @@ ESPERA = ("[Unit]\nConditionPathIsSymbolicLink=/run/systemd/generator/network-on
     (AJUSTE.replace("10-", "20-"), ESPERA, "systemd", "Medium"),
     (AJUSTE.replace("/run/", "/etc/"), ESPERA, "systemd", "Medium"),
     (AJUSTE.replace("networkd-wait-online", "resolved"), ESPERA, "systemd", "Medium"),
+    # [F-826] A second command in the line, and settings that change which program runs.
+    (AJUSTE, ESPERA.replace("degraded\n", "degraded ; /usr/bin/xmal\n"), "systemd", "Medium"),
+    (AJUSTE, ESPERA.replace("-i enp0s3\n", "-i %n\n"), "systemd", "Medium"),
+    (AJUSTE, ESPERA.replace("-i enp0s3\n", "-i enp0s3 --x=/y\n"), "systemd", "Medium"),
+    (NETPLAN, UNIDADE.replace("cleanup\n", "cleanup ; /usr/bin/xmal\n"), "netplan.io", "Medium"),
+    (NETPLAN, UNIDADE.replace("apply --only-ovs-cleanup", "generate --root-dir /opt/x"), "netplan.io", "Medium"),
+    (NETPLAN.replace("ovs-cleanup", "x"), UNIDADE, "netplan.io", "Medium")] + [
+    (p, t + linha + "\n", "pacote", "Medium") for p, t in ((AJUSTE, ESPERA), (NETPLAN, UNIDADE)) for linha in (
+        "BindPaths=/opt/x:/usr/sbin/netplan", "BindReadOnlyPaths=/opt/x:/usr", "RootDirectory=/opt/x",
+        "RootImage=/opt/x.img", "PassEnvironment=LD_PRELOAD", "OnSuccess=x.service", "Wants=x.service",
+        "Requires=x.service", "ExecStart=!/usr/sbin/netplan apply --only-ovs-cleanup", "After=\0Wants=x.service")] + [
     (NETPLAN, UNIDADE, "netplan.io", None),
     (NETPLAN, UNIDADE + "Environment=LD_PRELOAD=/usr/lib/x.so\n", "netplan.io", "Medium"),
     (NETPLAN, UNIDADE + "ExecStartPost=/usr/bin/curl http://192.0.2.1/x\n", "netplan.io", "Medium"),

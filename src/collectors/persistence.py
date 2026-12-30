@@ -708,41 +708,48 @@ def _lido_inteiro(texto):
     return bool(texto) and len(texto) < MAX_ANALISE
 
 
-# [F-825] The drop-in netplan writes for the wait of the network, and all it may hold.
-_AJUSTE_DO_NETPLAN = "/run/systemd/system/systemd-networkd-wait-online.service.d/10-netplan.conf"
-_ESPERA_PELA_REDE = "/usr/lib/systemd/systemd-networkd-wait-online"
-_CHAVES_DO_AJUSTE = frozenset(["ConditionPathIsSymbolicLink", "ExecStart"])
+# [F-501] [F-825] [F-826] The two files netplan writes again under /run at each boot, and every line each
+# one may have, as netplan 1.1.2 writes them. An exemption by the first word of a command let the others
+# pass: a second command after ";", or a setting that changes which program runs (BindPaths, RootDirectory).
+_FIXAS_DO_NETPLAN = {
+    "/run/systemd/system/netplan-ovs-cleanup.service": frozenset([
+        "[Unit]", "Description=OpenVSwitch configuration for cleanup", "DefaultDependencies=no",
+        "Wants=ovsdb-server.service", "After=ovsdb-server.service",
+        "ConditionFileIsExecutable=/usr/bin/ovs-vsctl", "Before=network.target", "Wants=network.target",
+        "[Service]", "Type=oneshot", "TimeoutStartSec=10s", "StartLimitBurst=0",
+        "ExecStart=/usr/sbin/netplan apply --only-ovs-cleanup"]),
+    "/run/systemd/system/systemd-networkd-wait-online.service.d/10-netplan.conf": frozenset([
+        "[Unit]", "ConditionPathIsSymbolicLink=/run/systemd/generator/network-online.target.wants/"
+        "systemd-networkd-wait-online.service", "[Service]", "ExecStart="]),
+}
+_RE_ESPERA_DO_NETPLAN = re.compile(
+    r"ExecStart=((?:/usr)?/lib/systemd/systemd-networkd-wait-online)(?: --any -o routable)?"
+    r"(?: -i [A-Za-z0-9][A-Za-z0-9_.@-]*(?::[a-z-]+)?)*\Z")
 
 
 def _unidade_do_netplan(path, conteudo):
     """
-    [F-501] Whether this unit is the one netplan writes again under /run at each
-    boot and at each systemctl daemon-reload, so its date is always recent. Every
-    command of the unit must be netplan itself, and netplan must be packaged. A
-    unit longer than what was read is never accepted. In its drop-in, every command
-    must be the packaged wait of systemd-networkd, with nothing else in the file.
+    [F-501] Whether this file is one of the two netplan writes again under /run at
+    each boot and at each systemctl daemon-reload, so its date is always recent.
+    Every line must be one netplan writes there, whole, and the program that runs
+    must be packaged. A file longer than what was read is never accepted.
     """
-    if not _lido_inteiro(conteudo) or re.search(r"\\\r?\n", conteudo):
+    fixas = _FIXAS_DO_NETPLAN.get(path)
+    if fixas is None or not _lido_inteiro(conteudo):
         return False
-    pasta, nome = os.path.split(path)
-    comandos = [c.strip() for c in _RE_EXEC.findall(conteudo or "")]
-    chaves = set(l.split("=", 1)[0].strip() for l in _linhas_efetivas(conteudo) if "=" in l)
-    if path == _AJUSTE_DO_NETPLAN:
-        programa = _ESPERA_PELA_REDE
-        if not comandos or chaves - _CHAVES_DO_AJUSTE:
+    programas = set()
+    for linha in conteudo.splitlines():
+        linha = linha.strip()
+        espera = _RE_ESPERA_DO_NETPLAN.match(linha) if path.endswith(".conf") else None
+        if espera:
+            programas.add(espera.group(1))
+        elif linha and linha not in fixas:
             return False
-        if not all(c.split()[0] in (programa, programa[len("/usr"):]) for c in comandos):
-            return False
-        from src.collectors.integrity import package_owner
-        return bool(package_owner(programa) or package_owner(programa[len("/usr"):]))
-    if any(c.startswith("Environment") for c in chaves):
-        return False        # a variable may load code into netplan
-    if pasta != "/run/systemd/system" or not nome.startswith("netplan-") or not comandos:
-        return False
-    if not all(c.split()[0] == "/usr/sbin/netplan" for c in comandos):
-        return False
+        elif linha.startswith("ExecStart=/"):
+            programas.add("/usr/sbin/netplan")
     from src.collectors.integrity import package_owner
-    return bool(package_owner("/usr/sbin/netplan"))
+    return bool(programas) and all(
+        package_owner(p) or (p.startswith("/lib/") and package_owner("/usr" + p)) for p in programas)
 
 
 def _so_comentarios(texto):
@@ -902,13 +909,13 @@ def _collect_systemd_units():
             # Only what the unit executes (F-310), not any mention in the text.
             unsafe = unit_executa_de_caminho_inseguro(content)
             severity, reasons = _escalate(meta, base=SEV_INFO)
-            if path.endswith(".conf") and severity == SEV_MEDIUM and not _RE_AJUSTE_QUE_EXECUTA.search(content):
+            if path.endswith(".conf") and severity == SEV_MEDIUM and _ajuste_que_nao_executa(content, meta):
                 severity, reasons = SEV_INFO, []        # limits, order: nothing that runs
 
             # A unit that is a symlink to a package file (/usr/lib, /lib) only
             # means an ENABLED service, not a local definition; it does not escalate by
             # attributes. An unsafe path in the content still matters.
-            if meta.get("is_symlink") and target_link.startswith(("/usr/lib", "/lib")):
+            if meta.get("is_symlink") and os.path.realpath(path).startswith(("/usr/lib/systemd/", "/lib/systemd/")):
                 severity, reasons = SEV_INFO, []
             elif severity == SEV_MEDIUM and _unidade_do_netplan(path, content):
                 severity, reasons = SEV_INFO, []
@@ -962,7 +969,20 @@ PASTAS_DE_UNIT = ("/etc/systemd/system", "/run/systemd/system", "/usr/local/lib/
 PASTAS_DE_UNIT_DA_CONTA = (".config/systemd/user", ".local/share/systemd/user")
 MAX_UNITS_POR_CONTA = 200
 MOTIVO_UNITS = "unidades do systemd de %s lidas so ate %s"
-_RE_AJUSTE_QUE_EXECUTA = re.compile(r"^\s*(Exec\w*|Environment|EnvironmentFile|User|RootDirectory)\s*=", re.M)
+# [F-826] Settings that neither run, nor start, nor change what runs. A closed list: the one of what runs
+# left out BindPaths, RootImage, PassEnvironment, OnSuccess and Wants.
+_RE_AJUSTE_INERTE = re.compile(
+    r"(?:After|Before|Description|Documentation|Restart|RestartSec|WatchdogSec|Nice|Slice|Delegate|KillMode|"
+    r"KillSignal|(?:Condition|Assert|Limit|Memory|CPU|IO|Tasks|Timeout|StartLimit|OOM)[A-Za-z]+)\s*=")
+
+
+def _ajuste_que_nao_executa(conteudo, meta):
+    """Whether every line of this drop-in is a section, a comment or an inert setting, and it was read whole."""
+    if meta.get("size") == 0:
+        return True
+    return _lido_inteiro(conteudo) and all(
+        re.match(r"\[\w+\]\Z", l) or l.startswith(";") or _RE_AJUSTE_INERTE.match(l)
+        for l in _linhas_efetivas(conteudo))
 
 
 def _units_das_contas():

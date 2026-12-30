@@ -320,7 +320,13 @@ Before upgrading:
   High. It no longer is.
 - **Target of a mount made again by its descriptor.** With util-linux 2.40 and
   newer, "mount -o remount" passes no path to mount_setattr, and the report
-  said that the target could not be read. It now says that the call gave none.
+  said that the target could not be read. It now says that the call gave none,
+  or that it could not be read: the probe cannot tell one from the other.
+- **Settings of a systemd drop-in that change what runs.** A recent drop-in
+  with BindPaths, RootImage, PassEnvironment, OnSuccess or Wants, among
+  others, gave no finding, nor did a unit linked to a file outside the unit
+  folders of the packages, such as /usr/libexec. Now only a closed list of
+  settings that run nothing, and links to those folders, are left out.
 - **32-bit programs outside the probes.** A program of 32 bits, or one of 64
   bits that uses `int $0x80`, enters the kernel through other functions, and
   neither engine saw it: it created a file in memory, set the setuid bit,

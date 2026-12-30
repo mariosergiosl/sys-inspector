@@ -87,9 +87,31 @@ def test_complemento_de_unidade_e_lido(unidades, monkeypatch):
 @so_linux
 def test_complemento_recente_so_conta_quando_executa(unidades, monkeypatch):
     unidades("etc/a.service.d/limite.conf", "[Service]\nTasksMax=100\n")
+    unidades("etc/b.service.d/limite.conf", "# x\n[Unit]\nAfter=a.service\n[Service]\nLimitNOFILE=9\nMemoryMax=1G\n")
     alvo = unidades("etc/a.service.d/ld.conf", "[Service]\nEnvironment=LD_PRELOAD=/opt/x.so\n")
     achados = P._collect_systemd_units()
     assert [a.target for a in achados if a.severity == SEV_MEDIUM] == [alvo]
+
+
+@so_linux
+@pytest.mark.parametrize("linha", [
+    "BindPaths=/opt/x:/usr/sbin/sshd", "BindReadOnlyPaths=/opt/x:/usr", "RootImage=/opt/x.img", "RootDirectory=/opt/x",
+    "PassEnvironment=LD_PRELOAD", "OnSuccess=x.service", "OnFailure=x.service", "Wants=x.service", "Requires=x.service",
+    "TasksMax=9\n" + "#" * P.MAX_ANALISE + "\nExecStart=/opt/x", "sem sinal de igual"])
+def test_complemento_que_muda_o_que_roda_conta(unidades, linha):
+    """[F-826] FAILS on d01c777: only five settings counted, and these changed the program in silence."""
+    alvo = unidades("etc/a.service.d/x.conf", "[Service]\n%s\n" % linha)
+    assert [a.target for a in P._collect_systemd_units() if a.severity == SEV_MEDIUM] == [alvo]
+
+
+@so_linux
+def test_ligacao_para_fora_da_pasta_das_unidades_conta(unidades, tmp_path):
+    """[F-826] FAILS on d01c777: any target that began with /usr/lib or /lib was accepted, /usr/libexec too."""
+    unidades("etc/y.service.d/vazio.conf", "")
+    alvo = str(tmp_path / "etc" / "x.service")
+    os.symlink("/usr/libexec/si-nao-existe/x.service", alvo)
+    os.symlink("/usr/lib/systemd/system/getty@.service", str(tmp_path / "etc" / "g.service"))
+    assert [a.target for a in P._collect_systemd_units() if a.severity == SEV_MEDIUM] == [alvo]
 
 
 @so_linux
