@@ -1304,7 +1304,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
     if db is None:
         rel.avisar("Banco do servidor indisponivel.")
         return rel
-    from src.core.custody import (conferir_serie, conferencia_viva, SIG_VERIFICADA,
+    from src.core.custody import (conferir_serie, conferencia_viva_guardada, SIG_VERIFICADA,
                                   SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, registros_na_ordem)
     agentes, _ = _agentes(fontes, filtros)
     linhas, problemas, das_chaves = [], [], []
@@ -1335,7 +1335,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                 _nome(a), k["impressao"], TEXTO_DA_GUARDA.get(k["guarda"], k["guarda"]),
                 TEXTO_DA_ORIGEM.get(k["origem"], k["origem"]), data_legivel(k["registrada_em"]),
                 data_legivel(k["substituida_em"]) if k.get("substituida_em") else "em uso"])
-        vivas = [(r.get("id"), conferencia_viva(r["custody"], chave, r.get("check")))
+        vivas = [(r.get("id"), conferencia_viva_guardada(r["custody"], chave, r.get("check")))
                  for r in todos if r.get("custody")]
         for ident, v in vivas:
             if v["assinatura"] in (SIG_INVALIDA, SIG_CHAVE_DIVERGENTE):
@@ -1466,7 +1466,7 @@ def case_uco(fontes, filtros, agora=None):
               "uco-core:name": "Sys-Inspector",
               "uco-tool:version": getattr(fontes, "versao", "") or ""}]
     total, por_host, teto = 0, [], False
-    from src.core.custody import conferencia_viva, SIG_VERIFICADA, TEXTO_DA_ASSINATURA
+    from src.core.custody import conferencia_viva_guardada, SIG_VERIFICADA, TEXTO_DA_ASSINATURA
     try:
         from src.core.chaves_agentes import ChavesDosAgentes
         chaves = ChavesDosAgentes(db.db_path)
@@ -1506,7 +1506,7 @@ def case_uco(fontes, filtros, agora=None):
                                                "uco-types:hashValue": resumo}] if resumo else [])}]}
             # Agent signature and RFC 3161 stamp, checked now without network
             # (uco-observable:DigitalSignatureInfoFacet, UCO 1.5.0).
-            viva = conferencia_viva(c, chave, r.get("check")) if c else None
+            viva = conferencia_viva_guardada(c, chave, r.get("check")) if c else None
             if viva:
                 item["uco-core:hasFacet"].append({
                     "@type": "uco-observable:DigitalSignatureInfoFacet",

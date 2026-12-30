@@ -117,7 +117,7 @@ def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
 
     def comandos():
         frota = db.get_agents() or []
-        total = sum(controller.commands.pending_count(a.get("uuid")) for a in frota)
+        total = sum(controller.commands.pendentes_por_agente().get(a.get("uuid"), 0) for a in frota)
         saida.append(Metrica("commands_pending", "gauge",
                              "Pedidos na fila de comandos aguardando o agente.", total))
     if getattr(controller, "commands", None) is not None:

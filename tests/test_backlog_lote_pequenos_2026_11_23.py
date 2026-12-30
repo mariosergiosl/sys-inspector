@@ -113,8 +113,10 @@ def test_shadow_aberto_por_programa_inesperado():
     from src.collectors.process_security import collect_process_security
     procs = {
         "1": {"cmd": "python3 /tmp/dump.py", "open_files": ["/etc/shadow"]},
-        "2": {"cmd": "sshd: root@pts/0", "open_files": ["/etc/shadow"]},
-        "3": {"cmd": "/usr/bin/passwd ana", "open_files": ["/etc/shadow"]},
+        "2": {"cmd": "sshd: root@pts/0", "exe_path": "/usr/sbin/sshd", "open_files": ["/etc/shadow"]},
+        "3": {"cmd": "/usr/bin/passwd ana", "exe_path": "/usr/bin/passwd", "open_files": ["/etc/shadow"]},
+        # Without the executable read, the command line alone exempts nobody.
+        "7": {"cmd": "sshd: root@pts/0", "open_files": ["/etc/shadow"]},
         # Revised on 2026-11-23 (AUD-058): only the agent's own PID is ignored; "main.py --mode" in another process
         # command line
         # is not enough.
@@ -129,7 +131,7 @@ def test_shadow_aberto_por_programa_inesperado():
     }
     achados = [a for a in collect_process_security(procs)
                if a.category == "credentials"]
-    assert sorted(a.target for a in achados) == ["pid:1", "pid:4", "pid:6"]
+    assert sorted(a.target for a in achados) == ["pid:1", "pid:4", "pid:6", "pid:7"]
     assert achados[0].technique == "T1003.008"
 
 

@@ -41,8 +41,8 @@ class _Fila(object):
 
 
 class _Comandos(object):
-    def pending_count(self, uuid):
-        return 2 if uuid == "a" else 0
+    def pendentes_por_agente(self):
+        return {"a": 2, "retirado": 7}
 
 
 class _Siem(object):

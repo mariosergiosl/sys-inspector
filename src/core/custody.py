@@ -35,9 +35,11 @@ import time
 # forensic stamp does not diverge from the rest of the product (D-018).
 from src.version import __version__
 import base64
+import collections
 import hashlib
 import logging
 import platform
+import threading
 
 LOG = logging.getLogger("Custody")
 
@@ -732,6 +734,29 @@ ROTULO_DA_ASSINATURA = {
 }
 COR_DO_CARIMBO = {"valido": "#6bcB77", "invalido": "#ff4d4d", "erro": "#ffd166",
                   "nao conferido": "#ffd166", "pendente": "#a0a0a0", "desligado": "#a0a0a0"}
+
+
+_CONFERIDAS, _TRAVA_CONFERIDAS, MAX_CONFERIDAS = collections.OrderedDict(), threading.Lock(), 50000
+
+
+def conferencia_viva_guardada(registro, chave_cadastrada, check=None):
+    """
+    [F-711, F-765] conferencia_viva, once per content. The name of the kept result is the digest of
+    everything it depends on (record, key and check at storage time), so a changed record, or an
+    approved key, is checked again.
+    """
+    nome = hashlib.sha256(json.dumps([registro, chave_cadastrada, check], sort_keys=True,
+                                     default=str).encode("utf-8", "replace")).digest()
+    with _TRAVA_CONFERIDAS:
+        if nome in _CONFERIDAS:
+            _CONFERIDAS.move_to_end(nome)
+            return dict(_CONFERIDAS[nome])
+    lida = conferencia_viva(registro, chave_cadastrada, check)
+    with _TRAVA_CONFERIDAS:
+        _CONFERIDAS[nome] = lida
+        while len(_CONFERIDAS) > MAX_CONFERIDAS:
+            _CONFERIDAS.popitem(last=False)
+    return dict(lida)
 
 
 def conferencia_viva(registro, chave_cadastrada, check=None):

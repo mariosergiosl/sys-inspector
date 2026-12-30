@@ -31,6 +31,7 @@ import tempfile
 import threading
 import logging
 import datetime
+from collections import OrderedDict
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 import urllib.parse as urlparse
@@ -45,7 +46,7 @@ from src.core.entrada_do_agente import (inteiro_tolerante, reconstruir_arvore, r
 from src.core.crypto import load_private_key, decrypt_data
 from src.core.forma_da_captura import sanear_captura
 from src.core.ingest import IngestQueue, TETO_POR_RODADA, drenar
-from src.core.custody import (conferir_serie, conferencia_viva, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
+from src.core.custody import (conferir_serie, conferencia_viva_guardada, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
                               SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, SIG_VERIFICADA)
 from src.core.retention import RetentionPolicy
 from src.core.notify import Notifier
@@ -267,6 +268,42 @@ def origem_da_escalada(dados):
     regra = ", ".join(str(g.get("regra") or "?") for g in [esc.get("gatilho") or {}] + outros_gatilhos(esc))
     return "captura de escalada (regra %s, %s de %s)" % (
         regra, esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))
+
+
+_PROCESSOS_LIDOS, _TRAVA_PROCESSOS, MAX_PROCESSOS_LIDOS = OrderedDict(), threading.Lock(), 60
+
+
+def processos_para_comparar(controller, bundle):
+    """
+    [F-714] What build_timeline reads of a capture: command, PID and score of each process. The
+    screen decrypted up to 12 whole captures each time it opened. The name of the kept result is
+    the digest of the stored content.
+    """
+    if not bundle:
+        return None
+    nome = hashlib.sha256(json.dumps(bundle, sort_keys=True, default=str).encode("utf-8", "replace")).digest()
+    with _TRAVA_PROCESSOS:
+        if nome in _PROCESSOS_LIDOS:
+            _PROCESSOS_LIDOS.move_to_end(nome)
+            return _PROCESSOS_LIDOS[nome]
+    dados = controller.decrypt(bundle)
+    if not dados:
+        return None
+    lido, vistos = {}, {}
+    for pid, p in (dados.get("processes") or {}).items():
+        if isinstance(p, dict) and p.get("cmd"):
+            # Only the command lines, once each, with the score of the riskiest occurrence.
+            ja = vistos.get(p["cmd"])
+            if ja is None or risk.rank(p.get("anomaly_score") or 0) > risk.rank(lido[ja]["anomaly_score"]):
+                lido.pop(ja, None)
+                vistos[p["cmd"]] = pid
+                lido[pid] = {"cmd": p["cmd"], "pid": p.get("pid"), "anomaly_score": p.get("anomaly_score") or 0}
+    lido = {"processes": lido}
+    with _TRAVA_PROCESSOS:
+        _PROCESSOS_LIDOS[nome] = lido
+        while len(_PROCESSOS_LIDOS) > MAX_PROCESSOS_LIDOS:
+            _PROCESSOS_LIDOS.popitem(last=False)
+    return lido
 
 
 def itens_para_alerta(dados):
@@ -2792,28 +2829,35 @@ def _human_age(seconds):
     return t("ha %s") % _idade_curta(seconds)
 
 
+def cenarios_de_todos(db, db_commands):
+    """
+    [F-712] (last scenario request of each host, scenario captures of each host), read once for the
+    whole panel: it was three queries per host, every 30 seconds, in every open window.
+    """
+    ultimos = db_commands.ultimos("chaos") if db_commands else {}
+    entregas = [float(c["delivered_at"]) for c in ultimos.values() if c.get("delivered_at")]
+    return ultimos, (db.get_captures_of_type("chaos", min(entregas) - 5) if entregas else {})
+
+
 def faixa_do_ultimo_cenario(db, db_commands, agent_uuid, host="",
-                            compacta=False):
+                            compacta=False, lidos=None):
     """
     Band of the most recent scenario run of the agent (F-357, F-360), and its
     state; ("", None) when the agent never ran a scenario.
 
     The scenario capture is searched in the captures written from the delivery
     of the command on, so the link leads straight to its report.
+
+    lidos: result of cenarios_de_todos, when several hosts are shown.
     """
     if not db_commands:
         return "", None
-    rodadas = [c for c in (db_commands.list_for(agent_uuid, limit=20) or [])
-               if c.get("command") == "chaos"]
-    if not rodadas:
+    ultimos, capturas = lidos or cenarios_de_todos(db, db_commands)
+    ultima = ultimos.get(agent_uuid)
+    if not ultima:
         return "", None
-    ultima = rodadas[0]
     est = estado_da_rodada(ultima)
-    captura = None
-    if ultima.get("delivered_at"):
-        captura = captura_da_rodada(ultima, db.get_history(
-            float(ultima["delivered_at"]) - 5, time.time(),
-            agent_filter=agent_uuid))
+    captura = captura_da_rodada(ultima, capturas.get(agent_uuid)) if ultima.get("delivered_at") else None
     return (render_faixa(est, agent_uuid, captura, host=host,
                          compacta=compacta), est)
 
@@ -4993,7 +5037,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         payloads = []
         for c in recentes:
-            dados = controller.decrypt(controller.db.get_snapshot_details(c["id"]))
+            dados = processos_para_comparar(controller, controller.db.get_snapshot_details(c["id"]))
             if dados:
                 payloads.append(dados)
                 self._registrar_acesso(controller, c.get("agent_uuid"), c["id"],  # [C-184]
@@ -5227,10 +5271,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         An isolated report answers how the host was at an instant. The question
         the investigation asks is another: what changed between two instants.
         """
-        todas = controller.db.get_history(0, time.time(),
-                                          agent_filter=agent_uuid)
-        capturas = todas[:100]
-        anterior_da_ultima = None
+        # [F-714] One more than the screen shows: it is the previous one of the last row (F-716).
+        capturas = controller.db.get_history(0, time.time(), agent_filter=agent_uuid, limit=101)
+        anterior_da_ultima = capturas[100]["id"] if len(capturas) > 100 else None
+        capturas = capturas[:100]
+        guardadas = (controller.db.contar_capturas_por_host() or {}).get(agent_uuid) or len(capturas)
         # [F-495] ?dia=AAAA-MM-DD lists every capture of that day, beyond the 100 most recent.
         _, _, consulta_h = self.path.partition("?")
         dia_h = (urlparse.parse_qs(consulta_h or "").get("dia") or [""])[0]
@@ -5239,14 +5284,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             try:
                 ini = time.mktime(datetime.date(int(m_dia.group(1)), int(m_dia.group(2)),
                                                 int(m_dia.group(3))).timetuple())
-                do_dia = [c for c in todas if ini <= real_tolerante(c.get("timestamp")) < ini + 86400]
+                do_dia = controller.db.get_history(ini, ini + 86400 - 0.001, agent_filter=agent_uuid)
                 # The capture right before the first of the day (from the day before) stays
                 # as the "previous" of that row, so no row says there is none when there is.
-                ids_dia = set(c["id"] for c in do_dia)
-                antes_do_dia = [c for c in todas if real_tolerante(c.get("timestamp")) < ini
-                                and c["id"] not in ids_dia][:1]
+                antes_do_dia = controller.db.get_history(0, ini - 0.001, agent_filter=agent_uuid, limit=1)
                 anterior_da_ultima = antes_do_dia[0]["id"] if antes_do_dia else None
-                capturas = todas = do_dia
+                capturas, guardadas = do_dia, len(do_dia)
             except ValueError:
                 pass
         if not capturas:
@@ -5316,12 +5359,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           _selo_risco(c.get("alert_score")), botao, baixar))
 
         limite = ""
-        if len(todas) > len(capturas):
+        if guardadas > len(capturas):
             limite = ("<p class='aviso-limite' style='color:#ffd166;font-size:12px;"
                       "border:1px solid #ffd166;padding:6px 10px;border-radius:3px'>%s</p>"
                       % _esc(t("Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, "
                                "escolha o dia no calendario ou compare por data e hora no quadro abaixo.")
-                             % (len(capturas), len(todas))))
+                             % (len(capturas), guardadas)))
         tabela = (limite + seletor_de_comparacao(agent_uuid, capturas)
                   + "<p style='color:#a0a0a0;font-size:12px'>%d capturas. "
                   "A comparacao roda no servidor: o relatorio completo passa de "
@@ -5396,7 +5439,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         perdas = sum(1 for l in linhas if l.get("loss"))
         inicio = inicio_da_serie(registros)
         chave = controller.chaves.chave(agent_uuid)
-        vivas = dict((l["id"], conferencia_viva(l["custody"], chave, l["check"]))
+        vivas = dict((l["id"], conferencia_viva_guardada(l["custody"], chave, l["check"]))
                      for l in linhas if l["custody"])
         assinaturas_ruins = [i for i, v in vivas.items()
                              if v["assinatura"] in (SIG_INVALIDA, SIG_CHAVE_DIVERGENTE)]
@@ -5501,7 +5544,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             logging.getLogger("ServerCtrl").warning("[SCAP] Rodadas indisponiveis: %s", exc)
             rodadas = []
         try:
-            pedidos = controller.commands.list_for(None, limit=1000)
+            pedidos = list(controller.commands.ultimos("scap").values())
         except Exception:
             pedidos = []
         corpo = corpo_da_conformidade_geral(controller.db.get_fleet_status() or [], rodadas, pedidos)
@@ -5513,7 +5556,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         from src.core import scap
         rodadas = controller.scap.rodadas(agent_uuid)
         try:
-            pedidos = controller.commands.list_for(agent_uuid, limit=50)
+            pedidos = controller.commands.list_for(agent_uuid, limit=50, command="scap")
         except Exception:
             pedidos = []
         try:
@@ -5824,9 +5867,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     def _enfileira_cadencia(self, controller, agent_uuid):
         """Reads the form, validates and queues the change (one agent or all)."""
         from src.utils.cadencia import validar_cadencia
-        tamanho = tamanho_do_corpo(self.headers)
-        corpo = self.rfile.read(tamanho).decode("utf-8", "replace") if tamanho else ""
-        campos = dict((k, v[0]) for k, v in urlparse.parse_qs(corpo).items())
+        campos = self._ler_formulario()
         aviso = "erro"
         try:
             valores = validar_cadencia({"capture_every": campos.get("capture_every"),
@@ -6169,8 +6210,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         it took, what state it is in and the link to the report of its capture.
         """
         frota_cen = dict((a.get("uuid"), a) for a in (controller.db.get_fleet_status() or []))
-        rodadas = [c for c in (controller.commands.list_for(None, limit=200)
-                               or []) if c.get("command") == "chaos"]
+        rodadas = controller.commands.list_for(None, limit=201, command="chaos") or []
+        aviso_cen = ("<p class='aviso-limite' style='color:#ffd166;font-size:12px'>%s</p>"
+                     % _esc(t("Exibindo as %d rodadas mais recentes; ha outras mais antigas.") % 200)
+                     if len(rodadas) > 200 else "")
+        rodadas = rodadas[:200]
         # The scenario captures of every host, read ONCE, from the oldest run on: it
         # was one query per row (AUD-060), then the whole history of each host (F-530).
         entregas = [float(c["delivered_at"]) for c in rodadas if c.get("delivered_at")]
@@ -6210,7 +6254,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  # exercises against what the tool detects.
                  "<p style='font-size:12px'><a class='btn' href='/cobertura'>"
                  "Cobertura ATT&amp;CK: cenario x deteccao</a></p>"
-                 + legenda_das_cores() +
+                 + aviso_cen + legenda_das_cores() +
                  "<table class='si-ordenavel'><thead><tr>"
                  "<th>Host</th><th>IP</th><th>ID</th>"
                  "<th>Pedido (Local)</th><th>Pedido (UTC)</th>"
@@ -7347,6 +7391,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             capacidades_todos = db.get_capabilities() or {}
         except Exception:
             capacidades_todos = {}
+        # [F-712] The requests of every host, read once.
+        aguardando_de = db_commands.pendentes_por_agente() if db_commands else {}
+        ultimo_de = db_commands.ultimos() if db_commands else {}
+        cenarios = cenarios_de_todos(db, db_commands)
         for a in agents:
             uuid = a.get('uuid', '')
             host = a.get('hostname') or "Unknown Host"
@@ -7441,7 +7489,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # is not the same thing as the ingestion queue of the /queue screen (captures
             # waiting to be written on the server). The two have been read as if they
             # were one and the numbers "diverged"; the label says which is which.
-            aguardando = db_commands.pending_count(uuid) if db_commands else 0
+            aguardando = aguardando_de.get(uuid, 0)
             cmd_badge = (
                 "<a class='cmd-badge%s' href='/log?agent=%s' "
                 "title='Fila de comandos: %d pedido(s) aguardando este agente "
@@ -7452,20 +7500,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             # State of the last command as a STEPPER (current step highlighted),
             # separate from the automatic cadence of the Next column. See _selo_comando.
-            historico = db_commands.list_for(uuid, limit=1) if db_commands else []
-            cmd_state = _selo_comando(historico[0]) if historico else ""
-            faixa_pedido = faixa_do_pedido(historico[0] if historico else None,
-                                           a.get('hostname') or uuid)
+            ultimo_pedido = ultimo_de.get(uuid)
+            cmd_state = _selo_comando(ultimo_pedido) if ultimo_pedido else ""
+            faixa_pedido = faixa_do_pedido(ultimo_pedido, a.get('hostname') or uuid)
             if faixa_pedido:
                 faixas_pedidos.append(faixa_pedido)
             # Scenario run: band on the row and, if in progress, at the top of the
             # panel (F-357). It leaves the row only when there was never a scenario.
             faixa, est_cen = faixa_do_ultimo_cenario(
-                db, db_commands, uuid, compacta=True)
+                db, db_commands, uuid, compacta=True, lidos=cenarios)
             cmd_state += faixa
             if est_cen and est_cen["estado"] in (ATIVO, MONTANDO, AGUARDANDO):
                 faixas_topo.append(faixa_do_ultimo_cenario(
-                    db, db_commands, uuid, host=a.get('hostname') or uuid)[0])
+                    db, db_commands, uuid, host=a.get('hostname') or uuid, lidos=cenarios)[0])
 
             fqdn = a.get('fqdn') or ""
             # FQDN in its OWN column (request): ALWAYS shows the value

@@ -395,6 +395,12 @@ class _Comandos(object):
     def pending_count(self, *a, **k):
         return 0
 
+    def pendentes_por_agente(self):
+        return {}
+
+    def ultimos(self, command=None):
+        return {}
+
 
 class _Ctl(object):
     def __init__(self):

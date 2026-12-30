@@ -28,6 +28,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import bisect
 import re
 import logging
 
@@ -231,17 +232,22 @@ def rule_persistence_after_activity(eventos):
         (e for e in eventos if e.get("type") == EV_PERSISTENCE),
         key=corrected_ts)
 
+    # [F-713] The last suspicious process before each file, by bisection in the ones of the same
+    # host: comparing every pair took the square of the number of events.
+    por_host = {}
+    for s in suspeitos:
+        instantes, lista = por_host.setdefault(s.get("agent_uuid"), ([], []))
+        instantes.append(corrected_ts(s))
+        lista.append(s)
+
     achados = []
     for p in persistencias:
         t_p = corrected_ts(p)
-        # Same host: activity on one host and persistence on another form no
-        # sequence at all (until 2026-11-20 the rule crossed the two).
-        anteriores = [s for s in suspeitos
-                      if s.get("agent_uuid") == p.get("agent_uuid")
-                      and 0 <= (t_p - corrected_ts(s)) <= JANELA_RELACAO]
-        if not anteriores:
+        instantes, lista = por_host.get(p.get("agent_uuid"), ([], []))
+        i = bisect.bisect_right(instantes, t_p) - 1
+        if i < 0 or t_p - instantes[i] > JANELA_RELACAO:
             continue
-        gatilho = anteriores[-1]
+        gatilho = lista[i]
         intervalo = int(t_p - corrected_ts(gatilho))
         achados.append(Finding(
             title="Persistencia criada logo apos atividade suspeita",

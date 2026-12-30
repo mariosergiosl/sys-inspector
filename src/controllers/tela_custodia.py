@@ -13,7 +13,7 @@ import threading
 import time
 
 from src.controllers import troca_de_chave
-from src.core.custody import conferencia_viva
+from src.core.custody import conferencia_viva_guardada
 from src.core.i18n import t
 
 # Captures stored after the last opening are read again, because the check is written
@@ -74,7 +74,7 @@ def _em_aberto(linha, chave):
     problemas = check.get("problemas") or []
     if len(problemas) != 1:
         return bool(problemas)
-    viva = conferencia_viva(linha["custody"], chave, check) if chave and linha["custody"] else None
+    viva = conferencia_viva_guardada(linha["custody"], chave, check) if chave and linha["custody"] else None
     extra = troca_de_chave.problema_da_linha(linha["custody"], check, viva, chave, str)
     return not (extra and extra[1])
 
