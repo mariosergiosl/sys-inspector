@@ -141,7 +141,7 @@ def test_f235_relatorio_identifica_o_host_como_a_manager():
     """
     src = _fonte("src/exporters/html_report.py")
     # Since 2026-11-23 the value goes through _esc (SEC-002); the FQDN is still the first choice.
-    assert "HOSTNAME=_esc(inventory['os'].get('fqdn')" in src, (
+    assert "HOSTNAME=_esc((inventory.get('os') or {}).get('fqdn')" in src, (
         'the report went back to showing only the short name (F-235)')
 
 

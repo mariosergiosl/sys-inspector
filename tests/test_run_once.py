@@ -79,6 +79,7 @@ def _controlador(run_once, ciclos_registrados):
     ctrl.capture_duration = 0
     ctrl.logger = __import__("logging").getLogger("TesteDaemon")
     ctrl.config = {}
+    ctrl.db = None                  # without a database there is no file of records to write
 
     # [C-105] Idle mode state, built by hand like the rest.
     #

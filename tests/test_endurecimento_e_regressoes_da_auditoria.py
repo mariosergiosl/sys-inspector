@@ -508,7 +508,8 @@ def test_binario_apagado_sem_arquivo_novo_nao_e_substituicao(monkeypatch):
 def test_hash_de_objeto_sem_tamanho_que_estoura_o_teto_e_prefixo():
     from src.core.acquisition import Acquirer
     a = Acquirer.__new__(Acquirer)
-    a.cfg = {"hash_max_bytes": 1000, "excerpt_bytes": 100}
+    a.cfg = {"hash_max_bytes": 1000, "excerpt_bytes": 100, "read_max_bytes": 10 ** 6}
+    a._por_dono = {}
     dados = io.BytesIO(b"a" * 5000)
     _sha, escopo, _rec, lidos = a._digere(dados.read, 0)
     assert escopo == "prefix" and lidos == 1000
