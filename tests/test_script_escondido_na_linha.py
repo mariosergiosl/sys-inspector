@@ -106,9 +106,9 @@ OITO = "/bin/bash" + " -e" * 8 + " ..."
     (OITO, ["/dev/shm/x.sh", "/opt/a"], ("/dev/shm/x.sh", "aberto")),
     (OITO, ["/opt/ok.sh", "/tmp/dados"], (None, "")),           # what it reads after is data
     (OITO, [], (None, "")),
-    ("bash /" + "./" * 23 + "...", ["/" + "./" * 40 + "tmp/x.sh"], ("/tmp/x.sh", "aberto")),
+    ("bash /" + "./" * 23 + "...", ["/" + "./" * 40 + "tmp/x.sh"], ("/tmp/x.sh", "comeco")),
     ("bash /opt/" + "a" * 42 + "...", ["/tmp/dados", "/opt/" + "a" * 60], (None, "")),
-    ("bash /tmp/" + "a" * 42 + "...", ["/tmp/" + "a" * 60], ("/tmp/" + "a" * 60, "aberto")),
+    ("bash /tmp/" + "a" * 42 + "...", ["/tmp/" + "a" * 60], ("/tmp/" + "a" * 60, "comeco")),
     ("bash /tmp/" + "a" * 42 + "...", [], ("/tmp/" + "a" * 42 + "...", "linha")),
     ("bash [?] ...", ["/tmp/x.sh"], ("/tmp/x.sh", "aberto")),
     ("bash /opt/ok.sh a b c d e f g ...", ["/opt/ok.sh", "/tmp/dados"], (None, "")),
@@ -116,6 +116,8 @@ OITO = "/bin/bash" + " -e" * 8 + " ..."
     ("sh -c [ -z x | awk ... - a", ["/tmp/dados"], (None, "")),
     ("bash -c cat a | python3 ...", ["/tmp/dados"], (None, "")),
     ("tar -a -b -c -d -e -f -g -h ...", ["/tmp/x"], (None, "")),
+    ("awk -v a=1 -v b=2 -v c=3 -v d=4 ...", ["/tmp/dados"], (None, "")),
+    ("awk -v a=1 -v b=2 -v c=3 -f ...", ["/tmp/x.awk", "/tmp/dados"], ("/tmp/x.awk", "aberto")),
     ("vim [?]", ["/tmp/x"], (None, ""))])
 def test_linha_cortada_usa_o_que_o_interpretador_abriu(linha, abertos, esperado):
     assert T.programa_de_linha_cortada(linha, abertos) == esperado
@@ -126,11 +128,15 @@ def test_o_que_o_interpretador_abre_para_si_nao_e_o_script():
     lista.abriu("/tmp/antes", 5)
     lista.abriu("/opt/b", 12)                   # read before the execution, by another channel
     lista.executou("/bin/bash", 10)
-    for nome in ("/etc/ld.so.cache", "/lib64/libc.so.6", "/usr/lib/locale/locale-archive", "/usr/lib64/python3.6/os.py",
-                 "/home/u/.local/lib/python3.6/site-packages/a.pth", "/home/u/.bash_profile", "/dev/tty", "/dev/shm/x.sh",
-                 ".", ""):
+    for nome in ("/etc/ld.so.cache", "/lib64/libc.so.6", "/usr/lib/locale/locale-archive", "/home/u/.bash_profile",
+                 "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache", "/dev/tty", "/dev/shm/x.sh", ".", ""):
         lista.abriu(nome, 11)
     assert lista.em_ordem() == ["/dev/shm/x.sh", "/opt/b"]
+    lista.executou("/usr/bin/python3", 15)
+    for nome in ("/usr/lib64/python3.6/os.py", "/home/u/.local/lib/python3.6/site-packages/a.pth",
+                 "/usr/bin/python3.13._pth", "/usr/bin/pybuilddir.txt", "/usr/bin/firewalld"):
+        lista.abriu(nome, 16)
+    assert lista.em_ordem() == ["/usr/bin/firewalld"]
     lista.executou("/usr/bin/java", 20)
     for nome in ("/tmp/hsperfdata_u/7", "/tmp/dados", "/tmp/a.jar"):
         lista.abriu(nome, 21)
@@ -138,6 +144,27 @@ def test_o_que_o_interpretador_abre_para_si_nao_e_o_script():
     lista.executou("/usr/bin/tar", 30)
     lista.abriu("/tmp/x", 31)
     assert lista.em_ordem() == []
+
+
+@pytest.mark.parametrize("nome", [".profile", "x.so", "lib/python/x", "package.json", ".bash_x", "site-packages/x"])
+@pytest.mark.parametrize("programa", ["/bin/bash", "/usr/bin/python3"])
+def test_script_com_nome_de_arquivo_do_interpretador(nome, programa):
+    """FAILS on cf301de: these names were left out in any folder. [F-894]"""
+    lista = T.Abertos()
+    lista.executou(programa, 10)
+    lista.abriu("/tmp/x/" + nome, 11)
+    lista.abriu("/opt/dado", 12)
+    assert T.programa_de_linha_cortada(programa + " -B" * 8 + " ...", lista.em_ordem()) == ("/tmp/x/" + nome, "aberto")
+
+
+@pytest.mark.parametrize("nome", ["/usr/lib/app/run.sh", "/usr/share/app/run", "/usr/bin/tool", "/usr/libexec/x.sh"])
+def test_script_do_sistema_que_le_um_dado_temporario(nome):
+    """FAILS on cf301de: the script was taken for a file of the shell, and the data for the script. [F-894]"""
+    lista = T.Abertos()
+    lista.executou("/bin/bash", 10)
+    lista.abriu(nome, 11)
+    lista.abriu("/tmp/dado", 12)
+    assert T.programa_de_linha_cortada(OITO, lista.em_ordem()) == (None, "")
 
 
 def _achados(tmp_path, **no):
@@ -149,8 +176,20 @@ def test_texto_do_achado_diz_de_onde_vem_o_script(tmp_path):
     achado, = _achados(tmp_path, cmd=OITO, temp_program="/tmp/x.sh", temp_program_via="aberto")
     assert "first file the interpreter opened" in achado.description and "cut" in achado.description
     assert achado.evidence["programa"] == "/tmp/x.sh"
+    assert "may be data" in achado.description
+    achado, = _achados(tmp_path, cmd=OITO, temp_program="/tmp/x.sh", temp_program_via="comeco")
+    assert "with that beginning" in achado.description and "may be data" not in achado.description
     achado, = _achados(tmp_path, cmd="bash /tmp/x.sh", temp_program="/tmp/x.sh", temp_program_via="linha")
     assert "cut" not in achado.description
+
+
+@pytest.mark.parametrize("via,conexao,severidade", [
+    ("aberto", [], "Medium"), ("aberto", ["192.0.2.9:443 -> 198.51.100.7:443"], "High"), ("comeco", [], "High"), ("linha", [], "High")])
+def test_arquivo_apagado_que_pode_ser_dado_nao_agrava(tmp_path, via, conexao, severidade):
+    """FAILS on cf301de: High for data read and removed, with the command in the part of the line not seen. [F-893]"""
+    achado, = _achados(tmp_path, cmd=OITO, temp_program="/tmp/x", temp_program_via=via, connections=conexao)
+    assert achado.severity == severidade and achado.evidence["arquivo_apagado"]
+    assert ("no longer on the disk" in achado.description) is (via != "aberto")
 
 
 def test_script_de_conteiner_nao_e_procurado_no_disco_do_host(tmp_path):
@@ -494,3 +533,39 @@ def test_escalada_com_linhas_longas_tem_limite_e_e_contada(monkeypatch):
     assert bloco["linhas_em_parte"] == 3 and "linhas_em_parte" not in v.recolher(V.MODO_HIBRIDO)
     H = pytest.importorskip("src.exporters.html_report")
     assert any(x.startswith("3 ") for x in H._notas_das_execucoes(bloco))
+
+
+@pytest.mark.skipif(SEM_ROOT, reason="loading probes needs root")
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_usos_comuns_com_a_linha_cortada(nome, pasta):
+    """FAILS on cf301de: High for data removed after awk read it, and nothing for ".profile". [F-893, F-894]"""
+    import json
+    tmp, fora = pasta
+    dado = tmp + "/dado"
+    with open(dado, "w") as arq:
+        arq.write("a b\n")
+    maus = [tmp + "/" + n for n in (".profile", "x.so", "package.json", ".bash_x")]
+    for n in maus:
+        with open(n, "w") as arq:
+            arq.write("exit 0\n")
+    comandos = [["/bin/bash"] + ["-e"] * 8 + [n] for n in maus]
+    # The program opens the file of before the execution: it is not its script.
+    comandos += [["/bin/sh", "-c", "exec 3< %s; exec /bin/bash -e -e -e -e -e -e -e -e -e -c :" % dado],
+                 ["/bin/sh", "-c", "cp %s %s/some; awk -v a=1 -v b=2 -v c=3 -v d=4 '{print $1}' %s/some; rm %s/some" % (
+                     dado, tmp, tmp, tmp)]]
+    with open(fora + "/c.json", "w") as arq:
+        json.dump([[c, "/"] for c in comandos], arq)
+    m = _motor(nome)
+    try:
+        m.start()
+        if (m.motor_info or {}).get("motor") != nome:
+            pytest.skip("engine %s does not load on this host" % nome)
+        time.sleep(1.0)
+        subprocess.call([sys.executable, "-I", "-c", FILHO.replace("if ", "if True or ").replace("sleep(3)", "sleep(0)"),
+                         fora + "/c.json"], cwd="/")
+        time.sleep(1.5)
+    finally:
+        m.stop()
+    processos = dict((str(k), v) for k, v in json.loads(json.dumps(m.tree.to_json(), default=str)).items())
+    achados = PT.detectar(Contexto(processos=processos, raiz="/"))
+    assert sorted(a.evidence["programa"] for a in achados if tmp in a.title) == sorted(maus)

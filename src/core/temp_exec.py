@@ -75,15 +75,19 @@ _RE_FIM_DE_COMANDO = re.compile(r"(;|&&|\|\||\||&|\n)")
 CORTE, NAO_LIDO = "...", "[?]"      # as src/core/eventfmt.py writes them
 MAX_ABERTOS = 16                    # opened files of an interpreter kept in their order
 
-# What an interpreter opens for itself before the program it was given.
+# What an interpreter opens for itself before the program it was given. A shell opens little: a script under
+# /usr/lib or /usr/share is a script.
+_RE_DE_TODOS = (r"^/(etc|proc|sys|boot|var/lib|var/cache)/|^/dev/|^/run/(?!user/)|\.so(\.\d+)*$"
+                r"|/\.(bash|zsh|ksh|mksh)[a-z_]*$|/\.z(shrc|shenv|profile|login)$|/\.(profile|inputrc|terminfo)(/|$)")
+_RE_DO_SHELL = re.compile(
+    _RE_DE_TODOS + r"|^/usr/(lib|lib64|share|lib/[^/]+|lib/locale/[^/]+)/(locale|gconv|terminfo|C\.utf8)(/|$)")
 _RE_DO_INTERPRETADOR = re.compile(
-    r"^/(usr/(local/)?)?(s?bin|lib|lib32|lib64|libexec|share|include)/|^/(etc|proc|sys|boot|var/lib|var/cache)/"
-    r"|^/(dev|run)/(?!shm/)|\.so(\.\d+)*$|/lib(64)?/(python|perl|ruby|lua)|/(site|dist)-packages(/|$)"
-    r"|/(pyvenv\.cfg|package\.json|php[^/]*\.ini|orig-prefix\.txt)$|/python\d+(\.zip|\._pth)$|/hsperfdata_"
-    r"|/\.(bash|zsh|ksh|mksh)[a-z_]*$|/\.z(shrc|shenv|profile|login)$|/\.(profile|inputrc|terminfo)(/|$)")
+    _RE_DE_TODOS + r"|^/(usr/(local/)?)?(lib|lib32|lib64|libexec|share|include)/|/lib(64)?/(python|perl|ruby|lua)"
+    r"|/(site|dist)-packages(/|$)|/(pyvenv\.cfg|package\.json|php[^/]*\.ini|orig-prefix\.txt|pybuilddir\.txt)$"
+    r"|/python[\d.]+t?(\.zip|\._pth)$|/\.gem/")
 
 # How the file of the program is known.
-VIA_LINHA, VIA_ABERTO, VIA_PASTA_DO_PAI = "linha", "aberto", "pasta_do_pai"
+VIA_LINHA, VIA_COMECO, VIA_ABERTO, VIA_PASTA_DO_PAI = "linha", "comeco", "aberto", "pasta_do_pai"
 
 
 def e_repassador(nome):
@@ -236,7 +240,8 @@ class _Leitor(object):
         while i < len(argumentos):
             arg = argumentos[i]
             if self.cortada and arg in (CORTE, NAO_LIDO):
-                return _Falta()
+                # awk has no file of a program without "-f": what it opens is data (F-893).
+                return None if familia == "awk" else _Falta()
             if arg == "-":
                 return None                                     # the program comes from the standard input
             if arg == "--":
@@ -359,22 +364,29 @@ class Abertos(object):
     """
     [F-892] Files a process opened, without what an interpreter opens for itself.
 
+    In a temporary folder nothing is left out: a script there may have any name. An interpreter
+    installed there is a finding by its own path.
+
     The execution and the openings may come by different channels, and be read out of order: the
     latest openings wait for the execution that is before them.
     """
-    __slots__ = ("_soltos", "_desde", "_do_programa", "_java")
+    __slots__ = ("_soltos", "_desde", "_do_programa", "_familia")
 
     def __init__(self):
         self._soltos = collections.deque(maxlen=MAX_ABERTOS)
-        self._desde, self._do_programa, self._java = 0, None, False
+        self._desde, self._do_programa, self._familia = 0, None, ""
 
     def executou(self, programa, quando):
         """A new program started at this instant."""
-        self._desde, self._java = quando, nome_da_familia(programa) == "java"
+        self._desde, self._familia = quando, nome_da_familia(programa)
         self._do_programa = [x for x in self._soltos if x[0] >= quando] if interpreta(programa) else None
 
     def abriu(self, arquivo, quando):
-        if arquivo in ("", ".") or _RE_DO_INTERPRETADOR.search(sem_voltas(arquivo) or arquivo):
+        if arquivo in ("", "."):
+            return
+        direto = sem_voltas(arquivo)            # None for a relative path: the folder is not known here
+        if direto and not direto.startswith(PASTAS_TEMPORARIAS) \
+                and (_RE_DO_SHELL if self._familia == "shell" else _RE_DO_INTERPRETADOR).search(direto):
             return
         self._soltos.append((quando, arquivo))
         if self._do_programa is not None and quando >= self._desde and len(self._do_programa) < MAX_ABERTOS:
@@ -383,7 +395,7 @@ class Abertos(object):
     def em_ordem(self):
         """What the program opened since it started, the first one first; empty when it is not an interpreter."""
         return [nome for _quando, nome in sorted(self._do_programa or ())
-                if not self._java or nome.endswith((".jar", ".java", ".class"))]
+                if self._familia != "java" or nome.endswith((".jar", ".java", ".class"))]
 
 
 def le_linha_cortada(linha, pasta=None):
@@ -395,9 +407,10 @@ def programa_dos_abertos(lido, abertos, pasta=None):
     """
     [F-892] (path in a temporary folder, how it is known), or (None, ""), from the answer of le_linha_cortada.
 
-    When the line ends before the file of the program, that file is the first one the interpreter
-    opened that is not of its own, or the first that begins as the piece seen in the line. A file
-    opened after it is data.
+    When the line ends before the file of the program, that file is the one the interpreter
+    opened that begins as the piece seen in the line (VIA_COMECO) or, without a piece, the first
+    it opened that is not of its own (VIA_ABERTO), which may be data: a "-c" may be in the part
+    not seen. A file opened after it is not looked at.
     PARAMETER abertos: files opened by the process, in order (Abertos).
     """
     if not isinstance(lido, _Falta):
@@ -405,7 +418,7 @@ def programa_dos_abertos(lido, abertos, pasta=None):
     for arquivo in abertos or ():
         if arquivo.startswith(lido.comeco):
             programa = _temporario(arquivo, pasta)
-            return programa, VIA_ABERTO if programa else ""
+            return programa, (VIA_COMECO if lido.comeco else VIA_ABERTO) if programa else ""
     # Not seen being opened: the piece may be enough to know the folder.
     programa = _temporario(lido.comeco, pasta) if lido.comeco.startswith("/") else None
     return (programa + CORTE, VIA_LINHA) if programa else (None, "")

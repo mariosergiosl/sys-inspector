@@ -25,13 +25,13 @@ import re
 from collections import OrderedDict
 
 from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_HEURISTIC, CONF_CONFIRMED, make_referral
-from src.core.temp_exec import (CORTE, PASTAS_TEMPORARIAS, VIA_ABERTO, VIA_LINHA, VIA_PASTA_DO_PAI, e_repassador,
+from src.core.temp_exec import (CORTE, PASTAS_TEMPORARIAS, VIA_ABERTO, VIA_COMECO, VIA_LINHA, VIA_PASTA_DO_PAI, e_repassador,
                                 e_script_de_instalacao, programa_em_pasta_temporaria)
 from src.detections._comum import caminho, descricao_do_processo
 
 META = {
     "nome": "pasta_temporaria",
-    "versao": "1.4",
+    "versao": "1.5",
     "descricao": "Programa executado de /tmp, /dev/shm, /var/tmp ou /run/shm",
     "custo": "captura",
     "precisa": ["processos"],
@@ -52,13 +52,16 @@ _MOTIVOS = {
 # [F-892] How the script is known, when it is not from the command line.
 _COMO = {
     VIA_LINHA: "",
-    VIA_ABERTO: " The command line reached the capture cut, without the whole path of the script: this is the "
-                "first file the interpreter opened after it started, besides its own.",
+    VIA_COMECO: " The command line reached the capture cut in the middle of the path of the script: the rest of it "
+                "comes from the file that the interpreter opened with that beginning.",
+    VIA_ABERTO: " The command line reached the capture cut, before the name of the script: this is the first file "
+                "the interpreter opened after it started, besides its own, and it may be data that the program read.",
     VIA_PASTA_DO_PAI: " The process ended before its current folder was read: the relative path was completed with "
                       "the folder of its parent, where the file exists.",
 }
 DESCRICOES = dict(((fora, apagado, via), _BASE + motivo + como)
-                  for (fora, apagado), motivo in _MOTIVOS.items() for via, como in _COMO.items())
+                  for (fora, apagado), motivo in _MOTIVOS.items() for via, como in _COMO.items()
+                  if not (apagado and via == VIA_ABERTO))
 RECOMENDACAO = ("Keep a copy of the program (from /proc/<pid>/exe when the file is gone), then find who wrote "
                 "it to the folder and what it connects to.")
 
@@ -74,7 +77,8 @@ def programa_executado(no):
     if exe.startswith(PASTAS_TEMPORARIAS):
         return exe
     # Found by the agent, which knows the current folder and what the interpreter opened (F-892).
-    return no.get("temp_program") or programa_em_pasta_temporaria(no.get("cmd"))
+    # A capture of an agent without the field has only the line.
+    return no["temp_program"] if "temp_program" in no else programa_em_pasta_temporaria(no.get("cmd"))
 
 
 def conexoes_fora_do_host(no):
@@ -204,9 +208,12 @@ def detectar(contexto):
         no = processos[pid]
         fora = sorted(set(c for p in membros for c in conexoes_fora_do_host(processos[p])))
         apagado = any(_apagado(contexto, p, processos[p], programa) for p in membros)
-        severidade = SEV_HIGH if (fora or apagado) else SEV_MEDIUM
         via = no.get("temp_program_via") if no.get("temp_program") == programa else VIA_LINHA
-        descricao = DESCRICOES[(bool(fora), bool(apagado), via if via in _COMO else VIA_LINHA)]
+        via = via if via in _COMO else VIA_LINHA
+        # [F-893] A temporary file read and removed is common: it says nothing when it may not be the program.
+        grave = apagado and via != VIA_ABERTO
+        severidade = SEV_HIGH if (fora or grave) else SEV_MEDIUM
+        descricao = DESCRICOES[(bool(fora), bool(grave), via)]
         achados.append(Finding(
             title="Program running from a temporary folder: %s" % programa,
             severity=severidade, source=SRC_HEURISTIC, category="process",

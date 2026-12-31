@@ -228,7 +228,8 @@ Before upgrading:
   compared in its direct form and the arguments one by one; a line that
   arrived cut is read whole in `/proc` while the process is alive, and of one
   that has ended the script is the first file the interpreter opened, which the
-  finding says. Such a script also asks for a capture between captures. Very long
+  finding says. That file may be data, so alone it is not a High finding when
+  it is gone. Such a script also asks for a capture between captures. Very long
   command lines are examined up to a limit per user, and the report says how
   many went past it.
   `python3 - /tmp/file`, which runs nothing from `/tmp`, is no longer a
