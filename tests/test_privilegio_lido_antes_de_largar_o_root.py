@@ -179,8 +179,8 @@ def test_quem_volta_a_usuario_comum_perde_a_marca(_motor, monkeypatch):
 def test_filho_que_o_sudo_deixou(monkeypatch, mudanca, orfao):
     """[F-887] sudo of Debian: the child is left behind and ends before its program is read."""
     monkeypatch.setattr(process_tree.ProcessNode, "update_static_info", lambda self: None)
-    base = time.clock_gettime(time.CLOCK_BOOTTIME) + 100
-    parado = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+    base = time.clock_gettime(process_tree.CLOCK_BOOTTIME) + 100
+    parado = time.clock_gettime(process_tree.CLOCK_BOOTTIME) - time.monotonic()
     monkeypatch.setattr(process_tree, "ticks_de_inicio",
                         lambda pid: int((base + 1) * os.sysconf("SC_CLK_TCK")) if pid == 4000001 else 1)
 

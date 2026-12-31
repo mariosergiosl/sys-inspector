@@ -40,6 +40,7 @@ from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_script_de_instalacao,
 # CONSTANTS: BITMASK SCORING
 # ------------------------------------------------------------------------------
 SCORE_UNSAFE_LIB = 1
+CLOCK_BOOTTIME = 7                  # of linux/time.h: Python only has the name from 3.7 on
 MAX_MOTIVOS_DE_BIBLIOTECA = 20      # reasons kept one by one; above it, the total
 SCORE_MALWARE = 2
 SCORE_NET_TOOL = 4
@@ -1299,7 +1300,7 @@ class ProcessTree:
     @staticmethod
     def _nasceu_em(node):
         """Start of the process in monotonic ns, up to one clock tick before the true instant."""
-        parado = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()     # suspended time
+        parado = time.clock_gettime(CLOCK_BOOTTIME) - time.monotonic()     # suspended time
         return (float(node.start_ticks) / os.sysconf("SC_CLK_TCK") - parado) * 1e9
 
     def _marca_orfaos_de_setuid(self):

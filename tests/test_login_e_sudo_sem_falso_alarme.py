@@ -99,7 +99,7 @@ def test_filho_so_herda_o_programa_que_o_pai_ja_executava(monkeypatch):
     pt = pytest.importorskip("src.collectors.process_tree")
     monkeypatch.setattr(pt.ProcessNode, "update_static_info", lambda self: None)
     por_segundo = os.sysconf("SC_CLK_TCK")
-    agora = time.clock_gettime(time.CLOCK_BOOTTIME)
+    agora = time.clock_gettime(pt.CLOCK_BOOTTIME)
     parado = agora - time.monotonic()
     monkeypatch.setattr(pt, "ticks_de_inicio", lambda pid: int(agora * por_segundo) if pid == 4000001 else 1)
 
