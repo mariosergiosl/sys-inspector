@@ -1121,6 +1121,10 @@ Before upgrading:
 - **Mail sent on Debian and Ubuntu.** `exim4`, a setuid program of the system,
   was reported with the user it had left, and so was the child `sudo` makes to
   ask for the password when it ended before its program was read.
+- **Short `sudo` commands and `pkexec`.** A `sudo` that ended before the
+  agent read its program left its command as a root process with no mediator.
+  The setuid program is now known by what the kernel saw at the change of
+  user. The command `pkexec` runs in its own process is explained by it too.
 - **Return probes that cannot attach.** When the `fexit` of one function is
   refused, only that function goes back to its `kprobe`.
 - **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the

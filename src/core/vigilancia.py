@@ -355,6 +355,12 @@ def troca_sem_oficio(event, isencao=ISENCAO_PADRAO):
     return virou_root(registro) and not _troca_por_oficio(registro, isencao)
 
 
+def setuid_do_evento(event):
+    """[F-886] Path of the setuid program of the system that ran at the change, by its identity; else ""."""
+    fatos = fatos_do_evento("S", event)
+    return (programa_setuid_conhecido(_programa_do(fatos)) or "") if fatos["marcas"] & M_PROG_SETUID else ""
+
+
 def programa_do_evento(event):
     """Path of the program that made the change, while the process still runs it; else ""."""
     inode = int(getattr(event, "exe_ino", 0) or 0)

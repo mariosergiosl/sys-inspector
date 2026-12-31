@@ -15,6 +15,7 @@
 import json
 import os
 import threading
+import time
 
 import pytest
 
@@ -130,6 +131,72 @@ def _passa(motor, eventos):
             setattr(evento, nome, valor)
         motor._trata_evento_bpf(evento)
     return json.loads(json.dumps(motor.tree.to_json()))[str(pid)]
+
+
+SUDO, E_, S_ = (8, 77, 3), b"E", b"S"
+
+
+@pytest.mark.parametrize("eventos, provado", [
+    ([(10, E_, None), (20, S_, SUDO)], "/usr/bin/sudo"),
+    ([(20, S_, SUDO), (10, E_, None)], "/usr/bin/sudo"),                # the change was read first
+    ([(10, E_, None), (20, S_, SUDO), (30, E_, None)], ""),             # another program afterwards
+    ([(10, E_, None), (30, E_, None), (20, S_, SUDO)], ""),             # and the change was read last
+    ([(10, E_, None), (20, S_, (8, 78, 3))], ""),                       # a setuid program that is not of the system
+    ([(10, E_, None), (20, S_, (9, 77, 3))], "")])                      # the inode of sudo in another disk
+def test_programa_setuid_visto_na_troca(_motor, monkeypatch, eventos, provado):
+    """[F-886] FAILS on 9830fab: a sudo that ended before /proc/<pid>/exe was read had no program."""
+    from src.core import vigilancia
+    from src.probes.backend_core import EventoT
+    monkeypatch.setattr(vigilancia, "_setuid_do_host", {SUDO: "/usr/bin/sudo"})
+    monkeypatch.setattr(vigilancia, "_tem_o_inode", lambda caminho, inode: False)
+    pid = os.getpid() + 100000
+    for quando, tipo, programa in eventos:
+        evento = EventoT()
+        dispositivo, inode, geracao = programa or (0, 0, 0)
+        for nome, valor in dict(pid=pid, ppid=1, uid=1000, comm=b"sudo", prio=120, type_id=tipo, new_uid=0, new_euid=0,
+                                quando=quando, exe_dev=dispositivo, exe_ino=inode, exe_ger=geracao,
+                                marcas=vigilancia.M_PROG_SETUID if programa else 0).items():
+            setattr(evento, nome, valor)
+        _motor._trata_evento_bpf(evento)
+    no = json.loads(json.dumps(_motor.tree.to_json()))[str(pid)]
+    assert no.get("programa_provado", "") == provado
+    # [F-888] What took it to root is kept: pkexec runs the command in the same process.
+    assert no["root_por"] == ("/usr/bin/sudo" if (S_, SUDO) in [e[1:] for e in eventos] else "")
+    assert not [campo for campo in no if campo in ("_provado_em", "_root_por_em", "_fim_em")]
+
+
+def test_quem_volta_a_usuario_comum_perde_a_marca(_motor, monkeypatch):
+    from src.core import engine
+    monkeypatch.setattr(engine, "setuid_do_evento", lambda evento: "/usr/bin/sudo")
+    monkeypatch.setattr(engine, "troca_sem_oficio", lambda evento, isencao: False)
+    assert _passa(_motor, [(10, b"R", 1000, 0), (20, b"S", 1000, 0)])["root_por"] == "/usr/bin/sudo"
+    assert _passa(_motor, [(30, b"S", 0, 1000), (25, b"S", 1000, 0)])["root_por"] == ""      # late event
+
+
+@pytest.mark.parametrize("mudanca, orfao", [
+    ({}, "/usr/bin/sudo"), ({"provado_em": 0}, ""), ({"exec_em": 3}, ""), ({"fim": 0.5}, ""), ({"uid": 1001}, ""),
+    ({"sem_oficio": 1000}, ""), ({"antes": True}, ""), ({"ppid": 77}, ""), ({"exe": "/tmp/x"}, "")])
+def test_filho_que_o_sudo_deixou(monkeypatch, mudanca, orfao):
+    """[F-887] sudo of Debian: the child is left behind and ends before its program is read."""
+    monkeypatch.setattr(process_tree.ProcessNode, "update_static_info", lambda self: None)
+    base = time.clock_gettime(time.CLOCK_BOOTTIME) + 100
+    parado = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+    monkeypatch.setattr(process_tree, "ticks_de_inicio",
+                        lambda pid: int((base + 1) * os.sysconf("SC_CLK_TCK")) if pid == 4000001 else 1)
+
+    def em(segundos):
+        return int((base + segundos - parado) * 1e9)
+    arvore = process_tree.ProcessTree()
+    arvore.pids_de_antes = {1, 4000001} if mudanca.get("antes") else {1}
+    arvore.add_or_update(1, 0, "init", 0, 120).exe_path = "/usr/lib/systemd/systemd"
+    pai = arvore.add_or_update(4000000, 1, "sudo", mudanca.get("uid", 1000), 120)
+    pai.programa_provado, pai._exec_em, pai._fim_em = "/usr/bin/sudo", em(mudanca.get("exec_em", 0)), em(mudanca.get("fim", 2))
+    pai._provado_em = mudanca.get("provado_em", 9)
+    pai.root_sem_oficio = mudanca.get("sem_oficio", 0)
+    filho = arvore.add_or_update(4000001, mudanca.get("ppid", 1), "sudo", 1000, 120, troca_identidade=False)
+    assert filho.programa_provado == ""                 # PID 1 adopted it: its program is not the one of the child
+    filho.exited, filho.exe_path = True, mudanca.get("exe", "")
+    assert arvore.to_json()[4000001]["orfao_de_setuid"] == orfao
 
 
 @pytest.mark.parametrize("ordem", [(0, 1, 2, 3), (0, 1, 3, 2), (0, 3, 1, 2), (0, 2, 1, 3)])

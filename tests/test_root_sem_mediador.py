@@ -157,6 +157,44 @@ def test_cadeia_maior_que_a_evidencia_nao_e_provada(tmp_path):
     assert "725" in [f.evidence.get("pid") for f in a if f.severity == SEV_HIGH]
 
 
+def test_comando_de_um_sudo_curto(tmp_path):
+    """[F-886] FAILS on 9830fab: sudo ended before its program was read, and its command was a High finding."""
+    def achados(**sudo):
+        return _achados(tmp_path, [_p(510, 500, "/usr/bin/bash"), _p(600, 510, "", cmd="sudo -n id", **sudo),
+                                   _nascido(601, 600, "/usr/bin/vim")])
+    assert achados(programa_provado="/usr/bin/sudo") == []
+    # The name chosen by the user, the path asked for and a program that is no mediator prove nothing.
+    for sudo in ({}, {"exec_path": "/usr/bin/sudo"}, {"programa_provado": "/usr/bin/bash"}):
+        assert [(f.evidence["pid"], f.severity) for f in achados(**sudo)] == [("601", SEV_HIGH)], sudo
+
+
+@pytest.mark.parametrize("extra, achados", [
+    ({"root_por": "/usr/bin/pkexec"}, []),
+    ({"root_por": "/usr/bin/sudo"}, []),
+    ({}, [SEV_HIGH]),                                                   # no change seen by the kernel
+    ({"exec_path": "/usr/bin/pkexec"}, [SEV_HIGH]),                     # only the path asked for
+    ({"root_por": "/usr/bin/bash"}, [SEV_HIGH]),
+    ({"root_por": "/usr/bin/mount"}, [SEV_HIGH]),                       # does not run commands: it was exploited
+    ({"root_por": "/tmp/pkexec"}, [SEV_HIGH]),
+    ({"root_por": "/usr/bin/pkexec", "root_sem_oficio": 1000}, [SEV_HIGH])])
+def test_pkexec_roda_o_comando_no_mesmo_processo(tmp_path, extra, achados):
+    """[F-888] FAILS on 9830fab: the command given to pkexec was a High finding."""
+    (tmp_path / "usr/bin").mkdir(parents=True)
+    (tmp_path / "usr/bin/pkexec").write_text("x")
+    (tmp_path / "usr/bin/mount").write_text("x")
+    lista = [_p(510, 500, "/usr/bin/bash"), _nascido(600, 510, "/usr/bin/vim", **extra)]
+    assert [f.severity for f in _achados(tmp_path, lista)] == achados
+    filho = _achados(tmp_path, lista + [_nascido(601, 600, "/usr/bin/vim")])
+    assert [f.severity for f in filho if f.evidence["pid"] == "601"] == achados
+
+
+def test_su_depois_da_escalada_nao_explica_os_filhos(tmp_path):
+    """[F-886] The kernel saw the parent reach root by no known way; the su it runs afterwards explains nothing."""
+    lista = [_p(510, 500, "/usr/bin/bash"), _p(600, 510, "/usr/bin/sudo", root_sem_oficio=1000),
+             _nascido(601, 600, "/usr/bin/vim")]
+    assert "601" in [f.evidence["pid"] for f in _achados(tmp_path, lista) if f.severity == SEV_HIGH]
+
+
 def test_troca_vista_pelo_kernel_vence_a_prova_do_login(tmp_path):
     a = _achados(tmp_path, [_nascido(700, 500, "/usr/bin/bash", root_sem_oficio=1000)])
     assert [f.severity for f in a] == [SEV_HIGH]

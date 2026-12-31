@@ -51,6 +51,9 @@ MEDIADORES = ("sudo", "sudo-rs", "sudoedit", "su", "runuser", "pkexec", "doas", 
               "newuidmap", "newgidmap", "unix_chkpwd", "unix2_chkpwd", "pam_timestamp_check", "userhelper",
               "polkit-agent-helper-1", "dbus-daemon-launch-helper", "systemd-run")
 
+# [F-888] The ones whose job is to run a command as root, in a child or in the same process.
+EXECUTAM_COMO_ROOT = ("sudo", "sudo-rs", "su", "runuser", "pkexec", "doas", "userhelper")
+
 # [F-871] They change the group only, and stay as root as the parent of the command of the user:
 # legitimate themselves, and no explanation for a root process under them.
 SO_TROCAM_O_GRUPO = ("newgrp", "sg")
@@ -66,8 +69,13 @@ def _dono_de_pacote(exe):
     return package_owner(exe)
 
 
+def _exe(no):
+    """[F-886] Path of the program; of one that ended before it was read, the one the kernel proved."""
+    return (no.get("exe_path") or no.get("programa_provado") or "").strip()
+
+
 def _nome(no):
-    exe = (no.get("exe_path") or "").replace(" (deleted)", "")
+    exe = _exe(no).replace(" (deleted)", "")
     if exe:
         return exe.rsplit("/", 1)[-1]
     cmd = (no.get("cmd") or "").split()
@@ -81,7 +89,7 @@ def _instalado(contexto, no, cache):
     [F-635] A program whose file is no longer the one it runs (an update of the package
     replaced it) counts only when the image in execution belongs to root.
     """
-    exe = (no.get("exe_path") or "").strip()
+    exe = _exe(no)
     if not exe or exe.endswith(" (deleted)") or not exe.startswith(DIRS_DO_SISTEMA):
         return ""
     if no.get("exe_deleted") and not _imagem_do_root(contexto, no.get("pid")):
@@ -106,8 +114,22 @@ def _setuid_root(contexto, exe):
     return bool(st.st_mode & stat.S_ISUID) and st.st_uid == 0
 
 
+def _root_por_mediador(contexto, no, cache):
+    """
+    [F-888] True when the kernel saw this process reach root by a program that runs commands as root.
+
+    pkexec, and `exec sudo` in some cases, runs the command in its own process. Another setuid
+    program that ends up running a shell was exploited, and stays a finding.
+    """
+    programa = no.get("root_por") or ""
+    return bool(programa.rsplit("/", 1)[-1] in EXECUTAM_COMO_ROOT and not no.get("root_sem_oficio")
+                and _instalado(contexto, {"exe_path": programa}, cache))
+
+
 def papel(contexto, no, cache):
     """'login', 'mediador', 'grupo' or '' for a process of the chain."""
+    if _root_por_mediador(contexto, no, cache):
+        return "mediador"
     exe = _instalado(contexto, no, cache)
     if not exe:
         return ""
@@ -116,7 +138,8 @@ def papel(contexto, no, cache):
         return "login"
     if nome in SO_TROCAM_O_GRUPO:
         return "grupo"
-    if nome in MEDIADORES or _setuid_root(contexto, exe):
+    # What reached root by no known way may run su afterwards: it explains nothing under it.
+    if (nome in MEDIADORES or _setuid_root(contexto, exe)) and not no.get("root_sem_oficio"):
         return "mediador"
     return ""
 

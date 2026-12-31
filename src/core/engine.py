@@ -37,7 +37,8 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA, M_NA_ABERTURA,
                                  M_ARQUIVOS_ROOT, M_SALVO_ROOT,
-                                 fatos_do_evento, letras_sem_procedencia, programa_do_evento, troca_sem_oficio, ISENCAO_PADRAO)
+                                 fatos_do_evento, letras_sem_procedencia, programa_do_evento, setuid_do_evento,
+                                 troca_sem_oficio, ISENCAO_PADRAO)
 from src.probes.retornos import conta_as_puladas
 from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
@@ -733,7 +734,9 @@ class SysInspectorEngine:
             node.exe_path, node.exe_deleted, node.exe_memfd = "", False, False
             node.exec_args = ""
             node.is_new = True
-            node.programa_herdado, node._exec_em = "", int(getattr(event, "quando", 0) or 0)
+            node._exec_em = int(getattr(event, "quando", 0) or 0)
+            if node._provado_em <= node._exec_em:       # the change of the new program may be read first
+                node.programa_provado = ""
             node.update_static_info()
             self._check_heuristics(node)
             self._execucoes.executou(int(pid), int(event.quando), filename,
@@ -773,6 +776,7 @@ class SysInspectorEngine:
             # Kept in the node itself: the diff between captures now has the
             # measured instant of the end, instead of deducing "gone" by absence.
             node.exited = True
+            node._fim_em = int(getattr(event, "quando", 0) or 0)
             node.exit_code = decodifica_saida(getattr(event, "exit_code", 0))
 
         elif ev_type == 'S':  # Credential change (commit_creds)
@@ -787,6 +791,13 @@ class SysInspectorEngine:
                 isencao = getattr(getattr(getattr(self, "vigilancia", None), "escalada", None),
                                   "isencao_systemd", ISENCAO_PADRAO)
                 sem_oficio = troca_sem_oficio(event, isencao)       # [F-874] the same exemption of the trigger
+                quando = int(getattr(event, "quando", 0) or 0)
+                provado = setuid_do_evento(event)
+                if provado and quando >= node._exec_em:
+                    node.programa_provado, node._provado_em = provado, quando
+                if quando >= node._root_por_em and (anterior != 0 or novo != 0):
+                    node.root_por = provado if novo == 0 and not sem_oficio else ""
+                    node._root_por_em = quando
                 # Said by the kernel, whatever was seen before; [F-869] a service born root that
                 # changes to its user and back did not come from a common user.
                 if anterior != 0 and novo == 0 and (sem_oficio or not getattr(node, "foi_root", False)):

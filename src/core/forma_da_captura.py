@@ -105,8 +105,8 @@ ACHADO = _junta(
                        _campos(N, "size hash_bytes excerpt_bytes uid"), _campos(D, "mtime ctime")),
      "textos": {"*": [V]}})
 PROCESSO = _junta(
-    _campos(T, "cmd programa_da_troca programa_herdado container_id container_type duration_str exe_path exec_args exec_path loginuser md5 "
-               "security_context start_ts_abs state username"),
+    _campos(T, "cmd programa_da_troca programa_provado root_por orfao_de_setuid container_id container_type duration_str "
+               "exe_path exec_args exec_path loginuser md5 security_context start_ts_abs state username"),
     _campos(N, "anomaly_score bpf_calls cpu_start_ticks cpu_usage_pct established_total exe_size exec_mem_grants "
                "exit_code files_deleted files_renamed io_latency_tot io_ops_count kernel_module_loads kexec_calls "
                "loginuid loginuid_at_change memfd_created net_rx_bytes net_tx_bytes nice ns_changes pid ppid prio "

@@ -268,6 +268,22 @@ def _root_pelo_bit(proc, exe):
             and caminho_de_setuid_conhecido(exe))
 
 
+def _orfao_de_setuid(proc, seg):
+    """
+    [F-887] Setuid program that was running when this child was born, or "" (sudo on Debian leaves one behind).
+
+    The parent is gone and nothing proves that it was that program: the finding stays, as information,
+    like the orphan of the rule of root without a mediator. The effective user has to be root with the
+    real one still common, which is how a setuid program leaves its children.
+    """
+    from src.collectors.integrity import package_owner
+    programa = proc.get("orfao_de_setuid") or ""
+    if not programa or not proc.get("exited") or proc.get("exe_path") or proc.get("exec_path") \
+            or proc.get("root_sem_oficio") or seg.get("uid_efetivo") != 0 or not seg.get("uid_real"):
+        return ""
+    return programa if package_owner(programa) else ""
+
+
 def _mediador_de_privilegio(proc):
     """
     True when the capabilities belong to an installed privilege mediator.
@@ -276,8 +292,8 @@ def _mediador_de_privilegio(proc):
     "sudo", even inside a system folder, belongs to no package. Without the
     executable path (old capture, process already gone) nothing is proven.
     """
-    if not proc.get("exe_path") and proc.get("programa_herdado"):
-        proc = dict(proc, exe_path=proc["programa_herdado"])
+    if not proc.get("exe_path") and proc.get("programa_provado"):
+        proc = dict(proc, exe_path=proc["programa_provado"])
     exe = (proc.get("exe_path") or "").strip()
     if not exe or (_programa(proc) not in MEDIADORES_DE_PRIVILEGIO and not _root_pelo_bit(proc, exe)):
         return False
@@ -458,10 +474,11 @@ def collect_process_security(processos, contexto=None):
         era_root = seg.get("uid_real") == 0 and proc.get("foi_root") and not proc.get("virou_root")
         if uid not in (None, 0) and seg.get("caps_altas") and not era_root and not _mediador_de_privilegio(proc):
             servico = _servico_de_pacote(proc)
+            orfao = _orfao_de_setuid(proc, seg)
             achados.append(Finding(
                 title="Non-root process holds high-impact capabilities (PID %s)"
                       % pid,
-                severity=SEV_INFO if servico else severidade_das_caps(seg["caps_altas"]),
+                severity=SEV_INFO if servico or orfao else severidade_das_caps(seg["caps_altas"]),
                 source=SRC_HEURISTIC, category="privilege",
                 target="pid:%s" % pid,
                 description=("Process of uid %d runs with %s. These capabilities "
@@ -473,7 +490,7 @@ def collect_process_security(processos, contexto=None):
                           "cmd": cmd, "cap_eff": seg.get("cap_eff"),
                           "no_new_privs": seg.get("no_new_privs"),
                           "seccomp": seg.get("seccomp"),
-                          "packaged_service": servico},
+                          "packaged_service": servico, "child_of_setuid_program": orfao},
                 technique="T1548", confidence=CONF_CONFIRMED))
         # [F-866] A fact of its own: until 2026-12-31 a high capability took the place of this finding.
         if proc.get("root_sem_oficio") and not _da_sessao_de_um_usuario(proc):

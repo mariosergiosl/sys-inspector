@@ -78,9 +78,19 @@ def test_filho_do_sudo_que_terminou_antes_da_leitura():
     """[F-885] FAILS on be8aeb9: the child sudo makes to ask for the password was a High finding."""
     proc = {"uid": 1000, "cmd": "sudo", "exe_path": "", "seguranca": CAPS}
     assert len(_titulos(proc)) == 1
-    assert _titulos(dict(proc, programa_herdado="/usr/bin/sudo")) == []
-    assert len(_titulos(dict(proc, programa_herdado="/usr/bin/bash"))) == 1
-    assert len(_titulos(dict(proc, programa_herdado="/usr/bin/sudo", exe_path="/tmp/x"))) == 1
+    assert _titulos(dict(proc, programa_provado="/usr/bin/sudo")) == []
+    assert len(_titulos(dict(proc, programa_provado="/usr/bin/bash"))) == 1
+    assert len(_titulos(dict(proc, programa_provado="/usr/bin/sudo", exe_path="/tmp/x"))) == 1
+
+
+@pytest.mark.parametrize("extra, efetivo, severidade", [
+    ({}, 0, "Info"), ({"exited": False}, 0, "High"), ({"exec_path": "/usr/bin/id"}, 0, "High"), ({}, 1000, "High"),
+    ({"exe_path": "/tmp/x"}, 0, "High"), ({"orfao_de_setuid": ""}, 0, "High"), ({"orfao_de_setuid": "/tmp/sudo"}, 0, "High")])
+def test_filho_que_o_sudo_deixou_e_informacao(extra, efetivo, severidade):
+    """[F-887] FAILS on 9830fab in the first case. It is not proved, so it is said, as information."""
+    proc = dict({"uid": 1000, "cmd": "sudo", "exe_path": "", "exited": True, "orfao_de_setuid": "/usr/bin/sudo",
+                 "seguranca": dict(CAPS, uid_efetivo=efetivo, uid_real=1000)}, **extra)
+    assert [a.severity for a in P.collect_process_security({"10": proc})] == [severidade]
 
 
 @pytest.mark.skipif(not os.path.exists("/proc/self/exe"), reason="Linux only")
@@ -98,7 +108,7 @@ def test_filho_so_herda_o_programa_que_o_pai_ja_executava(monkeypatch):
         arvore.pids_de_antes = {1, 4000001} if antes else {1}
         pai = arvore.add_or_update(4000000, 1, "x", 1000, 120)
         pai.exe_path, pai._exec_em = exe, int((exec_em - parado) * 1e9) if exec_em else 0
-        return arvore.add_or_update(4000001, 4000000, "sudo", 1000, 120, troca_identidade=False).programa_herdado
+        return arvore.add_or_update(4000001, 4000000, "sudo", 1000, 120, troca_identidade=False).programa_provado
     assert filho(agora - 1) == "/usr/bin/sudo"
     assert filho(None) == "/usr/bin/sudo"                    # no execve in the capture: the same image
     assert filho(agora + 1) == ""                            # sudo came after the fork

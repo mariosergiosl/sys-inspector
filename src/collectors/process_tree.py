@@ -961,7 +961,16 @@ class ProcessNode:
         # for /proc/<pid>/cmdline.
         self.exec_args = ""
         self._exec_caminho = ""         # path of the last execve (internal use)
-        self.programa_herdado = ""      # [F-885] program of the parent, for a child that executed none
+        # [F-885, F-886] Program of a process that ended before /proc/<pid>/exe was read: the one of
+        # the parent, for a child that executed none, or the setuid one the kernel saw at the change.
+        self.programa_provado = ""
+        self._provado_em = 0            # instant of that change, monotonic ns (internal use)
+        # [F-888] Setuid program of the system that took this process from a common user to root: it
+        # may run the command in the same process, as pkexec does.
+        self.root_por = ""
+        self._root_por_em = 0           # instant of the last change of user (internal use)
+        self.orfao_de_setuid = ""       # [F-887] setuid program of the same user running when it was born
+        self._fim_em = 0                # instant of the end, monotonic ns (internal use)
         self._exec_em = 0               # instant of the last execve seen, monotonic ns (internal use)
         self._uid_em = 0                # instant of the user known, monotonic ns (internal use)
 
@@ -1281,11 +1290,38 @@ class ProcessTree:
         that forks and only then runs sudo does not lend that name to the child. "" when not proved.
         """
         pai = self.nodes.get(node.ppid)
-        if pai is None or not pai.exe_path or not node.nasceu_na_captura or not node.start_ticks:
+        # [F-887] PID 1 adopts: it is not the one that made this process.
+        if node.ppid == 1 or pai is None or not pai.exe_path or not node.nasceu_na_captura or not node.start_ticks:
             return ""
+        return pai.exe_path if self._nasceu_em(node) > pai._exec_em else ""
+
+    @staticmethod
+    def _nasceu_em(node):
+        """Start of the process in monotonic ns, up to one clock tick before the true instant."""
         parado = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()     # suspended time
-        nasceu = float(node.start_ticks) / os.sysconf("SC_CLK_TCK") - parado
-        return pai.exe_path if nasceu * 1e9 > pai._exec_em else ""
+        return (float(node.start_ticks) / os.sysconf("SC_CLK_TCK") - parado) * 1e9
+
+    def _marca_orfaos_de_setuid(self):
+        """
+        [F-887] Children that a setuid program left behind and that ended before their program was read.
+
+        The one that made the child is gone, so the program is not proved: what is said is that one
+        of the same user, proved by the kernel, was running when the child was born.
+        """
+        orfaos = [n for n in self.nodes.values()
+                  if n.exited and n.ppid == 1 and n.nasceu_na_captura and n.start_ticks and n.uid and not n.exe_path
+                  and not n._exec_caminho and not n.cred_changes and not getattr(n, "root_sem_oficio", 0)]
+        if not orfaos:
+            return
+        tique = 1e9 / os.sysconf("SC_CLK_TCK")
+        setuid = [n for n in self.nodes.values() if n._provado_em and n.programa_provado and n._exec_em
+                  and not getattr(n, "root_sem_oficio", 0)]
+        for orfao in orfaos:
+            nasceu, troca = self._nasceu_em(orfao), "%s->0" % orfao.uid
+            orfao.orfao_de_setuid = next((
+                n.programa_provado for n in setuid
+                if n._exec_em <= nasceu + tique and (not n._fim_em or n._fim_em >= nasceu)
+                and (n.uid == orfao.uid or troca in n.cred_changes)), "")
 
     @staticmethod
     def troca_uid(node, uid, quando=None):
@@ -1340,7 +1376,7 @@ class ProcessTree:
             node.start_ts_abs = start_ts_abs
             node.update_static_info()
             if not node.exe_path and not troca_identidade:
-                node.programa_herdado = self._programa_do_pai(node)
+                node.programa_provado = self._programa_do_pai(node)
             self.nodes[pid] = node
         else:
             node = self.nodes[pid]
@@ -1834,12 +1870,17 @@ class ProcessTree:
 
     def to_json(self):
         serialized_nodes = {}
+        self._marca_orfaos_de_setuid()
         for pid, node in self.nodes.items():
             d = vars(node).copy()
             if 'tags_accumulated' in d: del d['tags_accumulated']
             pedido = d.pop('_exec_caminho', None)
             d.pop('_uid_em', None)
             d.pop('_exec_em', None)
+            for interno in ('_provado_em', '_root_por_em', '_fim_em'):
+                d.pop(interno, None)
+            if d.get('exe_path'):
+                d['programa_provado'] = ""  # the program was read
             if pedido and not d.get('exe_path'):
                 d['exec_path'] = pedido     # [F-620] it ended before /proc/<pid>/exe was read
             d.pop('_importantes', None)
