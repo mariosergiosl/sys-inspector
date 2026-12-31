@@ -328,6 +328,7 @@ def esc_ou(valor, rotulo):
 SO_POR_T = frozenset([
     "Espera o processo pai: PID %s",
     "Comando do pai: %s",
+    "... (cortado: %d de %d caracteres)",
     "Usuario do pai: %s",
     "O processo pai (PID %s) nao esta na arvore.",
     "Falhas de rede: %d = %d drops + %d retransmits.",
@@ -490,7 +491,15 @@ def _pelo_molde(texto, idioma, fundo=0, original=None, lista=True):
 
 def sem_acento(texto):
     """Text without accent marks (the catalogue key is US-ASCII)."""
-    return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c))
+    # [F-856] Letter by letter only where there is something besides ASCII: a command line has 32 KiB.
+    return _FORA_DO_ASCII.sub(_sem_as_marcas, texto)
+
+
+_FORA_DO_ASCII = re.compile(r"[^\x00-\x7f]+")
+
+
+def _sem_as_marcas(m):
+    return "".join(c for c in unicodedata.normalize("NFKD", m.group(0)) if not unicodedata.combining(c))
 
 
 # [AUD-215] Frame of the label: symbols and punctuation before (icon, ": ", "- ")
@@ -1155,6 +1164,9 @@ MOTIVOS_EM_INGLES = {
 
 def _no_catalogo(chave, idioma):
     """Translation of the key (direct, without accents or by template), or None."""
+    # [F-856] Twice the ceiling of a template covers a description plus the sentence of the package.
+    if len(chave) > 2 * _MOLDE_TETO:
+        return None
     return (_busca_lembrada if len(chave) <= _LEMBRADO_ATE else _busca_no_catalogo)(chave, idioma)
 
 
@@ -2186,6 +2198,7 @@ INGLES = {
         "may still show in this capture.",
     "Espera o processo pai: PID %s": "Waiting for parent PID: %s",
     "Comando do pai: %s": "Parent command: %s",
+    "... (cortado: %d de %d caracteres)": "... (cut: %d of %d characters)",
     "Usuario do pai: %s": "Parent user: %s",
     "O processo pai (PID %s) nao esta na arvore.": "The parent process (PID %s) is not in the tree.",
     "Falhas de rede: %d = %d drops + %d retransmits.": "Network issues: %d = %d drops + %d retransmits.",

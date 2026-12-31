@@ -371,6 +371,17 @@ def _severity_label(score):
 # ------------------------------------------------------------------------------
 # COMPONENT RENDERERS
 # ------------------------------------------------------------------------------
+DADO_NA_DICA = 200
+
+
+def _dado_na_dica(valor):
+    """Value of the host inside a tooltip: escaped, with a limit, and the cut is written."""
+    texto = str(valor if valor is not None else "")
+    if len(texto) <= DADO_NA_DICA:
+        return _esc(texto)
+    return _esc(texto[:DADO_NA_DICA]) + _rot(t("... (cortado: %d de %d caracteres)") % (DADO_NA_DICA, len(texto)))
+
+
 def _render_badges(node, tree=None):
     badges = []
     # Single registry (src/core/badges.py): the top filter bar is born from the
@@ -415,17 +426,18 @@ def _render_badges(node, tree=None):
             # understand what that icon means (finding,
             # 2026-08-18).
             tooltip += "\n\n" + traduzir_frase(significado)
+            dica = _rot(tooltip)
             if tag == "ZOMBIE" and tree:
                 parent_node = tree.get(node.ppid)
                 if parent_node:
-                    tooltip += "\n" + "\n".join((t("Espera o processo pai: PID %s") % node.ppid,
-                                                 t("Comando do pai: %s") % parent_node.cmd,
-                                                 t("Usuario do pai: %s") % parent_node.username))
+                    # [F-856] What the host wrote goes through _esc and has a limit: the children of a
+                    # parent with a long command line repeat it, one tooltip each.
+                    dica += "\n" + "\n".join((_rot(t("Espera o processo pai: PID %s") % node.ppid),
+                                              _rot(t("Comando do pai: %s")) % _dado_na_dica(parent_node.cmd),
+                                              _rot(t("Usuario do pai: %s")) % _dado_na_dica(parent_node.username)))
                 else:
-                    tooltip += "\n" + t("O processo pai (PID %s) nao esta na arvore.") % node.ppid
-            # The parent process cmdline goes here; without escaping, a quote in it
-            # closes the attribute title="..." and the rest of the text leaks into the page.
-            badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{_rot(tooltip)}">{icon}<span class="visually-hidden">{tag}</span></span>')
+                    dica += "\n" + _rot(t("O processo pai (PID %s) nao esta na arvore.") % node.ppid)
+            badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{dica}">{icon}<span class="visually-hidden">{tag}</span></span>')
             seen.add(tag)
 
     # [F-243] The network badge count has to ADD UP on the screen.

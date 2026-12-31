@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tests/test_dicas_e_titulos_no_idioma.py
-# DESCRIPTION: [F-855] The title of the container escape and the tooltips of the process badges are
+# DESCRIPTION: [F-855, F-856] The title of the container escape and the tooltips of the process badges are
 #              written in one language only.
 #
 # WHY: on 2026-12-30 the English executive report said "Possible container escape: montagem, troca de
@@ -12,6 +12,7 @@
 # ==============================================================================
 
 import html
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -79,3 +80,48 @@ def test_parent_that_is_not_in_the_tree():
     sem_pai = {99: _no(pid=99)}
     assert "The parent process (PID 7) is not in the tree." in _dicas(sem_pai, i18n.EN)
     assert "O processo pai (PID 7) n\u00e3o est\u00e1 na \u00e1rvore." in _dicas(sem_pai, i18n.PT)
+
+
+def _dica(tree, idioma):
+    i18n.definir(idioma)
+    sem_rede = _no(tree_tcp_drops=0, tree_tcp_retrans=0)
+    return html.unescape(i18n.traduzir_html("".join(html_report._render_badges(sem_rede, tree)), idioma))
+
+
+def test_command_of_the_parent_stays_as_the_host_wrote_it():
+    """A command equal to a label of the product is still a command, and quotes do not leave the attribute."""
+    for comando in ("Senha", "Comando do pai: x", "a\" onmouseover='b", "execucao de modulo", "%s %d %"):
+        for idioma, rotulo in ((i18n.EN, "Parent command: "), (i18n.PT, "Comando do pai: ")):
+            assert "\n%s%s\n" % (rotulo, comando) in _dica({7: _no(pid=7, cmd=comando)}, idioma)
+    i18n.definir(i18n.PT)
+    assert "\" onmouseover" not in "".join(html_report._render_badges(_no(), {7: _no(pid=7, cmd="a\" onmouseover='b")}))
+
+
+@pytest.mark.parametrize("base", ["abcdefghij/klmno-", "no dia 7, das 07h; ", "\u00e7\u00e3o \u0301"])
+def test_four_thousand_zombies_of_a_parent_with_a_long_command(base):
+    """[F-856] FAILS on f32a50f: 400 of them took 5.6 s and each tooltip repeated the 32 KiB."""
+    pai = {7: _no(pid=7, cmd=(base * 32768)[:32768], username=(base * 32768)[:32768])}
+    inicio = time.time()
+    pagina = "".join("".join(html_report._render_badges(_no(pid=i, tree_tcp_drops=0, tree_tcp_retrans=0), pai))
+                     for i in range(100, 4100))
+    assert time.time() - inicio < 5
+    assert len(pagina) < 4000 * 2500
+    i18n.traduzir_html(pagina, i18n.PT)
+    assert time.time() - inicio < 15
+    assert "(cortado: 200 de 32768 caracteres)" in pagina
+
+
+def test_text_longer_than_the_catalogue_costs_little():
+    """[F-856] Long text is not a sentence of the catalogue, whoever asks for it."""
+    for texto in ("abcdefghij/klmno-" * 2000, "\u00e7\u00e3o " * 8000, "no dia 7, das 07h; " * 1700):
+        inicio = time.time()
+        for _i in range(300):
+            assert html.unescape(i18n.esc_rotulo(texto)) == texto
+            i18n.sem_acento(texto[:2000])
+        assert time.time() - inicio < 1.5
+
+
+def test_accents_leave_as_before():
+    for texto, simples in (("a\u00e7\u00e3o e \u00c9", "acao e E"), ("e\u0301", "e"), ("\ufb01m", "fim"), ("", ""),
+                           ("\u65e5\u672c", "\u65e5\u672c"), ("abc", "abc")):
+        assert i18n.sem_acento(texto) == simples
