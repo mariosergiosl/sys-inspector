@@ -8889,7 +8889,7 @@ PORTUGUES = {
     "Low: %d achado(s) na ultima captura":
         "Low: %d achado(s) na \u00faltima captura",
     "cenario de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.":
-        "cen\u00e1rio de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.",
+        "cen\u00e1rio de teste foi conclu\u00eddo \u00e0s %d-%d-%d %d:%d:%d (h\u00e1 %dh %dm). Nada em execu\u00e7\u00e3o agora.",
     "Nao remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload tambem NAO desmapeia a biblioteca dos processos que ja estao rodando, que continuam com ela em memoria ate reiniciarem.":
         'N\xe3o remover o arquivo antes de preservar a biblioteca: ela \xe9 a amostra. Remover /etc/ld.so.preload tamb\xe9m N\xc3O desmapeia a biblioteca dos processos que j\xe1 est\xe3o rodando, que continuam com ela em mem\xf3ria at\xe9 reiniciarem.',
     "O coletor nao declarou a confianca deste achado":

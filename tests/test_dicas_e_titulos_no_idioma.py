@@ -125,3 +125,22 @@ def test_accents_leave_as_before():
     for texto, simples in (("a\u00e7\u00e3o e \u00c9", "acao e E"), ("e\u0301", "e"), ("\ufb01m", "fim"), ("", ""),
                            ("\u65e5\u672c", "\u65e5\u672c"), ("abc", "abc")):
         assert i18n.sem_acento(texto) == simples
+
+
+@pytest.mark.parametrize("comando", ["chaos", "collect", "restart", "scap"])
+@pytest.mark.parametrize("status", ["PENDING", "SENT", "DONE", "FAILED", "CANCELLED"])
+def test_last_request_of_the_host_row_is_accented(comando, status):
+    """
+    [F-858] On 2026-12-30 the row said "foi concluido as 2026-12-30", with no grave accent on "as".
+
+    The sentence leaves the server accented and the page is translated once more: the text
+    looked at is the one after that second pass.
+    """
+    from src.controllers.server_controller import frase_do_comando
+    i18n.definir(i18n.PT)
+    pedido = {"command": comando, "status": status, "created_at": 1000.0, "delivered_at": 1010.0,
+              "finished_at": 1020.0}
+    texto = i18n.traduzir_html(frase_do_comando(pedido, agora=1020.0 + 6500))
+    assert " as 19" not in texto and "concluido" not in texto and "execucao" not in texto and "(ha " not in texto
+    if status != "SENT":
+        assert " \u00e0s 19" in texto
