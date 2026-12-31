@@ -489,6 +489,27 @@ def test_linha_lida_so_no_comeco_diz_que_o_tamanho_nao_e_conhecido():
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+@pytest.mark.parametrize("some", [False, True])
+def test_arquivo_aberto_pode_ser_dado_mesmo_pela_pasta_do_pai(tmp_path, some):
+    """FAILS on 818f5dc: the reason became the folder of the parent, and data read and removed was High. [F-904]"""
+    P = pytest.importorskip("src.collectors.process_tree")
+    pasta = tempfile.mkdtemp(prefix="si-escondido-", dir="/tmp")
+    try:
+        open(pasta + "/dados.txt", "w").close()
+        no = _no(P, 2 ** 22 + 5, OITO, _separados=OITO.split(), _cmd_inteiro=False, _linha_cortada=OITO.split(),
+                 _cwd="", _cwd_do_pai=pasta)
+        no._abertos.executou("/bin/bash", 1)
+        no._abertos.abriu("dados.txt", 2)
+        no.guarda_programa_temporario()
+        assert (no.temp_program, no.temp_program_via) == (pasta + "/dados.txt", "aberto")
+        achado, = _achados(tmp_path if some else "/", cmd=OITO, temp_program=no.temp_program,
+                           temp_program_via=no.temp_program_via)
+        assert achado.severity == "Medium" and "may be data" in achado.description
+    finally:
+        shutil.rmtree(pasta)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 def test_cada_linha_e_examinada_uma_vez(monkeypatch):
     """FAILS on cf301de: the whole line was examined again at each look at the process. [F-895]"""
     P = pytest.importorskip("src.collectors.process_tree")

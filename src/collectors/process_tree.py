@@ -33,7 +33,7 @@ from src.collectors.medidas_da_janela import espera_por_inspecao
 from src.collectors.packages import exe_apagado
 from src.collectors.tetos_da_captura import MAX_COMANDO, Tetos
 from src.core import badges as badges_reg
-from src.core.temp_exec import (CORTE, NAO_LIDO, PASTAS_TEMPORARIAS, VIA_LINHA, VIA_PASTA_DO_PAI, Abertos,
+from src.core.temp_exec import (CORTE, NAO_LIDO, PASTAS_TEMPORARIAS, VIA_ABERTO, VIA_LINHA, VIA_PASTA_DO_PAI, Abertos,
                                 e_script_de_instalacao, interpreta, le_linha_cortada, programa_dos_abertos,
                                 programa_em_pasta_temporaria, usa_a_pasta_atual)
 
@@ -1047,7 +1047,7 @@ class ProcessNode:
 
     def guarda_programa_temporario(self):
         """[F-892] Finds temp_program: from the line, or from what the interpreter opened when the line is cut."""
-        linha, via = self._separados or self.cmd, VIA_LINHA
+        linha, via, suposta = self._separados or self.cmd, VIA_LINHA, False
         achado = self._executa(linha)
         relativo = None if achado else self._executa(linha, PASTAS_TEMPORARIAS[0])
         pasta, via_da_pasta = self._pasta_do_relativo(relativo)
@@ -1055,13 +1055,16 @@ class ProcessNode:
             achado = None
         elif relativo and pasta:
             achado, via = self._executa(linha, pasta), via_da_pasta
+            suposta = via == VIA_PASTA_DO_PAI
         if not achado and self._linha_cortada:
             abertos = self._abertos.em_ordem()
             achado, via = programa_dos_abertos(self._executa(self._linha_cortada, None, True), abertos)
             if not achado and pasta:
                 achado, via = programa_dos_abertos(self._executa(self._linha_cortada, pasta, True), abertos, pasta)
-                via = via if via_da_pasta == VIA_LINHA else via_da_pasta
-        if achado and via == VIA_PASTA_DO_PAI and not self._existe_no_host(achado):
+                suposta = via_da_pasta == VIA_PASTA_DO_PAI
+                # [F-904] The file may be data: that is said before the folder it came from.
+                via = via if not suposta or via == VIA_ABERTO else via_da_pasta
+        if achado and suposta and not self._existe_no_host(achado):
             achado = None
         self.temp_program, self.temp_program_via = (achado, via) if achado else ("", "")
 
