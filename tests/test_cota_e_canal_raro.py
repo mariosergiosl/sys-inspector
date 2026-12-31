@@ -40,6 +40,10 @@ def _motor(monkeypatch, bpf=None):
     return m
 
 
+def _marcas(m):
+    return set(n.exec_args for n in m.tree.nodes.values() if n.exec_args.startswith("marca-"))
+
+
 @SO_ROOT
 @pytest.mark.parametrize("chamada", ["pedido", "abre"])
 @pytest.mark.parametrize("nome", ["core", "bcc"])
@@ -68,7 +72,8 @@ def test_rajada_de_um_usuario_nao_tira_a_execucao_de_root(nome, chamada, monkeyp
             acabou.append(time.time())
         fio = threading.Thread(target=root)
         fio.start()
-        while not acabou or time.time() < acabou[0] + 1:
+        # On a busy machine the events wait to be read: up to 20 s for them to arrive, and all are still demanded.
+        while not acabou or time.time() < acabou[0] + (1 if len(_marcas(m)) == 60 else 20):
             b.sondar(50)
         fio.join()
         for p in rajada:
@@ -80,7 +85,7 @@ def test_rajada_de_um_usuario_nao_tira_a_execucao_de_root(nome, chamada, monkeyp
             if p.poll() is None:
                 p.kill()
         b.descarregar()
-    com_args = set(n.exec_args for n in m.tree.nodes.values() if n.exec_args.startswith("marca-"))
+    com_args = _marcas(m)
     # [F-883] A preemptible kernel may skip the probe itself: it counts that, and the capture says it.
     puladas = sum(n for p, n in (bloco.get("passagens_puladas") or {}).items() if "exec" in p)
     assert len(com_args) == 60 or puladas and len(com_args) >= 55, (len(com_args), dict(

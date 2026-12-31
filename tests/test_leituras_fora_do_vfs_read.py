@@ -155,6 +155,9 @@ class _LibQueRecusa(_Lib):
     def bpf_map__fd(self, _mapa):
         return 3
 
+    def bpf_program__fd(self, _prog):
+        return 4
+
     def bpf_program__attach_kprobe(self, prog, _retorno, _funcao):
         return prog
 
