@@ -41,34 +41,74 @@ _RE_CARREGADOR = re.compile(r"^ld(-linux.*|-musl.*|\d*)\.so(\.\d+)*$")
 _INTERPRETADORES_A_MAIS = ("java", "gawk", "mawk", "tclsh", "expect", "fish", "pypy", "pypy3", "nodejs")
 _SHELLS = ("sh", "bash", "dash", "zsh", "ksh", "ash", "fish")
 
-# [F-892] Options of each family of interpreter. In a group ("-eo", "-uW"), the letters are read in order:
-#   valor     takes the rest of the group, or the next argument
-#   codigo    the same, and what it takes is the program: there is no file
-#   arquivo   the same, and what it takes is the file of the program
-#   carrega   the same, and what it takes is a file or a module executed before the program
-#   junto     takes the rest of the group and nothing else
-# "longas" are the long options that take the next argument.
-_OPCOES = {
-    "shell": {"longas": ("rcfile", "init-file")},
-    "fish": {"valor": "dfo", "codigo": "c", "carrega": "C", "longas": ("init-command", "features", "debug")},
-    "python": {"valor": "WXQ", "codigo": "cm", "longas": ("check-hash-based-pycs",)},
+# [F-902] Options of each family of interpreter, short and long, by what they do with the argument they take (the
+# rest of a group like "-eo", the text after "=" of a long one, or the next argument):
+#   valor     nothing that matters here
+#   texto     commands executed before the program
+#   comando   the commands are the program, and what follows are its arguments
+#   fim       the program is a text or a module, and what follows are its arguments
+#   codigo    the program is a text, but options may still follow
+#   junto_de  a text executed together with the program, which is in another option or is the standard input
+#   arquivo   the file of the program
+#   carrega   a file executed before the program
+#   ajuste    a setting, which in PHP may name a file to execute
+#   pasta     the current folder is changed
+#   classes   files and folders of classes, separated by ":"
+#   jar       the file of the program, of any name
+#   longa     the name of a long option
+# "junto" are the letters that take the rest of the group and nothing else. A letter not listed takes nothing.
+# Checked on 2026-12-31 by running bash, dash, python3, perl, ruby, gawk, mawk, tclsh, lua and java; zsh, ksh, fish,
+# node, php and expect by their manuals only.
+_CURTAS = {
+    "fish": {"valor": "dfoDp", "texto": "C", "comando": "c"},
+    "python": {"valor": "WXQ", "fim": "cm"},
     "perl": {"valor": "I", "codigo": "eE", "junto": "MmixCDFVd"},
-    "ruby": {"valor": "IEC", "codigo": "e", "carrega": "r", "junto": "ixKTWF"},
-    "node": {"valor": "C", "codigo": "ep", "carrega": "r", "longas": (
-        "require", "import", "loader", "experimental-loader", "conditions", "input-type", "title")},
-    "php": {"valor": "dczStg", "codigo": "rBRE", "arquivo": "fF"},
-    "lua": {"valor": "elW"},
-    "awk": {"valor": "Fv", "arquivo": "fE", "carrega": "il", "longas": ("field-separator", "assign")},
-    "expect": {"valor": "c", "arquivo": "fb"},
-    "tclsh": {},
-    "java": {"longas": ("cp", "classpath", "class-path", "p", "module-path", "upgrade-module-path", "add-modules",
-                        "add-exports", "add-opens", "add-reads", "source", "limit-modules")},
+    "ruby": {"valor": "IE", "codigo": "e", "carrega": "r", "pasta": "CX", "junto": "ixKTWF"},
+    "node": {"valor": "C", "codigo": "ep", "carrega": "r"},
+    "php": {"valor": "ctS", "ajuste": "d", "codigo": "rR", "junto_de": "BE", "arquivo": "fF", "carrega": "z"},
+    "lua": {"valor": "el"},
+    "awk": {"valor": "Fv", "codigo": "e", "arquivo": "fE", "carrega": "il", "longa": "W", "junto": "dDLop"},
+    "expect": {"valor": "cD", "arquivo": "fb"},
 }
+_LONGAS = {
+    "shell": {"carrega": "rcfile init-file", "valor": "emulate"},
+    "fish": {"valor": "debug debug-output debug-stack-frames features profile profile-startup",
+             "texto": "init-command", "comando": "command"},
+    "python": {"valor": "check-hash-based-pycs"},
+    "ruby": {"valor": "encoding external-encoding internal-encoding enable disable backtrace-limit"},
+    "node": {"valor": "conditions input-type title env-file stack-trace-limit diagnostic-dir redirect-warnings "
+                      "icu-data-dir openssl-config trace-event-categories unhandled-rejections dns-result-order "
+                      "test-name-pattern test-reporter-destination watch-path experimental-default-type",
+             "codigo": "eval print",
+             "carrega": "require import loader experimental-loader test-reporter test-global-setup snapshot-blob"},
+    "php": {"valor": "php-ini docroot server rf rfunction rc rclass re rextension rz rzendextension ri rextinfo",
+            "ajuste": "define", "codigo": "run process-code",
+            "junto_de": "process-begin process-end", "arquivo": "file process-file",
+            "carrega": "zend-extension"},
+    "awk": {"valor": "field-separator assign", "codigo": "source", "arquivo": "file exec", "carrega": "include load"},
+    "tclsh": {"valor": "encoding"},
+    "java": {"valor": "add-modules add-exports add-opens add-reads limit-modules patch-module source d describe-module",
+             "classes": "cp classpath class-path p module-path upgrade-module-path", "fim": "m module", "jar": "jar"},
+}
+_CURTAS = dict((f, dict((letra, tipo) for tipo, letras in x.items() for letra in letras)) for f, x in _CURTAS.items())
+_LONGAS = dict((f, dict((nome, tipo) for tipo, nomes in x.items() for nome in nomes.split())) for f, x in _LONGAS.items())
+_ABREVIAM = ("awk", "fish")         # getopt_long: "--fil=x" is "--file=x"
+_DO_JAVA = (("-javaagent:", "carrega"), ("-agentpath:", "carrega"), ("-Xbootclasspath/a:", "classes"),
+            ("-Xbootclasspath/p:", "classes"), ("-Xbootclasspath:", "classes"))
+_AJUSTES_QUE_CARREGAM = ("auto_prepend_file", "auto_append_file", "extension", "zend_extension")
+_TERMINACAO = {"ruby": ".rb", "node": ".js", "awk": ".awk"}     # of a file named without one
+# Libraries that come with gawk: "-i inplace" is looked for in the current folder first, but it is not there.
+_BIBLIOTECAS_DO_AWK = ("assert", "bits2str", "cliff_rand", "ctime", "ftrans", "getopt", "gettime", "group",
+                       "have_mpfr", "inplace", "intdiv0", "join", "libintl", "noassign", "ns_passwd", "ord", "passwd",
+                       "processarray", "quicksort", "readable", "readfile", "rewind", "round", "shellquote",
+                       "strtonum", "tocsv", "walkarray", "zerofile")
+_DO_CARREGADOR = ("--library-path", "--glibc-hwcaps-prepend", "--glibc-hwcaps-mask", "--inhibit-rpath", "--argv0")
+_DO_CARREGADOR_ABRE = ("--preload", "--audit")
 _FAMILIAS = {"pypy": "python", "gawk": "awk", "mawk": "awk", "nodejs": "node"}
 _FAMILIAS.update((nome, "shell") for nome in _SHELLS if nome != "fish")
 _LONGAS_DO_SHELL = ("debug", "debugger", "dump-po-strings", "dump-strings", "help", "init-file", "login", "noediting",
                     "noprofile", "norc", "posix", "pretty-print", "rcfile", "restricted", "verbose", "version",
-                    "wordexp")
+                    "wordexp", "emulate")
 _RE_ATRIBUICAO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _RE_FIM_DE_COMANDO = re.compile(r"(;|&&|\|\||\||&|\n)")
 
@@ -148,7 +188,7 @@ def sem_voltas(caminho, pasta=None):
 
 def _temporario(token, pasta=None):
     """The direct path of the file, when it is in a temporary folder."""
-    caminho = sem_voltas(token, pasta)
+    caminho = sem_voltas(token, pasta) if token else None
     return caminho if caminho and caminho.startswith(PASTAS_TEMPORARIAS) else None
 
 
@@ -182,28 +222,80 @@ class _Leitor(object):
             return None                                         # the name of a class
         return _temporario(token, self.pasta)
 
-    def _do_grupo(self, familia, arg, argumentos, i):
-        """(position after the option, whether the program was decided, answer) of an option of one dash."""
-        opcoes = _OPCOES.get(familia, {})
+    def _valor(self, argumentos, i):
+        """The argument an option takes; CORTE when the line was cut before it."""
+        return argumentos[i] if i < len(argumentos) else CORTE if self.cortada else ""
+
+    def _opcao(self, familia, arg, argumentos, i):
+        """(what the option does, or None; its argument; position after both) of the option `arg`, at `i`."""
+        if familia == "java":
+            for comeco, tipo in _DO_JAVA:
+                if arg.startswith(comeco):
+                    valor = arg[len(comeco):]
+                    return tipo, valor.split("=")[0] if tipo == "carrega" else valor, i + 1
+        if arg.startswith("--") or familia in ("java", "tclsh"):
+            return self._opcao_longa(familia, arg, argumentos, i)
         letras = arg[1:]
         for j, letra in enumerate(letras):
             if familia in ("perl", "ruby") and letra in "l0" or letra.isdigit():
                 continue
-            if letra in opcoes.get("junto", ""):
-                return i + 1, False, None
-            if not any(letra in opcoes.get(tipo, "") for tipo in ("valor", "codigo", "arquivo", "carrega")):
+            tipo = _CURTAS.get(familia, {}).get(letra)
+            if tipo == "junto":
+                break
+            if tipo is None:
                 continue
             resto = letras[j + 1:]
+            valor = resto or self._valor(argumentos, i + 1)
             depois = i + (1 if resto else 2)
-            valor = resto or (argumentos[i + 1] if i + 1 < len(argumentos) else "")
-            if letra in opcoes.get("arquivo", ""):
-                return depois, True, self._arquivo(valor) if valor else None
-            if letra in opcoes.get("codigo", ""):
-                return depois, True, _temporario(valor)
-            if letra in opcoes.get("carrega", "") and _temporario(valor):
-                return depois, True, _temporario(valor)
-            return depois, False, None
-        return i + 1, False, None
+            if familia == "node" and tipo == "codigo" and not resto and valor.startswith("-"):
+                depois = i + 1                                  # "-p" alone
+            if tipo == "longa":
+                if valor in (CORTE, NAO_LIDO):
+                    return "carrega", valor, depois
+                return self._opcao_longa(familia, "--" + valor, argumentos, depois - 1)
+            return tipo, valor, depois
+        return None, "", i + 1
+
+    def _opcao_longa(self, familia, arg, argumentos, i):
+        nome, igual, valor = arg.lstrip("-").partition("=")
+        if familia == "node":
+            nome = nome.replace("_", "-")
+        longas = _LONGAS.get(familia, {})
+        tipo = longas.get(nome)
+        if tipo is None and nome and familia in _ABREVIAM:
+            possiveis = [n for n in longas if n.startswith(nome)]
+            tipo = longas[possiveis[0]] if len(possiveis) == 1 else None
+        if tipo:
+            return (tipo, valor, i + 1) if igual else (tipo, self._valor(argumentos, i + 1), i + 2)
+        if arg.startswith("--") and not igual and i + 2 < len(argumentos) \
+                and not argumentos[i + 1].startswith("-") and not self._arquivo(argumentos[i + 1], familia):
+            # The value of a long option not listed ("--opcao x"): a wrong guess here can only be
+            # about a file handed to an interpreter.
+            return None, "", i + 2
+        return None, "", i + 1
+
+    def _carregado(self, familia, valor):
+        """File executed before the program: its path in a temporary folder, _Falta or None (also for a name that is
+        not looked for in the current folder)."""
+        if self.cortada and (valor == NAO_LIDO or valor.endswith(CORTE)):
+            return self._arquivo(valor)
+        if familia == "node" and valor.startswith("file://"):
+            valor = valor[len("file://"):]
+        fim, nome = _TERMINACAO.get(familia, ""), valor.rsplit("/", 1)[-1]
+        if familia in ("ruby", "node", "php") and not valor.startswith(("/", "./", "../")) \
+                or familia == "awk" and valor in _BIBLIOTECAS_DO_AWK or not nome:
+            return None
+        return _temporario(valor if "." in nome else valor + fim, self.pasta)
+
+    def _das_classes(self, valor):
+        """First file of a temporary folder in a list of classes, or _Falta when the list was cut. A folder of classes
+        does not say which file is executed."""
+        partes = valor.split(":")
+        for parte in partes:
+            achado = _temporario(parte, self.pasta) if parte.endswith((".jar", ".zip", ".war")) else None
+            if achado:
+                return achado
+        return _Falta() if self.cortada and (valor == NAO_LIDO or valor.endswith(CORTE)) else None
 
     def _do_shell(self, argumentos, nivel):
         """The same, for the shells: "o" and "O" take one argument each, "c" and "s" say there is no file."""
@@ -218,13 +310,15 @@ class _Leitor(object):
             if arg[:1] not in ("-", "+") or len(arg) == 1:      # [F-908] an empty argument is not an option
                 break
             i += 1
-            longa = arg.lstrip("-").split("=")[0]
+            longa = arg.lstrip("-")
             if arg.startswith("--") or longa in _LONGAS_DO_SHELL:
-                if longa in _OPCOES["shell"]["longas"]:
-                    valor = "".join(argumentos[i:i + 1])
-                    if _temporario(valor):
-                        return _temporario(valor)               # the shell executes this file too
-                    i += 1
+                # bash refuses "--rcfile=x" (measured): only the next argument counts.
+                tipo = _LONGAS["shell"].get(longa)
+                if tipo:
+                    valor, i = self._valor(argumentos, i), i + 1
+                    achado = self._carregado("shell", valor) if tipo == "carrega" else None
+                    if achado:
+                        return achado                           # the shell executes this file too
                 continue
             comando = comando or (arg[0] == "-" and "c" in arg)
             entrada = entrada or (arg[0] == "-" and "s" in arg)
@@ -235,53 +329,65 @@ class _Leitor(object):
             return self._do_texto(resto[0] if self.separados else " ".join(resto), nivel + 1) if resto else None
         if entrada:
             return None
-        return self._arquivo(resto[0]) if resto else None
+        return self._arquivo(self._valor(argumentos, i))
 
     def _do_interpretador(self, nome, argumentos, nivel):
         """Program an interpreter runs: its path in a temporary folder, _Falta, or None."""
-        familia = nome_da_familia(nome)
+        familia, pasta = nome_da_familia(nome), self.pasta
         if familia == "shell":
             return self._do_shell(argumentos, nivel)
-        longas = _OPCOES.get(familia, {}).get("longas", ())
-        i = 0
+        try:
+            return self._das_opcoes(familia, argumentos, nivel)
+        finally:
+            self.pasta = pasta
+
+    def _das_opcoes(self, familia, argumentos, nivel):
+        """
+        [F-902] A line cut before the program was seen is _Falta, whatever the option before the cut; None only
+        after an option that says there is no file, and for awk, whose program is a text without "-f": what it
+        opens is data (F-893).
+        """
+        i, sem_arquivo, classes = 0, familia == "awk", None
         while i < len(argumentos):
             arg = argumentos[i]
             if self.cortada and arg in (CORTE, NAO_LIDO):
-                # awk has no file of a program without "-f": what it opens is data (F-893).
-                return None if familia == "awk" else _Falta()
+                break
             if arg == "-":
-                return None                                     # the program comes from the standard input
+                return classes                                  # the program comes from the standard input
             if arg == "--":
                 i += 1
                 break
-            if familia == "java" and arg == "-jar":
-                i += 1
+            if not arg.startswith("-"):
                 break
-            if familia == "java" and arg in ("-m", "--module"):
-                return None
-            if arg.startswith("--") or (familia == "java" and arg.startswith("-")):
-                i += 1
-                if arg.lstrip("-") in longas:
-                    if arg.lstrip("-") in ("require", "import", "loader", "experimental-loader") \
-                            and i < len(argumentos) and _temporario(argumentos[i]):
-                        return _temporario(argumentos[i])
-                    i += 1
-                elif arg.startswith("--") and "=" not in arg and i + 1 < len(argumentos) \
-                        and not argumentos[i].startswith("-") \
-                        and not self._arquivo(argumentos[i], familia):
-                    # The value of a long option not listed ("--opcao x"): a wrong guess here can only be
-                    # about a file handed to an interpreter.
-                    i += 1
-                continue
-            if arg.startswith("-"):
-                i, decidido, achado = self._do_grupo(familia, arg, argumentos, i)
-                if decidido:
+            tipo, valor, i = self._opcao(familia, arg, argumentos, i)
+            if tipo == "fim":
+                return classes
+            if tipo == "jar":
+                return self._arquivo(valor)                     # the list of classes is not used
+            if tipo in ("texto", "comando"):
+                achado = self._do_texto(valor, nivel + 1)
+                if achado or tipo == "comando":
                     return achado
-                continue
-            if familia == "awk":
-                return None                                     # the text of the program
-            break
-        return self._arquivo(argumentos[i], familia) if i < len(argumentos) else None
+            elif tipo == "pasta":
+                self.pasta = sem_voltas(valor, self.pasta) if valor not in (CORTE, NAO_LIDO) else None
+            elif tipo == "classes":
+                classes = classes or self._das_classes(valor)
+            elif tipo == "ajuste":
+                nome, _igual, valor = valor.partition("=")
+                valor = valor.strip("'\"")
+                # An extension without a folder is looked for in the folder of the extensions.
+                procura = nome in _AJUSTES_QUE_CARREGAM and ("/" in valor or "extension" not in nome)
+                achado = _temporario(valor, self.pasta) if procura else None
+                if achado:
+                    return achado
+            elif tipo in ("arquivo", "carrega"):
+                achado = self._arquivo(valor) if tipo == "arquivo" else self._carregado(familia, valor)
+                if achado:
+                    return achado
+            sem_arquivo = sem_arquivo or tipo in ("codigo", "arquivo") or (tipo == "junto_de" and not self.cortada)
+        if sem_arquivo:
+            return classes
+        return self._arquivo(self._valor(argumentos, i), familia) or classes
 
     def _do_texto(self, texto, nivel):
         """The same, for the text given to "sh -c", which may have more than one command."""
@@ -317,7 +423,9 @@ class _Leitor(object):
                 tokens = _do_repassador(nome, tokens[1:])
                 continue
             if _RE_CARREGADOR.match(nome):
-                tokens = [x for x in tokens[1:] if not x.startswith("--")]
+                tokens, achado = _do_carregador(tokens[1:], self.pasta)
+                if achado:
+                    return achado
                 continue
             if interpreta(nome):
                 return self._do_interpretador(nome, tokens[1:], nivel)
@@ -327,6 +435,19 @@ class _Leitor(object):
 
 def _tokens(texto):
     return [x for x in (p.strip("'\"") for p in texto.split()) if x]
+
+
+def _do_carregador(argumentos, pasta):
+    """(command line the dynamic loader runs, library of a temporary folder it was told to load, or None)."""
+    i = 0
+    while i < len(argumentos) and argumentos[i].startswith("--"):
+        if argumentos[i] in _DO_CARREGADOR_ABRE:
+            for biblioteca in re.split("[: ]", "".join(argumentos[i + 1:i + 2])):
+                achado = _temporario(biblioteca, pasta) if "/" in biblioteca else None
+                if achado:
+                    return [], achado
+        i += 2 if argumentos[i] in _DO_CARREGADOR + _DO_CARREGADOR_ABRE else 1
+    return argumentos[i:], None
 
 
 def _do_repassador(nome, argumentos):

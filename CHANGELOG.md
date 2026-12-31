@@ -231,7 +231,8 @@ Before upgrading:
   finding says. That file may be data, so alone it is not a High finding when
   it is gone. Such a script also asks for a capture between captures. Very long
   command lines are examined up to a limit per user, and the report says how
-  many went past it.
+  many went past it. A file that an option makes the interpreter execute
+  (`node --require`, `ruby -r`, `awk -i`, `java -javaagent:`) counts too.
   `python3 - /tmp/file`, which runs nothing from `/tmp`, is no longer a
   finding, nor is a script inside a container reported as removed because it is
   not on the disk of the host.
