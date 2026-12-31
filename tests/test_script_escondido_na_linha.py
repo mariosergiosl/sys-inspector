@@ -82,9 +82,12 @@ def test_opcoes_antes_do_script(linha):
     (["python3", "-X", "", "/tmp/x.py"], "/tmp/x.py"), (["bash", "--rcfile", "a b", "/tmp/x.sh"], "/tmp/x.sh"),
     (["bash", "-c", "cd /; . /tmp/a | /tmp/x.sh"], "/tmp/a"), (["bash", "-c", "ls", "/tmp/x.sh"], None),
     (["bash", "/opt/a b", "/tmp/x.sh"], None), (["ssh", "host", "cd /; /tmp/x.sh"], None),
-    (["bash", "/tmp/a b.sh"], "/tmp/a b.sh")])
+    (["bash", "/tmp/a b.sh"], "/tmp/a b.sh"), (["bash", "", "/tmp/x.sh"], None), (["bash", "-e", ""], None)])
 def test_argumento_com_espaco_ou_vazio(linha, esperado):
-    """FAILS on 752b651: the line was read as one text, and the space or the ";" ended the search."""
+    """
+    FAILS on 752b651: the line was read as one text, and the space or the ";" ended the search.
+    FAILS on 818f5dc: an empty argument after a shell raised IndexError, and the capture was lost. [F-908]
+    """
     assert T.programa_em_pasta_temporaria(linha) == esperado
 
 

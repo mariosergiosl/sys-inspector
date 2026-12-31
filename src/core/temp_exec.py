@@ -215,7 +215,7 @@ class _Leitor(object):
             if arg in ("-", "--"):
                 i += 1
                 break
-            if arg[:1] not in "-+" or len(arg) == 1:
+            if arg[:1] not in ("-", "+") or len(arg) == 1:      # [F-908] an empty argument is not an option
                 break
             i += 1
             longa = arg.lstrip("-").split("=")[0]
