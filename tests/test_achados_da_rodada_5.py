@@ -411,8 +411,8 @@ def test_argumentos_tardios_passam_pelas_heuristicas_uma_vez():
     m.backend = _backend_falso(ev)
     m.em_janela = True
     no = m.tree.nodes[300]
-    no._exec_caminho = "/usr/bin/curl"
-    m._execucoes.executou(300, 6, "/usr/bin/curl", m._completa_processo(no, "/usr/bin/curl"))
+    no._exec_caminho, no._exec_em = "/usr/bin/curl", 6
+    m._execucoes.executou(300, 6, "/usr/bin/curl", m._completa_processo(no, "/usr/bin/curl", 6)[0])
     m._handle_args_event(ev)
     assert no.cmd == "/usr/bin/curl -s http://x.test/a.sh"
     assert "NET_TOOL" in no.context_tags

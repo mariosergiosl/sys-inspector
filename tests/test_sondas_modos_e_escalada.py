@@ -26,7 +26,7 @@ import threading
 
 import pytest
 
-from src.core import i18n
+from src.core import i18n, textos_ilegiveis
 from src.core import vigilancia as V
 from src.core.identidade_do_programa import identidade
 
@@ -211,17 +211,27 @@ def test_todo_envio_das_sondas_passa_pelo_nivel():
     # [F-699] FAILS on 6a05f87: the event was filled in, with its reads of the memory of the process,
     # and only then the level was asked.
     funcoes = c.split("\n}\n")
-    quantas = 0
+    quantas, copias = 0, 0
     for corpo in funcoes:
         if "si_envia(" not in corpo and "args_events.perf_submit(" not in corpo or "void si_envia(" in corpo:
             continue
+        # [F-890] The text the kernel copied: only for a call whose entry already went through the level.
+        if "si_repete(&t)" in corpo:
+            assert corpo.index("return 0;") < corpo.index("si_repete(&t)")
+            copias += 1
+            continue
+        # [F-889] The arguments of an execution, called only by the probe of the execution, after its event.
+        if "void si_args_executados(" in corpo:
+            assert c.count("si_args_executados(") == 3 and "si_envia(" not in corpo
+            continue
         # The request to execute a program goes through its own channel, with the level of 'E'.
         tipo, = set(re.findall(r"data->type_id = '(\w)'", corpo)) or "E"
-        pergunta = corpo.index("if (!si_pode_enviar('%s')) return 0;" % tipo)
-        assert pergunta < corpo.index("si_evento_zerado()") < corpo.index("populate_basic_info(data)"
-                                                                          if tipo != "D" else "data->pid"), corpo[:80]
+        pergunta = re.search(r"if \((?:!args \|\| )?!si_pode_enviar\('%s'\)\) return 0;" % tipo, corpo).start()
+        preenche = "populate_basic_info(data)" if tipo != "D" else "data->pid"
+        reserva = re.search(r"si_evento_zerado\(\)|exec_rascunho\.lookup", corpo).start()
+        assert pergunta < reserva < corpo.index(preenche), corpo[:80]
         quantas += 1
-    assert quantas >= 38
+    assert quantas >= 38 and copias == 4
     # The DNS body has two entries, IPv4 and IPv6, and each one asks the level first.
     assert c.count("return si_consulta_dns(") == 2 and c.count("si_pode_enviar('Q')") == 2
     assert c.count("si_pode_enviar('Y')") == 1
@@ -362,7 +372,8 @@ def test_as_marcas_sao_as_mesmas_nos_dois_motores_e_no_python():
     for fonte in ("src/probes/core/common.h", "src/probes/base_trace.c"):
         c = io.open(os.path.join(RAIZ, fonte), encoding="utf-8").read()
         marcas = dict((n, int(v)) for n, v in re.findall(r"#define SI_(M_\w+)\s+(\d+)", c))
-        assert marcas == dict((n, getattr(V, n)) for n in marcas) and len(marcas) == 10, fonte
+        assert marcas == dict((n, getattr(V, n, None) or getattr(textos_ilegiveis, n)) for n in marcas), fonte
+        assert len(marcas) == 12, fonte
 
 
 def test_fatos_do_evento_viram_o_registro():
