@@ -1,0 +1,389 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: tests/test_script_escondido_na_linha.py
+# DESCRIPTION: F-892. A script of a temporary folder with options before it, or with its path
+#              written in another way, was left without a finding: the line of a process born in
+#              the capture has eight arguments of 47 characters, and the folder was compared by the
+#              start of the text.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+
+import pytest
+
+from src.core import temp_exec as T
+from src.core import vigilancia as V
+from src.detections import Contexto
+from src.detections import pasta_temporaria as PT
+
+SEM_ROOT = not hasattr(os, "geteuid") or os.geteuid() != 0
+
+
+@pytest.mark.parametrize("caminho", [
+    "/./tmp/x.sh", "//tmp/x.sh", "/usr/../tmp/x.sh", "/proc/self/root/tmp/x.sh", "/../tmp//./x.sh",
+    "/proc/thread-self/root/proc/1/root/tmp/x.sh", "/proc/self/task/7/root/tmp/x.sh", "/proc/self/root/../tmp/x.sh",
+    "/tmp/a/../x.sh", "/" + "./" * 200 + "tmp/x.sh"])
+def test_outras_formas_do_mesmo_caminho(caminho):
+    """FAILS on 752b651, except for the last but one."""
+    assert T.programa_em_pasta_temporaria("bash " + caminho) == "/tmp/x.sh"
+    assert T.programa_em_pasta_temporaria(caminho + " -v") == "/tmp/x.sh"
+    if len(caminho) < 256:                  # what the event has room for
+        reg = V.registro_do_evento("E", 2 ** 22 + 9, 1, 1000, "x", caminho)
+        assert V.regra_disparada(reg) == "executavel_inseguro"
+
+
+@pytest.mark.parametrize("linha", [
+    "bash /tmp/../opt/x.sh", "/tmp/../usr/bin/vim /etc/a", "bash /proc/self/tmp/x.sh", "bash /tmpx/x.sh", "bash x.sh"])
+def test_caminho_que_sai_da_pasta_temporaria(linha):
+    assert T.programa_em_pasta_temporaria(linha) is None
+
+
+@pytest.mark.parametrize("linha", [
+    "bash x.sh", "bash ./x.sh", "sh -e ../tmp/x.sh", "bash -eo pipefail x.sh", "./x.sh", "timeout 5 bash x.sh",
+    "bash /proc/self/cwd/x.sh", "python3 -uW ignore x.sh", "sh -c ./x.sh"])
+def test_caminho_relativo_pela_pasta_atual(linha):
+    assert T.programa_em_pasta_temporaria(linha, "/tmp") == "/tmp/x.sh"
+    assert T.programa_em_pasta_temporaria(linha, "/opt/app") is None
+
+
+@pytest.mark.parametrize("linha", [
+    "vim x", "tar czf b.tgz a", "cat x.sh", "bash -c ls", "bash -s arg", "python3 - arg", "python3 -m http.server",
+    "python3 -uc print(1)", "awk {print} dados", "perl -ne print dados", "java Main dados", "php -r 1; dados",
+    "sh -c cd /opt; bash x.sh", "node -e 1 dados", "ruby -ne print dados", "grep a b", "bash"])
+def test_na_pasta_temporaria_sem_executar_nada_dela(linha):
+    """A relative name is of the current folder only where a program is expected."""
+    assert T.programa_em_pasta_temporaria(linha, "/tmp") is None
+
+
+@pytest.mark.parametrize("linha", [
+    "bash -eo pipefail /tmp/x.sh", "bash -o posix -O extglob /tmp/x.sh", "bash -rcfile /etc/a /tmp/x.sh",
+    "bash -norc /tmp/x.sh", "bash -- /tmp/x.sh", "bash - /tmp/x.sh", "perl -Mstrict -w /tmp/x.sh",
+    "perl -I lib /tmp/x.sh", "lua -e 1 /tmp/x.sh", "node --require a /tmp/x.sh", "node -r /tmp/x.sh a.js",
+    "java -cp a -jar /tmp/x.sh", "python3 -bX dev /tmp/x.sh", "gawk -v a=1 -f /tmp/x.sh d", "php -d a=1 /tmp/x.sh",
+    "expect -c 1 /tmp/x.sh", "ruby -W2 -I lib /tmp/x.sh"])
+def test_opcoes_antes_do_script(linha):
+    assert T.programa_em_pasta_temporaria(linha) == "/tmp/x.sh"
+
+
+@pytest.mark.parametrize("linha,esperado", [
+    (["python3", "-X", "a b", "/tmp/x.py"], "/tmp/x.py"), (["python3", "-X", "a;b", "/tmp/x.py"], "/tmp/x.py"),
+    (["python3", "-X", "", "/tmp/x.py"], "/tmp/x.py"), (["bash", "--rcfile", "a b", "/tmp/x.sh"], "/tmp/x.sh"),
+    (["bash", "-c", "cd /; . /tmp/a | /tmp/x.sh"], "/tmp/a"), (["bash", "-c", "ls", "/tmp/x.sh"], None),
+    (["bash", "/opt/a b", "/tmp/x.sh"], None), (["ssh", "host", "cd /; /tmp/x.sh"], None),
+    (["bash", "/tmp/a b.sh"], "/tmp/a b.sh")])
+def test_argumento_com_espaco_ou_vazio(linha, esperado):
+    """FAILS on 752b651: the line was read as one text, and the space or the ";" ended the search."""
+    assert T.programa_em_pasta_temporaria(linha) == esperado
+
+
+def test_argumentos_do_evento_chegam_separados():
+    from src.core import eventfmt as F
+    texto = F.junta_argumentos([b"-X", b"a b", b"", b"/tmp/x.py", b"", b""])
+    assert texto == "-X a b /tmp/x.py" and texto.lista == ["-X", "a b", "", "/tmp/x.py"]
+    assert F.junta_argumentos([b"a"], 1).lista == ["a", "..."]
+    assert T.argumentos_separados(b"bash\0a b\0\0c\0") == ["bash", "a b", "", "c"]
+    assert T.argumentos_separados(b"titulo novo") == ["titulo novo"]
+    assert T.programa_em_pasta_temporaria(["sshd: ana/0"], "/tmp") is None      # a title, not a program
+
+
+OITO = "/bin/bash" + " -e" * 8 + " ..."
+
+
+@pytest.mark.parametrize("linha,abertos,esperado", [
+    (OITO, ["/tmp/x.sh"], ("/tmp/x.sh", "aberto")),
+    (OITO, ["/dev/shm/x.sh", "/opt/a"], ("/dev/shm/x.sh", "aberto")),
+    (OITO, ["/opt/ok.sh", "/tmp/dados"], (None, "")),           # what it reads after is data
+    (OITO, [], (None, "")),
+    ("bash /" + "./" * 23 + "...", ["/" + "./" * 40 + "tmp/x.sh"], ("/tmp/x.sh", "aberto")),
+    ("bash /opt/" + "a" * 42 + "...", ["/tmp/dados", "/opt/" + "a" * 60], (None, "")),
+    ("bash /tmp/" + "a" * 42 + "...", ["/tmp/" + "a" * 60], ("/tmp/" + "a" * 60, "aberto")),
+    ("bash /tmp/" + "a" * 42 + "...", [], ("/tmp/" + "a" * 42 + "...", "linha")),
+    ("bash [?] ...", ["/tmp/x.sh"], ("/tmp/x.sh", "aberto")),
+    ("bash /opt/ok.sh a b c d e f g ...", ["/opt/ok.sh", "/tmp/dados"], (None, "")),
+    ("bash -c " + "a" * 47 + "...", ["/tmp/dados"], (None, "")),
+    ("sh -c [ -z x | awk ... - a", ["/tmp/dados"], (None, "")),
+    ("bash -c cat a | python3 ...", ["/tmp/dados"], (None, "")),
+    ("tar -a -b -c -d -e -f -g -h ...", ["/tmp/x"], (None, "")),
+    ("vim [?]", ["/tmp/x"], (None, ""))])
+def test_linha_cortada_usa_o_que_o_interpretador_abriu(linha, abertos, esperado):
+    assert T.programa_de_linha_cortada(linha, abertos) == esperado
+
+
+def test_o_que_o_interpretador_abre_para_si_nao_e_o_script():
+    lista = T.Abertos()
+    lista.abriu("/tmp/antes", 5)
+    lista.abriu("/opt/b", 12)                   # read before the execution, by another channel
+    lista.executou("/bin/bash", 10)
+    for nome in ("/etc/ld.so.cache", "/lib64/libc.so.6", "/usr/lib/locale/locale-archive", "/usr/lib64/python3.6/os.py",
+                 "/home/u/.local/lib/python3.6/site-packages/a.pth", "/home/u/.bash_profile", "/dev/tty", "/dev/shm/x.sh",
+                 ".", ""):
+        lista.abriu(nome, 11)
+    assert lista.em_ordem() == ["/dev/shm/x.sh", "/opt/b"]
+    lista.executou("/usr/bin/java", 20)
+    for nome in ("/tmp/hsperfdata_u/7", "/tmp/dados", "/tmp/a.jar"):
+        lista.abriu(nome, 21)
+    assert lista.em_ordem() == ["/tmp/a.jar"]
+    lista.executou("/usr/bin/tar", 30)
+    lista.abriu("/tmp/x", 31)
+    assert lista.em_ordem() == []
+
+
+def _achados(tmp_path, **no):
+    no = dict({"pid": 5, "ppid": 1, "uid": 1000, "exe_path": "/usr/bin/bash"}, **no)
+    return PT.detectar(Contexto(processos={"5": no}, raiz=str(tmp_path)))
+
+
+def test_texto_do_achado_diz_de_onde_vem_o_script(tmp_path):
+    achado, = _achados(tmp_path, cmd=OITO, temp_program="/tmp/x.sh", temp_program_via="aberto")
+    assert "first file the interpreter opened" in achado.description and "cut" in achado.description
+    assert achado.evidence["programa"] == "/tmp/x.sh"
+    achado, = _achados(tmp_path, cmd="bash /tmp/x.sh", temp_program="/tmp/x.sh", temp_program_via="linha")
+    assert "cut" not in achado.description
+
+
+def test_script_de_conteiner_nao_e_procurado_no_disco_do_host(tmp_path):
+    """FAILS on 752b651: High, as if the file had been removed."""
+    assert [a.severity for a in _achados(tmp_path, cmd="bash /tmp/x.sh", container_id="ab")] == ["Medium"]
+    assert [a.severity for a in _achados(tmp_path, cmd="bash /tmp/x.sh", ns_diff=["mnt"])] == ["Medium"]
+    assert [a.severity for a in _achados(tmp_path, cmd="bash /tmp/x.sh")] == ["High"]
+
+
+@pytest.fixture
+def pasta():
+    caminho = tempfile.mkdtemp(prefix="si-escondido-", dir="/tmp")
+    os.chmod(caminho, 0o755)
+    fora = tempfile.mkdtemp(prefix="si-escondido-", dir="/opt")
+    os.chmod(fora, 0o755)
+    yield caminho, fora
+    shutil.rmtree(caminho)
+    shutil.rmtree(fora)
+
+
+def _casos(tmp, fora):
+    """{name: (command, current folder, whether it is a finding)}; {q} is "curto" or "vivo"."""
+    def alvo(nome):
+        return "%s/{q}-%s" % (tmp, nome)
+    longo = "/" + "./" * 40
+    bash, py = ["/bin/bash"], [sys.executable, "-I"]
+    casos = {
+        "direto": (bash + [alvo("direto")], "/", True),
+        "oito": (bash + ["-e"] * 8 + [alvo("oito")], "/", True),
+        "python": (py + ["-B"] * 8 + [alvo("python")], "/", True),
+        "longo": (bash + [longo + alvo("longo")[1:]], "/", True),
+        "espaco": (py + ["-X", "a b;c", alvo("espaco")], "/", True),
+        "pontos": (bash + ["/." + alvo("pontos")], "/", True),
+        "barras": (bash + ["/" + alvo("barras")], "/", True),
+        "volta": (bash + ["/usr/.." + alvo("volta")], "/", True),
+        "raiz": (bash + ["/proc/self/root" + alvo("raiz")], "/", True),
+        "relativo": (bash + ["{q}-relativo"], tmp, True),
+        "oitorel": (bash + ["-e"] * 8 + ["{q}-oitorel"], tmp, True),
+        "ledado": (bash + ["-e"] * 8 + ["%s/{q}-ledado" % fora], "/", False),
+        "tar": (["tar", "cf", "/dev/null", "-C", tmp] + ["--totals"] * 6 + ["{q}-tar"], "/", False),
+        "cat": (["cat"] + ["-u"] * 8 + [alvo("cat")], "/", False),
+    }
+    return casos
+
+
+FILHO = r'''
+import json, os, subprocess, sys, time
+for c, d in sorted(json.load(open(sys.argv[1])), key=lambda x: x[1]):
+    os.chdir(d)
+    p = subprocess.Popen(c, stdout=subprocess.DEVNULL)
+    if "/curto-" in " ".join(c) or " curto-" in " ".join(c):
+        p.wait()
+time.sleep(3)          # the folder of a relative path comes from here when the short one is gone
+'''
+
+
+def _motor(nome):
+    E = pytest.importorskip("src.core.engine")
+    m = E.SysInspectorEngine({"general": {}, "daemon": {"probe_engine": nome}})
+    return m
+
+
+@pytest.mark.skipif(SEM_ROOT, reason="loading probes needs root")
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_captura_acha_cada_forma_e_so_o_que_executa(nome, pasta):
+    """FAILS on 752b651 in the eight options, the long path, the other forms and the relative path."""
+    import json
+    tmp, fora = pasta
+    comandos, esperado = [], {}
+    for q in ("curto", "vivo"):
+        for caso, (comando, onde, acha) in _casos(tmp, fora).items():
+            ficheiro = "%s/%s-%s" % (fora if caso == "ledado" else tmp, q, caso)
+            espera = "sleep 6\n" if q == "vivo" else ""
+            texto = "read x < %s/%s-dado\n%s:\n" % (tmp, q, espera) if caso == "ledado" else espera + ":\n"
+            if caso in ("python", "espaco"):
+                texto = "import time\ntime.sleep(%d)\n" % (6 if q == "vivo" else 0)
+            with open(ficheiro, "w") as arq:
+                arq.write(texto)
+            comandos.append([[x.replace("{q}", q) for x in comando], onde])
+            esperado[ficheiro] = acha
+        with open("%s/%s-dado" % (tmp, q), "w") as arq:
+            arq.write("dado\n")
+        esperado["%s/%s-dado" % (tmp, q)] = False
+    with open(fora + "/c.json", "w") as arq:
+        json.dump(comandos, arq)
+    m = _motor(nome)
+    p = None
+    try:
+        m.start()
+        if (m.motor_info or {}).get("motor") != nome:
+            pytest.skip("engine %s does not load on this host" % nome)
+        time.sleep(1.0)
+        p = subprocess.Popen([sys.executable, "-I", "-c", FILHO, fora + "/c.json"], cwd="/")
+        time.sleep(4)
+    finally:
+        m.stop()
+        if p is not None:
+            p.wait()
+    processos = dict((str(k), v) for k, v in json.loads(json.dumps(m.tree.to_json(), default=str)).items())
+    achados = PT.detectar(Contexto(processos=processos, raiz="/"))
+    vistos = [a.evidence["programa"] for a in achados]
+    erros = [(x, processos_de(processos, x)) for x, acha in esperado.items() if (x in vistos) != acha]
+    assert not erros, erros
+    por_programa = dict((a.evidence["programa"], a) for a in achados)
+    # The live one has its whole line, and the finding does not speak of a cut; of the short one it is said.
+    assert "cut" not in por_programa[tmp + "/vivo-oito"].description
+    assert "cut" in por_programa[tmp + "/curto-oito"].description
+    marcados = set(v["temp_program"] for v in processos.values() if "UNSAFE" in v["context_tags"] and v["temp_program"])
+    assert set(x for x, acha in esperado.items() if acha) <= marcados
+
+
+def processos_de(processos, arquivo):
+    nome = os.path.basename(arquivo)
+    return [(v["cmd"][:90], v["exited"], v["temp_program"]) for v in processos.values()
+            if nome in v["cmd"] or any(nome in str(f) for f in v["open_files"])]
+
+
+def _no(P, pid, cmd, **campos):
+    no = P.ProcessNode(pid, 1, cmd, 1000, 120)
+    for campo, valor in campos.items():
+        setattr(no, campo, valor)
+    return no
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_linha_inteira_so_do_mesmo_processo_e_programa():
+    """The whole line replaces the cut one only when the start, the program and the pieces seen agree."""
+    P = pytest.importorskip("src.collectors.process_tree")
+    p = subprocess.Popen(["/bin/bash", "-c", "read x; exit 0"] + ["a%d" % i for i in range(12)], stdin=subprocess.PIPE)
+    try:
+        while os.path.basename(os.readlink("/proc/%d/exe" % p.pid)) != "bash":
+            time.sleep(0.01)
+        time.sleep(0.2)
+        certo = {"exe_path": os.readlink("/proc/%d/exe" % p.pid), "start_ticks": P.ticks_de_inicio(p.pid),
+                 "exec_args": "-c read x; exit 0 a0 ...", "_cmd_inteiro": False,
+                 "_linha_cortada": ["/bin/bash", "-c", "read x; exit 0", "a0", "..."]}
+        for troca, muda in (({}, True), ({"exe_path": "/usr/bin/outro"}, False), ({"exited": True}, False),
+                            ({"start_ticks": certo["start_ticks"] + 1}, False), ({"exec_args": "-c outra ..."}, False)):
+            arvore = P.ProcessTree()
+            arvore.nodes[p.pid] = _no(P, p.pid, " ".join(certo["_linha_cortada"]), **dict(certo, **troca))
+            arvore.completa_linhas_cortadas()
+            assert arvore.nodes[p.pid].cmd.endswith(" a11") is muda, troca
+    finally:
+        p.communicate(b"\n")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_programa_que_reescreve_a_propria_linha():
+    """The line cut at the execution keeps answering when the whole one, read later, says another thing."""
+    P = pytest.importorskip("src.collectors.process_tree")
+    no = _no(P, 2 ** 22 + 5, "/usr/bin/python3 -B -B -B -B -B -B -B -B /opt/ok.py",
+             _linha_cortada="/usr/bin/python3 -B -B -B -B -B -B -B -B ...")
+    no._abertos.executou("/usr/bin/python3", 1)
+    no._abertos.abriu("/tmp/x.py", 2)
+    no._abertos.abriu("/opt/ok.py", 3)
+    no.guarda_programa_temporario()
+    assert (no.temp_program, no.temp_program_via) == ("/tmp/x.py", "aberto")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_relativo_de_processo_vivo_e_encerrado(tmp_path):
+    P = pytest.importorskip("src.collectors.process_tree")
+    pasta = tempfile.mkdtemp(prefix="si-escondido-", dir="/tmp")
+    try:
+        open(pasta + "/x.sh", "w").close()
+        no = _no(P, 2 ** 22 + 5, "bash x.sh", _cwd="/", _descritores=[pasta + "/x.sh"])     # it changed folders
+        no.guarda_programa_temporario()
+        assert (no.temp_program, no.temp_program_via) == (pasta + "/x.sh", "linha")
+        no = _no(P, 2 ** 22 + 5, "bash x.sh", _cwd=pasta, _descritores=["/opt/x.sh"])
+        no.guarda_programa_temporario()
+        assert no.temp_program == ""
+        for nome, acha in (("x.sh", pasta + "/x.sh"), ("outro.sh", "")):
+            no = _no(P, 2 ** 22 + 5, "bash " + nome, _cwd="", _cwd_do_pai=pasta)
+            no.guarda_programa_temporario()
+            assert no.temp_program == acha
+        no = _no(P, 2 ** 22 + 5, "bash x.sh", _cwd="", _cwd_do_pai=pasta, container_id="ab")
+        no.guarda_programa_temporario()
+        assert no.temp_program == ""
+    finally:
+        shutil.rmtree(pasta)
+
+
+def _registro(arquivo, args, pid=2 ** 22 + 9, ppid=1):
+    return dict(V.registro_do_evento("E", pid, ppid, 1000, "x", arquivo), args=args)
+
+
+def test_escalada_pelo_script_do_interpretador():
+    """FAILS on 752b651: only the program itself was looked at."""
+    v = V.Vigilancia()
+    r = _registro("/bin/bash", "-e /usr/../tmp/x.sh")
+    assert v.script_de_pasta_insegura(r) == "executavel_inseguro" and r["executavel"] == "/tmp/x.sh"
+    assert v.script_de_pasta_insegura(r) is None            # once per record
+    assert v.script_de_pasta_insegura(_registro("/bin/bash", "/opt/x.sh /tmp/dado")) is None
+    assert v.script_de_pasta_insegura(_registro("/usr/bin/vim", "/tmp/x")) is None
+    assert V.Vigilancia(regras=["kexec"]).script_de_pasta_insegura(_registro("/bin/bash", "/tmp/x.sh")) is None
+
+
+def test_escalada_poupa_o_instalador_do_sistema(monkeypatch):
+    v = V.Vigilancia()
+    monkeypatch.setattr(V, "_uid_do_processo", lambda pid: 0)
+    monkeypatch.setattr(V, "_programa", lambda pid: "/usr/bin/rpm")
+    assert v.script_de_pasta_insegura(_registro("/bin/sh", "/var/tmp/rpm-tmp.Ab1 1")) is None
+    monkeypatch.setattr(V, "_uid_do_processo", lambda pid: 1000)
+    assert v.script_de_pasta_insegura(_registro("/bin/sh", "/var/tmp/rpm-tmp.Ab1 1")) == "executavel_inseguro"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_escalada_le_a_linha_inteira_do_processo_vivo():
+    pasta = tempfile.mkdtemp(prefix="si-escondido-", dir="/tmp")
+    try:
+        with open(pasta + "/x.sh", "w") as arq:
+            arq.write("read x\n")
+        p = subprocess.Popen(["/bin/bash"] + ["-e"] * 8 + ["x.sh"], stdin=subprocess.PIPE, cwd=pasta)
+        time.sleep(0.3)
+        from src.collectors.process_tree import ticks_de_inicio
+        certo = ticks_de_inicio(p.pid)
+        for inicio, regra in ((certo, "executavel_inseguro"), (certo + 1, None)):
+            r = _registro("/bin/bash", "-e " * 8 + "...", p.pid)
+            assert V.Vigilancia().script_de_pasta_insegura(r, inicio) == regra
+        p.communicate(b"\n")
+    finally:
+        shutil.rmtree(pasta)
+
+
+def test_aviso_da_escalada_sai_quando_os_argumentos_chegam():
+    E = pytest.importorskip("src.core.engine")
+    from src.core import execucoes as X
+    avisos = []
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    m.lock, m.vigilancia, m._execucoes, m.modo = threading.RLock(), V.Vigilancia(), X.Execucoes(), V.MODO_HIBRIDO
+    m.ao_gatilho = avisos.append
+    ev = types.SimpleNamespace(pid=2 ** 22 + 9, ppid=1, uid=1000, comm=b"bash", type_id=b"E", quando=100, inicio=0,
+                               prio=120)
+    m._fora_da_janela(ev, "E", "/bin/bash")
+    assert avisos == []
+    m._execucoes.pedido(X.Pedido(pid=ev.pid, uid=1000, quando=90, arquivo="/bin/bash", args="/tmp/x.sh",
+                                 via_descritor=False, descritor=0, falhas=0))
+    assert [a["regra"] for a in avisos] == ["executavel_inseguro"]

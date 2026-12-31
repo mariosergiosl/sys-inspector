@@ -123,6 +123,10 @@ def test_stop_espera_a_thread_fora_do_lock():
     class _Arvore(object):
         def aggregate_stats(self):
             pass
+
+        def completa_linhas_cortadas(self):
+            return []
+
     eng.tree = _Arvore()
 
     def callback_que_precisa_do_lock():

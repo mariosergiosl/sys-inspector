@@ -378,6 +378,11 @@ FALHA_CAMINHO, FALHA_VETOR = 0x100, 0x200       # SI_FALHA_*, after one bit for 
 VIA_EXECVEAT, VIA_EXECUTADO, VIA_SCRIPT, VIA_TALVEZ_SCRIPT = 1, 2, 3, 4     # SI_VIA_*
 
 
+class Argumentos(str):
+    """[F-892] The line of arguments, with each of them apart in `lista`: one may have spaces, or be empty."""
+    lista = ()
+
+
 def junta_argumentos(args, mais=0, falhas=0):
     """
     Arguments of a program in one line; ellipsis when there were more, or when one was cut.
@@ -386,13 +391,20 @@ def junta_argumentos(args, mais=0, falhas=0):
     """
     partes = [ARGUMENTO_NAO_LIDO if falhas >> i & 1 else _com_corte(a, TAMANHO_DO_ARGUMENTO)
               for i, a in enumerate(args or [])]
+    while partes and not partes[-1]:
+        partes.pop()
+    lista = list(partes)
     partes = [p for p in partes if p]
     if falhas & FALHA_VETOR:
         partes.append(ARGUMENTO_NAO_LIDO)
+        lista.append(ARGUMENTO_NAO_LIDO)
         mais = 1
     texto = " ".join(partes)
     if texto and mais:
         texto += " ..."
+        lista.append(MARCA_DE_CORTE)
+    texto = Argumentos(texto)
+    texto.lista = lista
     return texto
 
 

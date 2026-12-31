@@ -38,6 +38,8 @@ import time
 
 from src.collectors.tetos_da_captura import Tetos
 from src.core.identidade_do_programa import identidade, mesmo_programa
+from src.core.temp_exec import (argumentos_separados, e_script_de_instalacao, interpreta, linha_cortada, programa_de_linha_cortada,
+                                programa_em_pasta_temporaria, sem_voltas)
 
 MODO_CAPTURA = "captura"
 MODO_HIBRIDO = "hibrido"
@@ -464,12 +466,12 @@ def em_pasta_insegura(registro):
     script reached by a link shows its interpreter.
     """
     arquivo = str(registro.get("arquivo") or "")
-    if normalizar(arquivo).startswith(DIRS_INSEGUROS):
+    if (sem_voltas(arquivo) or "").startswith(DIRS_INSEGUROS):
         return True
     pid = registro.get("pid")
     if arquivo and not arquivo.startswith("/"):
         try:
-            completo = normalizar(os.path.join(os.readlink("/proc/%d/cwd" % int(pid)), arquivo))
+            completo = sem_voltas(arquivo, os.readlink("/proc/%d/cwd" % int(pid))) or ""
         except (OSError, TypeError, ValueError):
             completo = ""
         if completo.startswith(DIRS_INSEGUROS):
@@ -482,9 +484,55 @@ def em_pasta_insegura(registro):
     return False
 
 
-def normalizar(caminho):
-    """The path without "//", "." and ".."; os.path.normpath keeps two slashes at the start."""
-    return "/" + os.path.normpath(caminho).lstrip("/") if caminho.startswith("/") else caminho
+def _linha_inteira(pid, inicio):
+    """[program, argument, ...] of a live process, only of the one that started at these ticks; [] when it is not it."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as arq:
+            linha = argumentos_separados(arq.read())
+        with open("/proc/%d/stat" % pid, "r", errors="replace") as arq:
+            ticks = int(arq.read().rpartition(")")[2].split()[19])
+    except (OSError, ValueError, IndexError):
+        return []
+    return linha if not inicio or ticks == inicio else []
+
+
+def _do_instalador(caminho, ppid):
+    """Installation script started by the package manager of the system: the facts of the live parent."""
+    abertos = []
+    try:
+        pasta = "/proc/%d/fd" % int(ppid)
+        for fd in os.listdir(pasta)[:256]:
+            try:
+                abertos.append(os.readlink(os.path.join(pasta, fd)))
+            except OSError:
+                continue
+    except (OSError, TypeError, ValueError):
+        pass
+    return e_script_de_instalacao(caminho, _programa(ppid), _uid_do_processo(ppid), abertos)
+
+
+def script_de_pasta_insegura(registro, inicio=0):
+    """
+    [F-892] Path of the script in a temporary folder that the interpreter of the record runs, or None.
+
+    By the same rule of the capture (temp_exec.py). When the arguments arrived cut, by the whole line of
+    the process while it is alive. LIMIT: of one that has already ended, only what arrived is known.
+    """
+    arquivo, pid = str(registro.get("arquivo") or ""), int(registro.get("pid") or 0)
+    if not interpreta(arquivo):
+        return None
+    args = registro.get("args") or ""
+    linha = [arquivo] + list(getattr(args, "lista", None) or args.split())
+    inteira = _linha_inteira(pid, inicio) if linha_cortada(args) else linha
+    try:
+        pasta = os.readlink("/proc/%d/cwd" % pid)
+    except OSError:
+        pasta = None
+    caminho = programa_em_pasta_temporaria(inteira, pasta) or (
+        None if inteira is linha else programa_de_linha_cortada(linha, (), pasta)[0])
+    if not caminho or (caminho.startswith("/var/tmp/rpm-tmp.") and _do_instalador(caminho, registro.get("ppid"))):
+        return None
+    return caminho
 
 
 def modo_da_config(config):
@@ -645,6 +693,19 @@ class Vigilancia(object):
         if regra is not None:
             registro["gatilho"] = regra
         self._registros.guardar(registro, regra is not None, regra or registro.get("tipo"))
+        return regra
+
+    def script_de_pasta_insegura(self, registro, inicio=0):
+        """[F-892] Rule fired by a record already kept, now that its arguments are known, or None."""
+        regra = "executavel_inseguro"
+        if registro.get("gatilho") or (self.regras is not None and regra not in self.regras):
+            return None
+        caminho = script_de_pasta_insegura(registro, inicio)
+        if not caminho:
+            return None
+        registro["gatilho"] = regra
+        if caminho not in str(registro.get("args") or "").split():
+            registro["executavel"] = caminho[:256]
         return regra
 
     def contar_recusada(self):

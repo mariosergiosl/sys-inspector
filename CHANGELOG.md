@@ -221,6 +221,17 @@ Before upgrading:
 
 ### Security
 
+- **Scripts of a temporary folder that a common user could hide.** Eight
+  options before the script, a long path or another way of writing it
+  (`/./tmp/x.sh`, `/proc/self/root/tmp/x.sh`, a relative path), or an argument
+  with a space or `;` left `bash /tmp/x.sh` without a finding. The path is now
+  compared in its direct form and the arguments one by one; a line that
+  arrived cut is read whole in `/proc` while the process is alive, and of one
+  that has ended the script is the first file the interpreter opened, which the
+  finding says. Such a script also asks for a capture between captures.
+  `python3 - /tmp/file`, which runs nothing from `/tmp`, is no longer a
+  finding, nor is a script inside a container reported as removed because it is
+  not on the disk of the host.
 - **Arguments of a command that a common user could hide.** The probe read
   them when the program asked for the execution, and a page that was not in
   memory at that instant came out empty, without a notice: the script of a

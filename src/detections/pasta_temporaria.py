@@ -25,13 +25,13 @@ import re
 from collections import OrderedDict
 
 from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_HEURISTIC, CONF_CONFIRMED, make_referral
-from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_repassador, e_script_de_instalacao,
-                                programa_em_pasta_temporaria)
+from src.core.temp_exec import (CORTE, PASTAS_TEMPORARIAS, VIA_ABERTO, VIA_LINHA, VIA_PASTA_DO_PAI, e_repassador,
+                                e_script_de_instalacao, programa_em_pasta_temporaria)
 from src.detections._comum import caminho, descricao_do_processo
 
 META = {
     "nome": "pasta_temporaria",
-    "versao": "1.3",
+    "versao": "1.4",
     "descricao": "Programa executado de /tmp, /dev/shm, /var/tmp ou /run/shm",
     "custo": "captura",
     "precisa": ["processos"],
@@ -43,13 +43,22 @@ META = {
 _BASE = ("This process runs a program stored in a temporary folder, where any user can write and where a "
          "downloaded payload is usually dropped. AppImage files and installers also run from there, so alone "
          "this is Medium.")
-DESCRICOES = {
-    (False, False): _BASE,
-    (True, False): _BASE + " High because it has outgoing connections off the host.",
-    (False, True): _BASE + " High because the file is no longer on the disk.",
-    (True, True): _BASE + " High because it has outgoing connections off the host and the file is no longer "
-                          "on the disk.",
+_MOTIVOS = {
+    (False, False): "",
+    (True, False): " High because it has outgoing connections off the host.",
+    (False, True): " High because the file is no longer on the disk.",
+    (True, True): " High because it has outgoing connections off the host and the file is no longer on the disk.",
 }
+# [F-892] How the script is known, when it is not from the command line.
+_COMO = {
+    VIA_LINHA: "",
+    VIA_ABERTO: " The command line reached the capture cut, without the whole path of the script: this is the "
+                "first file the interpreter opened after it started, besides its own.",
+    VIA_PASTA_DO_PAI: " The process ended before its current folder was read: the relative path was completed with "
+                      "the folder of its parent, where the file exists.",
+}
+DESCRICOES = dict(((fora, apagado, via), _BASE + motivo + como)
+                  for (fora, apagado), motivo in _MOTIVOS.items() for via, como in _COMO.items())
 RECOMENDACAO = ("Keep a copy of the program (from /proc/<pid>/exe when the file is gone), then find who wrote "
                 "it to the folder and what it connects to.")
 
@@ -64,7 +73,8 @@ def programa_executado(no):
     exe = (no.get("exe_path") or "").replace(" (deleted)", "")
     if exe.startswith(PASTAS_TEMPORARIAS):
         return exe
-    return programa_em_pasta_temporaria(no.get("cmd"))
+    # Found by the agent, which knows the current folder and what the interpreter opened (F-892).
+    return no.get("temp_program") or programa_em_pasta_temporaria(no.get("cmd"))
 
 
 def conexoes_fora_do_host(no):
@@ -107,6 +117,8 @@ def _apagado(contexto, pid, no, programa):
     exe = no.get("exe_path") or ""
     if no.get("exe_deleted") or exe.endswith(" (deleted)"):
         return True
+    if programa.endswith(CORTE) or no.get("container_id") or "mnt" in (no.get("ns_diff") or ()):
+        return False            # not the whole path, or a path of another disk: nothing to look for here
     # The executable itself or a script handed to an interpreter: a process that ended
     # has no deleted mark, so the disk answers (AUD-260).
     return not os.path.exists(caminho(contexto, programa))
@@ -193,7 +205,8 @@ def detectar(contexto):
         fora = sorted(set(c for p in membros for c in conexoes_fora_do_host(processos[p])))
         apagado = any(_apagado(contexto, p, processos[p], programa) for p in membros)
         severidade = SEV_HIGH if (fora or apagado) else SEV_MEDIUM
-        descricao = DESCRICOES[(bool(fora), bool(apagado))]
+        via = no.get("temp_program_via") if no.get("temp_program") == programa else VIA_LINHA
+        descricao = DESCRICOES[(bool(fora), bool(apagado), via if via in _COMO else VIA_LINHA)]
         achados.append(Finding(
             title="Program running from a temporary folder: %s" % programa,
             severity=severidade, source=SRC_HEURISTIC, category="process",

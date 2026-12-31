@@ -49,6 +49,7 @@ from src.core.eventfmt import (formata_conexao, formata_escuta,
 from src.core.nome_tls import NomesTls, Quem
 from src.core.textos_ilegiveis import Ilegiveis, VALOR_NAO_LIDO, CAMINHO as CAMINHO_ILEGIVEL, nao_lido, texto_no_lugar
 from src.core.montagens import LOCAL_DESCONHECIDO, Montagens
+from src.core.temp_exec import linha_cortada
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
 # from src.collectors.system_inventory import collect_full_inventory
 
@@ -315,6 +316,9 @@ class SysInspectorEngine:
                 return
             node.cmd = "%s %s" % (caminho, texto) if texto else caminho
             node.exec_args = texto
+            node._separados = [caminho] + list(getattr(texto, "lista", None) or texto.split())
+            node._cmd_inteiro = not linha_cortada(texto)
+            node._linha_cortada = () if node._cmd_inteiro else node._separados
             # [AUD-077] With the arguments, the command line heuristics
             # apply again (curl, nc, /tmp in the argument).
             self._check_heuristics(node)
@@ -477,10 +481,15 @@ class SysInspectorEngine:
                                       comm, filename, **extra)
         self._avisar_gatilho(registro)
         if ev_type == 'E':
+            ticks = int(getattr(event, "inicio", 0) or 0) // 10000000
+
             def poe(texto, _lidos):
                 registro.pop("args", None)
                 if texto:
                     registro["args"] = texto
+                    regra = self.vigilancia.script_de_pasta_insegura(registro, ticks)
+                    if regra:
+                        self._pede_captura(regra, registro)
             do_pedido, da_leitura = _escolhe_os_argumentos(filename, poe)
             self._execucoes.executou(int(event.pid), int(event.quando), filename, do_pedido, uid=int(event.uid),
                                      ao_ler=da_leitura)
@@ -489,12 +498,15 @@ class SysInspectorEngine:
         """Keeps the record, and says to the daemon the rule it fires."""
         regra = self.vigilancia.registrar(registro)
         if regra:
-            if self.ao_gatilho is not None:
-                try:
-                    self.ao_gatilho({"regra": regra, "descricao": REGRAS.get(regra, regra),
-                                     "registro": registro})
-                except Exception as exc:
-                    print("[!] Escalada: falha ao avisar o gatilho: %s" % exc)
+            self._pede_captura(regra, registro)
+
+    def _pede_captura(self, regra, registro):
+        if self.ao_gatilho is not None:
+            try:
+                self.ao_gatilho({"regra": regra, "descricao": REGRAS.get(regra, regra),
+                                 "registro": registro})
+            except Exception as exc:
+                print("[!] Escalada: falha ao avisar o gatilho: %s" % exc)
 
     def recolher_vigilancia(self):
         """Records since the previous capture and the lost events; zeroes both."""
@@ -690,7 +702,8 @@ class SysInspectorEngine:
         score = 0
         # Inspects the whole line: the payload may be in an argument,
         # run by a legitimate interpreter.
-        if unsafe_path_in_cmdline(node.cmd):
+        node.guarda_programa_temporario()
+        if node.temp_program:
             if "UNSAFE" not in ja_tinha: score += 10
             if "UNSAFE" not in node.context_tags: node.context_tags.append("UNSAFE")
 
@@ -799,6 +812,8 @@ class SysInspectorEngine:
             # [F-620] What was read of the previous program says nothing about this one.
             node.exe_path, node.exe_deleted, node.exe_memfd = "", False, False
             node.exec_args, node.args_unread = "", False
+            node._linha_cortada, node._separados, node._cmd_inteiro, node._da_linha_inteira = (), None, True, ""
+            node._abertos.executou(filename, node._exec_em)
             node.is_new = True
             node._exec_em = int(getattr(event, "quando", 0) or 0)
             if node._provado_em <= node._exec_em:       # the change of the new program may be read first
@@ -809,6 +824,8 @@ class SysInspectorEngine:
             self._execucoes.executou(int(pid), int(event.quando), filename, completa, uid=int(event.uid), ao_ler=le)
 
         elif ev_type == 'O':  # OpenAt
+            if not nao_lido(event):
+                node._abertos.abriu(filename, int(getattr(event, "quando", 0) or 0))
             if not filename.startswith(("/proc", "/sys", "/dev", "/run")):
                 self._guardar(node, "open_files", filename)
             else:
@@ -1299,5 +1316,7 @@ class SysInspectorEngine:
             self._update_cpu_stats(duration=duracao)
             self._collect_network_counters()
             self._collect_io_counters()
+            for node in self.tree.completa_linhas_cortadas():
+                self._check_heuristics(node)
             self.tree.aggregate_stats()
             encerrar_captura()
