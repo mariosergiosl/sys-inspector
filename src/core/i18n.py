@@ -8442,6 +8442,8 @@ INGLES = {
         'change to root by a setuid program that is not on the system list',
     'troca para root sem programa setuid':
         'change to root without a setuid program',
+    'uid salvo passou a root sem programa setuid: o processo vira root quando quiser':
+        'saved uid became root without a setuid program: the process is root when it wants',
     'chamada de carga de modulo sem permissao, recusada pelo kernel':
         'call to load a module without permission, refused by the kernel',
     'chamada de kexec sem permissao, recusada pelo kernel':

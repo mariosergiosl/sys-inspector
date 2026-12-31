@@ -345,6 +345,139 @@ def test_quem_vira_root_sem_programa_setuid_nao_tem_cota(nome):
 
 
 @SO_ROOT
+@pytest.mark.parametrize("passo", ["(-1, -1, 0)", "(54323, 54323, 0)"], ids=["saved", "saved-and-others"])
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_root_em_dois_passos_pelo_uid_salvo(nome, passo, monkeypatch):
+    """
+    [F-861] FAILS on 163de8f: the first step was not an event, and the second came from who already
+    had root in the saved uid. A process of root that keeps it there and goes back is common use.
+    """
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    b.carregar()
+    m = _motor(monkeypatch, b)
+    vistos, filhos = [], []
+
+    def recebe(e):
+        if e.type_id == b"S":
+            vistos.append((e.pid, V.registro_do_evento(
+                "S", e.pid, e.ppid, e.uid, e.comm.decode(), **V.fatos_do_evento("S", e))))
+            m._handle_bpf_event(e)      # only these: the files it opens for the others would be more events
+    tira = ("import ctypes, os, time\nlibc = ctypes.CDLL(None)\nlibc.prctl(8, 1, 0, 0, 0)\n"
+            "os.setgid({0})\nos.setresuid({0}, {0}, {0})\n"
+            "class H(ctypes.Structure): _fields_ = [('v', ctypes.c_uint32), ('p', ctypes.c_int)]\n"
+            "D = ctypes.c_uint32 * 6\n"
+            "assert libc.capset(ctypes.byref(H(0x20080522, 0)), D(128, 128, 0, 0, 0, 0)) == 0\n").format(COMUM)
+    fim = "time.sleep(0.5)\nos.setresuid(0, 0, 0)\ntime.sleep(1)\n"
+    ataque = tira + "time.sleep(1)\nos.setresuid%s\n" % passo + fim
+    comum = "import os, time\ntime.sleep(1)\nos.setresuid({0}, {0}, 0)\n".format(COMUM) + fim
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": recebe}, lambda *_a: None)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        filhos = [subprocess.Popen([sys.executable, "-c", c]) for c in (ataque, comum)]
+        _le_ate_o_fim(b, filhos)
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+        b.descarregar()
+    regras = [[V.regra_disparada(r) for pid, r in vistos if pid == p.pid] for p in filhos]
+    assert regras[0].count("root_sem_trocador") == 1 and not any(regras[1]), regras
+    salvo, = [r for pid, r in vistos if pid == filhos[0].pid and r["marcas"] & V.M_SALVO_ROOT]
+    assert i18n.traduzir_frase(salvo["descricao"], "en").startswith("saved uid became root")
+    mau, bom = (m.tree.nodes[p.pid] for p in filhos)
+    assert mau.root_sem_oficio == COMUM and any("(suid 0)" in c for c in mau.cred_changes)
+    assert getattr(bom, "root_sem_oficio", None) is None
+
+
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_usuarios_na_cota_nao_escondem_as_execucoes_de_root(nome):
+    """
+    [F-865] FAILS on 163de8f. Measured there with the processors busy and one user within the quotas:
+    213 of 219 executions of root without arguments. Here the reader is stopped until the channels
+    of the common events are full, and everything runs in one processor (BCC has a channel for each).
+    """
+    from tests.test_programas_de_32_bits import _motor as sondas
+    cpu = {min(os.sched_getaffinity(0))}
+    laco = ("import os, time\nfim = time.time() + 9\nwhile time.time() < fim:\n"
+            "    for _ in range(4):\n"
+            "        try: os.open('/nao-existe-si', 0)\n"
+            "        except OSError: pass\n"
+            "    try: os.execv('/nao-existe-si', ['x'])\n"
+            "    except OSError: pass\n")
+    b = sondas(nome)
+    b.carregar()
+    vistos, perdidos, filhos, de_root = collections.defaultdict(set), collections.Counter(), [], []
+
+    def perda(quantos, canal):
+        perdidos[canal] += quantos
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda e: vistos[e.pid].add(e.type_id),
+                        "args_events": lambda e: vistos[e.pid].add(bytes(e.args).split(b"\0")[0])}, perda)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        filhos = [subprocess.Popen([sys.executable, "-c", laco],
+                                   preexec_fn=lambda u=u: (os.sched_setaffinity(0, cpu), os.setresuid(u, u, u)))
+                  for u in range(41000, 41010)]
+        time.sleep(8)
+        for i in range(30):
+            p = subprocess.Popen(["/bin/true", "de-root-%d" % i], preexec_fn=lambda: os.sched_setaffinity(0, cpu))
+            de_root.append((p.pid, ("de-root-%d" % i).encode()))
+            p.wait()
+        _le_ate_o_fim(b, filhos)
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+        b.descarregar()
+    assert perdidos["events"], "the common channel was not full: %s" % perdidos
+    faltam = [(pid, vistos[pid]) for pid, texto in de_root if not {b"E", b"X", texto} <= vistos[pid]]
+    assert not faltam, "%d of %d, %s" % (len(faltam), len(de_root), faltam[:3])
+
+
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_excesso_de_programa_setuid_conta_para_os_usuarios(nome, tmp_path):
+    """[F-863] FAILS on 163de8f: above the limit of the host the cuts were of UID 0, and so informative."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    plantado = str(tmp_path / "py")
+    shutil.copy(os.path.realpath(sys.executable), plantado)
+    os.chmod(plantado, 0o4755)
+    for pasta in [tmp_path] + list(tmp_path.parents)[:-2]:
+        os.chmod(str(pasta), os.stat(str(pasta)).st_mode | 0o055)
+    if os.statvfs(plantado).f_flag & os.ST_NOSUID:
+        pytest.skip("temporary folder without setuid")
+    # Below the quota of each user: only the limit of the host cuts.
+    laco = ("import os, time\nu = os.getuid()\nassert os.geteuid() == 0\nfim = time.time() + 5\n"
+            "while time.time() < fim:\n    os.setresuid(-1, u, -1)\n    os.setresuid(-1, 0, -1)\n"
+            "    time.sleep(0.0125)\n")
+    b = sondas(nome)
+    b.carregar()
+    filhos = []
+    try:
+        b.definir_filtro(2 ** 31 - 1)
+        b.abrir_canais({"events": lambda e: None}, lambda *_a: None)
+        b.ajustar(1, 1)
+        b.ajustar(0, 2)
+        filhos = [subprocess.Popen([plantado, "-I", "-S", "-c", laco], cwd="/",
+                                   preexec_fn=lambda u=u: os.setresuid(u, u, u)) for u in range(40000, 40030)]
+        _le_ate_o_fim(b, filhos)
+        cortes = b.cortes()
+    finally:
+        for p in filhos:
+            if p.poll() is None:
+                p.kill()
+        b.descarregar()
+    assert not any(p.returncode for p in filhos), "the setuid program did not run"
+    assert (4, 0) not in cortes and (4, V.COTA_DO_HOST) not in cortes, cortes
+    assert sum(n for (classe, uid), n in cortes.items() if classe == 4 and uid in range(40000, 40030)) > 100
+
+
+@SO_ROOT
 @pytest.mark.parametrize("nome", ["core", "bcc"])
 def test_volta_a_root_so_com_a_capacidade_nunca_e_cortada(nome):
     """It is the state of an exploit too (F-800): a loop takes it out of the reserved channel, and no quota cuts it."""

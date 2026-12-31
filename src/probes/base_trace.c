@@ -429,6 +429,7 @@ static __always_inline struct event_data_t *si_evento_zerado(void) {
 #define SI_M_ACEITO      32     // 'M': the kernel accepted the module
 #define SI_M_PID_DE_FORA 64     // 'P': inspector_pid is of the PID namespace of the caller
 #define SI_M_NA_ABERTURA 128    // 'J': emptied by open(O_TRUNC); name as in 'U', net_len the size it had
+#define SI_M_SALVO_ROOT 256     // 'S': only the saved uid became 0, which lets the process be root when it wants
 #define SI_CAP_SETUID 7
 #define SI_CAP_SYS_MODULE 16
 #define SI_CAP_SYS_BOOT 22
@@ -750,7 +751,7 @@ static __always_inline int si_raro(struct event_data_t *data) {
     case 'M': case 'K':
         return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) != 0;
     case 'S':
-        return data->uid == 0 || data->new_uid == 0 || data->new_euid == 0;
+        return data->uid == 0 || data->new_uid == 0 || data->new_euid == 0 || (data->marcas & SI_M_SALVO_ROOT);
     case 'P': case 'G': case 'B': case 'C': case 'T': case 'L':
     case 'H': case 'J': case 'V': case 'F': case 'I':
         return data->uid == 0;
@@ -772,7 +773,8 @@ static __always_inline int si_classe(struct event_data_t *data) {
     case 'S':
         // Root without privilege before and without a setuid program is what an exploit leaves:
         // no quota can hide it (F-800).
-        if ((data->new_uid && data->new_euid) || (data->marcas & SI_M_PRIVILEGIADO)) return SI_COTA_TROCA;
+        if ((data->new_uid && data->new_euid && !(data->marcas & SI_M_SALVO_ROOT)) ||
+            (data->marcas & SI_M_PRIVILEGIADO)) return SI_COTA_TROCA;
         return (data->marcas & SI_M_PROG_SETUID) ? SI_COTA_SETUID : SI_SEM_COTA;
     case 'M': case 'K':
         return (data->marcas & SI_M_ACEITO) ? SI_SEM_COTA : SI_COTA_RARA;
@@ -1311,14 +1313,14 @@ TRACEPOINT_PROBE(sched, sched_process_exit) {
 // Judging whether there was an escalation is the rule's job, which needs the loginuid
 // and the tree so it does not flag every legitimate sudo.
 //
-// Only when the uid or the effective uid changes: the kernel also comes here for groups,
-// capabilities and keyrings. For a setuid program, the program in execution is already the
-// new one at this point.
+// Only when the uid or the effective uid changes, or when the saved uid of a common user becomes
+// 0: the kernel also comes here for groups, capabilities and keyrings. For a setuid program, the
+// program in execution is already the new one at this point.
 int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     if (!si_pode_enviar('S')) return 0;
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     const struct cred *antes = NULL;
-    u32 uid = 0, euid = 0, uid_antes = 0, euid_antes = 0, suid_antes = 0;
+    u32 uid = 0, euid = 0, uid_antes = 0, euid_antes = 0, suid = 0, suid_antes = 0;
     SAFE_KREAD(&antes, &task->cred);
     if (!antes) return 0;
     SAFE_KREAD(&uid, &new_cred->uid.val);
@@ -1326,7 +1328,10 @@ int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     SAFE_KREAD(&uid_antes, &antes->uid.val);
     SAFE_KREAD(&euid_antes, &antes->euid.val);
     SAFE_KREAD(&suid_antes, &antes->suid.val);
-    if (uid == uid_antes && euid == euid_antes) return 0;
+    SAFE_KREAD(&suid, &new_cred->suid.val);
+    int privilegiado = !uid_antes || !euid_antes || !suid_antes;
+    int salvo_root = !privilegiado && uid && euid && !suid;
+    if (uid == uid_antes && euid == euid_antes && !salvo_root) return 0;
 
     if (!si_pode_enviar('S')) return 0;
     struct event_data_t *data = si_evento_zerado();
@@ -1336,7 +1341,8 @@ int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     data->type_id = 'S';
     data->new_uid = uid;
     data->new_euid = euid;
-    if (!uid_antes || !euid_antes || !suid_antes) data->marcas |= SI_M_PRIVILEGIADO;
+    if (privilegiado) data->marcas |= SI_M_PRIVILEGIADO;
+    if (salvo_root) data->marcas |= SI_M_SALVO_ROOT;
     if (si_tem_permissao(antes, SI_CAP_SETUID)) data->marcas |= SI_M_CAP_SETUID;
     si_marca_programa(data, task);
 

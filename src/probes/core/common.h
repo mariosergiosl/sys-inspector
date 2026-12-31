@@ -59,6 +59,7 @@
 #define SI_M_ACEITO      32     /* 'M': the kernel accepted the module (filename name, valor taints) */
 #define SI_M_PID_DE_FORA 64     /* 'P': inspector_pid is of the PID namespace of the caller, not of the host */
 #define SI_M_NA_ABERTURA 128    /* 'J': emptied by open(O_TRUNC); name as in 'U', net_len the size it had */
+#define SI_M_SALVO_ROOT 256     /* 'S': only the saved uid became 0, which lets the process be root when it wants */
 
 /** Fixed per-argument slot size (bytes) in args_event_t.args for execve/execveat argv[1..4]. */
 #define SI_ARG_SLOT_LEN   48

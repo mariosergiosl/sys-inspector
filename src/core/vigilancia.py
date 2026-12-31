@@ -120,7 +120,7 @@ _banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None,
 # [F-593, F-594, F-797] What the probe read from the kernel about the caller, at the instant of
 # the event (SI_M_* of src/probes/core/common.h).
 M_PRIVILEGIADO, M_CAP_SETUID, M_DO_KERNEL, M_PERMITIDO, M_PROG_SETUID, M_ACEITO = 1, 2, 4, 8, 16, 32
-M_PID_DE_FORA, M_NA_ABERTURA = 64, 128
+M_PID_DE_FORA, M_NA_ABERTURA, M_SALVO_ROOT = 64, 128, 256
 # Letters of /proc/modules and bits of the kernel (Documentation/admin-guide/tainted-kernels.rst)
 # of a module without a valid signature, out of the tree or loaded by force.
 LETRAS_SEM_PROCEDENCIA = (("F", 1 << 1), ("O", 1 << 12), ("E", 1 << 13))
@@ -281,12 +281,19 @@ def _troca_por_oficio(registro, isencao=ISENCAO_PADRAO):
 
 
 def virou_root(registro):
-    """[F-594] The uid or the effective uid became 0: a program with either of them has the powers of root."""
-    return registro.get("uid") not in (0, None) and 0 in (registro.get("uid_novo"), registro.get("euid_novo"))
+    """
+    [F-594] The uid or the effective uid became 0: a program with either of them has the powers of root.
+
+    [F-861] The saved uid alone counts too: with it the process is root when it wants, and that
+    second change comes from who already had the privilege.
+    """
+    return registro.get("uid") not in (0, None) and (
+        0 in (registro.get("uid_novo"), registro.get("euid_novo"))
+        or bool(int(registro.get("marcas") or 0) & M_SALVO_ROOT))
 
 
 def troca_sem_oficio(event):
-    """[F-594] True when only the effective uid became root, and not by a setuid program of the system."""
+    """[F-594] True when only the effective or the saved uid became root, and not by a setuid program of the system."""
     registro = dict(fatos_do_evento("S", event), uid=int(event.uid), ppid=int(event.ppid),
                     comm=event.comm.decode("utf-8", "backslashreplace"))
     return virou_root(registro) and not _troca_por_oficio(registro)
@@ -328,7 +335,9 @@ def fatos_do_evento(tipo, event):
         fatos["euid_novo"] = int(getattr(event, "new_euid", -1))
         if marcas & M_PROG_SETUID:
             fatos["programa"] = programa_setuid_conhecido(_programa_do(fatos))
-        if 0 in (fatos["uid_novo"], fatos["euid_novo"]) and not marcas & M_PRIVILEGIADO:
+        if marcas & M_SALVO_ROOT and not marcas & M_PROG_SETUID:
+            fatos["descricao"] = "uid salvo passou a root sem programa setuid: o processo vira root quando quiser"
+        elif (marcas & M_SALVO_ROOT or 0 in (fatos["uid_novo"], fatos["euid_novo"])) and not marcas & M_PRIVILEGIADO:
             fatos["descricao"] = ("troca para root por programa setuid do sistema" if fatos.get("programa") else
                                   "troca para root por programa setuid fora da lista do sistema"
                                   if marcas & M_PROG_SETUID else "troca para root sem programa setuid")
