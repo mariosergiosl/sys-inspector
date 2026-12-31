@@ -373,14 +373,45 @@ def _com_corte(bruto, espaco):
     return texto + MARCA_DE_CORTE if cheio else texto
 
 
-def junta_argumentos(args, mais=0):
-    """argv[1..4] of execve in one line; ellipsis when there were more, or when one was cut."""
-    partes = [_com_corte(a, TAMANHO_DO_ARGUMENTO) for a in (args or [])]
+ARGUMENTO_NAO_LIDO = "[?]"      # in the place of an argument the probe could not read (F-889)
+FALHA_CAMINHO, FALHA_VETOR = 0x100, 0x200       # SI_FALHA_*, after one bit for each argument
+VIA_EXECVEAT, VIA_EXECUTADO, VIA_SCRIPT, VIA_TALVEZ_SCRIPT = 1, 2, 3, 4     # SI_VIA_*
+
+
+def junta_argumentos(args, mais=0, falhas=0):
+    """
+    Arguments of a program in one line; ellipsis when there were more, or when one was cut.
+
+    PARAMETER falhas: bit i when args[i] was not read, FALHA_VETOR when it is not known how many there are.
+    """
+    partes = [ARGUMENTO_NAO_LIDO if falhas >> i & 1 else _com_corte(a, TAMANHO_DO_ARGUMENTO)
+              for i, a in enumerate(args or [])]
     partes = [p for p in partes if p]
+    if falhas & FALHA_VETOR:
+        partes.append(ARGUMENTO_NAO_LIDO)
+        mais = 1
     texto = " ".join(partes)
     if texto and mais:
         texto += " ..."
     return texto
+
+
+def argumentos_executados(args, mais, falhas, via, caminho):
+    """
+    (line of arguments, whether all of them were read) of a program the kernel executed (F-889).
+
+    Of a script, the kernel puts the options of its first line and its path before the arguments
+    it was given: they are taken out up to the path. Without the path among them, all are shown:
+    nothing is left out by guess.
+    """
+    args = [bytes(bytearray(a)) for a in args]
+    if via == VIA_SCRIPT:
+        procurado = caminho.encode("utf-8", "replace")[:TAMANHO_DO_ARGUMENTO - 1]
+        achado = [i for i, a in enumerate(args) if a.split(b"\0", 1)[0] == procurado]
+        if achado:
+            args = args[achado[0] + 1:]
+            falhas = (falhas & 0xff) >> (achado[0] + 1) | falhas & FALHA_VETOR
+    return junta_argumentos(args, mais, falhas), not falhas
 
 
 def caminho_da_remocao(filename_bruto, marcas, no_host):
@@ -456,6 +487,7 @@ def descreve_truncate(caminho, tamanho, fd=None):
     alvo = caminho or ("descritor %s" % fd if fd is not None else "?")
     try:
         tam = int(tamanho)
+        tam -= 2 ** 64 if tam >= 2 ** 63 else 0         # a negative size, that the kernel refuses
     except (TypeError, ValueError):
         tam = -1
     return "%s (%s)" % (alvo, "zerado" if tam == 0 else "cortado para %d bytes" % tam)

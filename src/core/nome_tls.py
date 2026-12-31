@@ -119,6 +119,11 @@ class NomesTls(object):
         elif juntada.junto or conta_sem_comeco:
             self.deixados[juntada.uid] = self.deixados.get(juntada.uid, 0) + 1
 
+    def sem_memoria(self, chave, uid):
+        """[F-890] A piece the probe could not read: a connection without a name because of it is counted."""
+        if chave not in self._feitas and chave not in self._pendentes:
+            self.deixados[uid] = self.deixados.get(uid, 0) + 1
+
     def _esquece_antigas(self):
         agora = self._relogio()
         while self._pendentes:

@@ -125,13 +125,13 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
                  int(e.dport), int(e.inspector_pid))),
             "args_events": lambda e: argumentos[e.pid].append(
                 ([bytes(b.bytes_do_campo(e, "args", 192))[i * 48:(i + 1) * 48].split(b"\0")[0].decode()
-                  for i in range(4)], int(e.mais)))}, lambda *_a: None)
+                  for i in range(4)], int(e.mais), int(e.via_fd)))}, lambda *_a: None)
         b.ajustar(1, 1)
         b.ajustar(0, 2)
         p = subprocess.Popen([programa])
         p.wait()
         fim = time.time() + 5
-        while time.time() < fim and len(argumentos[p.pid]) < 2:
+        while time.time() < fim and len(argumentos[p.pid]) < 4:
             b.sondar(100)
         for _ in range(5):
             b.sondar(50)
@@ -143,9 +143,12 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
                       and (valor is None or e[2] == valor)]]
     assert faltam == [], vistos
     assert [e for e in vistos if e[0] == "E" and e[1] == "/bin/true"]
-    # The start of the program itself, and its execve. In BCC there is one buffer for each CPU, and the
-    # two may arrive in the other order; the agent pairs them by the time of the kernel.
-    assert sorted(argumentos[p.pid]) == [([""] * 4, 0), (["um", "dois", "tres", "quatro"], 1)]
+    # The start of the program itself, and its execve: what each one asked (via 0) and what the new program
+    # got (via 2, up to 8 arguments). In BCC there is one buffer for each CPU, and they may arrive in
+    # another order; the agent pairs them by the time of the kernel.
+    quatro = ["um", "dois", "tres", "quatro"]
+    vazio, quatro = [""] * 4, ["um", "dois", "tres", "quatro"]
+    assert sorted(argumentos[p.pid]) == [(vazio, 0, 0), (vazio, 0, 2), (quatro, 0, 2), (quatro, 1, 0)]
     assert [e for e in vistos if e[0] == "L"][0][3] == 0x3412       # the port, in network order
     assert [e for e in vistos if e[0] == "P"][0][4] == 999999
     # Each call is recorded once: a kernel with two entries of the same name uses one.

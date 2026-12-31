@@ -131,10 +131,10 @@ Before upgrading:
   time, with no new probe. The detection set is now 2026.12.8, with 18
   modules (this one and the five below).
 - **Reads and writes that do not go through vfs_read.** The CO-RE object
-  goes from 44 to 81 probes: vector operations (readv, preadv, writev,
+  goes from 44 to 85 probes: vector operations (readv, preadv, writev,
   pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
   fchmodat2, and seven fexit alternatives that replace a probe where the
-  kernel allows. Up to 74 run at once. Measured on 12 distributions, from
+  kernel allows. Up to 78 run at once. Measured on 12 distributions, from
   kernel 5.3 to 7.3.
 - **Program with the name of a kernel thread, and program that runs only
   from memory.** Two findings: a process shown as [kworker/u8:3] that has
@@ -221,6 +221,15 @@ Before upgrading:
 
 ### Security
 
+- **Arguments of a command that a common user could hide.** The probe read
+  them when the program asked for the execution, and a page that was not in
+  memory at that instant came out empty, without a notice: the script of a
+  temporary folder run by an interpreter gave no finding. The arguments of an
+  executed program now come from its own memory, where the kernel has already
+  copied them. The same goes for the paths of files, the name of a memfd, the
+  address of a bind and the options of clone3, read from the copy the kernel
+  made. What still cannot be read is said in the process and in the report,
+  as "[?]" or "(path not readable)". It existed in 2.0.3.
 - **Text with many spaces stopped the server.** Any user of a host sets the
   command line of a process, and 2,000 spaces in a row in it held the server
   for 12 seconds when the report was opened: the translation of the screen

@@ -4,12 +4,12 @@
  * FILE: src/probes/core/base_trace.bpf.c
  * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
  *              Provides 100% parity with src/probes/base_trace.c (37 probes,
- *              15 BPF maps) plus 36 later probes, kept in both engines
- *              (81 probes total; 7 are fexit alternatives, so up to 74 run at once):
+ *              15 BPF maps) plus 40 later probes, kept in both engines
+ *              (85 probes total; 7 are fexit alternatives, so up to 78 run at once):
  *                - 41 syscall probes (ksyscall)
- *                - 24 kernel function probes (kprobe and kretprobe; 7 of
+ *                - 28 kernel function probes (kprobe and kretprobe; 7 of
  *                  them also exist as fexit, used when the kernel allows)
- *                - 8 kernel tracepoints (tp)
+ *                - 9 kernel tracepoints (tp and raw_tp)
  *              and, for the same syscalls made by 32-bit programs, 43 more
  *              programs (si_32_*) at the end of this file.
  *
@@ -183,6 +183,38 @@ struct {
     __type(key, __u32);
     __type(value, struct event_data_t);
 } accept_scratch SEC(".maps");
+
+/** Text of the program, read again, to compare with the copy of the kernel. In words of 8 bytes: with
+ *  char, clang 23 zeroes it by calling memset, which no kernel has for a probe, and nothing loads. */
+struct si_comparado_t {
+    __u64 texto[32];
+};
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct si_comparado_t);
+} compara_scratch SEC(".maps");
+
+/** The one of the program executed: a raw tracepoint does not have it either. */
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct event_data_t);
+} exec_scratch SEC(".maps");
+
+/**
+ * Calls whose text was not in memory at the entry, by thread (F-890). The entry lives from there to
+ * the copy the kernel makes in the same call. A call refused before the copy leaves its entry: a
+ * copy is only accepted when it came from the same address, or has the text that is there now.
+ */
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 8192);
+    __type(key, __u64);
+    __type(value, struct si_texto_t);
+} si_sem_texto SEC(".maps");
 
 /** Per-CPU scratch buffer for a DNS query; the room after it is for the bound the verifier sees. */
 struct si_dns_area_t {
@@ -423,7 +455,7 @@ __noinline __u32 si_dono(void) {
 static __always_inline __u32 si_limite_por_segundo(int classe) {
     switch (classe) {
     case SI_COTA_PEDIDO: case SI_COTA_NOME: return 500;
-    case SI_COTA_EXECUTA: case SI_COTA_FIM: return 1000;
+    case SI_COTA_EXECUTA: case SI_COTA_FIM: case SI_COTA_LIDO: return 1000;
     case SI_COTA_TROCA: case SI_COTA_DESCARTE: case SI_COTA_SETUID: return 200;
     case SI_COTA_RARA: case SI_COTA_ESCUTA: return 500;
     }
@@ -980,6 +1012,29 @@ static __always_inline void si_soma(void *map, __u32 mapa, __u64 delta) {
         __sync_fetch_and_add(val, delta);
 }
 
+/** si_nao_lido() - The text of this call was not in memory: says so, and waits for the copy of the kernel. */
+static __always_inline void si_nao_lido(struct event_data_t *data, __u64 onde) {
+    __u64 id = bpf_get_current_pid_tgid();
+    struct si_texto_t t = { .onde = onde, .valor = data->valor, .prio = data->prio, .tipo = data->type_id };
+    data->marcas |= SI_M_NAO_LIDO;
+    if (data->type_id == 'M' || data->type_id == 'K')
+        return;                 /* arguments of a module and of a kernel: no copy to wait for */
+    bpf_map_update_elem(&si_sem_texto, &id, &t, BPF_ANY);
+}
+
+/**
+ * si_le_texto() - Text of the call, in filename; the other fields of the event come before it.
+ *
+ * A probe cannot wait for a page: the text in one that is not in memory is not read, and a
+ * program chooses when that happens (F-890).
+ */
+static __always_inline long si_le_texto(struct event_data_t *data, const void *onde) {
+    long rc = bpf_probe_read_user_str(&data->filename, sizeof(data->filename), onde);
+    if (rc < 0 && onde)
+        si_nao_lido(data, (__u64)onde);
+    return rc;
+}
+
 /** One pointer of argv, of a 64-bit or of a 32-bit program (curto). */
 static __always_inline int si_ponteiro_do_argv(const char *const *argv, int i, int curto,
                                                const char **saida) {
@@ -989,6 +1044,88 @@ static __always_inline int si_ponteiro_do_argv(const char *const *argv, int i, i
     int rc = bpf_probe_read_user(&p32, sizeof(p32), (const __u32 *)argv + i);
     *saida = (const char *)(unsigned long)p32;
     return rc;
+}
+
+/** si_esperava() - True when the current call waits for a copy of this type. */
+static __always_inline int si_esperava(__u32 tipo, struct si_texto_t *t) {
+    __u64 id = bpf_get_current_pid_tgid();
+    struct si_texto_t *p = bpf_map_lookup_elem(&si_sem_texto, &id);
+    if (!p || p->tipo != tipo)
+        return 0;
+    *t = *p;
+    return 1;
+}
+
+/** si_mesmo_texto() - The text at @onde, now in memory, is the one of @copia (256 bytes, zeros after the end). */
+static __always_inline int si_mesmo_texto(const char *copia, __u64 onde) {
+    __u32 idx = 0;
+    struct si_comparado_t *c = bpf_map_lookup_elem(&compara_scratch, &idx);
+    if (!c)
+        return 0;
+    __builtin_memset(c, 0, sizeof(*c));
+    if (bpf_probe_read_user_str(&c->texto, sizeof(c->texto), (void *)onde) < 0)
+        return 0;
+#pragma unroll
+    for (int i = 0; i < 32; i++)
+        if (c->texto[i] != ((const __u64 *)copia)[i])
+            return 0;
+    return 1;
+}
+
+/** si_repete() - The event of the entry again, for the text the kernel copied. */
+static __always_inline struct event_data_t *si_repete(struct si_texto_t *t) {
+    __u64 id = bpf_get_current_pid_tgid();
+    bpf_map_delete_elem(&si_sem_texto, &id);
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return NULL;
+    data->type_id = t->tipo;
+    data->prio = t->prio;
+    data->valor = t->valor;
+    data->marcas = SI_M_COPIADO;
+    return data;
+}
+
+/*
+ * struct filename___si - What is used of struct filename. uptr, the address in the program, is gone
+ * from the newest kernels; in them name is inside a struct without a name.
+ */
+struct filename___si {
+    const char *name;
+    const char *uptr;
+} __attribute__((preserve_access_index));
+
+/**
+ * Path of a call, in the copy of the kernel, when it was not in memory at the entry (F-890).
+ *
+ * The same program goes on the functions that receive that copy, all with it in the second
+ * argument: filename_lookup (chmod, truncate, utimes, mount, pivot_root), do_filp_open or
+ * do_file_open (the openings) and filename_create (mknod); see NOMES_COPIADOS in backend.py.
+ */
+SEC("kprobe/filename_lookup")
+int BPF_KPROBE(si_kp_nome_copiado, int dfd, struct filename___si *nome) {
+    (void)dfd;
+    __u64 id = bpf_get_current_pid_tgid();
+    struct si_texto_t *p = bpf_map_lookup_elem(&si_sem_texto, &id);
+    if (!p || p->tipo == 'G' || p->tipo == 'L' || p->tipo == 'C')
+        return 0;
+    struct si_texto_t t = *p;
+    __u64 uptr = 0;
+    if (bpf_core_field_exists(nome->uptr)) {
+        uptr = (__u64)BPF_CORE_READ(nome, uptr);
+        if (uptr != t.onde)
+            return 0;           /* another path: the source of a mount, or of another call */
+    }
+    struct event_data_t *data = si_repete(&t);
+    if (!data)
+        return 0;
+    if (bpf_probe_read_kernel_str(&data->filename, sizeof(data->filename), BPF_CORE_READ(nome, name)) <= 0)
+        return 0;
+    if (uptr || si_mesmo_texto(data->filename, t.onde))
+        si_envia(data);
+    else
+        bpf_map_update_elem(&si_sem_texto, &id, &t, BPF_ANY);
+    return 0;
 }
 
 /* ============================================================================
@@ -1022,24 +1159,33 @@ static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int 
     ae->dirfd = dirfd;
     ae->via_fd = via_fd;
     ae->mais = 0;
+    ae->falhas = 0;
     ae->filename[0] = 0;
 #pragma unroll
     for (int i = 0; i < 4; i++)
         ae->args[i * SI_ARG_SLOT_LEN] = 0;
-    if (filename)
-        bpf_probe_read_user_str(&ae->filename, sizeof(ae->filename), filename);
+    if (filename && bpf_probe_read_user_str(&ae->filename, sizeof(ae->filename), filename) < 0)
+        ae->falhas |= SI_FALHA_CAMINHO;
 
     const char *arg = NULL;
 #pragma unroll
     for (int i = 0; argv && i < 4; i++) {
         arg = NULL;
-        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg) != 0 || !arg)
+        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg) != 0) {
+            arg = NULL;
+            ae->falhas |= SI_FALHA_VETOR;
             break;
-        bpf_probe_read_user_str(&ae->args[i * SI_ARG_SLOT_LEN], SI_ARG_SLOT_LEN, arg);
+        }
+        if (!arg)
+            break;
+        if (bpf_probe_read_user_str(&ae->args[i * SI_ARG_SLOT_LEN], SI_ARG_SLOT_LEN, arg) < 0)
+            ae->falhas |= 1 << i;
     }
     if (arg) {
         const char *next_arg = NULL;
-        if (si_ponteiro_do_argv(argv, 5, curto, &next_arg) == 0 && next_arg)
+        if (si_ponteiro_do_argv(argv, 5, curto, &next_arg) != 0)
+            ae->falhas |= SI_FALHA_VETOR;
+        else if (next_arg)
             ae->mais = 1;
     }
     if (!data->uid)
@@ -1056,24 +1202,98 @@ static __always_inline int si_execve(struct pt_regs *ctx, const char *filename,
 }
 
 /**
+ * si_args_executados() - argv[1..8] of the program the kernel has just put in memory (F-889).
+ *
+ * The kernel leaves, at start_stack, the number of arguments and then their pointers; the first
+ * one is arg_start, which also tells a program of 32 bits. The size of argv[0] does not matter:
+ * each argument is read by its own pointer.
+ */
+static __always_inline void si_args_executados(struct event_data_t *data, int via) {
+    __u32 idx = 0;
+    struct args_event_t *ae = bpf_map_lookup_elem(&args_scratch, &idx);
+    if (!ae)
+        return;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    __u64 pilha = BPF_CORE_READ(task, mm, start_stack), primeiro = BPF_CORE_READ(task, mm, arg_start);
+    __u64 p = 0;
+    __u32 p32 = 0, quantos = 0;
+    int curto = 0;
+
+    ae->pid = data->pid;
+    ae->uid = data->uid;
+    ae->inicio = data->inicio;
+    ae->quando = data->quando;
+    ae->dirfd = 0;
+    ae->via_fd = via;
+    ae->mais = 0;
+    ae->falhas = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+        ae->args[i * SI_ARG_SLOT_LEN] = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+        ae->filename[i * SI_ARG_SLOT_LEN] = 0;
+
+    const char *const *argv = NULL;
+    if (bpf_probe_read_user(&quantos, sizeof(quantos), (void *)pilha) != 0) {
+        ae->falhas = SI_FALHA_VETOR;
+    } else if (bpf_probe_read_user(&p, sizeof(p), (void *)(pilha + 8)) == 0 && p == primeiro) {
+        argv = (const char *const *)(pilha + 8);
+    } else if (bpf_probe_read_user(&p32, sizeof(p32), (void *)(pilha + 4)) == 0 && p32 == primeiro) {
+        argv = (const char *const *)(pilha + 4);
+        curto = 1;
+    } else if (p || quantos) {      /* 0 and 0: executed with no argument at all, not even the first */
+        ae->falhas = SI_FALHA_VETOR;
+    }
+    const char *arg = NULL;
+#pragma unroll
+    for (int i = 0; argv && i < SI_ARGS_EXECUTADOS; i++) {
+        arg = NULL;
+        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg) != 0) {
+            arg = NULL;
+            ae->falhas |= SI_FALHA_VETOR;
+            break;
+        }
+        if (!arg)
+            break;
+        char *para = i < 4 ? &ae->args[i * SI_ARG_SLOT_LEN] : &ae->filename[(i - 4) * SI_ARG_SLOT_LEN];
+        if (bpf_probe_read_user_str(para, SI_ARG_SLOT_LEN, arg) < 0)
+            ae->falhas |= 1 << i;
+    }
+    if (arg) {
+        const char *next_arg = NULL;
+        if (si_ponteiro_do_argv(argv, SI_ARGS_EXECUTADOS + 1, curto, &next_arg) == 0 && next_arg)
+            ae->mais = 1;
+    }
+    if (!data->uid)
+        si_saida(&args_de_root, SI_CANAL_ARGS_ROOT, ae, sizeof(*ae));
+    else if (si_cabe(SI_COTA_LIDO))
+        si_saida(&args_events, SI_CANAL_ARGS, ae, sizeof(*ae));
+}
+
+/**
  * Probe 63: sched_process_exec tracepoint -> emits 'E', the program the kernel executed.
  *
+ * Raw, for the record of the execution (bprm): it says when an interpreter runs the file.
  * It fires after the point of no return, with the path the kernel copied: a refused request,
  * or one whose text another thread changed after the entry, does not become an execution.
  */
-SEC("tp/sched/sched_process_exec")
-int si_tp_sched_process_exec(struct trace_event_raw_sched_process_exec *ctx) {
+SEC("raw_tp/sched_process_exec")
+int BPF_PROG(si_tp_sched_process_exec, struct task_struct *p, int old_pid, struct linux_binprm *bprm) {
+    (void)p;
+    (void)old_pid;
     if (!si_should_emit('E'))
         return 0;
 
-    struct event_data_t *data = alloc_and_populate_event();
+    struct event_data_t *data = si_evento_em(&exec_scratch);
     if (!data)
         return 0;
 
     data->type_id = 'E';
-    __u32 onde = BPF_CORE_READ(ctx, __data_loc_filename) & 0xffff;
-    bpf_probe_read_kernel_str(&data->filename, sizeof(data->filename), (void *)ctx + onde);
+    const char *arquivo = BPF_CORE_READ(bprm, filename);
+    bpf_probe_read_kernel_str(&data->filename, sizeof(data->filename), arquivo);
     si_envia(data);
+    si_args_executados(data, BPF_CORE_READ(bprm, interp) != arquivo ? SI_VIA_SCRIPT : SI_VIA_EXECUTADO);
     return 0;
 }
 
@@ -1095,7 +1315,7 @@ int BPF_KPROBE_SYSCALL(si_sys_openat, int dfd, const char *filename) {
         return 0;
 
     data->type_id = 'O';
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_le_texto(data, filename);
     si_envia(data);
     return 0;
 }
@@ -1566,7 +1786,7 @@ int BPF_KPROBE_SYSCALL(si_sys_finit_module, int fd, const char *mod_args) {
 
     data->type_id = 'M';
     si_marca_carga(data, SI_CAP_SYS_MODULE);
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), mod_args);
+    si_le_texto(data, mod_args);
     si_envia(data);
     return 0;
 }
@@ -1602,6 +1822,29 @@ int si_tp_module_load(struct trace_event_raw_module_load___si *ctx) {
     return 0;
 }
 
+static __always_inline long si_le(void *para, __u32 n, const void *de, int do_kernel) {
+    return do_kernel ? bpf_probe_read_kernel(para, n, de) : bpf_probe_read_user(para, n, de);
+}
+
+/** si_endereco() - Family, port and address given to bind(); not 0 when some part was not read. */
+static __always_inline long si_endereco(struct event_data_t *data, struct sockaddr *addr, int do_kernel) {
+    __u16 family = 0;
+    long rc = si_le(&family, sizeof(family), &addr->sa_family, do_kernel);
+    data->ip_ver = 0;
+    if (family == AF_INET) {
+        struct sockaddr_in *v4 = (struct sockaddr_in *)addr;
+        data->ip_ver = 4;
+        rc |= si_le(&data->dport, sizeof(data->dport), &v4->sin_port, do_kernel);
+        rc |= si_le(&data->daddr, sizeof(data->daddr), &v4->sin_addr.s_addr, do_kernel);
+    } else if (family == AF_INET6) {
+        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)addr;
+        data->ip_ver = 6;
+        rc |= si_le(&data->dport, sizeof(data->dport), &v6->sin6_port, do_kernel);
+        rc |= si_le(&data->daddr6, sizeof(data->daddr6), &v6->sin6_addr.in6_u.u6_addr8, do_kernel);
+    }
+    return rc;
+}
+
 /** Probe 13: bind() syscall -> emits 'L' socket bind/listen event (IPv4, IPv6, other). */
 SEC("ksyscall/bind")
 int BPF_KPROBE_SYSCALL(si_sys_bind, int fd, struct sockaddr *addr) {
@@ -1614,25 +1857,27 @@ int BPF_KPROBE_SYSCALL(si_sys_bind, int fd, struct sockaddr *addr) {
         return 0;
 
     data->type_id = 'L';
-    __u16 family = 0;
-    bpf_probe_read_user(&family, sizeof(family), &addr->sa_family);
-
-    if (family == AF_INET) {
-        struct sockaddr_in *v4 = (struct sockaddr_in *)addr;
-        data->ip_ver = 4;
-        bpf_probe_read_user(&data->dport, sizeof(data->dport), &v4->sin_port);
-        bpf_probe_read_user(&data->daddr, sizeof(data->daddr), &v4->sin_addr.s_addr);
-    } else if (family == AF_INET6) {
-        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)addr;
-        data->ip_ver = 6;
-        bpf_probe_read_user(&data->dport, sizeof(data->dport), &v6->sin6_port);
-        bpf_probe_read_user(&data->daddr6, sizeof(data->daddr6),
-                            &v6->sin6_addr.in6_u.u6_addr8);
-    } else {
-        data->ip_ver = 0;
-    }
-
+    if (si_endereco(data, addr, 0) != 0 && addr)
+        si_nao_lido(data, (__u64)addr);
     si_envia(data);
+    return 0;
+}
+
+/** security_socket_bind() -> the 'L' of a bind whose address was not in memory, from the copy of the kernel. */
+SEC("kprobe/security_socket_bind")
+int BPF_KPROBE(si_kp_bind_copiado, void *socket, struct sockaddr *addr) {
+    (void)socket;
+    struct si_texto_t t;
+    if (!si_esperava('L', &t))
+        return 0;
+    struct event_data_t *data = si_repete(&t);
+    if (!data)
+        return 0;
+    __u64 copia = 0, agora = 0;
+    bpf_probe_read_kernel(&copia, sizeof(copia), addr);
+    if (bpf_probe_read_user(&agora, sizeof(agora), (void *)t.onde) == 0 && agora == copia &&
+        si_endereco(data, addr, 1) == 0)
+        si_envia(data);
     return 0;
 }
 
@@ -1778,8 +2023,27 @@ int BPF_KPROBE_SYSCALL(si_sys_memfd_create, const char *name) {
         return 0;
 
     data->type_id = 'G';
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), name);
+    si_le_texto(data, name);
     si_envia(data);
+    return 0;
+}
+
+/** shmem_file_setup() -> the 'G' of a memfd whose name was not in memory; the kernel puts "memfd:" before it. */
+SEC("kprobe/shmem_file_setup")
+int BPF_KPROBE(si_kp_memfd_copiado, const char *nome) {
+    struct si_texto_t t;
+    char comeco[8] = {};
+    if (!si_esperava('G', &t))
+        return 0;
+    bpf_probe_read_kernel(&comeco, 6, nome);
+    if (comeco[0] != 'm' || comeco[4] != 'd' || comeco[5] != ':')
+        return 0;
+    struct event_data_t *data = si_repete(&t);
+    if (!data)
+        return 0;
+    if (bpf_probe_read_kernel_str(&data->filename, sizeof(data->filename), nome + 6) > 0 &&
+        si_mesmo_texto(data->filename, t.onde))
+        si_envia(data);
     return 0;
 }
 
@@ -1942,9 +2206,36 @@ int BPF_KPROBE_SYSCALL(si_sys_clone, unsigned long primeiro, unsigned long segun
 SEC("ksyscall/clone3")
 int BPF_KPROBE_SYSCALL(si_sys_clone3, const void *args) {
     __u64 flags = 0;
-    if (bpf_probe_read_user(&flags, sizeof(flags), args) != 0)
+    if (bpf_probe_read_user(&flags, sizeof(flags), args) == 0)
+        return flags & (SI_CLONE_NOVOS | SI_CLONE_NEWTIME) ? si_filho_isolado(flags) : 0;
+    if (!args || !si_should_emit('C'))
         return 0;
-    return flags & (SI_CLONE_NOVOS | SI_CLONE_NEWTIME) ? si_filho_isolado(flags) : 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'C';
+    data->prio = 0;
+    si_nao_lido(data, (__u64)args);
+    si_envia(data);
+    return 0;
+}
+
+/** kernel_clone() -> the 'C' of a clone3 whose flags were not in memory; valor=0 when it asks for no namespace. */
+SEC("kprobe/kernel_clone")
+int BPF_KPROBE(si_kp_clone_copiado, struct kernel_clone_args *args) {
+    struct si_texto_t t;
+    if (!si_esperava('C', &t))
+        return 0;
+    struct event_data_t *data = si_repete(&t);
+    if (!data)
+        return 0;
+    __u64 agora = 0, flags = BPF_CORE_READ(args, flags);
+    if (bpf_probe_read_user(&agora, sizeof(agora), (void *)t.onde) != 0 || agora != flags)
+        return 0;
+    data->valor = flags & (SI_CLONE_NOVOS | SI_CLONE_NEWTIME);
+    data->prio = (__s32)data->valor;
+    si_envia(data);
+    return 0;
 }
 
 /** Probe 24: kexec_load() syscall -> emits 'K' (prio=0) kernel replacement attempt. */
@@ -2165,14 +2456,17 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
         no_buffer = 0;
     }
     const struct iovec *proximo = (const struct iovec *)iter_ptr;
+    int falhou = 0;
 #pragma unroll
     for (int i = 0; i < SI_TLS_VOLTAS; i++) {
         if (!resta || pos >= SI_TLS_MAX)
             break;
         if (!no_buffer) {
             struct iovec v = {};
-            if (!vetor || bpf_probe_read_kernel(&v, sizeof(v), proximo) != 0)
+            if (!vetor || bpf_probe_read_kernel(&v, sizeof(v), proximo) != 0) {
+                falhou = vetor;
                 break;
+            }
             proximo++;
             base = v.iov_base;
             no_buffer = v.iov_len;
@@ -2185,13 +2479,18 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
         if (n > SI_TLS_MAX - pos)
             n = SI_TLS_MAX - pos;
         /* 0x16 = TLS handshake record: what a connection of another protocol begins with is left out. */
-        if (!pos && (bpf_probe_read_user(&primeiro, sizeof(primeiro), base) != 0 || primeiro != 0x16))
-            break;
+        if (!pos) {
+            falhou = bpf_probe_read_user(&primeiro, sizeof(primeiro), base) != 0;
+            if (falhou || primeiro != 0x16)
+                break;
+        }
         ev->posicao = pos;
         ev->payload_len = (__u16)n;
         barrier_var(n);
-        if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base) != 0)
+        if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base) != 0) {
+            falhou = 1;
             break;
+        }
         /* By piece: each one is work for the agent. */
         if (!si_cabe(SI_COTA_NOME))
             break;
@@ -2200,6 +2499,12 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
         resta -= n;
         no_buffer -= n;
         base += n;
+    }
+    /* The page was not in memory: a piece with no bytes, that the agent counts as a name not read (F-890). */
+    if (falhou && si_cabe(SI_COTA_NOME)) {
+        ev->posicao = pos;
+        ev->payload_len = 0;
+        si_saida(&tls_events, SI_CANAL_TLS, ev, sizeof(*ev));
     }
     return 0;
 }
@@ -2224,7 +2529,7 @@ int BPF_KPROBE_SYSCALL(si_sys_mount, const char *source, const char *target,
     data->type_id = 'T';
     data->prio = 0;
     data->valor = (__u64)flags;
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), target);
+    si_le_texto(data, target);
     si_envia(data);
     return 0;
 }
@@ -2253,8 +2558,8 @@ int BPF_KPROBE_SYSCALL(si_sys_move_mount, int from_dfd, const char *from, int to
     data->type_id = 'T';
     data->prio = 2;
     data->valor = (__u64)flags;
-    long lido = to ? bpf_probe_read_user_str(&data->filename, sizeof(data->filename), to) : 0;
-    if (lido <= 1 && (flags & SI_MOVE_MOUNT_T_EMPTY_PATH))
+    long lido = to ? si_le_texto(data, to) : 0;
+    if ((lido == 0 || lido == 1) && (flags & SI_MOVE_MOUNT_T_EMPTY_PATH))
         read_fd_path(to_dfd, data);
     si_envia(data);
     return 0;
@@ -2272,9 +2577,10 @@ int BPF_KPROBE_SYSCALL(si_sys_mount_setattr, int dfd, const char *path, unsigned
         return 0;
     data->type_id = 'T';
     data->prio = 3;
-    bpf_probe_read_user(&data->valor, sizeof(data->valor), attr);
+    if (bpf_probe_read_user(&data->valor, sizeof(data->valor), attr) != 0)
+        data->valor = SI_VALOR_NAO_LIDO;
     if (path)
-        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), path);
+        si_le_texto(data, path);
     si_envia(data);
     return 0;
 }
@@ -2322,7 +2628,7 @@ static __always_inline int si_data_alterada(int dfd, const char *pathname) {
     data->type_id = 'H';
     data->prio = dfd;
     if (pathname)
-        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
+        si_le_texto(data, pathname);
     else
         read_fd_path(dfd, data);    /* futimens: only the descriptor (F-402) */
     si_envia(data);
@@ -2365,7 +2671,7 @@ int BPF_KPROBE_SYSCALL(si_sys_truncate, const char *path, long length) {
 
     data->type_id = 'J';
     data->valor = (__u64)length;
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), path);
+    si_le_texto(data, path);
     si_envia(data);
     return 0;
 }
@@ -2459,7 +2765,7 @@ int BPF_KPROBE_SYSCALL(si_sys_mknodat, int dfd, const char *pathname, unsigned i
 
     data->type_id = 'V';
     data->valor = (__u64)mode;
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
+    si_le_texto(data, pathname);
     si_envia(data);
     return 0;
 }
@@ -2476,7 +2782,7 @@ int BPF_KPROBE_SYSCALL(si_sys_mknod, const char *pathname, unsigned int mode) {
 
     data->type_id = 'V';
     data->valor = (__u64)mode;
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
+    si_le_texto(data, pathname);
     si_envia(data);
     return 0;
 }
@@ -2494,7 +2800,7 @@ int BPF_KPROBE_SYSCALL(si_sys_pivot_root, const char *new_root, const char *put_
 
     data->type_id = 'T';
     data->prio = 1;
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), new_root);
+    si_le_texto(data, new_root);
     si_envia(data);
     return 0;
 }
@@ -2653,7 +2959,7 @@ int BPF_KPROBE_SYSCALL(si_sys_kexec_file_load, int kernel_fd, int initrd_fd,
     si_marca_carga(data, SI_CAP_SYS_BOOT);
     data->valor = (__u64)cmdline_len;
     if (cmdline)
-        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), cmdline);
+        si_le_texto(data, cmdline);
     si_envia(data);
     return 0;
 }
@@ -2672,7 +2978,7 @@ int BPF_KPROBE_SYSCALL(si_sys_chmod, const char *filename, unsigned int mode) {
     data->prio = 0;
     data->valor = (__u64)mode;
     if (filename)
-        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+        si_le_texto(data, filename);
     si_envia(data);
     return 0;
 }
@@ -2691,7 +2997,7 @@ int BPF_KPROBE_SYSCALL(si_sys_fchmodat, int dfd, const char *filename, unsigned 
     data->prio = dfd;
     data->valor = (__u64)mode;
     if (filename)
-        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+        si_le_texto(data, filename);
     si_envia(data);
     return 0;
 }
@@ -2741,7 +3047,7 @@ static __always_inline int si_abertura(const char *filename) {
     if (!data)
         return 0;
     data->type_id = 'O';
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_le_texto(data, filename);
     si_envia(data);
     return 0;
 }
@@ -2801,7 +3107,7 @@ int BPF_KPROBE_SYSCALL(si_sys_fchmodat2, int dfd, const char *filename, unsigned
     data->type_id = 'F';
     data->prio = dfd;
     data->valor = (__u64)mode;
-    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_le_texto(data, filename);
     si_envia(data);
     return 0;
 }
@@ -3053,7 +3359,8 @@ int si_32_socketcall(struct pt_regs *ctx) {
     __u32 endereco = 0;
     if (si_a32(ctx, 1) != 2)
         return 0;
-    bpf_probe_read_user(&endereco, sizeof(endereco), (const __u32 *)(unsigned long)si_a32(ctx, 2) + 1);
+    if (bpf_probe_read_user(&endereco, sizeof(endereco), (const __u32 *)(unsigned long)si_a32(ctx, 2) + 1) != 0)
+        endereco = 1;           /* not a valid address: the bind is said to be not read */
     return ____si_sys_bind(ctx, 0, (struct sockaddr *)(unsigned long)endereco);
 }
 #endif

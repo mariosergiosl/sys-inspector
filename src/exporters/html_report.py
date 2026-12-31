@@ -32,6 +32,7 @@ from src.core.i18n import esc as _esc, esc_ou as _esc_ou, esc_rotulo as _rot
 from src.core.scap import pids_do_cruzamento
 from src.core.entrada_do_agente import numero_finito
 from src.core.i18n import t, lang_html, frase_com_dado, traduzir_frase
+from src.core.textos_ilegiveis import CAMINHO as CAMINHO_ILEGIVEL
 from src.core.textos_do_agente import (PEDIDO_DE_EXECUCAO, achados_no_idioma, alvo_da_sonda, descricao_do_modulo,
                                        motivo_do_coletor, no_idioma)
 from src.core import badges as badges_reg
@@ -766,7 +767,7 @@ _EXPLICACAO_RISCO_POR_CHAVE.update({
 _CLASSE_DA_LISTA = {
     "listening": "L", "accepted": "A", "time_changes": "H", "truncations": "J", "special_files": "V",
     "setid_changes": "F", "ns_children": "C", "mount_ops": "T", "pivot_roots": "T", "kernel_primitives": "I",
-    "memfd_names": None, "deleted_names": None, "renamed_names": None, "modules_loaded": None, "module_args": None,
+    "memfd_names": "G", "deleted_names": None, "renamed_names": None, "modules_loaded": None, "module_args": "M",
     "execveat_calls": PEDIDO_DE_EXECUCAO, "refused_execs": PEDIDO_DE_EXECUCAO,
 }
 
@@ -932,6 +933,8 @@ def _cortes_do_processo(node):
     if corte:
         linhas.append(t("linha de comando: %s de %s caracteres; SHA-256 do texto inteiro: %s") % (
             len(node.cmd), corte.get("tamanho"), corte.get("sha256")))
+    if getattr(node, "args_unread", False):         # [F-889]
+        linhas.append(t("argumentos: [?] esta no lugar do que nao pode ser lido da memoria do processo"))
     nomes = dict((campo, rotulo) for campo, rotulo, _m, _c in _PROBE_SIGNAL_ROWS)
     nomes.update(_NOME_DA_LISTA)
     cortes = getattr(node, "cut_counts", None) or {}
@@ -1162,9 +1165,9 @@ def _get_details_html(node, mounts, tree=None):
         ls_sem_nome = []
         is_cont = (node.container_id is not None)
         for f in sorted(node.open_files):
-            if str(f).startswith(_PREFIXOS_SEM_NOME):
+            if str(f).startswith(_PREFIXOS_SEM_NOME) or f == CAMINHO_ILEGIVEL:
                 ls_sem_nome.append("<div style='font-family:monospace; "
-                                   "font-size:11px'>%s</div>" % _esc(f))
+                                   "font-size:11px'>%s</div>" % _esc(alvo_da_sonda("O", f)))
                 continue
             dstr = build_disk_string(f, mounts, is_cont)
             meta = ""
@@ -3226,7 +3229,7 @@ def _notas_das_execucoes(bloco):
     for campo, texto in (
             ("argumentos_perdidos", "argumentos de %d execucao(oes) sem o registro correspondente, descartados"),
             ("execucoes_sem_argumentos",
-             "%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente"),
+             "%d execucao(oes) sem os argumentos, que nao chegaram ao agente"),
             ("execucoes_recusadas", "%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, "
                                     "contados e nao listados"),
             ("execucoes_sem_resposta", "%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: "

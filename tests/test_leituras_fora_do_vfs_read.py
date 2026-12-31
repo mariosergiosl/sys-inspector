@@ -309,4 +309,4 @@ def test_cabecalho_do_objeto_conta_as_sondas():
     total, variantes, juntas = [int(n) for n in re.search(
         r"\((\d+) probes total; (\d+) are fexit alternatives, so up to (\d+) run at once\)", fonte).groups()]
     assert (juntas, variantes, total) == (len(PROGRAMAS), len(SEM_LIMITE), len(PROGRAMAS) + len(SEM_LIMITE))
-    assert total == len(re.findall(r'^SEC\("(?:ksyscall|kprobe|kretprobe|fexit|tp)/', fonte, re.M))
+    assert total == len(re.findall(r'^SEC\("(?:ksyscall|kprobe|kretprobe|fexit|tp|raw_tp)/', fonte, re.M))

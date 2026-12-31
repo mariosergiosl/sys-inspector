@@ -30,7 +30,7 @@ from src.utils.config_loader import load_config
 # interface; the engine never calls BCC directly and does not import it (AUD-109).
 from src.probes.backend import bytes_do_campo, MAPAS_EM_ANDAMENTO
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
-from src.core.execucoes import Execucoes, Pedido
+from src.core.execucoes import Execucoes, Leitura, Pedido
 from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, COTA_DO_HOST, COTA_EXECUTA, COTA_SETUID,
                                  registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
@@ -40,12 +40,14 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  fatos_do_evento, letras_sem_procedencia, programa_do_evento, setuid_do_evento,
                                  troca_sem_oficio, ISENCAO_PADRAO)
 from src.probes.retornos import conta_as_puladas
-from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
+from src.core.eventfmt import (junta_argumentos, argumentos_executados, FALHA_CAMINHO, VIA_EXECVEAT, VIA_EXECUTADO,
+                               VIA_TALVEZ_SCRIPT, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nomes_dns)
 from src.core.nome_tls import NomesTls, Quem
+from src.core.textos_ilegiveis import Ilegiveis, VALOR_NAO_LIDO, CAMINHO as CAMINHO_ILEGIVEL, nao_lido, texto_no_lugar
 from src.core.montagens import LOCAL_DESCONHECIDO, Montagens
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline, encerrar_captura, tetos
 # from src.collectors.system_inventory import collect_full_inventory
@@ -57,6 +59,30 @@ MONTAGENS = Montagens()
 NAMESPACES_DO_CLONE = ((0x10000000, "user"), (0x00020000, "mnt"), (0x20000000, "pid"), (0x40000000, "net"),
                        (0x08000000, "ipc"), (0x04000000, "uts"), (0x02000000, "cgroup"), (0x00000080, "time"))
 _PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
+
+
+def _escolhe_os_argumentos(caminho, poe):
+    """
+    [F-889] (function for Pedido, function for Leitura) of one execution; poe(text, all of them read)
+    is called with the best that arrived: first what the kernel put in the memory of the program,
+    then the request, and each of them with something not read only when nothing else came.
+    """
+    melhor = [-1]
+
+    def usa(ordem, texto, lidos):
+        if ordem > melhor[0]:
+            melhor[0] = ordem
+            poe(texto, lidos)
+
+    def do_pedido(pedido):
+        lidos = not pedido.falhas & ~FALHA_CAMINHO
+        usa(3 if lidos else 0, pedido.args, lidos)
+
+    def da_leitura(leitura):
+        texto, lidos = argumentos_executados(leitura.args, leitura.mais, leitura.falhas, leitura.via, caminho)
+        # It may be of a script, with what the kernel puts before: the request is clearer.
+        usa((2 if leitura.via == VIA_TALVEZ_SCRIPT else 4) if lidos else 1, texto, lidos)
+    return do_pedido, da_leitura
 
 
 def _unshare_sem_namespace(event):
@@ -180,6 +206,8 @@ class SysInspectorEngine:
 
     def _texto_do_evento(self, event, ev_type, filename):
         """Readable target of the new events (F-202, C-170); the others, filename."""
+        if ev_type == 'C' and nao_lido(event):
+            return texto_no_lugar('C')
         if ev_type == 'J' and int(getattr(event, "marcas", 0) or 0) & M_NA_ABERTURA:
             caminho = caminho_da_remocao(self._filename_bruto(event), getattr(event, "proto", 0),
                                          lambda c: MONTAGENS.no_host(int(event.valor), c))
@@ -243,41 +271,61 @@ class SysInspectorEngine:
         if prio == 3:
             # [F-824] mount(8) mounts again with a descriptor and no path; the probe sends the same for a
             # path it could not read, so the text says both.
-            return "%s (mount_setattr, flags 0x%x)" % (
-                filename or "(destino nao informado na chamada, ou ilegivel)", valor)
+            alvo = filename or "(destino nao informado na chamada, ou ilegivel)"
+            if valor == VALOR_NAO_LIDO:
+                return "%s (mount_setattr, flags [?])" % alvo
+            return "%s (mount_setattr, flags 0x%x)" % (alvo, valor)
         return "%s (move_mount, flags 0x%x)" % (filename or "(destino ilegivel)", valor)
 
     def _handle_args_event(self, ev):
         """
         [C-168, F-612] Request to execute a program, with its path and argv[1..4]. It is joined
         with the execution the kernel confirms; until then it says nothing about the process.
+        [F-889] Or the arguments of a program executed, up to eight, read from its memory.
         """
+        def quatro(campo):
+            bruto = bytes_do_campo(ev, campo, 4 * TAMANHO_DO_ARGUMENTO)
+            return [bruto[i:i + TAMANHO_DO_ARGUMENTO] for i in range(0, 4 * TAMANHO_DO_ARGUMENTO, TAMANHO_DO_ARGUMENTO)]
         try:
-            bruto = bytes_do_campo(ev, "args", 4 * TAMANHO_DO_ARGUMENTO)
-            texto = junta_argumentos([bruto[i:i + TAMANHO_DO_ARGUMENTO] for i in
-                                      range(0, 4 * TAMANHO_DO_ARGUMENTO,
-                                            TAMANHO_DO_ARGUMENTO)], int(ev.mais))
+            via, falhas = int(ev.via_fd), int(getattr(ev, "falhas", 0))
+            if via >= VIA_EXECUTADO:
+                leitura = Leitura(int(ev.pid), int(ev.uid), int(ev.quando), quatro("args") + quatro("filename"),
+                                  int(ev.mais), falhas, via)
+                with self.lock:
+                    self._contar("principal", "args")
+                    self._execucoes.leitura(leitura)
+                return
+            texto = junta_argumentos(quatro("args"), int(ev.mais), falhas)
             with self.lock:
                 self._contar("principal", "args")
                 self._execucoes.pedido(Pedido(
                     pid=int(ev.pid), uid=int(ev.uid), quando=int(ev.quando),
                     arquivo=ev.filename.decode("utf-8", "replace"), args=texto,
-                    via_descritor=bool(ev.via_fd), descritor=int(ev.dirfd)))
+                    via_descritor=via == VIA_EXECVEAT, descritor=int(ev.dirfd), falhas=falhas))
         except Exception as exc:
             print("[!] eBPF: falha ao tratar argumentos do execve: %s" % exc)
 
-    def _completa_processo(self, node, caminho):
-        """Function that gives the process what only the request has: arguments, and execveat."""
+    def _completa_processo(self, node, caminho, quando):
+        """(function for the request, function for the reading) that give a process its arguments, and execveat."""
+        def poe(texto, lidos):
+            if node._exec_em != quando or node._exec_caminho != caminho:
+                return                  # another program already took its place
+            node.args_unread = not lidos
+            if texto == node.exec_args:
+                return
+            node.cmd = "%s %s" % (caminho, texto) if texto else caminho
+            node.exec_args = texto
+            # [AUD-077] With the arguments, the command line heuristics
+            # apply again (curl, nc, /tmp in the argument).
+            self._check_heuristics(node)
+        do_pedido, da_leitura = _escolhe_os_argumentos(caminho, poe)
+
         def completa(pedido):
             if pedido.via_descritor:
-                self._guardar(node, "execveat_calls", pedido.arquivo or "(descritor %d)" % pedido.descritor)
-            if pedido.args and node._exec_caminho == caminho and not node.exec_args:
-                node.cmd = "%s %s" % (caminho, pedido.args)
-                node.exec_args = pedido.args
-                # [AUD-077] With the arguments, the command line heuristics
-                # apply again (curl, nc, /tmp in the argument).
-                self._check_heuristics(node)
-        return completa
+                self._guardar(node, "execveat_calls", caminho if pedido.falhas & FALHA_CAMINHO
+                              else pedido.arquivo or "(descritor %d)" % pedido.descritor)
+            do_pedido(pedido)
+        return completa, da_leitura
 
     def _recolher_recusadas(self):
         """[F-612] Requests no execution answered: an attempt, listed in the process and counted outside."""
@@ -289,7 +337,8 @@ class SysInspectorEngine:
             node = self.tree.nodes.get(pedido.pid)
             if node is not None:
                 self._guardar(node, "refused_execs", ("%s %s" % (
-                    pedido.arquivo or "(descritor %d)" % pedido.descritor, pedido.args)).strip())
+                    CAMINHO_ILEGIVEL if pedido.falhas & FALHA_CAMINHO
+                    else pedido.arquivo or "(descritor %d)" % pedido.descritor, pedido.args)).strip())
 
     def _define_janela(self, aberta):
         """si_nivel index 1: capture window open (1) or closed (0)."""
@@ -414,7 +463,9 @@ class SysInspectorEngine:
                 filename = self._texto_do_evento(event, ev_type, filename)
         elif ev_type in ('N', 'A', 'L'):
             try:
-                if ev_type == 'L':
+                if ev_type == 'L' and nao_lido(event):
+                    pass                # filename already says that the address was not read
+                elif ev_type == 'L':
                     filename = formata_escuta(getattr(event, "ip_ver", 0), event.daddr,
                                               getattr(event, "daddr6", b""), event.dport)
                 else:
@@ -426,8 +477,13 @@ class SysInspectorEngine:
                                       comm, filename, **extra)
         self._avisar_gatilho(registro)
         if ev_type == 'E':
-            self._execucoes.executou(int(event.pid), int(event.quando), filename,
-                                     lambda p: p.args and registro.setdefault("args", p.args), uid=int(event.uid))
+            def poe(texto, _lidos):
+                registro.pop("args", None)
+                if texto:
+                    registro["args"] = texto
+            do_pedido, da_leitura = _escolhe_os_argumentos(filename, poe)
+            self._execucoes.executou(int(event.pid), int(event.quando), filename, do_pedido, uid=int(event.uid),
+                                     ao_ler=da_leitura)
 
     def _avisar_gatilho(self, registro):
         """Keeps the record, and says to the daemon the rule it fires."""
@@ -444,6 +500,7 @@ class SysInspectorEngine:
         """Records since the previous capture and the lost events; zeroes both."""
         self._ler_cortes()
         with self.lock:
+            self._soltar_ilegiveis(tudo=True)
             self._guardar_nomes_tls(self._nomes_tls().colher(), self.em_janela)
             bloco = self.vigilancia.recolher(self.modo)
             bloco["eventos_perdidos"] = self.eventos_perdidos
@@ -656,7 +713,16 @@ class SysInspectorEngine:
         """
         with self.lock:
             self._contar("principal", event.type_id.decode('utf-8', 'replace'))
-            return self._trata_evento_bpf(event)
+            for pronto in self._textos_ilegiveis().chega(event):
+                self._trata_evento_bpf(pronto)
+
+    def _textos_ilegiveis(self):
+        return self.__dict__.setdefault("_ilegiveis", Ilegiveis())
+
+    def _soltar_ilegiveis(self, tudo=False):
+        """[F-890] Calls whose text the kernel did not give either: recorded, and said to be not read. With the lock."""
+        for event in self._textos_ilegiveis().soltar(tudo):
+            self._trata_evento_bpf(event)
 
     def _contar(self, motor, tipo):
         """
@@ -695,12 +761,13 @@ class SysInspectorEngine:
     def _trata_evento_bpf(self, event):
         """Processes an event of the main channel (called with the lock)."""
         pid = event.pid
+        filename = (texto_no_lugar(event.type_id.decode('utf-8', 'replace')) if nao_lido(event)
+                    else event.filename.decode('utf-8', 'replace'))
 
         if not self.em_janela:
             # [F-241] Outside the window the tree is not touched: the next capture
             # starts from a clean tree, and the event becomes a durable record.
-            self._fora_da_janela(event, event.type_id.decode('utf-8', 'replace'),
-                                 event.filename.decode('utf-8', 'replace'))
+            self._fora_da_janela(event, event.type_id.decode('utf-8', 'replace'), filename)
             return
 
         # Pass loginuid to process tree
@@ -725,22 +792,21 @@ class SysInspectorEngine:
         node.rss = max(node.rss, event.mem_peak_rss)
 
         ev_type = event.type_id.decode('utf-8', 'replace')
-        filename = event.filename.decode('utf-8', 'replace')
 
         if ev_type == 'E':  # program the kernel executed (F-612)
             node.cmd, node.cmd_cut = filename, {}
             node._exec_caminho = filename
             # [F-620] What was read of the previous program says nothing about this one.
             node.exe_path, node.exe_deleted, node.exe_memfd = "", False, False
-            node.exec_args = ""
+            node.exec_args, node.args_unread = "", False
             node.is_new = True
             node._exec_em = int(getattr(event, "quando", 0) or 0)
             if node._provado_em <= node._exec_em:       # the change of the new program may be read first
                 node.programa_provado = ""
             node.update_static_info()
             self._check_heuristics(node)
-            self._execucoes.executou(int(pid), int(event.quando), filename,
-                                     self._completa_processo(node, filename), uid=int(event.uid))
+            completa, le = self._completa_processo(node, filename, node._exec_em)
+            self._execucoes.executou(int(pid), int(event.quando), filename, completa, uid=int(event.uid), ao_ler=le)
 
         elif ev_type == 'O':  # OpenAt
             if not filename.startswith(("/proc", "/sys", "/dev", "/run")):
@@ -836,7 +902,7 @@ class SysInspectorEngine:
 
         elif ev_type == 'L':  # bind(): socket passando a escutar
             try:
-                escuta = formata_escuta(
+                escuta = filename if nao_lido(event) else formata_escuta(
                     getattr(event, "ip_ver", 0), event.daddr,
                     getattr(event, "daddr6", b""), event.dport)
                 self._guardar(node, "listening", escuta)
@@ -890,7 +956,7 @@ class SysInspectorEngine:
                 self._guardar(node, {'H': "time_changes", 'J': "truncations", 'V': "special_files"}[ev_type], alvo)
 
         elif ev_type == 'C':  # namespace (fuga de conteiner)
-            if int(getattr(event, "valor", 0)):
+            if int(getattr(event, "valor", 0)) or nao_lido(event):
                 # [F-820] clone and clone3: the namespace is of the child, the caller did not move.
                 self._guardar(node, "ns_children", self._texto_do_evento(event, ev_type, filename))
             elif not _unshare_sem_namespace(event):
@@ -1052,6 +1118,9 @@ class SysInspectorEngine:
         try:
             with self.lock:
                 self._contar("principal", "tls")
+                if not int(evento.payload_len):     # [F-890] the page of the message was not in memory
+                    self._nomes_tls().sem_memoria(int(evento.conexao), int(evento.uid))
+                    return
                 trecho = bytes(bytearray(evento.payload))[:int(evento.payload_len)]
                 # A copy: the event is memory of the channel, and the name may be read later.
                 quem = Quem(int(evento.pid), int(evento.inicio), int(evento.uid), bytes(bytearray(evento.comm)))
@@ -1118,6 +1187,8 @@ class SysInspectorEngine:
             while self._poll_ativo:
                 # Poll with short timeout to check '_poll_ativo'
                 backend.sondar(200 if secundario is None else 100)
+                with self.lock:
+                    self._soltar_ilegiveis()
                 if time.monotonic() - conferido > 1.0:
                     conferido = time.monotonic()
                     self._ler_cortes()
@@ -1172,6 +1243,7 @@ class SysInspectorEngine:
             self._contagem = {"principal": {}, "secundario": {}}
             # [F-241] Window open: everything comes out of the kernel and goes to the tree.
             self._zera_io()
+            self._soltar_ilegiveis(tudo=True)       # they are of before the window
             self.em_janela = True
             self._define_janela(True)
             self._define_nivel(NIVEL_TUDO)
@@ -1198,6 +1270,7 @@ class SysInspectorEngine:
             if not self.running: return
             print("[*] Stopping BPF Engine...")
             self.running = False
+            self._soltar_ilegiveis(tudo=True)
             if hasattr(self, "_execucoes"):
                 self._recolher_recusadas()
             self.em_janela = False

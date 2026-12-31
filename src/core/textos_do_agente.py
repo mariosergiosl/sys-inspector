@@ -15,6 +15,7 @@
 import re
 
 from src.core.i18n import EN, INGLES, t, traduzir_frase
+from src.core.textos_ilegiveis import CAMINHO as CAMINHO_ILEGIVEL, texto_no_lugar
 
 SUFIXO_MOLDE = "_molde"
 SUFIXO_PARTES = "_partes"
@@ -154,7 +155,8 @@ ESCUTA_SEM_REDE = "local (nao IP)"
 # sentence begins when the probe has no path, and the classes whose path is followed by "(what happened)".
 _COMECO_DO_ALVO = {
     "A": ("aceita de ",), "C": ("processo filho em namespace novo: ", "mudou de namespace"),
-    "F": ("(caminho ilegivel)",), "I": ("io_uring_setup (", "userfaultfd ("), "L": (ESCUTA_SEM_REDE,),
+    "F": (CAMINHO_ILEGIVEL,), "H": (CAMINHO_ILEGIVEL,), "J": (CAMINHO_ILEGIVEL,), "V": (CAMINHO_ILEGIVEL,),
+    "I": ("io_uring_setup (", "userfaultfd ("), "L": (ESCUTA_SEM_REDE,),
     "P": ("pid ",), "T": ("(destino ",),
 }
 _CLASSES_COM_DESCRITOR = ("F", "H", "J")
@@ -174,7 +176,11 @@ def alvo_da_sonda(classe, alvo, idioma=None):
     path stays as the host has it. The class says which one it is: a memfd may be called "local (nao IP)".
     """
     alvo = str(alvo or "")
+    if classe and alvo == texto_no_lugar(classe):       # [F-890]
+        return traduzir_frase(alvo, idioma)
     if classe == PEDIDO_DE_EXECUCAO:
+        if (alvo + " ").startswith(CAMINHO_ILEGIVEL + " "):
+            return traduzir_frase(CAMINHO_ILEGIVEL, idioma) + alvo[len(CAMINHO_ILEGIVEL):]
         pedido = _PEDIDO_POR_DESCRITOR.match(alvo)
         return "(%s)%s" % (traduzir_frase(pedido.group(1), idioma), alvo[pedido.end():]) if pedido else alvo
     fim = _FIM_DO_ALVO.fullmatch(alvo) if classe in _CLASSES_COM_FIM else None

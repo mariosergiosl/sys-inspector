@@ -28,6 +28,7 @@
 #include <linux/fs.h>
 #include <linux/fdtable.h>
 #include <linux/fs_struct.h>
+#include <linux/binfmts.h>
 #include <linux/mount.h>
 #include <net/sock.h>
 #include <net/inet_sock.h>
@@ -199,14 +200,34 @@ struct event_data_t {
 // [F-612] It is the REQUEST, at the entry of execve and execveat, before the kernel accepts
 // it: only event 'E', of the sched_process_exec tracepoint, says a program was executed. The
 // path is the one the process wrote; quando and inicio join the two (src/core/execucoes.py).
+//
+// [F-889] And the arguments of a program executed, read from the memory of the new program, where
+// the kernel has just written them: at the entry of execve the page of an argument may not be in
+// memory, and a probe cannot wait for it. quando is the one of its 'E' event; filename holds
+// argv[5..8]. Of a script, they begin with the options of its first line and its path. falhas is
+// what could not be read: bit i for the i-th argument copied, and SI_FALHA_*. As in common.h.
+#define SI_VIA_EXECVE    0
+#define SI_VIA_EXECVEAT  1
+#define SI_VIA_EXECUTADO 2
+#define SI_VIA_SCRIPT    3
+#define SI_VIA_TALVEZ_SCRIPT 4
+// Below 5.2 a program has at most 4096 instructions.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
+    #define SI_ARGS_EXECUTADOS 8
+#else
+    #define SI_ARGS_EXECUTADOS 4
+#endif
+#define SI_FALHA_CAMINHO 0x100
+#define SI_FALHA_VETOR   0x200
 struct args_event_t {
     u32 pid;
     u32 uid;
     u64 inicio;
     u64 quando;
     int dirfd;
-    u8 via_fd;                  // 1 = execveat
+    u8 via_fd;                  // SI_VIA_*
     u8 mais;
+    u16 falhas;
     char args[4 * SI_ARG];
     char filename[256];
 };
@@ -421,6 +442,9 @@ static __always_inline struct event_data_t *si_evento_zerado(void) {
     return data;
 }
 
+// The one of the program executed: a raw tracepoint can begin while an interrupt fills the other.
+BPF_PERCPU_ARRAY(exec_rascunho, struct event_data_t, 1);
+
 // [F-593, F-594, F-797] Facts about the caller at the instant of the event, as the kernel has
 // them. The name of a process and what /proc shows of it later prove nothing: any process
 // chooses its name, and in 5% of the changes measured on 2026-12-29 the process had already
@@ -429,6 +453,9 @@ static __always_inline struct event_data_t *si_evento_zerado(void) {
 #define SI_M_CAP_SETUID   2     // held CAP_SETUID in the user namespace of the host
 #define SI_M_DO_KERNEL    4     // started by a kernel thread
 #define SI_M_PERMITIDO    8     // 'M', 'K': has the capability the call requires, in the host
+#define SI_M_NAO_LIDO  1024     // the text of the call was in a page out of memory: filename is not it
+#define SI_M_COPIADO   2048     // the same call again, with the text the kernel copied
+#define SI_VALOR_NAO_LIDO 0xffffffffffffffffULL  // valor of a mount_setattr whose attributes were not read
 #define SI_M_PROG_SETUID 16     // the program in execution is owned by root and setuid
 #define SI_M_ACEITO      32     // 'M': the kernel accepted the module
 #define SI_M_PID_DE_FORA 64     // 'P': inspector_pid is of the PID namespace of the caller
@@ -647,6 +674,7 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 #define SI_COTA_RARA     8      /* calls that come before an exploit, apart from the opening of files */
 #define SI_COTA_PTRACE   9      /* a debugger repeats it: apart, so it does not take the place of the rare ones */
 #define SI_COTA_ESCUTA  10      /* port bound: a DNS resolver binds one for each query */
+#define SI_COTA_LIDO    12      /* arguments of a program executed: as many as the executions */
 #define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
@@ -709,7 +737,7 @@ static __always_inline u32 si_dono(void) {
 static __always_inline u32 si_limite_por_segundo(int classe) {
     switch (classe) {
     case SI_COTA_PEDIDO: case SI_COTA_NOME: return 500;
-    case SI_COTA_EXECUTA: case SI_COTA_FIM: return 1000;
+    case SI_COTA_EXECUTA: case SI_COTA_FIM: case SI_COTA_LIDO: return 1000;
     case SI_COTA_TROCA: case SI_COTA_DESCARTE: case SI_COTA_SETUID: return 200;
     case SI_COTA_RARA: case SI_COTA_ESCUTA: return 500;
     }
@@ -993,6 +1021,115 @@ static __always_inline void si_soma_descartes(u64 delta) {
     if (val) __sync_fetch_and_add(val, delta);
 }
 
+/*
+ * [F-890] Calls whose text was not in memory at the entry, by thread. A probe cannot wait for a
+ * page, and a program chooses when its text is in one that is out of memory: the event of the entry
+ * says that the text was not read, and the copy the kernel makes in the same call gives it. A call
+ * refused before the copy leaves its entry here: a copy is only accepted when it came from the same
+ * address, or has the text that is there now. The same code as in base_trace.bpf.c.
+ */
+struct si_texto_t {
+    u64 onde;
+    u64 valor;
+    s32 prio;
+    u32 tipo;
+};
+BPF_TABLE("lru_hash", u64, struct si_texto_t, si_sem_texto, 8192);
+struct si_comparado_t {
+    char texto[256];
+};
+BPF_PERCPU_ARRAY(compara_rascunho, struct si_comparado_t, 1);
+
+static __always_inline void si_nao_lido(struct event_data_t *data, u64 onde) {
+    u64 id = bpf_get_current_pid_tgid();
+    struct si_texto_t t = {};
+    t.onde = onde;
+    t.valor = data->valor;
+    t.prio = data->prio;
+    t.tipo = data->type_id;
+    data->marcas |= SI_M_NAO_LIDO;
+    // Arguments of a module and of a kernel: no copy to wait for.
+    if (data->type_id != 'M' && data->type_id != 'K') si_sem_texto.update(&id, &t);
+}
+
+// Text of the call, in filename; the other fields of the event come before it.
+static __always_inline long si_le_texto(struct event_data_t *data, const void *onde) {
+    long rc = SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)onde);
+    if (rc < 0 && onde) si_nao_lido(data, (u64)onde);
+    return rc;
+}
+
+static __always_inline int si_esperava(u32 tipo, struct si_texto_t *t) {
+    u64 id = bpf_get_current_pid_tgid();
+    struct si_texto_t *p = si_sem_texto.lookup(&id);
+    if (!p || p->tipo != tipo) return 0;
+    *t = *p;
+    return 1;
+}
+
+// The text at onde, now in memory, is the one of copia (256 bytes, zeros after the end).
+static __always_inline int si_mesmo_texto(const char *copia, u64 onde) {
+    int zero = 0;
+    struct si_comparado_t *c = compara_rascunho.lookup(&zero);
+    if (!c) return 0;
+    __builtin_memset(c, 0, sizeof(*c));
+    if (SAFE_UREAD_STR(&c->texto, sizeof(c->texto), (void *)onde) < 0) return 0;
+#pragma unroll
+    for (int i = 0; i < 32; i++)
+        if (((u64 *)c->texto)[i] != ((const u64 *)copia)[i]) return 0;
+    return 1;
+}
+
+// The event of the entry again, for the text the kernel copied.
+static __always_inline struct event_data_t *si_repete(struct si_texto_t *t) {
+    u64 id = bpf_get_current_pid_tgid();
+    si_sem_texto.delete(&id);
+    struct event_data_t *data = si_evento_zerado();
+    if (!data || populate_basic_info(data)) return NULL;
+    data->type_id = t->tipo;
+    data->prio = t->prio;
+    data->valor = t->valor;
+    data->marcas = SI_M_COPIADO;
+    return data;
+}
+
+// Path of a call, in the copy of the kernel. The same program goes on the functions that receive it,
+// all with it in the second argument: see NOMES_COPIADOS in backend.py. Newer kernels do not keep
+// the address of the text in struct filename.
+int si_kp_nome_copiado(struct pt_regs *ctx, int dfd, struct filename *nome) {
+    u64 id = bpf_get_current_pid_tgid();
+    struct si_texto_t *p = si_sem_texto.lookup(&id);
+    if (!p || p->tipo == 'G' || p->tipo == 'L' || p->tipo == 'C') return 0;
+    struct si_texto_t t = *p;
+    u64 uptr = 0;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6,13,0)
+    SAFE_KREAD_N(&uptr, sizeof(uptr), &nome->uptr);
+    if (uptr != t.onde) return 0;           // another path: the source of a mount, or of another call
+#endif
+    const char *texto = NULL;
+    SAFE_KREAD_N(&texto, sizeof(texto), &nome->name);
+    struct event_data_t *data = si_repete(&t);
+    if (!data) return 0;
+    if (SAFE_KREAD_STR(&data->filename, sizeof(data->filename), texto) <= 0) return 0;
+    if (uptr || si_mesmo_texto(data->filename, t.onde)) si_envia(ctx, data);
+    else si_sem_texto.update(&id, &t);
+    return 0;
+}
+
+// Name of a memfd: the kernel puts "memfd:" before it.
+int si_kp_memfd_copiado(struct pt_regs *ctx, const char *nome) {
+    struct si_texto_t t;
+    char comeco[8] = {};
+    if (!si_esperava('G', &t)) return 0;
+    SAFE_KREAD_N(&comeco, 6, nome);
+    if (comeco[0] != 'm' || comeco[4] != 'd' || comeco[5] != ':') return 0;
+    struct event_data_t *data = si_repete(&t);
+    if (!data) return 0;
+    if (SAFE_KREAD_STR(&data->filename, sizeof(data->filename), nome + 6) > 0 &&
+        si_mesmo_texto(data->filename, t.onde)) si_envia(ctx, data);
+    return 0;
+}
+
 // One pointer of the argv: a 32-bit program keeps them with 4 bytes each.
 static __always_inline int si_ponteiro_do_argv(const char __user *const __user *argv, int i,
                                                int curto, const char **saida) {
@@ -1025,6 +1162,7 @@ static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int 
     ae->dirfd = dirfd;
     ae->via_fd = via_fd;
     ae->mais = 0;
+    ae->falhas = 0;
     // [AUD-075] No large memset (__builtin_memset of this size needs
     // kernel 5.2 or newer): clearing the first byte of each slot is enough, because
     // Python reads each one up to the first zero.
@@ -1032,19 +1170,25 @@ static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int 
 #pragma unroll
     for (int i = 0; i < 4; i++)
         ae->args[i * SI_ARG] = 0;
-    if (filename) SAFE_UREAD_STR(&ae->filename, sizeof(ae->filename), (void *)filename);
+    if (filename && SAFE_UREAD_STR(&ae->filename, sizeof(ae->filename), (void *)filename) < 0)
+        ae->falhas |= SI_FALHA_CAMINHO;
     const char *arg = NULL;
 #pragma unroll
     for (int i = 0; i < 4; i++) {
         arg = NULL;
-        if (!argv || si_ponteiro_do_argv(argv, i + 1, curto, &arg) || !arg)
+        if (!argv) break;
+        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg)) {
+            arg = NULL;
+            ae->falhas |= SI_FALHA_VETOR;
             break;
-        SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg);
+        }
+        if (!arg) break;
+        if (SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg) < 0) ae->falhas |= 1 << i;
     }
     if (arg) {
         const char *seguinte = NULL;
-        si_ponteiro_do_argv(argv, 5, curto, &seguinte);
-        ae->mais = seguinte ? 1 : 0;
+        if (si_ponteiro_do_argv(argv, 5, curto, &seguinte)) ae->falhas |= SI_FALHA_VETOR;
+        else ae->mais = seguinte ? 1 : 0;
     }
     if (!data->uid) args_de_root.perf_submit(ctx, ae, sizeof(*ae));
     else if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));
@@ -1056,9 +1200,91 @@ static __always_inline int si_c_execve(struct pt_regs *ctx, const char __user *f
     return si_pede_execucao(ctx, 0, 0, filename, argv, curto);
 }
 
+// [F-889] argv[1..8] of the program the kernel has just put in memory. The kernel leaves, at
+// start_stack, the number of arguments and then their pointers; the first one is arg_start, which
+// also tells a program of 32 bits. The size of argv[0] does not matter.
+static __always_inline void si_args_executados(void *ctx, struct event_data_t *data, int via) {
+    int zero = 0;
+    struct args_event_t *ae = args_rascunho.lookup(&zero);
+    if (!ae) return;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    struct mm_struct *mm = NULL;
+    u64 pilha = 0, primeiro = 0, p = 0;
+    u32 p32 = 0, quantos = 0;
+    int curto = 0;
+    SAFE_KREAD(&mm, &task->mm);
+    if (!mm) return;
+    SAFE_KREAD_N(&pilha, sizeof(pilha), &mm->start_stack);
+    SAFE_KREAD_N(&primeiro, sizeof(primeiro), &mm->arg_start);
+    ae->pid = data->pid;
+    ae->uid = data->uid;
+    ae->inicio = data->inicio;
+    ae->quando = data->quando;
+    ae->dirfd = 0;
+    ae->via_fd = via;
+    ae->mais = 0;
+    ae->falhas = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        ae->args[i * SI_ARG] = 0;
+        ae->filename[i * SI_ARG] = 0;
+    }
+    const char __user *const __user *argv = NULL;
+    if (SAFE_UREAD_N(&quantos, sizeof(quantos), (void *)pilha)) {
+        ae->falhas = SI_FALHA_VETOR;
+    } else if (!SAFE_UREAD_N(&p, sizeof(p), (void *)(pilha + 8)) && p == primeiro) {
+        argv = (void *)(pilha + 8);
+    } else if (!SAFE_UREAD_N(&p32, sizeof(p32), (void *)(pilha + 4)) && p32 == primeiro) {
+        argv = (void *)(pilha + 4);
+        curto = 1;
+    } else if (p || quantos) {              // 0 and 0: executed with no argument at all, not even the first
+        ae->falhas = SI_FALHA_VETOR;
+    }
+    const char *arg = NULL;
+#pragma unroll
+    for (int i = 0; i < SI_ARGS_EXECUTADOS; i++) {
+        arg = NULL;
+        if (!argv) break;
+        if (si_ponteiro_do_argv(argv, i + 1, curto, &arg)) {
+            arg = NULL;
+            ae->falhas |= SI_FALHA_VETOR;
+            break;
+        }
+        if (!arg) break;
+        char *para = i < 4 ? &ae->args[i * SI_ARG] : &ae->filename[(i - 4) * SI_ARG];
+        if (SAFE_UREAD_STR(para, SI_ARG, arg) < 0) ae->falhas |= 1 << i;
+    }
+    if (arg) {
+        const char *seguinte = NULL;
+        if (!si_ponteiro_do_argv(argv, SI_ARGS_EXECUTADOS + 1, curto, &seguinte)) ae->mais = seguinte ? 1 : 0;
+    }
+    if (!data->uid) args_de_root.perf_submit(ctx, ae, sizeof(*ae));
+    else if (si_cabe(SI_COTA_LIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));
+}
+
 // [F-612] The program the kernel executed, with the path the kernel copied. It fires after
 // the point of no return: a refused request, or one whose text another thread changed after
-// the entry, does not become an execution.
+// the entry, does not become an execution. Raw, for the record of the execution (bprm), which
+// says when an interpreter runs the file; the kernels before 4.17 do not have it.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,17,0)
+RAW_TRACEPOINT_PROBE(sched_process_exec) {
+    if (!si_pode_enviar('E')) return 0;
+    int zero = 0;
+    struct event_data_t *data = exec_rascunho.lookup(&zero);
+    if (!data) return 0;
+    __builtin_memset(data, 0, sizeof(*data));
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'E';
+    struct linux_binprm *bprm = (struct linux_binprm *)ctx->args[2];
+    const char *arquivo = NULL, *interprete = NULL;
+    SAFE_KREAD_N(&arquivo, sizeof(arquivo), &bprm->filename);
+    SAFE_KREAD_N(&interprete, sizeof(interprete), &bprm->interp);
+    SAFE_KREAD_STR(&data->filename, sizeof(data->filename), arquivo);
+    si_envia(ctx, data);
+    si_args_executados(ctx, data, interprete != arquivo ? SI_VIA_SCRIPT : SI_VIA_EXECUTADO);
+    return 0;
+}
+#else
 TRACEPOINT_PROBE(sched, sched_process_exec) {
     if (!si_pode_enviar('E')) return 0;
     struct event_data_t *data = si_evento_zerado();
@@ -1067,8 +1293,10 @@ TRACEPOINT_PROBE(sched, sched_process_exec) {
     data->type_id = 'E';
     SAFE_KREAD_STR(&data->filename, sizeof(data->filename), (char *)args + (args->data_loc_filename & 0xffff));
     si_envia(args, data);
+    si_args_executados(args, data, SI_VIA_TALVEZ_SCRIPT);
     return 0;
 }
+#endif
 
 int syscall__execve(struct pt_regs *ctx, const char __user *filename,
         const char __user *const __user *argv) {
@@ -1083,7 +1311,7 @@ static __always_inline int si_c_openat(struct pt_regs *ctx, int dfd, const char 
     if (populate_basic_info(data)) return 0;
 
     data->type_id = 'O';
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)filename);
+    si_le_texto(data, filename);
     
     si_envia(ctx, data);
     return 0;
@@ -1416,7 +1644,7 @@ static __always_inline int si_c_finit_module(struct pt_regs *ctx, int fd,
     si_marca_carga(data, SI_CAP_SYS_MODULE);
     // The module name is not in the argument; what exists is the file
     // descriptor. The parameters are kept, since they usually identify the load.
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), args_u);
+    si_le_texto(data, args_u);
     si_envia(ctx, data);
     return 0;
 }
@@ -1447,35 +1675,50 @@ TRACEPOINT_PROBE(module, module_load) {
 // A backdoor that opens a port was completely invisible: there is an OUTGOING
 // connection probe (tcp_connect) and no INCOMING one. The family and the port
 // are kept; judging "should this port exist?" belongs to the rule, not here.
+static __always_inline long si_le(void *para, u32 n, const void *de, int do_kernel) {
+    return do_kernel ? SAFE_KREAD_N(para, n, de) : SAFE_UREAD_N(para, n, de);
+}
+
+// Family, port and address given to bind(); not 0 when some part was not read.
+static __always_inline long si_endereco(struct event_data_t *data, struct sockaddr *endereco, int do_kernel) {
+    u16 familia = 0;
+    long rc = si_le(&familia, sizeof(familia), &endereco->sa_family, do_kernel);
+    data->ip_ver = 0;                     // unix socket and others: no port
+    if (familia == AF_INET) {
+        struct sockaddr_in *v4 = (struct sockaddr_in *)endereco;
+        data->ip_ver = 4;
+        rc |= si_le(&data->dport, sizeof(data->dport), &v4->sin_port, do_kernel);
+        rc |= si_le(&data->daddr, sizeof(data->daddr), &v4->sin_addr.s_addr, do_kernel);
+    } else if (familia == AF_INET6) {
+        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)endereco;
+        data->ip_ver = 6;
+        rc |= si_le(&data->dport, sizeof(data->dport), &v6->sin6_port, do_kernel);
+        rc |= si_le(&data->daddr6, sizeof(data->daddr6), &v6->sin6_addr.in6_u.u6_addr8, do_kernel);
+    }
+    return rc;
+}
+
 static __always_inline int si_c_bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
     if (!si_pode_enviar('L')) return 0;
     struct event_data_t *data = si_evento_zerado();
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
-
     data->type_id = 'L';
-
-    // The sockaddr belongs to the process (user pointer): SAFE_UREAD_N (C-173).
-    u16 familia = 0;
-    SAFE_UREAD_N(&familia, sizeof(familia), &endereco->sa_family);
-
-    if (familia == AF_INET) {
-        struct sockaddr_in *v4 = (struct sockaddr_in *)endereco;
-        data->ip_ver = 4;
-        SAFE_UREAD_N(&data->dport, sizeof(data->dport), &v4->sin_port);
-        SAFE_UREAD_N(&data->daddr, sizeof(data->daddr), &v4->sin_addr.s_addr);
-    } else if (familia == AF_INET6) {
-        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)endereco;
-        data->ip_ver = 6;
-        SAFE_UREAD_N(&data->dport, sizeof(data->dport), &v6->sin6_port);
-        SAFE_UREAD_N(&data->daddr6, sizeof(data->daddr6),
-                     &v6->sin6_addr.in6_u.u6_addr8);
-    } else {
-        // AF_UNIX and other families: records the bind with no network address.
-        data->ip_ver = 0;
-    }
-
+    if (si_endereco(data, endereco, 0) && endereco) si_nao_lido(data, (u64)endereco);
     si_envia(ctx, data);
+    return 0;
+}
+
+// Address of a bind that was not in memory, from the copy of the kernel.
+int si_kp_bind_copiado(struct pt_regs *ctx, void *socket, struct sockaddr *endereco) {
+    struct si_texto_t t;
+    u64 copia = 0, agora = 0;
+    if (!si_esperava('L', &t)) return 0;
+    struct event_data_t *data = si_repete(&t);
+    if (!data) return 0;
+    SAFE_KREAD_N(&copia, sizeof(copia), endereco);
+    if (SAFE_UREAD_N(&agora, sizeof(agora), (void *)t.onde) || agora != copia) return 0;
+    if (!si_endereco(data, endereco, 1)) si_envia(ctx, data);
     return 0;
 }
 
@@ -1614,7 +1857,7 @@ static __always_inline int si_c_memfd_create(struct pt_regs *ctx, const char __u
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'G';
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    si_le_texto(data, nome);
     si_envia(ctx, data);
     return 0;
 }
@@ -1813,9 +2056,34 @@ static __always_inline int si_c_clone(struct pt_regs *ctx, u64 flags) {
 
 static __always_inline int si_c_clone3(struct pt_regs *ctx, const void __user *args) {
     u64 flags = 0;
-    if (SAFE_UREAD_N(&flags, sizeof(flags), args)) return 0;
+    if (SAFE_UREAD_N(&flags, sizeof(flags), args)) {
+        if (!args || !si_pode_enviar('C')) return 0;
+        struct event_data_t *data = si_evento_zerado();
+        if (!data || populate_basic_info(data)) return 0;
+        data->type_id = 'C';
+        data->prio = 0;
+        si_nao_lido(data, (u64)args);
+        si_envia(ctx, data);
+        return 0;
+    }
     if (!(flags & (SI_CLONE_NOVOS | SI_CLONE_NEWTIME))) return 0;
     return si_filho_isolado(ctx, flags);
+}
+
+// Flags of a clone3 that were not in memory, first field of the copy of the kernel; valor=0 when it
+// asks for no namespace.
+int si_kp_clone_copiado(struct pt_regs *ctx, void *args) {
+    struct si_texto_t t;
+    u64 flags = 0, agora = 0;
+    if (!si_esperava('C', &t)) return 0;
+    struct event_data_t *data = si_repete(&t);
+    if (!data) return 0;
+    SAFE_KREAD_N(&flags, sizeof(flags), args);
+    if (SAFE_UREAD_N(&agora, sizeof(agora), (void *)t.onde) || agora != flags) return 0;
+    data->valor = flags & (SI_CLONE_NOVOS | SI_CLONE_NEWTIME);
+    data->prio = (int)data->valor;
+    si_envia(ctx, data);
+    return 0;
 }
 
 int syscall__clone(struct pt_regs *ctx, unsigned long primeiro, unsigned long segundo) {
@@ -2100,7 +2368,7 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     void *base = ponteiro;
     u64 no_buffer = tamanho, resta = tamanho;
     u8 primeiro = 0;
-    int vetor = 0;
+    int vetor = 0, falhou = 0;
     if (SI_SO_VETOR || SAFE_UREAD_N(&primeiro, sizeof(primeiro), base)) {
         vetor = 1;
         no_buffer = 0;
@@ -2111,7 +2379,10 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
         if (!resta || pos >= SI_TLS_MAX) break;
         if (!no_buffer) {
             struct iovec v = {};
-            if (!vetor || SAFE_KREAD_N(&v, sizeof(v), proximo)) break;
+            if (!vetor || SAFE_KREAD_N(&v, sizeof(v), proximo)) {
+                falhou = vetor;
+                break;
+            }
             proximo++;
             base = (void *)v.iov_base;
             no_buffer = v.iov_len;
@@ -2120,12 +2391,18 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
         u64 n = resta < no_buffer ? resta : no_buffer;
         if (n > SI_TLS_TRECHO) n = SI_TLS_TRECHO;
         if (n > SI_TLS_MAX - pos) n = SI_TLS_MAX - pos;
-        if (!pos && (SAFE_UREAD_N(&primeiro, sizeof(primeiro), base) || primeiro != 0x16)) break;
+        if (!pos) {
+            falhou = SAFE_UREAD_N(&primeiro, sizeof(primeiro), base) != 0;
+            if (falhou || primeiro != 0x16) break;
+        }
         ev->posicao = pos;
         ev->payload_len = (u16)n;
         // Keeps the compiler from dropping the mask below, that the verifier needs.
         asm volatile("" : "=r"(n) : "0"(n));
-        if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base)) break;
+        if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base)) {
+            falhou = 1;
+            break;
+        }
         // By piece: each one is work for the agent.
         if (!si_cabe(SI_COTA_NOME)) break;
         tls_events.perf_submit(ctx, ev, sizeof(*ev));
@@ -2133,6 +2410,12 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
         resta -= n;
         no_buffer -= n;
         base += n;
+    }
+    // The page was not in memory: a piece with no bytes, that the agent counts as a name not read (F-890).
+    if (falhou && si_cabe(SI_COTA_NOME)) {
+        ev->posicao = pos;
+        ev->payload_len = 0;
+        tls_events.perf_submit(ctx, ev, sizeof(*ev));
     }
     return 0;
 }
@@ -2159,7 +2442,7 @@ static __always_inline int si_c_mount(struct pt_regs *ctx, const char __user *or
     data->valor = (u64)flags;                // [F-211] MS_BIND, MS_RDONLY, etc.
     // The DESTINATION is what matters to the investigation: it is where the content
     // started to show. The source without the destination does not say where the data became accessible.
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), destino);
+    si_le_texto(data, destino);
     si_envia(ctx, data);
     return 0;
 }
@@ -2231,8 +2514,8 @@ static __always_inline int si_c_move_mount(struct pt_regs *ctx, int dfd, const c
     data->prio = 2;
     data->valor = (u64)flags;
     long lido = 0;
-    if (destino) lido = SAFE_UREAD_STR(&data->filename, sizeof(data->filename), destino);
-    if (lido <= 1 && (flags & SI_MOVE_MOUNT_T_EMPTY_PATH)) si_caminho_do_fd(dfd, data);
+    if (destino) lido = si_le_texto(data, destino);
+    if ((lido == 0 || lido == 1) && (flags & SI_MOVE_MOUNT_T_EMPTY_PATH)) si_caminho_do_fd(dfd, data);
     si_envia(ctx, data);
     return 0;
 }
@@ -2252,8 +2535,8 @@ static __always_inline int si_c_mount_setattr(struct pt_regs *ctx, const char __
     if (populate_basic_info(data)) return 0;
     data->type_id = 'T';
     data->prio = 3;
-    SAFE_UREAD_N(&data->valor, sizeof(data->valor), atributos);
-    if (caminho) SAFE_UREAD_STR(&data->filename, sizeof(data->filename), caminho);
+    if (SAFE_UREAD_N(&data->valor, sizeof(data->valor), atributos)) data->valor = SI_VALOR_NAO_LIDO;
+    if (caminho) si_le_texto(data, caminho);
     si_envia(ctx, data);
     return 0;
 }
@@ -2332,7 +2615,7 @@ static __always_inline int si_c_utimensat(struct pt_regs *ctx, int dfd, const ch
     if (populate_basic_info(data)) return 0;
     data->type_id = 'H';
     data->prio = dfd;                        // no name (futimens): the descriptor
-    if (nome) SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (nome) si_le_texto(data, nome);
     else si_caminho_do_fd(dfd, data);        // [F-402]
     si_envia(ctx, data);
     return 0;
@@ -2363,7 +2646,7 @@ static __always_inline int si_c_truncate(struct pt_regs *ctx, const char __user 
     if (populate_basic_info(data)) return 0;
     data->type_id = 'J';
     data->valor = (u64)tamanho;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), caminho);
+    si_le_texto(data, caminho);
     si_envia(ctx, data);
     return 0;
 }
@@ -2458,7 +2741,7 @@ static __always_inline int si_c_mknodat(struct pt_regs *ctx, int dfd, const char
     if (populate_basic_info(data)) return 0;
     data->type_id = 'V';
     data->valor = (u64)modo;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    si_le_texto(data, nome);
     si_envia(ctx, data);
     return 0;
 }
@@ -2475,7 +2758,7 @@ static __always_inline int si_c_mknod(struct pt_regs *ctx, const char __user *no
     if (populate_basic_info(data)) return 0;
     data->type_id = 'V';
     data->valor = (u64)modo;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    si_le_texto(data, nome);
     si_envia(ctx, data);
     return 0;
 }
@@ -2492,7 +2775,7 @@ static __always_inline int si_c_pivot_root(struct pt_regs *ctx, const char __use
     if (populate_basic_info(data)) return 0;
     data->type_id = 'T';
     data->prio = 1;                          // 1 = pivot_root
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nova_raiz);
+    si_le_texto(data, nova_raiz);
     si_envia(ctx, data);
     return 0;
 }
@@ -2550,7 +2833,7 @@ int syscall__kexec_file_load(struct pt_regs *ctx, int kernel_fd, int initrd_fd,
     data->prio = 1;                          // 1 = kexec_file_load
     si_marca_carga(data, SI_CAP_SYS_BOOT);
     data->valor = (u64)tamanho;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), linha);
+    si_le_texto(data, linha);
     si_envia(ctx, data);
     return 0;
 }
@@ -2564,7 +2847,7 @@ static __always_inline int si_c_chmod(struct pt_regs *ctx, const char __user *no
     if (populate_basic_info(data)) return 0;
     data->type_id = 'F';
     data->valor = (u64)modo;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    si_le_texto(data, nome);
     si_envia(ctx, data);
     return 0;
 }
@@ -2583,7 +2866,7 @@ static __always_inline int si_c_fchmodat(struct pt_regs *ctx, int dfd, const cha
     data->type_id = 'F';
     data->prio = dfd;                        // directory the path is relative to
     data->valor = (u64)modo;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    si_le_texto(data, nome);
     si_envia(ctx, data);
     return 0;
 }
@@ -2768,7 +3051,7 @@ static __always_inline int si_abertura(struct pt_regs *ctx, const char __user *n
     if (!data) return 0;
     if (populate_basic_info(data)) return 0;
     data->type_id = 'O';
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    si_le_texto(data, nome);
     si_envia(ctx, data);
     return 0;
 }
@@ -2834,7 +3117,7 @@ static __always_inline int si_c_fchmodat2(struct pt_regs *ctx, int dfd, const ch
     data->type_id = 'F';
     data->prio = dfd;
     data->valor = (u64)modo;
-    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    si_le_texto(data, nome);
     si_envia(ctx, data);
     return 0;
 }
@@ -3043,7 +3326,8 @@ int si_32_socketcall(struct pt_regs *ctx) {
     u32 endereco = 0;
     if (si_a32(ctx, 1) != 2)
         return 0;
-    SAFE_UREAD_N(&endereco, sizeof(endereco), (const u32 *)(unsigned long)si_a32(ctx, 2) + 1);
+    // 1 is not a valid address: the bind is said to be not read.
+    if (SAFE_UREAD_N(&endereco, sizeof(endereco), (const u32 *)(unsigned long)si_a32(ctx, 2) + 1)) endereco = 1;
     return si_c_bind(ctx, 0, (struct sockaddr *)(unsigned long)endereco);
 }
 #endif

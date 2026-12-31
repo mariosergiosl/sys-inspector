@@ -35,7 +35,7 @@ import time
 from src.probes import retornos
 from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_A_PARTE, CANAIS_OPCIONAIS,
                                 RETORNOS_SIMULTANEOS, Recusas,
-                                separa_chave, mostrar_raiz, entradas_de_32_bits)
+                                separa_chave, mostrar_raiz, entradas_de_32_bits, nomes_copiados)
 
 # Compiled object: next to the code (development copy) or where the
 # agent package installs it.
@@ -85,7 +85,7 @@ class ArgsT(ctypes.Structure):
     """struct args_event_t."""
     _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("inicio", ctypes.c_uint64),
                 ("quando", ctypes.c_uint64), ("dirfd", ctypes.c_int32), ("via_fd", ctypes.c_uint8),
-                ("mais", ctypes.c_uint8), ("args", ctypes.c_char * (4 * SI_ARG)),
+                ("mais", ctypes.c_uint8), ("falhas", ctypes.c_uint16), ("args", ctypes.c_char * (4 * SI_ARG)),
                 ("filename", ctypes.c_char * 256)]
 
 
@@ -217,6 +217,11 @@ PROGRAMAS = (
     ("si_sys_openat2", "sys:openat2", "abertura de arquivo", False),
     ("si_sys_fchmod", "sys:fchmod", "bit setuid ou setgid ligado", False),
     ("si_sys_fchmodat2", "sys:fchmodat2", "bit setuid ou setgid ligado", False),
+    # [F-890] The copy the kernel makes of a text that was not in memory at the entry of the call.
+    ("si_kp_nome_copiado", "filename_lookup", "caminho copiado pelo kernel", False),
+    ("si_kp_memfd_copiado", "shmem_file_setup", "nome de memfd copiado pelo kernel", False),
+    ("si_kp_bind_copiado", "security_socket_bind", "endereco copiado pelo kernel", False),
+    ("si_kp_clone_copiado", "kernel_clone", "opcoes do clone3 copiadas pelo kernel", False),
 )
 
 # [F-519] The kretprobe follows few simultaneous calls (10, or twice the CPUs) and
@@ -448,6 +453,8 @@ class BackendCore(object):
                     self.opcionais[self._simbolo(simbolo)] = ok
             for prog, entrada in entradas_de_32_bits():
                 self.opcionais[entrada] = self._anexar(prog, "programa de 32 bits", entrada)
+            for entrada in nomes_copiados():
+                self.opcionais[entrada] = self._anexar("si_kp_nome_copiado", "caminho copiado pelo kernel", entrada)
         except Exception:
             self.descarregar(silencioso=True)
             raise

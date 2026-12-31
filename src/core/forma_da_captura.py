@@ -112,7 +112,7 @@ PROCESSO = _junta(
                "loginuid loginuid_at_change memfd_created net_rx_bytes net_tx_bytes nice ns_changes pid ppid prio "
                "read_bytes_delta rss start_ticks tcp_drops tcp_retrans uid vsz write_bytes_delta tree_io_latency "
                "tree_max_score tree_net_rx tree_net_tx tree_read tree_read_delta tree_tcp_drops tree_tcp_retrans "
-               "tree_write tree_write_delta first_seen start_time exe_deleted exe_memfd exited gpu_usage "
+               "tree_write tree_write_delta first_seen start_time exe_deleted exe_memfd exited args_unread gpu_usage "
                "is_inspected is_inspector is_new nasceu_na_captura tree_has_alert foi_root virou_root root_sem_oficio"),
     _campos(D, "exe_atime exe_ctime exe_mtime start_epoch"),
     dict((nome, [T]) for nome in

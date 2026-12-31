@@ -62,6 +62,9 @@
 #define SI_M_SALVO_ROOT 256     /* 'S': only the saved uid became 0, which lets the process be root when it wants */
 #define SI_M_ARQUIVOS_ROOT 512  /* 'S': only the uid of the files became 0: opens and writes files as root */
 #define SI_M_ROOT_PARCIAL (SI_M_SALVO_ROOT | SI_M_ARQUIVOS_ROOT)
+#define SI_M_NAO_LIDO  1024     /* the text of the call was in a page out of memory: filename is not it */
+#define SI_M_COPIADO   2048     /* the same call again, with the text the kernel copied */
+#define SI_VALOR_NAO_LIDO 0xffffffffffffffffULL  /* valor of a mount_setattr whose attributes were not read */
 
 /** Fixed per-argument slot size (bytes) in args_event_t.args for execve/execveat argv[1..4]. */
 #define SI_ARG_SLOT_LEN   48
@@ -165,11 +168,25 @@ struct event_data_t {
  * @inicio:   Start of the process, as in event_data_t.
  * @quando:   Instant of the request, as in event_data_t.
  * @dirfd:    Folder or file descriptor of execveat.
- * @via_fd:   1 for execveat, 0 for execve.
- * @mais:     Non-zero if argv[5] existed (truncation marker; name kept for ABI parity).
+ * @via_fd:   SI_VIA_*: a request by execve or execveat, or the arguments of a program executed.
+ * @mais:     Non-zero if there was another argument after the last one copied.
+ * @falhas:   What could not be read: bit i for the i-th argument copied, and SI_FALHA_*.
  * @args:     argv[1..4], four fixed 48-byte NUL-terminated slots laid out contiguously.
- * @filename: Path asked for, as the process wrote it.
+ * @filename: Path asked for, as the process wrote it; of a program executed, argv[5..8].
+ *
+ * The arguments of a program executed (F-889) come from the memory of the new program, where the
+ * kernel has just written them: at the entry of execve the page of an argument may not be in
+ * memory, and a probe cannot wait for it. quando is the one of its 'E' event. Of a script, they
+ * begin with the options of its first line and its path.
  */
+#define SI_VIA_EXECVE    0
+#define SI_VIA_EXECVEAT  1
+#define SI_VIA_EXECUTADO 2
+#define SI_VIA_SCRIPT    3      /* executed by an interpreter */
+#define SI_VIA_TALVEZ_SCRIPT 4  /* executed, on a kernel that does not say which (BCC before 4.17) */
+#define SI_ARGS_EXECUTADOS 8
+#define SI_FALHA_CAMINHO 0x100
+#define SI_FALHA_VETOR   0x200  /* the pointers: how many arguments there are is not known either */
 struct args_event_t {
     __u32 pid;
     __u32 uid;
@@ -178,8 +195,21 @@ struct args_event_t {
     __s32 dirfd;
     __u8  via_fd;
     __u8  mais;
+    __u16 falhas;
     char  args[4 * SI_ARG_SLOT_LEN];
     char  filename[256];
+};
+
+/**
+ * struct si_texto_t - Call whose text was not in memory, until the kernel copies it (F-890).
+ * @onde: Address of the text in the program.
+ * @valor, @prio, @tipo: Fields of its event.
+ */
+struct si_texto_t {
+    __u64 onde;
+    __u64 valor;
+    __s32 prio;
+    __u32 tipo;
 };
 
 /**
@@ -288,6 +318,7 @@ struct io_uring_nome_t {
 #define SI_COTA_RARA     8      /* calls that come before an exploit, apart from the opening of files */
 #define SI_COTA_PTRACE   9      /* a debugger repeats it: apart, so it does not take the place of the rare ones */
 #define SI_COTA_ESCUTA  10      /* port bound: a DNS resolver binds one for each query */
+#define SI_COTA_LIDO    12      /* arguments of a program executed: as many as the executions */
 #define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff

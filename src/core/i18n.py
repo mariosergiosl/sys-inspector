@@ -8318,8 +8318,22 @@ INGLES = {
         '%d file opening(s) above the limit per process, counted and not listed',
     '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
         '%d measure(s) of processes above the limit of summed processes, not kept',
-    '%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente':
-        '%d execution(s) without the arguments, because their request did not reach the agent',
+    '(nome ilegivel)':
+        '(name not readable)',
+    '(parametros ilegiveis)':
+        '(parameters not readable)',
+    '(linha de comando ilegivel)':
+        '(command line not readable)',
+    '(endereco ilegivel)':
+        '(address not readable)',
+    'processo filho com opcoes ilegiveis':
+        'child process with unreadable options',
+    'argumentos de programa executado':
+        'arguments of an executed program',
+    'argumentos: [?] esta no lugar do que nao pode ser lido da memoria do processo':
+        'arguments: [?] stands for what could not be read from the memory of the process',
+    '%d execucao(oes) sem os argumentos, que nao chegaram ao agente':
+        '%d execution(s) without the arguments, which did not reach the agent',
     'Numero invalido no campo %s.':
         'Invalid number in the field %s.',
     'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
@@ -12160,8 +12174,20 @@ PORTUGUES = {
         '%d abertura(s) de arquivo acima do limite por processo, contadas e n\xe3o listadas',
     '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
         '%d medida(s) de processos acima do limite de processos somados, n\xe3o guardadas',
-    '%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente':
-        '%d execu\xe7\xe3o(\xf5es) sem os argumentos, porque o pedido delas n\xe3o chegou ao agente',
+    '(nome ilegivel)':
+        '(nome ileg\xedvel)',
+    '(parametros ilegiveis)':
+        '(par\xe2metros ileg\xedveis)',
+    '(linha de comando ilegivel)':
+        '(linha de comando ileg\xedvel)',
+    '(endereco ilegivel)':
+        '(endere\xe7o ileg\xedvel)',
+    'processo filho com opcoes ilegiveis':
+        'processo filho com op\xe7\xf5es ileg\xedveis',
+    'argumentos: [?] esta no lugar do que nao pode ser lido da memoria do processo':
+        'argumentos: [?] est\xe1 no lugar do que n\xe3o p\xf4de ser lido da mem\xf3ria do processo',
+    '%d execucao(oes) sem os argumentos, que nao chegaram ao agente':
+        '%d execu\xe7\xe3o(\xf5es) sem os argumentos, que n\xe3o chegaram ao agente',
     'Numero invalido no campo %s.':
         'N\xfamero inv\xe1lido no campo %s.',
     'argumentos de %d execucao(oes) sem o registro correspondente, descartados':

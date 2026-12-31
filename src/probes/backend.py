@@ -146,7 +146,30 @@ FUNCOES_OPCIONAIS = (
     ("io_complete_rw", "si_kp_io_complete_rw", "fim de operacao io_uring"),
     # [F-833] A file opened without a system call to open it.
     ("__io_openat_prep", "si_kp_io_openat", "abertura de arquivo por io_uring"),
+    # [F-890] The copy the kernel makes of a text that was not in memory at the entry of the call.
+    ("filename_lookup", "si_kp_nome_copiado", "caminho copiado pelo kernel"),
+    ("shmem_file_setup", "si_kp_memfd_copiado", "nome de memfd copiado pelo kernel"),
+    ("security_socket_bind", "si_kp_bind_copiado", "endereco copiado pelo kernel"),
+    ("kernel_clone", "si_kp_clone_copiado", "opcoes do clone3 copiadas pelo kernel"),
 )
+
+# [F-890] Other functions that receive the copy of a path, each where the kernel has it: the openings
+# (the first name until 6.x, the second after it) and the creation of a special file.
+NOMES_COPIADOS = ("do_filp_open", "do_file_open", "filename_create", "__filename_create")
+
+
+def nomes_copiados(ler=None):
+    """The functions of NOMES_COPIADOS this kernel has; one of filename_create, that calls the other."""
+    def do_kernel():
+        with open("/proc/kallsyms") as arq:
+            return [ln for ln in arq if "_open" in ln or "filename_create" in ln]
+    try:
+        presentes = set(ln.split()[2] for ln in (ler or do_kernel)() if len(ln.split()) == 3)
+    except (IOError, OSError):
+        return []
+    achados = [nome for nome in NOMES_COPIADOS if nome in presentes]
+    return [nome for nome in achados if nome != "__filename_create" or "filename_create" not in achados]
+
 
 # [F-519] Simultaneous calls a return probe follows. The kernel default (10, or twice
 # the CPUs) lost 84% of the reads of 64 threads on a slow disk (kernel 6.4).
@@ -318,6 +341,8 @@ class BackendBcc(object):
                 self._anexar_opcional(b.get_syscall_fnname(chamada), funcao, desc)
             for programa, entrada in entradas_de_32_bits():
                 self._anexar_opcional(entrada, programa, "programa de 32 bits")
+            for entrada in nomes_copiados():
+                self._anexar_opcional(entrada, "si_kp_nome_copiado", "caminho copiado pelo kernel")
             for evento, funcao, desc in FUNCOES_OPCIONAIS:
                 self._anexar_opcional(evento, funcao, desc)
             # Accepted connection: it is a kretprobe, the socket only exists on return.

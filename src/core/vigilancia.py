@@ -79,7 +79,7 @@ COTA_DO_HOST = 0xffffffff
 COTA_NO_FUNDO = 0xfffffffe       # one account for who is deeper than the BCC engine walks (SI_DONO_NO_FUNDO)
 CLASSES_DA_COTA = {0: "outros", 1: "pedido", COTA_EXECUTA: "execucao", 3: "fim", 4: "credencial", 5: "nome",
                    6: "descarte", COTA_SETUID: "setuid", 8: "rara", 9: "ptrace",
-                   10: "escuta", 11: "data"}
+                   10: "escuta", 11: "data", 12: "argumentos"}
 # [F-807] In a list with a ceiling, first the classes whose cut hides what comes before an exploit,
 # then the ones whose cut is an informative finding, and the others: the cuts of many users in a
 # frequent class do not push the first ones out.
@@ -90,7 +90,7 @@ NOME_DA_CLASSE = {
     "descarte": "pacotes descartados", "setuid": "trocas para root por programa setuid",
     "rara": "chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado, acesso a outro processo)",
     "ptrace": "ptrace e memoria de outro processo", "data": "data de arquivo alterada e arquivo cortado",
-    "escuta": "portas em escuta",
+    "escuta": "portas em escuta", "argumentos": "argumentos de programa executado",
 }
 
 # Ceiling of records kept between two captures. Above it, what was discarded

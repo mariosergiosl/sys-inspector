@@ -960,6 +960,7 @@ class ProcessNode:
         # [C-168] execve arguments, when the process was not alive
         # for /proc/<pid>/cmdline.
         self.exec_args = ""
+        self.args_unread = False       # [F-889] exec_args has "[?]" in place of what could not be read
         self._exec_caminho = ""         # path of the last execve (internal use)
         # [F-885, F-886] Program of a process that ended before /proc/<pid>/exe was read: the one of
         # the parent, for a child that executed none, or the setuid one the kernel saw at the change.
