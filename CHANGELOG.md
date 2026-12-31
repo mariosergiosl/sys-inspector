@@ -190,7 +190,9 @@ Before upgrading:
   or effective UID) that carries a common user's loginuid, with no sudo,
   su, pkexec or other setuid program of a package between it and the
   login, is now a High finding with T1068. An orphan adopted by systemd
-  is Info, because the orphan of a legitimate sudo looks the same. The
+  is Info, because the orphan of a legitimate sudo looks the same. What the
+  login service itself runs as root before the session, such as the messages
+  of /etc/update-motd.d, is one Info finding with the list. The
   local ATT&CK catalogue has 35 techniques.
 - **Program run from a temporary folder.** A program running from /tmp,
   /dev/shm, /var/tmp or /run/shm was only a badge on the process tree.
@@ -1116,6 +1118,9 @@ Before upgrading:
 - **`pkexec` waiting for an answer.** Its power of root was reported as a
   common user with high-impact capabilities. The setuid programs of a
   package no longer are, as `sudo` and `su` already were not.
+- **Mail sent on Debian and Ubuntu.** `exim4`, a setuid program of the system,
+  was reported with the user it had left, and so was the child `sudo` makes to
+  ask for the password when it ended before its program was read.
 - **Return probes that cannot attach.** When the `fexit` of one function is
   refused, only that function goes back to its `kprobe`.
 - **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the

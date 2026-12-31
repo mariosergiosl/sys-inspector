@@ -10,6 +10,9 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import os
+import time
+
 import pytest
 
 from src.collectors import integrity
@@ -53,6 +56,54 @@ def test_login_le_o_shadow_sem_achado(exe, achados):
     """FAILS on 2.0.3 in the first case."""
     assert len(_titulos({"uid": 0, "cmd": "sshd-session: ana", "exe_path": exe,
                          "open_files": ["/etc/shadow"], "seguranca": {}})) == achados
+
+
+@pytest.mark.parametrize("exe, efetivo, extra, achados", [
+    ("/usr/sbin/exim4", 0, {}, 0),
+    ("/usr/sbin/exim4", 101, {}, 1),                      # the power did not come from the bit
+    ("/usr/sbin/exim4", 0, {"root_sem_oficio": 1000}, 1),
+    ("/usr/sbin/exim4 (deleted)", 0, {}, 1),
+    ("/usr/lib/x/sudo", 0, {}, 1),                        # in the list, and of no package
+    ("/usr/sbin/outro", 0, {}, 1)])                       # of a package, and not in the list: bit turned on later
+def test_correio_do_debian_nao_e_achado(monkeypatch, exe, efetivo, extra, achados):
+    """[F-885] FAILS on be8aeb9 in the first case: each local mail was a High finding on Debian."""
+    from src.core import vigilancia
+    monkeypatch.setattr(vigilancia, "_setuid_do_host", {(8, 1, 1): "/usr/sbin/exim4", (8, 2, 1): "/usr/lib/x/sudo"})
+    proc = dict({"uid": 101, "loginuid": None, "cmd": "/usr/sbin/exim4 -Mc 1", "exe_path": exe,
+                 "seguranca": dict(CAPS, uid_efetivo=efetivo, uid_real=101)}, **extra)
+    assert _titulos(proc).count("Non-root process holds high-impact capabilities") == achados
+
+
+def test_filho_do_sudo_que_terminou_antes_da_leitura():
+    """[F-885] FAILS on be8aeb9: the child sudo makes to ask for the password was a High finding."""
+    proc = {"uid": 1000, "cmd": "sudo", "exe_path": "", "seguranca": CAPS}
+    assert len(_titulos(proc)) == 1
+    assert _titulos(dict(proc, programa_herdado="/usr/bin/sudo")) == []
+    assert len(_titulos(dict(proc, programa_herdado="/usr/bin/bash"))) == 1
+    assert len(_titulos(dict(proc, programa_herdado="/usr/bin/sudo", exe_path="/tmp/x"))) == 1
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/exe"), reason="Linux only")
+def test_filho_so_herda_o_programa_que_o_pai_ja_executava(monkeypatch):
+    """A parent that forks and only then runs sudo lends nothing to the child."""
+    pt = pytest.importorskip("src.collectors.process_tree")
+    monkeypatch.setattr(pt.ProcessNode, "update_static_info", lambda self: None)
+    por_segundo = os.sysconf("SC_CLK_TCK")
+    agora = time.clock_gettime(time.CLOCK_BOOTTIME)
+    parado = agora - time.monotonic()
+    monkeypatch.setattr(pt, "ticks_de_inicio", lambda pid: int(agora * por_segundo) if pid == 4000001 else 1)
+
+    def filho(exec_em, antes=False, exe="/usr/bin/sudo"):
+        arvore = pt.ProcessTree()
+        arvore.pids_de_antes = {1, 4000001} if antes else {1}
+        pai = arvore.add_or_update(4000000, 1, "x", 1000, 120)
+        pai.exe_path, pai._exec_em = exe, int((exec_em - parado) * 1e9) if exec_em else 0
+        return arvore.add_or_update(4000001, 4000000, "sudo", 1000, 120, troca_identidade=False).programa_herdado
+    assert filho(agora - 1) == "/usr/bin/sudo"
+    assert filho(None) == "/usr/bin/sudo"                    # no execve in the capture: the same image
+    assert filho(agora + 1) == ""                            # sudo came after the fork
+    assert filho(agora - 1, antes=True) == ""
+    assert filho(agora - 1, exe="") == ""
 
 
 def test_uid_efetivo_guardado():

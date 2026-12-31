@@ -236,6 +236,14 @@ def programa_setuid_conhecido(programa):
     return achado
 
 
+def caminho_de_setuid_conhecido(caminho):
+    """[F-885] True for the path of a setuid program that was in the folders of the system when the agent started."""
+    global _setuid_do_host
+    if _setuid_do_host is None:
+        _setuid_do_host = programas_setuid()
+    return bool(caminho) and caminho in _setuid_do_host.values()
+
+
 def _programa(pid):
     """Program a process runs (/proc/<pid>/exe), or None when it cannot be read."""
     try:

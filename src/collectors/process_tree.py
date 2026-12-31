@@ -908,6 +908,7 @@ class ProcessNode:
         self.established = []           # [F-515] outgoing, open when the capture ended
         self.established_total = 0      # [F-571] how many there were; the list has a ceiling
         self.is_new = False
+        self.nasceu_na_captura = False  # [F-884] it was in no reading of /proc, made before the events
 
         # Signals of the lifecycle, credential, module and listening probes.
         # Declared HERE, and not created on demand in the event handler,
@@ -960,6 +961,8 @@ class ProcessNode:
         # for /proc/<pid>/cmdline.
         self.exec_args = ""
         self._exec_caminho = ""         # path of the last execve (internal use)
+        self.programa_herdado = ""      # [F-885] program of the parent, for a child that executed none
+        self._exec_em = 0               # instant of the last execve seen, monotonic ns (internal use)
         self._uid_em = 0                # instant of the user known, monotonic ns (internal use)
 
         self.detection_reasons = []
@@ -1197,6 +1200,7 @@ class ProcessTree:
     """Manages the hierarchy of processes."""
     def __init__(self):
         self.nodes = {}
+        self.pids_de_antes = set()
         self.limites = []
         self._sem_leitura = set()       # numbers of the processes not read, as in /proc
         self.pids_reutilizados = 0
@@ -1229,6 +1233,7 @@ class ProcessTree:
         capture, and recomputing it each cycle would only add imprecision.
         """
         self.nodes = {}
+        self.pids_de_antes = set()
         self.limites = []
         self._sem_leitura = set()       # numbers of the processes not read, as in /proc
         self.pids_reutilizados = 0
@@ -1267,6 +1272,20 @@ class ProcessTree:
         node.start_ticks = ticks
         node.start_epoch = round(time.mktime(inicio.timetuple()) + inicio.microsecond / 1e6, 3)
         node.start_time = node.start_epoch
+
+    def _programa_do_pai(self, node):
+        """
+        [F-885] Program of a child that ended before /proc/<pid>/exe was read, and executed none.
+
+        It runs the image of its parent, when it was born after the last execve of the parent: one
+        that forks and only then runs sudo does not lend that name to the child. "" when not proved.
+        """
+        pai = self.nodes.get(node.ppid)
+        if pai is None or not pai.exe_path or not node.nasceu_na_captura or not node.start_ticks:
+            return ""
+        parado = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()     # suspended time
+        nasceu = float(node.start_ticks) / os.sysconf("SC_CLK_TCK") - parado
+        return pai.exe_path if nasceu * 1e9 > pai._exec_em else ""
 
     @staticmethod
     def troca_uid(node, uid, quando=None):
@@ -1311,6 +1330,7 @@ class ProcessTree:
             if not tetos().processo(pid, uid, com_sinal or bool(unsafe_path_in_cmdline(cmd or ""))):
                 return None
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
+            node.nasceu_na_captura = bool(self.pids_de_antes) and pid not in self.pids_de_antes
             node.pid_history = anteriores or []
             node._uid_em = quando or 0
             node.first_seen = round(time.time(), 3)
@@ -1319,6 +1339,8 @@ class ProcessTree:
             node.duration_str = duration_str
             node.start_ts_abs = start_ts_abs
             node.update_static_info()
+            if not node.exe_path and not troca_identidade:
+                node.programa_herdado = self._programa_do_pai(node)
             self.nodes[pid] = node
         else:
             node = self.nodes[pid]
@@ -1373,7 +1395,9 @@ class ProcessTree:
         # Pre-read system uptime for calculations
         sys_uptime = self._uptime()
 
-        for path in glob.glob('/proc/[0-9]*'):
+        pastas = glob.glob('/proc/[0-9]*')
+        self.pids_de_antes = set(int(os.path.basename(p)) for p in pastas)
+        for path in pastas:
             count += self._ler_processo(path, sys_uptime, my_pid)
         print(f"[+] Static Scan Complete. Found {count} processes.")
 
@@ -1397,7 +1421,12 @@ class ProcessTree:
         Returns the PIDs added.
         """
         meu, uptime, novos = os.getpid(), self._uptime(), []
-        for path in glob.glob('/proc/[0-9]*'):
+        pastas = glob.glob('/proc/[0-9]*')
+        antes = set(int(os.path.basename(p)) for p in pastas)
+        for pid in antes.intersection(self.nodes):      # it may be older than the window
+            self.nodes[pid].nasceu_na_captura = False
+        self.pids_de_antes.update(antes)
+        for path in pastas:
             pid = int(os.path.basename(path))
             no = self.nodes.get(pid)
             if no is not None:
@@ -1810,6 +1839,7 @@ class ProcessTree:
             if 'tags_accumulated' in d: del d['tags_accumulated']
             pedido = d.pop('_exec_caminho', None)
             d.pop('_uid_em', None)
+            d.pop('_exec_em', None)
             if pedido and not d.get('exe_path'):
                 d['exec_path'] = pedido     # [F-620] it ended before /proc/<pid>/exe was read
             d.pop('_importantes', None)

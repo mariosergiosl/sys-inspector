@@ -733,6 +733,7 @@ class SysInspectorEngine:
             node.exe_path, node.exe_deleted, node.exe_memfd = "", False, False
             node.exec_args = ""
             node.is_new = True
+            node.programa_herdado, node._exec_em = "", int(getattr(event, "quando", 0) or 0)
             node.update_static_info()
             self._check_heuristics(node)
             self._execucoes.executou(int(pid), int(event.quando), filename,

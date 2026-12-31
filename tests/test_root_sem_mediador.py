@@ -120,6 +120,48 @@ def test_pai_fora_da_captura_e_informacao(tmp_path):
     assert [(f.severity, f.evidence["desfecho"]) for f in a] == [(SEV_INFO, "fora_da_captura")]
 
 
+def _nascido(pid, ppid, exe, **extra):
+    return _p(pid, ppid, exe, **dict(dict(uid=0, nasceu_na_captura=True, cred_changes=[]), **extra))
+
+
+def test_programa_que_o_servico_de_login_roda_como_root(tmp_path):
+    """[F-884] FAILS on be8aeb9: one High finding for each program of /etc/update-motd.d, at each SSH login."""
+    a = _achados(tmp_path, [_nascido(700, 500, "/usr/bin/bash"), _nascido(701, 700, "/usr/bin/vim", exited=True),
+                            _nascido(702, 701, "", cmd="uname -a")])
+    assert [(f.severity, f.technique, f.evidence["quantos"]) for f in a] == [(SEV_INFO, "", 3)]
+    assert [(p["pid"], p["servico"]) for p in a[0].evidence["processos"]] == [(n, "sshd") for n in ("700", "701", "702")]
+
+
+@pytest.mark.parametrize("casca, filho", [
+    ({"nasceu_na_captura": False}, {}),                     # the shell of a console login, older than the capture
+    ({"cred_changes": ["0->1000"]}, {}),                    # it was already of the user
+    ({"foi_root": True}, {}), ({"virou_root": True}, {}),
+    ({"uid": 1000}, {}), ({"seguranca": {"uid_efetivo": 1000}}, {}),
+    ({}, {"nasceu_na_captura": False}), ({}, {"cred_changes": ["1000->0"]}), ({}, {"virou_root": True})])
+def test_escalada_sob_o_servico_de_login_continua_alta(tmp_path, casca, filho):
+    """The opposite cases of F-884: each one breaks one fact of the proof."""
+    a = _achados(tmp_path, [_nascido(700, 500, "/usr/bin/bash", **casca), _nascido(701, 700, "/usr/bin/vim", **filho)])
+    assert [f.severity for f in a if f.evidence.get("pid") == "701"] == [SEV_HIGH]
+
+
+def test_servico_de_login_do_usuario_nao_prova_nada(tmp_path):
+    """The sshd of the session runs as the user: a root process under it is an escalation."""
+    a = _achados(tmp_path, [_p(510, 500, "/usr/sbin/sshd"), _nascido(700, 510, "/usr/bin/bash")])
+    assert [(f.evidence["pid"], f.severity) for f in a] == [("700", SEV_HIGH)]
+
+
+def test_cadeia_maior_que_a_evidencia_nao_e_provada(tmp_path):
+    """The parents beyond the ones kept were not looked at: the last program stays High."""
+    fila = [_nascido(700, 500, "/usr/bin/bash")] + [_nascido(n, n - 1, "/usr/bin/bash") for n in range(701, 726)]
+    a = _achados(tmp_path, fila)
+    assert "725" in [f.evidence.get("pid") for f in a if f.severity == SEV_HIGH]
+
+
+def test_troca_vista_pelo_kernel_vence_a_prova_do_login(tmp_path):
+    a = _achados(tmp_path, [_nascido(700, 500, "/usr/bin/bash", root_sem_oficio=1000)])
+    assert [f.severity for f in a] == [SEV_HIGH]
+
+
 @pytest.mark.parametrize("loginuid", [None, -1, 4294967295, 0])
 def test_sem_usuario_de_login_comum_nao_e_avaliado(tmp_path, loginuid):
     """Services with no login user and root's own login are out of the rule (stated in the description)."""

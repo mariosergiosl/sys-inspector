@@ -102,6 +102,33 @@ def test_segunda_leitura_troca_o_comando_e_nao_repete_os_demais():
         filho.wait()
 
 
+@so_linux
+def test_so_o_que_veio_depois_das_leituras_nasceu_na_captura():
+    """[F-884] What was in a reading of /proc may be older than the window, even if its first record is an event."""
+    pt = pytest.importorskip("src.collectors.process_tree")
+    arvore, filhos = pt.ProcessTree(), [_dorme()]
+
+    def evento(p):
+        return arvore.add_or_update(p.pid, os.getpid(), "sleep", 0, 120).nasceu_na_captura
+    try:
+        assert evento(filhos[0]) is False                   # nothing was read: nothing is proved
+        arvore.reset()
+        arvore.scan_proc_fs()
+        assert arvore.nodes[filhos[0].pid].nasceu_na_captura is False
+        filhos.append(_dorme())
+        assert evento(filhos[1]) is True
+        arvore.completar_proc_fs()                          # it was there when the window opened
+        assert arvore.nodes[filhos[1].pid].nasceu_na_captura is False
+        filhos.append(_dorme())
+        assert evento(filhos[2]) is True
+        arvore.reset()
+        assert arvore.pids_de_antes == set()
+    finally:
+        for p in filhos:
+            p.kill()
+            p.wait()
+
+
 # ------------------------------------------------------------------------------
 # Package manager without an answer
 # ------------------------------------------------------------------------------

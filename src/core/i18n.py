@@ -1074,6 +1074,10 @@ FRASES_EM_INGLES = {
         'Programa executando de uma pasta tempor\xe1ria: %s',
     '%d executable(s) never seen on this host before':
         '%d execut\xe1vel(is) nunca visto(s) antes neste host',
+    'Programs that the login service ran as root before the session of the user':
+        'Programas que o servi\xe7o de login executou como root antes da sess\xe3o do usu\xe1rio',
+    'The login service, still as root, ran these programs while it opened the session of a common user: the messages of /etc/update-motd.d or a script of PAM do it. All of them were born as root during the capture, with no change of user up to the service.':
+        'O servi\xe7o de login, ainda como root, executou estes programas enquanto abria a sess\xe3o de um usu\xe1rio comum: as mensagens de /etc/update-motd.d ou um script do PAM fazem isso. Todos nasceram como root durante a captura, sem troca de usu\xe1rio at\xe9 o servi\xe7o.',
     'Root process in a user session with no sudo, su or other mediator':
         'Processo root numa sess\xe3o de usu\xe1rio sem sudo, su ou outro mediador',
     'Root process of a user session whose original parent is gone':

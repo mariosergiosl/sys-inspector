@@ -58,6 +58,7 @@ SO_TROCAM_O_GRUPO = ("newgrp", "sg")
 DIRS_DO_SISTEMA = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/", "/usr/lib64/", "/usr/libexec/",
                    "/lib/", "/lib64/")
 MAX_PAIS_NA_EVIDENCIA = 20
+MAX_DO_SERVICO_NA_EVIDENCIA = 20
 
 
 def _dono_de_pacote(exe):
@@ -199,8 +200,39 @@ def seguir(contexto, processos, no, cache, desfechos):
     return desfecho, passos
 
 
+def _sempre_root(no):
+    """Root since it was born, during the capture, with no change of user seen by the kernel."""
+    return bool(no.get("nasceu_na_captura") and _uid(no.get("uid")) == 0 and _efetivo(no) in (0, None)
+                and not no.get("cred_changes") and not no.get("foi_root") and not no.get("virou_root")
+                and not no.get("root_sem_oficio"))
+
+
+def do_servico_de_login(processos, no, passos):
+    """
+    [F-884] True for a program that the login service itself ran as root (the messages of
+    /etc/update-motd.d on Debian and Ubuntu, a script of pam_exec).
+
+    Each process up to the service was born root during the capture, and the service is root. An
+    escalation has the user in between: the shell that was his, or the change to root. A chain
+    longer than the evidence keeps is not proved.
+    """
+    if not passos or passos[-1]["papel"] != "login" or passos[-1]["uid"] != 0 or not _sempre_root(no):
+        return False
+    pais = [processos.get(p["pid"]) or processos.get(str(p["pid"])) or {} for p in passos]
+    return not pais[-1].get("root_sem_oficio") and all(_sempre_root(pai) for pai in pais[:-1])
+
+
+def _achado_do_servico(iniciados):
+    return Finding(
+        title="Programs that the login service ran as root before the session of the user",
+        severity=SEV_INFO, source=SRC_HEURISTIC, category="process", target="login",
+        description=DESCRICAO_DO_SERVICO,
+        evidence={"quantos": len(iniciados), "processos": iniciados[:MAX_DO_SERVICO_NA_EVIDENCIA]},
+        technique="", confidence=CONF_PROBABLE, recommendation=RECOMENDACAO)
+
+
 def detectar(contexto):
-    achados = []
+    achados, do_servico = [], []
     processos = contexto.processos or {}
     cache, desfechos = {}, {}
     for pid, no in processos.items():
@@ -216,6 +248,10 @@ def detectar(contexto):
             achados.append(achado_troca_para_root(pid, no))
             continue
         if desfecho == "mediador":
+            continue
+        if desfecho == "login" and do_servico_de_login(processos, no, passos):
+            do_servico.append({"pid": pid, "cmd": (no.get("cmd") or "")[:160], "servico": passos[-1]["programa"],
+                               "loginuser": no.get("loginuser")})
             continue
         so_efetivo = _uid(no.get("uid")) != 0
         if desfecho == "login":
@@ -239,6 +275,8 @@ def detectar(contexto):
                 "Aquisicao de memoria do host e linha do tempo da sessao do usuario",
                 "a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra",
                 "pid %s" % pid) if severidade == SEV_HIGH else None))
+    if do_servico:
+        achados.append(_achado_do_servico(do_servico))
     return achados
 
 
@@ -251,6 +289,10 @@ DESCRICAO_ORFAO = (
     "This process runs as root with the loginuid of a common user, and its original parent is gone (it was "
     "adopted by systemd). The orphan of a legitimate sudo looks the same as the orphan of an escalation, so this "
     "is information: check the session of that user in the authentication log.")
+DESCRICAO_DO_SERVICO = (
+    "The login service, still as root, ran these programs while it opened the session of a common user: the "
+    "messages of /etc/update-motd.d or a script of PAM do it. All of them were born as root during the capture, "
+    "with no change of user up to the service.")
 RECOMENDACAO = (
     "Compare the session of the user in the authentication log (sudo, su, polkit) with the start time of the "
     "process, and look at how the parent chain reached root.")

@@ -256,6 +256,18 @@ MEDIADORES_DE_PRIVILEGIO = (
     "fusermount3", "newuidmap", "newgidmap", "pam_timestamp_check", "userhelper", "dbus-daemon-launch-helper")
 
 
+def _root_pelo_bit(proc, exe):
+    """
+    [F-885] True when the power comes from the setuid bit of a program of the system (exim4, that delivers the mail).
+
+    The effective user is root, the program was in the list the agent reads when it starts (only
+    folders where root alone writes, and no interpreter), and the kernel saw no other way to root.
+    """
+    from src.core.vigilancia import caminho_de_setuid_conhecido
+    return ((proc.get("seguranca") or {}).get("uid_efetivo") == 0 and not proc.get("root_sem_oficio")
+            and caminho_de_setuid_conhecido(exe))
+
+
 def _mediador_de_privilegio(proc):
     """
     True when the capabilities belong to an installed privilege mediator.
@@ -264,8 +276,10 @@ def _mediador_de_privilegio(proc):
     "sudo", even inside a system folder, belongs to no package. Without the
     executable path (old capture, process already gone) nothing is proven.
     """
+    if not proc.get("exe_path") and proc.get("programa_herdado"):
+        proc = dict(proc, exe_path=proc["programa_herdado"])
     exe = (proc.get("exe_path") or "").strip()
-    if not exe or _programa(proc) not in MEDIADORES_DE_PRIVILEGIO:
+    if not exe or (_programa(proc) not in MEDIADORES_DE_PRIVILEGIO and not _root_pelo_bit(proc, exe)):
         return False
     from src.collectors.integrity import package_owner
     return bool(package_owner(exe))
