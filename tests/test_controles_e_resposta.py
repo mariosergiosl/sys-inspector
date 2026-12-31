@@ -291,7 +291,7 @@ def test_aba_no_relatorio(fontes):
     painel = html.split('data-panel="controles">', 1)[1]
     assert "D3-FIM File Integrity Monitoring" in painel and "CM-06" in painel
     assert "a base n\xe3o cita esta t\xe9cnica" in painel               # T1014
-    assert "referencia da ferramenta" in painel and "Apache License 2.0" in painel
+    assert "refer\u00eancia da ferramenta" in painel and "Apache License 2.0" in painel
     assert "<details class='det-recolhido'>" in painel              # D-044
 
 

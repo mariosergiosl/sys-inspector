@@ -357,6 +357,7 @@ SO_POR_T = frozenset([
     "%s (ha %s)",
     "desde %s",
     "%s falhou",
+    "modo %s",
 ])
 
 # [AUD-215] Minimum fixed letters of a template. With fewer, it matches unrelated

@@ -161,9 +161,9 @@ _CLASSES_COM_DESCRITOR = ("F", "H", "J")
 _DESCRITOR = re.compile(r"descritor \d+")
 # A program asked for by descriptor (engine._completa_processo), alone or with its arguments.
 PEDIDO_DE_EXECUCAO = "pedido"
-_PEDIDO_POR_DESCRITOR = re.compile(r"\((descritor \d+)\)(?= |$)")
+_PEDIDO_POR_DESCRITOR = re.compile(r"\((descritor \d+)\)(?= |\Z)")
 _CLASSES_COM_FIM = ("F", "J", "T", "V")
-_FIM_DO_ALVO = re.compile(r"^(.*) \(([^()]*)\)$", re.S)
+_FIM_DO_ALVO = re.compile(r"(.*) \(([^()]*)\)", re.S)
 _MODO_DO_ARQUIVO = re.compile(r"modo ([0-7]+)")
 _FIM_DA_MONTAGEM = "remontagem, fsconfig"
 
@@ -177,7 +177,7 @@ def alvo_da_sonda(classe, alvo, idioma=None):
     if classe == PEDIDO_DE_EXECUCAO:
         pedido = _PEDIDO_POR_DESCRITOR.match(alvo)
         return "(%s)%s" % (traduzir_frase(pedido.group(1), idioma), alvo[pedido.end():]) if pedido else alvo
-    fim = _FIM_DO_ALVO.match(alvo) if classe in _CLASSES_COM_FIM else None
+    fim = _FIM_DO_ALVO.fullmatch(alvo) if classe in _CLASSES_COM_FIM else None
     corpo, sufixo = (fim.group(1), fim.group(2)) if fim else (alvo, "")
     if corpo.startswith(_COMECO_DO_ALVO.get(classe, ("\0",))) or (
             classe in _CLASSES_COM_DESCRITOR and _DESCRITOR.fullmatch(corpo)):
