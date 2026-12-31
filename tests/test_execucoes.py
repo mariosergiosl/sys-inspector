@@ -152,6 +152,40 @@ def test_as_duvidas_tem_teto_e_prazo():
     assert not fila._duvida_do_processo and not fila._duvida_da_conta
 
 
+def _enche(fila, pids, quando, uid):
+    for pid in pids:
+        for i in range(X.MAX_POR_PROCESSO + 1):
+            fila.executou(pid, quando + i, "/x", lambda _p: None, uid=uid)
+
+
+def test_a_duvida_nunca_recua():
+    """FAILS on 818f5dc: an older loss of the same user put the doubt back, and an execution became an attempt. [F-905]"""
+    fila = X.Execucoes(maximo=4)
+    fila.duvida(5000, uid=1000, comuns=True)
+    fila.pedido(_p(4500, "/nao", pid=777, uid=1000))
+    _enche(fila, range(5), 1000, 1000)
+    fila.duvida(10, uid=1000)
+    assert fila._duvida_da_conta == {1000: 5000}
+    fila.duvida(9, comuns=True)
+    fila.duvida(9)
+    fila.duvida(8, comuns=True)
+    fila.duvida(8)
+    assert fila._duvida_dos_comuns == fila._duvida_geral == 9
+    assert not fila.recusados(12 * SEGUNDO) and fila.sem_resposta == 1
+
+
+@pytest.mark.parametrize("quem_sai, quem_entra", [(1000, 0), (0, 1000)])
+def test_o_processo_que_sai_deixa_a_duvida_na_propria_conta(quem_sai, quem_entra):
+    """FAILS on 818f5dc: the account marked was the one of the process that came in. [F-906]"""
+    fila = X.Execucoes(maximo=4)
+    _enche(fila, range(1, 5), 1000, quem_sai)
+    _enche(fila, [888], 5001, quem_entra)
+    assert list(fila._duvida_da_conta) == [quem_sai]
+    fila.pedido(_p(999, "/nao", pid=999, uid=quem_entra))
+    fila.pedido(_p(999, "/nao", pid=998, uid=quem_sai))
+    assert [p.pid for p in fila.recusados(12 * SEGUNDO)] == [999] and fila.sem_resposta == 1
+
+
 def test_recusa_nao_vai_para_outro_processo_com_o_mesmo_numero():
     """FAILS on cf301de: the attempt was listed in the process that had the number later. [F-899]"""
     E = pytest.importorskip("src.core.engine")

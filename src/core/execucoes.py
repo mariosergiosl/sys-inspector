@@ -142,7 +142,7 @@ class Execucoes(object):
         self.sem_resposta = 0                           # it is not known whether they were executed
         self._duvida_geral = self._duvida_dos_comuns = -1
         self._duvida_da_conta = {}
-        self._duvida_do_processo = collections.OrderedDict()    # {pid: instant}, the latest last
+        self._duvida_do_processo = collections.OrderedDict()    # {pid: (instant, accounts)}, latest last
 
     def duvida(self, agora, uid=None, comuns=False):
         """
@@ -152,18 +152,19 @@ class Execucoes(object):
         PARAMETER comuns: only executions of common users: the ones of root have a channel of their own.
         """
         if uid is not None:
-            self._duvida_da_conta[self._dono(uid)] = agora
+            conta = self._dono(uid)
+            self._duvida_da_conta[conta] = max(self._duvida_da_conta.get(conta, -1), agora)
         elif comuns:
-            self._duvida_dos_comuns = agora
+            self._duvida_dos_comuns = max(self._duvida_dos_comuns, agora)
         else:
-            self._duvida_geral = agora
+            self._duvida_geral = max(self._duvida_geral, agora)
 
     def _em_duvida(self, pedido):
         """[F-897] Whether an execution that would answer this request may have been lost."""
         conta = self._dono(pedido.uid)
         return pedido.quando <= max(self._duvida_geral, self._duvida_dos_comuns if conta else -1,
                                     self._duvida_da_conta.get(conta, -1),
-                                    self._duvida_do_processo.get(pedido.pid, -1))
+                                    self._duvida_do_processo.get(pedido.pid, (-1,))[0])
 
     def pedido(self, pedido):
         """A request arrived: completes the execution that waits for it, or waits."""
@@ -262,10 +263,12 @@ class Execucoes(object):
 
     def _desiste(self, pid, feita):
         """[F-897] The request of this execution may still arrive, and would look like a refused one of this process."""
-        self._duvida_do_processo[pid] = max(self._duvida_do_processo.pop(pid, -1), feita[0])
+        quando, contas = self._duvida_do_processo.pop(pid, (-1, frozenset()))
+        self._duvida_do_processo[pid] = (max(quando, feita[0]), contas | frozenset((self._dono(feita[3]),)))
         if len(self._duvida_do_processo) > self.maximo:
-            self._duvida_do_processo.popitem(last=False)
-            self.duvida(feita[0], uid=feita[3])
+            _pid, (quando, contas) = self._duvida_do_processo.popitem(last=False)
+            for conta in contas:                        # [F-906] the ones of the process that leaves
+                self._duvida_da_conta[conta] = max(self._duvida_da_conta.get(conta, -1), quando)
         self._tira_feita(pid, feita)
 
     def recusados(self, agora):
@@ -278,7 +281,7 @@ class Execucoes(object):
             self._tira_sem_leitura(chave)
         for chave in self._leituras.vencidas(lambda chave, _x: agora - chave[1] > ESPERA_LEITURA_NS):
             self._leituras.tira(chave)
-        while self._duvida_do_processo and agora - next(iter(self._duvida_do_processo.values())) > 2 * ESPERA_NS:
+        while self._duvida_do_processo and agora - next(iter(self._duvida_do_processo.values()))[0] > 2 * ESPERA_NS:
             self._duvida_do_processo.popitem(last=False)
         for conta in [c for c, quando in self._duvida_da_conta.items() if agora - quando > 2 * ESPERA_NS]:
             del self._duvida_da_conta[conta]
