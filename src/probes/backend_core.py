@@ -31,7 +31,8 @@ import platform
 import re
 
 from src.probes import retornos
-from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_A_PARTE, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS, Recusas,
+from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_A_PARTE, CANAIS_OPCIONAIS,
+                                RETORNOS_SIMULTANEOS, Recusas,
                                 separa_chave, mostrar_raiz, entradas_de_32_bits)
 
 # Compiled object: next to the code (development copy) or where the
