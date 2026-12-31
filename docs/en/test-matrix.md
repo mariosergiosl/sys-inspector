@@ -60,7 +60,7 @@ The agent container (`containers/agent/`) uses only the CO-RE engine. On 2026-12
 | --- | --- | --- | --- | --- |
 | openSUSE Leap 15.6 | SQLite | 2026-12-01 | passed | full test suite and lab with two agents |
 | openSUSE Leap 15.6 | SQLite | 2026-12-18 | passed | full test suite on Python 3.6: 3,293 passed, 28 skipped, 0 failed; server and agent packages 2.0.3 installed as an upgrade of the previous release, with the 5 GB database kept, dashboard login 200 and captures delivered after the upgrade |
-| openSUSE Leap 15.6 | SQLite | 2026-12-31 | passed | 2.1.0 code, full test suite on Python 3.6: 6,012 passed, 84 skipped, 0 failed |
+| openSUSE Leap 15.6 | SQLite | 2026-12-31 | passed | 2.1.0 code, full test suite on Python 3.6: 6,497 passed, 84 skipped, 0 failed (the probe group repeated with no other load) |
 | openSUSE Leap 15.6 | PostgreSQL | 2026-12-31 | passed | 2.1.0 code, tests that use PostgreSQL: 423 passed |
 | openSUSE Leap 15.6 (container) | PostgreSQL 16.16 (openSUSE image) | 2026-11-30 | passed | six tables created in PostgreSQL, dashboard 401 without login, API 401 without token and 200 with it |
 | openSUSE Leap 15.6 (container) | PostgreSQL 16 (openSUSE image) | 2026-12-18 | passed | 2.0.3 image: certificate with the names of `SI_TLS_SAN`, entry bundle written with `--bundle-out` into a folder that did not exist (created 0700), option without value and port 70000 refused with exit code 2, name outside the certificate refused, agent container enrolled with the bundle, captures delivered before and after a server restart |
