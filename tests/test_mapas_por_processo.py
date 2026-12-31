@@ -249,8 +249,9 @@ def test_esvaziar_mapas_cheios_e_rapido(b):
     b.zerar(*REDES)
     gasto = time.time() - t
     print("esvaziar 4 mapas de 32000: %.2f s" % gasto)
-    # The packets of the host go on entering; only the entries of the test have no start.
-    assert not [x for x in b.por_pid(REDES[0]) if not x[2]] and gasto < 2.0, gasto
+    # The packets of the host go on entering. The entries of the test have no start and go
+    # from 1 to 32000; the idle task of the kernel, process 0, has no start either.
+    assert not [x for x in b.por_pid(REDES[0]) if x[0] and not x[2]] and gasto < 2.0, gasto
 
 
 def test_remocao_traz_o_caminho_inteiro(b, tmp_path):
