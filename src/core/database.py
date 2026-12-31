@@ -501,19 +501,34 @@ class DatabaseManager:
         stored after newer captures and is not the end of the chain: from the
         last delivered capture on, only a loss that continues the chain counts.
         The same goes for a capture stored late by the server (gravada_depois).
+
+        Asked at every capture stored. The ids come from the index alone, and the
+        rows are read from the newest back to that last delivered capture: reading
+        the conditions in the rows of the whole history of a host with 14 thousand
+        captures took 30 seconds for each one (2026-12-31).
         """
         try:
             with closing(self._get_conn()) as conn:
-                base = conn.execute(
-                    "SELECT MAX(id) FROM snapshots WHERE agent_uuid = ? AND id < ? "
-                    "AND custody IS NOT NULL AND loss IS NULL "
-                    "AND (custody_check IS NULL OR custody_check NOT LIKE ?)",
-                    (agent_uuid, before_id, '%"gravada_depois": true%')).fetchone()[0]
+                textos, antes, achou = [], before_id, False
+                while not achou:
+                    ids = [r[0] for r in conn.execute(
+                        "SELECT id FROM snapshots WHERE agent_uuid = ? AND id < ? "
+                        "ORDER BY id DESC LIMIT 50", (agent_uuid, antes)).fetchall()]
+                    if not ids:
+                        break
+                    antes = ids[-1]
+                    for ident in ids:
+                        texto, perda, check = conn.execute(
+                            "SELECT custody, loss, custody_check FROM snapshots WHERE id = ?",
+                            (ident,)).fetchone() or (None, None, None)
+                        if texto is None:
+                            continue
+                        textos.append(texto)
+                        achou = perda is None and '"gravada_depois": true' not in (check or "")
+                        if achou:
+                            break
                 fim = None
-                for (texto,) in conn.execute(
-                        "SELECT custody FROM snapshots WHERE agent_uuid = ? AND id >= ? "
-                        "AND id < ? AND custody IS NOT NULL ORDER BY id",
-                        (agent_uuid, base or 0, before_id)).fetchall():
+                for texto in reversed(textos):
                     registro = json.loads(texto)
                     if fim is None or registro.get("previous_digest") == fim.get("digest"):
                         fim = registro

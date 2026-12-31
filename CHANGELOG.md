@@ -420,6 +420,10 @@ Before upgrading:
   holds the contact of the agent. The first start after the upgrade makes
   the indexes: about 10 seconds for each GB of a SQLite database, in
   which deliveries wait on the agents and the login to the panel may fail.
+- **Slow storage on a server with a long history.** To check the link of a
+  capture with the one before it, the server read every capture of the
+  host: 30 seconds for each one with 14 thousand captures, and the queue
+  grew. It now reads only the last ones.
 - **Probes skipped by the kernel are told.** The kernel does not run a
   probe while another eBPF program, or a read of a map, holds the same
   CPU, and what passed there was missing without a word. The capture and

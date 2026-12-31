@@ -93,6 +93,44 @@ def test_search_by_digest_does_not_read_every_capture_of_the_host(db, nome, monk
         assert "digest=?" in plano.split(indice)[1], plano
 
 
+def test_storing_a_capture_does_not_read_the_history_of_the_host(tmp_path, monkeypatch):
+    """
+    [F-914] FAILS on f0972c0: the link of each capture was looked for in the rows of every
+    capture of the host. Any other query of the reception that does it fails here too.
+    """
+    pytest.importorskip("src.controllers.server_controller")
+    from src.core import custody
+    from src.core.ingest import IngestQueue, process_batch
+    from tests.test_ingestao_tenta_de_novo import _servidor
+    base = DatabaseManager(db_path=str(tmp_path / "s.db"), max_snapshots=0, estado_dir=str(tmp_path))
+    fila, depois = IngestQueue(base.db_path), _servidor(tmp_path, base)
+    assert base.prepare_screens() is True
+    lidas, abrir, anterior = [], sqldb.conectar, None
+
+    def _conectar(destino):
+        con = abrir(destino)
+        con.set_trace_callback(lambda sql: lidas.append(sql))
+        return con
+    monkeypatch.setattr(sqldb, "conectar", _conectar)
+    for i in range(3):
+        registro = custody.build_record({"i": i}, "h0", "t", anterior)
+        anterior = registro["digest"]
+        fila.enqueue("h0", {"bundle": {"i": i}, "custody": registro})
+        assert process_batch(fila, base, on_stored=depois) == 1
+        assert base.digests_present([anterior], "h0") == [anterior]
+        base.update_agent_status("h0", "ONLINE", hostname="h")
+    monkeypatch.setattr(sqldb, "conectar", abrir)
+    consultas = sorted(set(s for s in lidas if " snapshots " in s and s.lstrip()[:6] in ("SELECT", "UPDATE", "DELETE")))
+    assert len(consultas) > 5
+    with closing(base._get_conn()) as con:
+        for sql in consultas:
+            for linha in con.execute("EXPLAIN QUERY PLAN " + sql).fetchall():
+                passo = linha[-1]
+                if "snapshots" in passo and "INTEGER PRIMARY KEY" not in passo and "COVERING INDEX" not in passo:
+                    assert "agent_uuid=? AND" in passo or not passo.startswith("SCAN") and "INDEX" not in passo, (
+                        sql, passo)
+
+
 def test_a_digest_of_any_size_does_not_stop_the_index(db):
     """The digest comes from the agent; an ordinary index of PostgreSQL refuses a long text."""
     grande = "".join(chr(33 + (i * i * 7 + i // 90) % 90) for i in range(60000))
