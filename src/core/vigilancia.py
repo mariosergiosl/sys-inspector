@@ -38,7 +38,7 @@ import time
 
 from src.collectors.tetos_da_captura import Tetos
 from src.core.identidade_do_programa import identidade, mesmo_programa
-from src.core.temp_exec import (argumentos_separados, e_script_de_instalacao, interpreta, linha_cortada, programa_de_linha_cortada,
+from src.core.temp_exec import (CORTE, e_script_de_instalacao, interpreta, linha_cortada, programa_de_linha_cortada,
                                 programa_em_pasta_temporaria, sem_voltas)
 
 MODO_CAPTURA = "captura"
@@ -116,6 +116,7 @@ SUFIXOS_DO_BANCO = ("-journal", "-wal", "-shm")
 # [F-581] The database name is kept, and the file of the configuration looked at no more than
 # once per interval. Read on every removal, the YAML took 46 ms of the event thread each time.
 INTERVALO_DE_CONSULTA_S = 1.0
+INTERVALO_DAS_LINHAS_S = 60.0       # [F-895] after it, each user has its part of the long command lines again
 _relogio = time.monotonic
 _banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None, "arquivo": None}
 
@@ -484,16 +485,21 @@ def em_pasta_insegura(registro):
     return False
 
 
-def _linha_inteira(pid, inicio):
-    """[program, argument, ...] of a live process, only of the one that started at these ticks; [] when it is not it."""
+def _linha_inteira(pid, inicio, uid, limites):
+    """
+    ([program, argument, ...], whether they are all there) of a live process, only of the one that started at these
+    ticks; ([], False) when it is not it.
+    """
     try:
         with open("/proc/%d/cmdline" % pid, "rb") as arq:
-            linha = argumentos_separados(arq.read())
-        with open("/proc/%d/stat" % pid, "r", errors="replace") as arq:
-            ticks = int(arq.read().rpartition(")")[2].split()[19])
+            with open("/proc/%d/stat" % pid, "r", errors="replace") as estado:
+                ticks = int(estado.read().rpartition(")")[2].split()[19])
+            if inicio and ticks != inicio:
+                return [], False
+            _bruto, linha, _lida, toda = limites.linha_de_comando(pid, uid, arq)
     except (OSError, ValueError, IndexError):
-        return []
-    return linha if not inicio or ticks == inicio else []
+        return [], False
+    return linha, toda
 
 
 def _do_instalador(caminho, ppid):
@@ -511,25 +517,29 @@ def _do_instalador(caminho, ppid):
     return e_script_de_instalacao(caminho, _programa(ppid), _uid_do_processo(ppid), abertos)
 
 
-def script_de_pasta_insegura(registro, inicio=0):
+def script_de_pasta_insegura(registro, inicio=0, limites=None):
     """
     [F-892] Path of the script in a temporary folder that the interpreter of the record runs, or None.
 
     By the same rule of the capture (temp_exec.py). When the arguments arrived cut, by the whole line of
     the process while it is alive. LIMIT: of one that has already ended, only what arrived is known.
+    PARAMETER limites: what each user has already used of the reading of long lines (Tetos).
     """
     arquivo, pid = str(registro.get("arquivo") or ""), int(registro.get("pid") or 0)
     if not interpreta(arquivo):
         return None
     args = registro.get("args") or ""
     linha = [arquivo] + list(getattr(args, "lista", None) or args.split())
-    inteira = _linha_inteira(pid, inicio) if linha_cortada(args) else linha
+    cortada = linha_cortada(args)
+    inteira, toda = _linha_inteira(pid, inicio, registro.get("uid"), limites or Tetos()) if cortada else (linha, True)
     try:
         pasta = os.readlink("/proc/%d/cwd" % pid)
     except OSError:
         pasta = None
-    caminho = programa_em_pasta_temporaria(inteira, pasta) or (
-        None if inteira is linha else programa_de_linha_cortada(linha, (), pasta)[0])
+    caminho = programa_em_pasta_temporaria(inteira, pasta) if toda else \
+        programa_de_linha_cortada(inteira + [CORTE], (), pasta)[0]
+    if not caminho and cortada:
+        caminho = programa_de_linha_cortada(linha, (), pasta)[0]
     if not caminho or (caminho.startswith("/var/tmp/rpm-tmp.") and _do_instalador(caminho, registro.get("ppid"))):
         return None
     return caminho
@@ -661,6 +671,8 @@ class Vigilancia(object):
         self._execucoes_recusadas = 0
         self._temporarios_do_servidor = 0
         self._novos_somados()
+        self._linhas_em_parte, self._limites = 0, None
+        self._novos_limites()
         self._desde = agora()
         self._interrupcoes = []
         self._guardado_em = None
@@ -700,13 +712,20 @@ class Vigilancia(object):
         regra = "executavel_inseguro"
         if registro.get("gatilho") or (self.regras is not None and regra not in self.regras):
             return None
-        caminho = script_de_pasta_insegura(registro, inicio)
+        if not 0 <= self._agora() - self._limites_desde < INTERVALO_DAS_LINHAS_S:
+            self._novos_limites()
+        caminho = script_de_pasta_insegura(registro, inicio, self._limites)
         if not caminho:
             return None
         registro["gatilho"] = regra
         if caminho not in str(registro.get("args") or "").split():
             registro["executavel"] = caminho[:256]
         return regra
+
+    def _novos_limites(self):
+        """[F-895] The part of each user in the reading of long command lines starts again."""
+        self._linhas_em_parte += self._limites.linhas_em_parte if self._limites else 0
+        self._limites, self._limites_desde = Tetos(), self._agora()
 
     def contar_recusada(self):
         """[F-612] A request to execute a program the kernel refused: counted, not recorded."""
@@ -812,6 +831,10 @@ class Vigilancia(object):
             bloco["temporarios_do_servidor"] = self._temporarios_do_servidor
         if self._execucoes_recusadas:
             bloco["execucoes_recusadas"] = self._execucoes_recusadas
+        self._novos_limites()
+        if self._linhas_em_parte:
+            bloco["linhas_em_parte"] = self._linhas_em_parte
+            self._linhas_em_parte = 0
         if self._interrupcoes:
             bloco["interrupcoes"] = self._interrupcoes
         self._interrupcoes = []

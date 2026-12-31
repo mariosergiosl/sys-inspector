@@ -10,6 +10,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import io
 import os
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ import types
 
 import pytest
 
+from src.collectors import tetos_da_captura as L
 from src.core import temp_exec as T
 from src.core import vigilancia as V
 from src.detections import Contexto
@@ -387,3 +389,108 @@ def test_aviso_da_escalada_sai_quando_os_argumentos_chegam():
     m._execucoes.pedido(X.Pedido(pid=ev.pid, uid=1000, quando=90, arquivo="/bin/bash", args="/tmp/x.sh",
                                  via_descritor=False, descritor=0, falhas=0))
     assert [a["regra"] for a in avisos] == ["executavel_inseguro"]
+
+
+ANA, BIA = 1000, 1001
+
+
+def _linha(limites, uid, quantos, pid=7):
+    bruto = b"/bin/bash\0" + b"-e\0" * quantos + b"/tmp/x.sh\0"
+    return limites.linha_de_comando(pid, uid, io.BytesIO(bruto))
+
+
+def test_linha_comum_nao_gasta_a_parte_do_usuario():
+    """[F-895] The usual line is always examined, whatever the others spent."""
+    limites = L.Tetos([])
+    for n in range(20):
+        _linha(limites, ANA, 50000, n)
+    bruto, lista, lida, toda = _linha(limites, ANA, 40)
+    assert lida and toda and lista[-1] == "/tmp/x.sh" and len(lista) == 42 and bruto.endswith(b"/tmp/x.sh\0")
+
+
+def test_linhas_longas_tem_limite_por_usuario():
+    """FAILS on cf301de: every argument of every process was examined, more than once. [F-895]"""
+    limites = L.Tetos([])
+    respostas = [_linha(limites, ANA, 180000, n) for n in range(60)]
+    examinados = sum(len(r[1]) for r in respostas)
+    assert examinados <= L.POR_USUARIO["argumentos"][0] + 60 * L.ARGUMENTOS_LIVRES
+    lidos = sum(len(r[0]) for r in respostas)
+    assert lidos <= L.POR_USUARIO["linhas"][0] + 60 * L.LINHA_LIVRE
+    assert not any(r[3] for r in respostas) and limites.linhas_em_parte == 60
+    assert limites.limites() == [(L.MOTIVO_LINHAS, [60, "uid 1000: 60"])]
+    # Another user and root still have theirs.
+    assert _linha(limites, BIA, 50000)[3] and _linha(limites, 0, 100000)[3]
+
+
+def test_linha_lida_so_no_comeco_diz_que_o_tamanho_nao_e_conhecido():
+    curto, corte = L.Tetos([]).comando(ANA, "a" * 5000, lida=False)
+    assert curto == "a" * 5000 and corte == {"tamanho": 0, "sha256": ""}
+    H = pytest.importorskip("src.exporters.html_report")
+    texto = H._cortes_do_processo(types.SimpleNamespace(cmd=curto, cmd_cut=corte))
+    assert "5000" in texto and "SHA-256" not in texto
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_cada_linha_e_examinada_uma_vez(monkeypatch):
+    """FAILS on cf301de: the whole line was examined again at each look at the process. [F-895]"""
+    P = pytest.importorskip("src.collectors.process_tree")
+    vezes = []
+    verdadeira = P.programa_em_pasta_temporaria
+    monkeypatch.setattr(P, "programa_em_pasta_temporaria", lambda *a: vezes.append(a) or verdadeira(*a))
+    no = _no(P, 2 ** 22 + 5, "bash -e x.sh", _cwd="/opt")
+    for _ in range(5):
+        no.guarda_programa_temporario()
+    assert len(vezes) == 3 and no.temp_program == ""            # as it is, relative, and from the folder it has
+    no.cmd = "bash /tmp/x.sh"
+    no.guarda_programa_temporario()
+    assert no.temp_program == "/tmp/x.sh"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_primeira_leitura_e_releitura_respeitam_o_limite(monkeypatch):
+    """[F-895] Long lines of processes alive before the capture, and of the ones that arrived cut."""
+    P = pytest.importorskip("src.collectors.process_tree")
+    monkeypatch.setitem(L.POR_USUARIO, "argumentos", (5000, None))
+    vivos = [subprocess.Popen(["/bin/bash"] + ["-e"] * 4000 + ["-c", "read x; exit 0"], stdin=subprocess.PIPE)
+             for _ in range(3)]
+    try:
+        time.sleep(0.5)
+        P.iniciar_captura() if hasattr(P, "iniciar_captura") else None
+        monkeypatch.setitem(P._TETOS, "atual", L.Tetos([]))
+        arvore = P.ProcessTree()
+        for p in vivos:
+            assert arvore._ler_processo("/proc/%d" % p.pid, arvore._uptime(), 0) == 1
+        nos = [arvore.nodes[p.pid] for p in vivos]
+        # Root has twice the part, which is two of these.
+        fator = L.FATOR_DO_ROOT if os.geteuid() == 0 else 1
+        assert [no._cmd_inteiro for no in nos] == [True] * fator + [False] * (3 - fator)
+        assert all(no.cmd.startswith("/bin/bash -e -e") for no in nos)
+        fora = dict(P.tetos().limites())
+        assert fora[L.MOTIVO_LINHAS][0] == 3 - fator
+        # Already read in this capture: not again.
+        antes = P.tetos().linhas_em_parte
+        assert arvore.completa_linhas_cortadas() == [] and P.tetos().linhas_em_parte == antes
+    finally:
+        for p in vivos:
+            p.communicate(b"\n")
+
+
+def test_escalada_com_linhas_longas_tem_limite_e_e_contada(monkeypatch):
+    """[F-895] Between captures, the same limit for each minute, and what went past it is in the next capture."""
+    horas = [100.0]
+    v = V.Vigilancia(agora=lambda: horas[0])
+    usados = []
+
+    def falsa(pid, inicio, uid, limites):
+        usados.append(limites)
+        limites.linhas_em_parte += 1
+        return ["/bin/bash", "-e"], False
+    monkeypatch.setattr(V, "_linha_inteira", falsa)
+    for hora in (100.0, 130.0, 161.0):
+        horas[0] = hora
+        assert v.script_de_pasta_insegura(_registro("/bin/bash", "-e " * 8 + "...")) is None
+    assert usados[0] is usados[1] and usados[1] is not usados[2]
+    bloco = v.recolher(V.MODO_HIBRIDO)
+    assert bloco["linhas_em_parte"] == 3 and "linhas_em_parte" not in v.recolher(V.MODO_HIBRIDO)
+    H = pytest.importorskip("src.exporters.html_report")
+    assert any(x.startswith("3 ") for x in H._notas_das_execucoes(bloco))

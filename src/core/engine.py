@@ -319,6 +319,7 @@ class SysInspectorEngine:
             node._separados = [caminho] + list(getattr(texto, "lista", None) or texto.split())
             node._cmd_inteiro = not linha_cortada(texto)
             node._linha_cortada = () if node._cmd_inteiro else node._separados
+            node._lida = False
             # [AUD-077] With the arguments, the command line heuristics
             # apply again (curl, nc, /tmp in the argument).
             self._check_heuristics(node)
@@ -812,10 +813,10 @@ class SysInspectorEngine:
             # [F-620] What was read of the previous program says nothing about this one.
             node.exe_path, node.exe_deleted, node.exe_memfd = "", False, False
             node.exec_args, node.args_unread = "", False
-            node._linha_cortada, node._separados, node._cmd_inteiro, node._da_linha_inteira = (), None, True, ""
-            node._abertos.executou(filename, node._exec_em)
+            node._linha_cortada, node._separados, node._cmd_inteiro, node._lida = (), None, True, False
             node.is_new = True
             node._exec_em = int(getattr(event, "quando", 0) or 0)
+            node._abertos.executou(filename, node._exec_em)
             if node._provado_em <= node._exec_em:       # the change of the new program may be read first
                 node.programa_provado = ""
             node.update_static_info()

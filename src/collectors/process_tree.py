@@ -31,11 +31,11 @@ from datetime import datetime, timedelta
 from src.collectors.md5_do_executavel import MD5DosExecutaveis, NAO_CALCULADO
 from src.collectors.medidas_da_janela import espera_por_inspecao
 from src.collectors.packages import exe_apagado
-from src.collectors.tetos_da_captura import Tetos
+from src.collectors.tetos_da_captura import MAX_COMANDO, Tetos
 from src.core import badges as badges_reg
 from src.core.temp_exec import (CORTE, NAO_LIDO, PASTAS_TEMPORARIAS, VIA_LINHA, VIA_PASTA_DO_PAI, Abertos,
-                                argumentos_separados, e_script_de_instalacao, interpreta, programa_de_linha_cortada,
-                                programa_em_pasta_temporaria, relativo_da_linha)
+                                e_script_de_instalacao, interpreta, le_linha_cortada, programa_dos_abertos,
+                                programa_em_pasta_temporaria)
 
 # ------------------------------------------------------------------------------
 # CONSTANTS: BITMASK SCORING
@@ -994,10 +994,11 @@ class ProcessNode:
         self.temp_program, self.temp_program_via = "", ""
         self._separados = None         # [program, argument, ...]; None when `cmd` says the same
         self._linha_cortada = ()       # the same, of the execution, when it reached the agent cut
-        self._cmd_inteiro = True       # `cmd` has all the arguments
+        self._cmd_inteiro = True       # _separados, or `cmd`, has all the arguments
         self._abertos = Abertos()      # files opened by an interpreter since its execution, in order
         self._cwd, self._cwd_do_pai, self._descritores = "", "", []
-        self._da_linha_inteira = ""    # answer of a line kept only in part (cmd_cut)
+        self._lida = False             # the line was read in /proc after the execution
+        self._respostas = {}           # what was already found in each of the two lines
         self._exec_caminho = ""         # path of the last execve (internal use)
         # [F-885, F-886] Program of a process that ended before /proc/<pid>/exe was read: the one of
         # the parent, for a child that executed none, or the setuid one the kernel saw at the change.
@@ -1019,15 +1020,23 @@ class ProcessNode:
         self._cwd = _pasta_atual(self.pid)
         self._cwd_do_pai = "" if self._cwd or not self.ppid else _pasta_atual(self.ppid)
 
-    def _pasta_do_relativo(self):
+    def _executa(self, linha, pasta=None, cortada=False):
+        """What the line runs in a temporary folder. [F-895] Each line is examined once for each folder."""
+        guardado = self._respostas.get(cortada)
+        if guardado is None or guardado[0] is not linha:
+            guardado = self._respostas[cortada] = (linha, {})
+        if pasta not in guardado[1]:
+            guardado[1][pasta] = (le_linha_cortada if cortada else programa_em_pasta_temporaria)(linha, pasta)
+        return guardado[1][pasta]
+
+    def _pasta_do_relativo(self, relativo):
         """
         (folder of a relative program, how it is known). What the process keeps open comes
         first: it may have changed folders after it started.
+        PARAMETER relativo: the program, as if the current folder were the first temporary one.
         """
-        linha = self._separados or self.cmd
-        if relativo_da_linha(linha):
-            nome = programa_em_pasta_temporaria(linha, PASTAS_TEMPORARIAS[0])
-            nome = "/" + nome[len(PASTAS_TEMPORARIAS[0]):]
+        if relativo:
+            nome = "/" + relativo[len(PASTAS_TEMPORARIAS[0]):]
             for aberto in sorted(self._descritores):
                 if aberto.endswith(nome):
                     return aberto[:-len(nome)] or "/", VIA_LINHA
@@ -1035,28 +1044,35 @@ class ProcessNode:
 
     def guarda_programa_temporario(self):
         """[F-892] Finds temp_program: from the line, or from what the interpreter opened when the line is cut."""
-        achado, via = None, VIA_LINHA
-        pasta, via_da_pasta = self._pasta_do_relativo()
-        if self._cmd_inteiro:
-            linha = self._separados or self.cmd
-            achado = programa_em_pasta_temporaria(linha) or self._da_linha_inteira
-            if not achado:
-                achado, via = programa_em_pasta_temporaria(linha, pasta), via_da_pasta
+        linha, via = self._separados or self.cmd, VIA_LINHA
+        achado = self._executa(linha)
+        relativo = None if achado else self._executa(linha, PASTAS_TEMPORARIAS[0])
+        pasta, via_da_pasta = self._pasta_do_relativo(relativo)
+        if not self._cmd_inteiro:
+            achado = None
+        elif relativo and pasta:
+            achado, via = self._executa(linha, pasta), via_da_pasta
         if not achado and self._linha_cortada:
             abertos = self._abertos.em_ordem()
-            achado, via = programa_de_linha_cortada(self._linha_cortada, abertos)
-            if not achado:
-                achado, via = programa_de_linha_cortada(self._linha_cortada, abertos, pasta)
+            achado, via = programa_dos_abertos(self._executa(self._linha_cortada, None, True), abertos)
+            if not achado and pasta:
+                achado, via = programa_dos_abertos(self._executa(self._linha_cortada, pasta, True), abertos, pasta)
                 via = via if via_da_pasta == VIA_LINHA else via_da_pasta
         if achado and via == VIA_PASTA_DO_PAI and not self._existe_no_host(achado):
             achado = None
         self.temp_program, self.temp_program_via = (achado, via) if achado else ("", "")
 
-    def guarda_linha(self, separados, cortado):
-        """[F-892] The arguments of the whole line, read in /proc. PARAMETER cortado: `cmd` has only a part of it."""
-        self._cmd_inteiro = True
-        self._da_linha_inteira = (programa_em_pasta_temporaria(separados, self._cwd) or "") if cortado else ""
-        self._separados = separados if not cortado and separados != self.cmd.split(" ") else None
+    def guarda_linha(self, separados, cortado, inteira=True):
+        """
+        [F-892] The arguments read in /proc.
+
+        PARAMETER cortado: `cmd` has only a part of them.
+        PARAMETER inteira: False when the limit of the user did not let all of them be examined.
+        """
+        self._lida, self._cmd_inteiro = True, inteira
+        self._separados = separados if cortado or separados != self.cmd.split(" ") else None
+        if not inteira:
+            self._linha_cortada = separados + [CORTE]
 
     def _existe_no_host(self, caminho):
         """Whether the file is there; False in another mount namespace or under a network or FUSE mount."""
@@ -1449,7 +1465,7 @@ class ProcessTree:
 
         anteriores = self._pid_reutilizado(pid) if troca_identidade else None
         if pid not in self.nodes:
-            if not tetos().processo(pid, uid, com_sinal or bool(unsafe_path_in_cmdline(cmd or ""))):
+            if not tetos().processo(pid, uid, lambda: com_sinal or bool(unsafe_path_in_cmdline(cmd or ""))):
                 return None
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
             node.nasceu_na_captura = bool(self.pids_de_antes) and pid not in self.pids_de_antes
@@ -1554,11 +1570,12 @@ class ProcessTree:
             if no is not None:
                 try:
                     with open(os.path.join(path, 'cmdline'), 'rb') as f:
-                        agora = f.read().replace(b'\0', b' ').decode('utf-8', 'backslashreplace').strip()
+                        # [F-895] Enough to tell a new command from the one kept.
+                        agora = f.read(4 * MAX_COMANDO + 1)
+                        agora = agora.replace(b'\0', b' ').decode('utf-8', 'backslashreplace').strip()
                 except OSError:
                     continue
-                if not agora or agora == no.cmd or (
-                        no.cmd_cut.get("tamanho") == len(agora) and agora.startswith(no.cmd)):
+                if not agora or agora == no.cmd or (no.cmd_cut and agora.startswith(no.cmd)):
                     continue
             if self._ler_processo(path, uptime, meu):
                 if no is None:
@@ -1613,7 +1630,7 @@ class ProcessTree:
 
             except Exception: pass
 
-            name, separados = info.get('Name', '?'), []
+            name, separados, lida, inteira = info.get('Name', '?'), [], True, True
             ppid = int(info.get('PPid', 0))
             uid_str = info.get('Uid', '0').split()[0]
             uid = int(uid_str) if uid_str.isdigit() else 0
@@ -1631,20 +1648,20 @@ class ProcessTree:
 
             try:
                 with open(os.path.join(path, 'cmdline'), 'rb') as f:
-                    raw = f.read()
+                    raw, args, lida, toda = tetos().linha_de_comando(pid, uid, f)
                     if raw:
                         full_cmd = raw.replace(b'\0', b' ').decode('utf-8', 'backslashreplace').strip()
-                        if full_cmd: name, separados = full_cmd, argumentos_separados(raw)
+                        if full_cmd: name, separados, inteira = full_cmd, args, toda
             except Exception: pass
 
-            name, cortado = tetos().comando(uid, name)
+            name, cortado = tetos().comando(uid, name, lida)
             self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs, quando=lido_em)
             if pid not in self.nodes:
                 return 0
             node = self.nodes[pid]
             node.cmd_cut = cortado
-            node.guarda_linha(separados, cortado)
             node._linha_cortada = ()
+            node.guarda_linha(separados, cortado, inteira)
             self._guarda_inicio(self.nodes[pid], starttime_jiffies)
 
             if 'VmRSS' in info:
@@ -1666,21 +1683,24 @@ class ProcessTree:
         """
         prontos = []
         for pid, no in self.nodes.items():
-            if not (no._linha_cortada or no.args_unread) or no.exited or no.start_ticks is None:
+            if no._lida or not (no._linha_cortada or no.args_unread) or no.exited or no.start_ticks is None:
                 continue
             try:
                 programa = os.readlink("/proc/%d/exe" % pid)
+                if programa.replace(" (deleted)", "") != no.exe_path.replace(" (deleted)", ""):
+                    continue
                 with open("/proc/%d/cmdline" % pid, "rb") as arq:
-                    separados = argumentos_separados(arq.read())
-                inteira = " ".join(separados).strip()
+                    if ticks_de_inicio(pid) != no.start_ticks:
+                        continue
+                    bruto, separados, lida, toda = tetos().linha_de_comando(pid, no.uid, arq)
             except OSError:
                 continue
-            if programa.replace(" (deleted)", "") != no.exe_path.replace(" (deleted)", "") \
-                    or ticks_de_inicio(pid) != no.start_ticks or not inteira \
+            inteira = bruto.replace(b"\0", b" ").decode("utf-8", "backslashreplace").strip() if lida else ""
+            if ticks_de_inicio(pid) != no.start_ticks or not inteira \
                     or not _confere_com_o_inicio(inteira, no.exec_args):
                 continue
             no.cmd, no.cmd_cut = tetos().comando(no.uid, inteira)
-            no.guarda_linha(separados, no.cmd_cut)
+            no.guarda_linha(separados, no.cmd_cut, toda)
             no.args_unread = False
             prontos.append(no)
         return prontos
@@ -2000,7 +2020,7 @@ class ProcessTree:
                 d['programa_provado'] = ""  # the program was read
             if pedido and not d.get('exe_path'):
                 d['exec_path'] = pedido     # [F-620] it ended before /proc/<pid>/exe was read
-            for interno in ('_importantes', '_linha_cortada', '_separados', '_cmd_inteiro', '_abertos', '_cwd', '_cwd_do_pai', '_da_linha_inteira',
+            for interno in ('_importantes', '_linha_cortada', '_separados', '_cmd_inteiro', '_abertos', '_cwd', '_cwd_do_pai', '_lida', '_respostas',
                             '_descritores'):
                 d.pop(interno, None)
             if isinstance(d.get('open_files'), set): d['open_files'] = list(d['open_files'])

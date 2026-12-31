@@ -25,6 +25,8 @@
 import hashlib
 import re
 
+from src.core.temp_exec import argumentos_separados
+
 KIB, MIB = 1024, 1024 * 1024
 # Values of each list of one process.
 MAX_POR_PROCESSO = 1000
@@ -33,13 +35,18 @@ MAX_POR_PROCESSO_DE_ROOT = 5000     # a backup or an indexer opens many files
 POR_USUARIO = {"arquivos": (20000, 2 * MIB), "bibliotecas": (100000, 8 * MIB),
                "rede": (20000, 2 * MIB), "outros": (20000, 2 * MIB),
                "importantes": (2000, MIB), "descritores": (200000, None),
-               "comandos": (None, 4 * MIB)}
+               "comandos": (None, 4 * MIB),
+               # [F-895] Read in /proc/<pid>/cmdline and examined, which costs processor and not memory.
+               "linhas": (16 * MIB, None), "argumentos": (60000, None)}
 MAX_PROCESSOS = 4000
 MAX_PROCESSOS_COM_SINAL = 1000
 MAX_BIBLIOTECAS = 4096
 MAX_DESCRITORES = 20000             # links of /proc/<pid>/fd read in one process
 MAX_COMANDO = 32 * KIB
 COMANDO_CURTO = KIB                 # when the user has already used the part of the command lines
+LINHA_LIVRE = 4 * KIB               # read of every command line, without counting
+PEDACO_DA_LINHA = 256 * KIB
+ARGUMENTOS_LIVRES = 64              # examined of every command line, without counting
 FATOR_DO_ROOT = 2
 FATOR_DE_TODOS = 2
 FRACAO_GARANTIDA = 20               # a common user always has 1/20 of the part of one user
@@ -58,6 +65,7 @@ _NOME_IMPORTANTE = re.compile(
 MOTIVO_PROCESSOS = "%s processos nao guardados, acima do limite por usuario (usuarios: %s)"
 MOTIVO_NOMES = "%s registros nao guardados, acima do limite por processo ou por usuario (usuarios: %s)"
 MOTIVO_COMANDOS = "%s linhas de comando guardadas so no comeco (usuarios: %s)"
+MOTIVO_LINHAS = "linhas de comando examinadas so em parte em %s processos, acima do limite por usuario (usuarios: %s)"
 MOTIVO_DESCRITORES = "descritores nao lidos em %s processos, acima do limite (usuarios: %s)"
 
 
@@ -95,6 +103,7 @@ class Tetos(object):
         self._donos = {}
         self._usado = {}
         self._fora = {}
+        self.linhas_em_parte = 0
 
     def dono(self, uid):
         """Account that answers for the uid; -1 when the process has none."""
@@ -135,11 +144,11 @@ class Tetos(object):
         Whether a new process enters the tree.
 
         com_sinal: the event, or the command, matters for a detection. It has a room of its
-        own when the ordinary one is over.
+        own when the ordinary one is over. A function is called only then.
         """
         if self._cabe("processos", uid, 0, (MAX_PROCESSOS, None)):
             return True
-        if com_sinal and self._cabe("processos com sinal", uid, 0, (MAX_PROCESSOS_COM_SINAL, None)):
+        if (com_sinal() if callable(com_sinal) else com_sinal) and self._cabe("processos com sinal", uid, 0, (MAX_PROCESSOS_COM_SINAL, None)):
             return True
         vistos = self._fora.setdefault(MOTIVO_PROCESSOS, {}).setdefault(self.dono(uid), set())
         vistos.add(pid)
@@ -185,42 +194,79 @@ class Tetos(object):
         node._importantes += 1
         return True
 
-    def descritores(self, uid, quantos):
-        """How many of these descriptors of a process may be read."""
+    def _parte(self, especie, uid, quantos):
+        """How many of these entries fit in what is left to the user, already counted."""
         dono = self.dono(uid)
-        teto = POR_USUARIO["descritores"][0]
-        proprio = self._usado.setdefault(("descritores", dono), [0, 0])
+        teto = POR_USUARIO[especie][0]
+        proprio = self._usado.setdefault((especie, dono), [0, 0])
         resta = teto * (FATOR_DO_ROOT if dono == 0 else 1) - proprio[0]
         if dono != 0:
-            todos = self._usado.setdefault(("descritores", "comuns"), [0, 0])
+            todos = self._usado.setdefault((especie, "comuns"), [0, 0])
             resta = min(resta, max(teto * FATOR_DE_TODOS - todos[0], teto // FRACAO_GARANTIDA - proprio[0]))
-        lidos = max(0, min(quantos, MAX_DESCRITORES, resta))
+        lidos = max(0, min(quantos, resta))
         proprio[0] += lidos
         if dono != 0:
             todos[0] += lidos
+        return lidos
+
+    def _devolver(self, especie, uid, quantos):
+        dono = self.dono(uid)
+        for chave in [(especie, dono)] + ([(especie, "comuns")] if dono != 0 else []):
+            self._usado[chave][0] -= quantos
+
+    def descritores(self, uid, quantos):
+        """How many of these descriptors of a process may be read."""
+        lidos = self._parte("descritores", uid, min(quantos, MAX_DESCRITORES))
         if lidos < quantos:
             self._contar_fora(MOTIVO_DESCRITORES, uid)
         return lidos
 
-    def comando(self, uid, texto):
+    def linha_de_comando(self, pid, uid, arq):
+        """
+        [F-895] (bytes read of /proc/<pid>/cmdline, [program, argument, ...], read to the end, all examined).
+
+        The line of a process may have 2 MB and hundreds of thousands of arguments, and any user
+        starts as many as it wants: above the part of the user, only the beginning is examined.
+        """
+        bruto = arq.read(LINHA_LIVRE)
+        pedacos, lida = [bruto], len(bruto) < LINHA_LIVRE
+        while not lida:
+            cabe = self._parte("linhas", uid, PEDACO_DA_LINHA)
+            if not cabe:
+                break
+            pedacos.append(arq.read(cabe))
+            self._devolver("linhas", uid, cabe - len(pedacos[-1]))
+            lida = len(pedacos[-1]) < cabe
+        bruto = b"".join(pedacos)
+        quantos = bruto.count(b"\0") + 1
+        cabe = max(ARGUMENTOS_LIVRES, self._parte("argumentos", uid, quantos)) if quantos > ARGUMENTOS_LIVRES else quantos
+        if not lida or cabe < quantos:
+            self.linhas_em_parte += 1
+            self._fora.setdefault(MOTIVO_LINHAS, {}).setdefault(self.dono(uid), set()).add(pid)
+        return bruto, argumentos_separados(bruto, cabe), lida, lida and cabe >= quantos
+
+    def comando(self, uid, texto, lida=True):
         """
         (text to keep, {} or {"tamanho", "sha256"} of the whole text when it was cut).
 
         The argument of a program may have 2 MB, and each process carries its own.
+        lida: False when the text is only the beginning of the line, whose size is not known: 0 and "".
         """
         curto = texto[:MAX_COMANDO]
         if len(curto) > COMANDO_CURTO and not self._cabe("comandos", uid, len(curto), POR_USUARIO["comandos"]):
             curto = texto[:COMANDO_CURTO]
-        if len(curto) == len(texto):
+        if lida and len(curto) == len(texto):
             return texto, {}
         self._contar_fora(MOTIVO_COMANDOS, uid)
+        if not lida:
+            return curto, {"tamanho": 0, "sha256": ""}
         return curto, {"tamanho": len(texto),
                        "sha256": hashlib.sha256(texto.encode("utf-8", "surrogateescape")).hexdigest()}
 
     def limites(self):
         """[(template, parts)] of what was left out, for the outcome of the capture."""
         saida = []
-        for motivo in (MOTIVO_PROCESSOS, MOTIVO_NOMES, MOTIVO_COMANDOS, MOTIVO_DESCRITORES):
+        for motivo in (MOTIVO_PROCESSOS, MOTIVO_NOMES, MOTIVO_COMANDOS, MOTIVO_LINHAS, MOTIVO_DESCRITORES):
             por_dono = dict((d, len(v) if isinstance(v, set) else v[0])
                             for d, v in self._fora.get(motivo, {}).items())
             if por_dono:

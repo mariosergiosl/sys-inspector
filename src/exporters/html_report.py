@@ -930,7 +930,9 @@ def _cortes_do_processo(node):
     """[F-587] Rows saying what of this process the capture did not keep, and why."""
     linhas = []
     corte = getattr(node, "cmd_cut", None) or {}
-    if corte:
+    if corte and not corte.get("tamanho"):          # [F-895]
+        linhas.append(t("linha de comando: %s caracteres; o resto nao foi lido, acima do limite por usuario") % len(node.cmd))
+    elif corte:
         linhas.append(t("linha de comando: %s de %s caracteres; SHA-256 do texto inteiro: %s") % (
             len(node.cmd), corte.get("tamanho"), corte.get("sha256")))
     if getattr(node, "args_unread", False):         # [F-889]
@@ -3230,6 +3232,8 @@ def _notas_das_execucoes(bloco):
             ("argumentos_perdidos", "argumentos de %d execucao(oes) sem o registro correspondente, descartados"),
             ("execucoes_sem_argumentos",
              "%d execucao(oes) sem os argumentos, que nao chegaram ao agente"),
+            ("linhas_em_parte", "%d linha(s) de comando examinada(s) so em parte entre as capturas, "
+                                "acima do limite por usuario"),
             ("execucoes_recusadas", "%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, "
                                     "contados e nao listados"),
             ("execucoes_sem_resposta", "%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: "

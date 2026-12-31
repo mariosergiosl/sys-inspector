@@ -8310,6 +8310,8 @@ INGLES = {
         '%s records not kept, above the limit per process or per user (users: %s)',
     '%s linhas de comando guardadas so no comeco (usuarios: %s)':
         '%s command lines kept only at the beginning (users: %s)',
+    'linhas de comando examinadas so em parte em %s processos, acima do limite por usuario (usuarios: %s)':
+        'command lines examined only in part in %s processes, above the limit per user (users: %s)',
     'descritores nao lidos em %s processos, acima do limite (usuarios: %s)':
         'descriptors not read in %s processes, above the limit (users: %s)',
     'linha de comando: %s de %s caracteres; SHA-256 do texto inteiro: %s':
@@ -8498,6 +8500,10 @@ INGLES = {
         'Load parameters: the text handed to the kernel in the request to load a module. The request may have been refused; the accepted modules are in Kernel Modules Loaded.',
     'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
         'Refused call: the process asked to load a module or to change the kernel without the permission the kernel requires. Nothing was loaded. It shows the attempt, and is never proof of a load.',
+    'linha de comando: %s caracteres; o resto nao foi lido, acima do limite por usuario':
+        'command line: %s characters; the rest was not read, above the limit per user',
+    '%d linha(s) de comando examinada(s) so em parte entre as capturas, acima do limite por usuario':
+        '%d command line(s) examined only in part between the captures, above the limit per user',
     '%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao listados':
         '%d request(s) to execute a program without an execution confirmed by the kernel, counted and not listed',
     'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':
@@ -12174,6 +12180,8 @@ PORTUGUES = {
         '%s registros n\xe3o guardados, acima do limite por processo ou por usu\xe1rio (usu\xe1rios: %s)',
     '%s linhas de comando guardadas so no comeco (usuarios: %s)':
         '%s linhas de comando guardadas s\xf3 no come\xe7o (usu\xe1rios: %s)',
+    'linhas de comando examinadas so em parte em %s processos, acima do limite por usuario (usuarios: %s)':
+        'linhas de comando examinadas s\xf3 em parte em %s processos, acima do limite por usu\xe1rio (usu\xe1rios: %s)',
     'descritores nao lidos em %s processos, acima do limite (usuarios: %s)':
         'descritores n\xe3o lidos em %s processos, acima do limite (usu\xe1rios: %s)',
     '%s: %s registros nao guardados, acima do limite':
@@ -12316,6 +12324,10 @@ PORTUGUES = {
         'Par\xe2metros da carga: o texto entregue ao kernel no pedido de carga de um m\xf3dulo. O pedido pode ter sido recusado; os m\xf3dulos aceitos ficam em Kernel Modules Loaded.',
     'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
         'Chamada recusada: o processo pediu para carregar m\xf3dulo ou trocar o kernel sem a permiss\xe3o que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.',
+    'linha de comando: %s caracteres; o resto nao foi lido, acima do limite por usuario':
+        'linha de comando: %s caracteres; o resto n\xe3o foi lido, acima do limite por usu\xe1rio',
+    '%d linha(s) de comando examinada(s) so em parte entre as capturas, acima do limite por usuario':
+        '%d linha(s) de comando examinada(s) s\xf3 em parte entre as capturas, acima do limite por usu\xe1rio',
     '%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao listados':
         '%d pedido(s) de execu\xe7\xe3o de programa sem execu\xe7\xe3o confirmada pelo kernel, contados e n\xe3o listados',
     'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':

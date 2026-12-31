@@ -386,25 +386,34 @@ class Abertos(object):
                 if not self._java or nome.endswith((".jar", ".java", ".class"))]
 
 
-def programa_de_linha_cortada(linha, abertos, pasta=None):
+def le_linha_cortada(linha, pasta=None):
+    """What is known by a line that reached the capture cut: a path, _Falta when it ends before the program, or None."""
+    return _Leitor(pasta, cortada=True).executa(linha or "")
+
+
+def programa_dos_abertos(lido, abertos, pasta=None):
     """
-    [F-892] (path in a temporary folder, how it is known) of a program whose line reached the capture cut, or (None, "").
+    [F-892] (path in a temporary folder, how it is known), or (None, ""), from the answer of le_linha_cortada.
 
     When the line ends before the file of the program, that file is the first one the interpreter
     opened that is not of its own, or the first that begins as the piece seen in the line. A file
     opened after it is data.
     PARAMETER abertos: files opened by the process, in order (Abertos).
     """
-    achado = _Leitor(pasta, cortada=True).executa(linha or "")
-    if not isinstance(achado, _Falta):
-        return achado, VIA_LINHA if achado else ""
+    if not isinstance(lido, _Falta):
+        return lido, VIA_LINHA if lido else ""
     for arquivo in abertos or ():
-        if arquivo.startswith(achado.comeco):
+        if arquivo.startswith(lido.comeco):
             programa = _temporario(arquivo, pasta)
             return programa, VIA_ABERTO if programa else ""
     # Not seen being opened: the piece may be enough to know the folder.
-    programa = _temporario(achado.comeco, pasta) if achado.comeco.startswith("/") else None
+    programa = _temporario(lido.comeco, pasta) if lido.comeco.startswith("/") else None
     return (programa + CORTE, VIA_LINHA) if programa else (None, "")
+
+
+def programa_de_linha_cortada(linha, abertos, pasta=None):
+    """The two steps above, at once."""
+    return programa_dos_abertos(le_linha_cortada(linha, pasta), abertos, pasta)
 
 
 def linha_cortada(texto):
@@ -412,16 +421,10 @@ def linha_cortada(texto):
     return any(x == NAO_LIDO or x.endswith(CORTE) for x in (texto or "").split())
 
 
-def argumentos_separados(bruto):
-    """[program, argument, ...] of the bytes of /proc/<pid>/cmdline."""
-    partes = bruto.decode("utf-8", "backslashreplace").split("\0")
-    return partes[:-1] if partes[-1] == "" else partes
-
-
-def relativo_da_linha(linha):
-    """True when the program the line executes has a relative path: the answer depends on the current folder."""
-    return bool(linha) and not programa_em_pasta_temporaria(linha) \
-        and bool(programa_em_pasta_temporaria(linha, PASTAS_TEMPORARIAS[0]))
+def argumentos_separados(bruto, maximo=-1):
+    """[program, argument, ...] of the bytes of /proc/<pid>/cmdline; no more than `maximo` of them."""
+    partes = bruto.decode("utf-8", "backslashreplace").split("\0", maximo)
+    return partes[:-1] if partes[-1] == "" or len(partes) == maximo + 1 else partes
 
 
 # Programs that run installation scripts from /var/tmp/rpm-tmp.*. rpmbuild does it too, but
