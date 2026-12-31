@@ -7,8 +7,11 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import atexit
 import os
 import shutil
+import signal
+import stat
 import sys
 import tempfile
 
@@ -27,6 +30,39 @@ if _ROOT not in sys.path:
 os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", tempfile.gettempdir())
 TMP_DA_SESSAO = tempfile.mkdtemp(prefix="si-pytest-")
 tempfile.tempdir = TMP_DA_SESSAO
+
+
+def _tirar_setuid(pasta):
+    """
+    A setuid copy of root left in /tmp gives root to any user: on 2026-12-31 the test hosts had 6 to 9
+    of them, interpreters of Python among them. A folder kept for investigation loses the bit.
+    """
+    for raiz, _pastas, arquivos in os.walk(pasta):
+        for nome in arquivos:
+            caminho = os.path.join(raiz, nome)
+            try:
+                modo = os.lstat(caminho).st_mode
+                if stat.S_ISREG(modo) and modo & (stat.S_ISUID | stat.S_ISGID):
+                    os.chmod(caminho, stat.S_IMODE(modo) & 0o777)
+            except OSError:
+                pass
+
+
+def _ao_sair():
+    """Also when the run is interrupted; a runner without pytest never comes to pytest_sessionfinish."""
+    _tirar_setuid(TMP_DA_SESSAO)
+    if "_pytest" not in sys.modules:
+        tempfile.tempdir = None
+        shutil.rmtree(TMP_DA_SESSAO, ignore_errors=True)
+
+
+atexit.register(_ao_sair)
+try:
+    # Without this, a run ended by timeout(1) does not come to atexit.
+    if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+        signal.signal(signal.SIGTERM, lambda *_a: sys.exit(143))
+except ValueError:
+    pass        # not the main thread
 
 
 # Only one eBPF engine at a time across the parallel groups of the suite (si-roda-suite.sh runs 5 pytest processes).
@@ -114,6 +150,10 @@ _serializar_motores()
 def pytest_sessionfinish(session, exitstatus):
     """Removes the session temporaries if the suite passed; otherwise says where they are."""
     tempfile.tempdir = None
+    fabrica = getattr(session.config, "_tmp_path_factory", None) or getattr(session.config, "_tmpdirhandler", None)
+    base = getattr(fabrica, "_basetemp", None)
+    if base is not None:        # pytest keeps its last three runs
+        _tirar_setuid(str(base))
     if exitstatus == 0:
         shutil.rmtree(TMP_DA_SESSAO, ignore_errors=True)
     else:
