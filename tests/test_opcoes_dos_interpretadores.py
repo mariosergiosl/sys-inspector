@@ -83,6 +83,7 @@ def _que_recebem_arquivo():
         if tipo not in CARREGA + ("ajuste",):
             continue
         antes = [nome + "=" for nome in T._AJUSTES_QUE_CARREGAM] if tipo == "ajuste" else [""]
+        antes += ["file://"] if familia == "node" else []
         for forma, comeco in itertools.product(formas, antes):
             caminho = "/tmp/" + "0123456789" * 6 + FIM.get(familia, ".x")
             yield ["/usr/bin/" + PROGRAMA.get(familia, familia)] + forma(comeco + caminho), caminho
@@ -93,7 +94,8 @@ def _que_recebem_arquivo():
 def test_valor_cortado_no_meio():
     """
     The path of the file, cut at each position: the file opened with that beginning is the one.
-    FAILS on 3d97b90: "php -d auto_prepend_file=/tmp/x..." gave the cut path as if it were whole. [F-910]
+    FAILS on 3d97b90: "php -d auto_prepend_file=/tmp/x..." gave the cut path as if it were whole [F-910], and
+    "node --import file:///tmp/x..." gave nothing [F-911].
     """
     erros = []
     for linha, caminho in _que_recebem_arquivo():

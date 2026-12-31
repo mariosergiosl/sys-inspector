@@ -277,10 +277,10 @@ class _Leitor(object):
     def _carregado(self, familia, valor):
         """File executed before the program: its path in a temporary folder, _Falta or None (also for a name that is
         not looked for in the current folder)."""
-        if self.cortada and (valor == NAO_LIDO or valor.endswith(CORTE)):
-            return self._arquivo(valor)
         if familia == "node" and valor.startswith("file://"):
             valor = valor[len("file://"):]
+        if self.cortada and (valor == NAO_LIDO or valor.endswith(CORTE)):
+            return self._arquivo(valor)
         fim, nome = _TERMINACAO.get(familia, ""), valor.rsplit("/", 1)[-1]
         if familia in ("ruby", "node", "php") and not valor.startswith(("/", "./", "../")) \
                 or familia == "awk" and valor in _BIBLIOTECAS_DO_AWK or not nome:
