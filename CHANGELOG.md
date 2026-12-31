@@ -633,8 +633,10 @@ Before upgrading:
   executions of root lost the arguments or the end of the process.
 - **Nested user namespaces count for one user.** Above 8 levels the quota
   counted for an inner ID, and one user had a new quota with each one.
-- **Change to root through the saved UID.** A change that sets only the
-  saved UID to 0 is recorded and triggers a capture as a change to root.
+- **Change to root through the saved UID or the UID of the files.** A
+  change that sets only the saved UID to 0, or only the UID used for
+  files (`setfsuid`), is recorded and triggers a capture as a change to
+  root. A file server that is already root and changes that UID is not.
 - **A change to root is never cut by a quota.** The change made without
   a setuid program has no quota, and the ones by a setuid program have a
   quota apart, whose cut asks for a capture.

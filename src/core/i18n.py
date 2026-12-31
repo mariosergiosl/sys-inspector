@@ -8446,6 +8446,8 @@ INGLES = {
         'change to root by a setuid program that is not on the system list',
     'troca para root sem programa setuid':
         'change to root without a setuid program',
+    'uid de arquivos (fsuid) passou a root sem programa setuid: le e grava como root':
+        'uid of the files (fsuid) became root without a setuid program: it reads and writes as root',
     'uid salvo passou a root sem programa setuid: o processo vira root quando quiser':
         'saved uid became root without a setuid program: the process is root when it wants',
     'chamada de carga de modulo sem permissao, recusada pelo kernel':
@@ -12270,6 +12272,8 @@ PORTUGUES = {
         'Programa pedido e n\xe3o executado: o processo pediu a execu\xe7\xe3o e o kernel n\xe3o a confirmou (arquivo inexistente, sem permiss\xe3o ou formato inv\xe1lido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH n\xe3o entra aqui.',
     '%d evento(s) acima da cota por segundo, contados e nao listados':
         '%d evento(s) acima da cota por segundo, contados e n\xe3o listados',
+    'uid de arquivos (fsuid) passou a root sem programa setuid: le e grava como root':
+        'uid de arquivos (fsuid) passou a root sem programa setuid: l\xea e grava como root',
     '%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se foram executados':
         '%d pedido(s) de execu\xe7\xe3o sem resposta, com perda de eventos no intervalo: n\xe3o se sabe se foram executados',
     'pedidos de execucao':

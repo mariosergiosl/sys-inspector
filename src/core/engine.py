@@ -36,7 +36,7 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA, M_NA_ABERTURA,
-                                 M_SALVO_ROOT,
+                                 M_ARQUIVOS_ROOT, M_SALVO_ROOT,
                                  fatos_do_evento, letras_sem_procedencia, programa_do_evento, troca_sem_oficio, ISENCAO_PADRAO)
 from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
@@ -773,6 +773,8 @@ class SysInspectorEngine:
                     marca = "%d->%d (euid 0)" % (anterior, novo)       # [F-594]
                 if int(getattr(event, "marcas", 0) or 0) & M_SALVO_ROOT and sem_oficio:
                     marca = "%d->%d (suid 0)" % (anterior, novo)       # [F-861]
+                if int(getattr(event, "marcas", 0) or 0) & M_ARQUIVOS_ROOT and sem_oficio:
+                    marca = "%d->%d (fsuid 0)" % (anterior, novo)      # [F-882]
                 if marca:
                     if marca not in node.cred_changes and self._guardar(node, "cred_changes", marca):
                         node.loginuid_at_change = int(event.loginuid)

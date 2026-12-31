@@ -115,7 +115,7 @@ The **Event code** column reports the internal 1-byte identifier (`char type_id`
 | `syscall__ptrace` | syscall kprobe | `P` | Debugging or accessing memory of another PID (code injection or credential reading). A caller inside a container names the target by the number of its own PID namespace: the probe finds the number in the host, and the report shows both. Without the translation (a target that does not exist, or a kernel before 5.2 in BCC), the text says of which namespace the number is. |
 | `syscall__process_vm_readv` | syscall kprobe | `P` | Direct memory read from another process without `ptrace`. |
 | `syscall__bpf` | syscall kprobe | `B` | Invocation of `bpf()` by a process other than the agent itself (signal of a third-party eBPF program). |
-| `si_kp_commit_creds` | kprobe | `S` | Change of the UID or of the effective UID, with the old and the new values and with what the kernel knows of the caller: whether it was already root, whether it runs a setuid program of root, and the identity of that program (device, inode and generation); input to the `root_sem_trocador` rule. A change of capabilities or of group only does not generate the event. |
+| `si_kp_commit_creds` | kprobe | `S` | Change of the UID or of the effective UID, or only of the saved UID or of the UID used for files (`setfsuid`) of a common user to 0, with the old and the new values and with what the kernel knows of the caller: whether it was already root, whether it runs a setuid program of root, and the identity of that program (device, inode and generation); input to the `root_sem_trocador` rule. A change of capabilities or of group only does not generate the event. |
 | `syscall__init_module` | syscall kprobe | `M` | Kernel module loading from an in-memory buffer. |
 | `syscall__finit_module` | syscall kprobe | `M` | Kernel module loading from a file descriptor. |
 | `TRACEPOINT_PROBE(module, module_load)` | tracepoint | `M` | A module the kernel accepted, before its code runs, with its name and the marks of a module without a valid signature, out of the tree or forced. It also sees a module that takes itself out of `/proc/modules` when it starts. |
@@ -216,7 +216,7 @@ Until 2.0.3, a common user that repeated a call hundreds of thousands of times p
 
 | Class | Events per second and per user | What a cut generates |
 | --- | :---: | --- |
-| Change to root without a setuid program and without privilege before, also when only the saved UID becomes 0; module the kernel accepted | no quota | nothing is cut |
+| Change to root without a setuid program and without privilege before, also when only the saved UID or the UID used for files becomes 0; module the kernel accepted | no quota | nothing is cut |
 | `credencial` (other credential changes) and `setuid` (changes to root by a setuid program, with 2,000 for all users together) | 200 each | `Medium` finding |
 | `rara` (memfd, `bpf`, namespaces, mounts, special files, setuid bit, `io_uring`, module and `kexec` refused, `PTRACE_ATTACH`, `PTRACE_SEIZE` and `process_vm_writev`) | 500 | `Medium` finding |
 | `execucao` (programs executed) | 1,000 | `Info` finding |

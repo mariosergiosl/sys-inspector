@@ -60,6 +60,8 @@
 #define SI_M_PID_DE_FORA 64     /* 'P': inspector_pid is of the PID namespace of the caller, not of the host */
 #define SI_M_NA_ABERTURA 128    /* 'J': emptied by open(O_TRUNC); name as in 'U', net_len the size it had */
 #define SI_M_SALVO_ROOT 256     /* 'S': only the saved uid became 0, which lets the process be root when it wants */
+#define SI_M_ARQUIVOS_ROOT 512  /* 'S': only the uid of the files became 0: opens and writes files as root */
+#define SI_M_ROOT_PARCIAL (SI_M_SALVO_ROOT | SI_M_ARQUIVOS_ROOT)
 
 /** Fixed per-argument slot size (bytes) in args_event_t.args for execve/execveat argv[1..4]. */
 #define SI_ARG_SLOT_LEN   48

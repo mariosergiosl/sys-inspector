@@ -483,7 +483,7 @@ static __always_inline int si_raro(struct event_data_t *data) {
     case 'M': case 'K':
         return (data->marcas & (SI_M_PERMITIDO | SI_M_ACEITO)) != 0;
     case 'S':
-        return data->uid == 0 || data->new_uid == 0 || data->new_euid == 0 || (data->marcas & SI_M_SALVO_ROOT);
+        return data->uid == 0 || data->new_uid == 0 || data->new_euid == 0 || (data->marcas & SI_M_ROOT_PARCIAL);
     case 'P': case 'G': case 'B': case 'C': case 'T': case 'L':
     case 'H': case 'J': case 'V': case 'F': case 'I':
         return data->uid == 0;
@@ -505,7 +505,7 @@ static __always_inline int si_classe(struct event_data_t *data) {
     case 'S':
         /* Root without privilege before and without a setuid program is what an exploit leaves:
          * no quota can hide it (F-800). */
-        if ((data->new_uid && data->new_euid && !(data->marcas & SI_M_SALVO_ROOT)) ||
+        if ((data->new_uid && data->new_euid && !(data->marcas & SI_M_ROOT_PARCIAL)) ||
             (data->marcas & SI_M_PRIVILEGIADO)) return SI_COTA_TROCA;
         return (data->marcas & SI_M_PROG_SETUID) ? SI_COTA_SETUID : SI_SEM_COTA;
     case 'M': case 'K':
@@ -1495,8 +1495,8 @@ int si_tp_sched_process_exit(void *ctx) {
 /**
  * Probe 10: commit_creds() -> emits 'S' credential transition (covers exploits too).
  *
- * Only when the uid or the effective uid changes, or when the saved uid of a common user
- * becomes 0: the kernel also comes here for groups, capabilities and keyrings. What the
+ * Only when the uid or the effective uid changes, or when the saved uid or the uid of the files
+ * (setfsuid) of a common user becomes 0: the kernel also comes here for groups, capabilities and keyrings. What the
  * process could do before the change goes in marcas; for a setuid program, the program in
  * execution is already the new one at this point.
  */
@@ -1512,7 +1512,9 @@ int BPF_KPROBE(si_kp_commit_creds, struct cred *new_cred) {
     __u32 suid_antes = BPF_CORE_READ(antes, suid.val);
     int privilegiado = !uid_antes || !euid_antes || !suid_antes;
     int salvo_root = !privilegiado && uid && euid && !BPF_CORE_READ(new_cred, suid.val);
-    if (uid == uid_antes && euid == euid_antes && !salvo_root)
+    int arquivos_root = !privilegiado && uid && euid && BPF_CORE_READ(new_cred, suid.val) &&
+                        !BPF_CORE_READ(new_cred, fsuid.val) && BPF_CORE_READ(antes, fsuid.val);
+    if (uid == uid_antes && euid == euid_antes && !salvo_root && !arquivos_root)
         return 0;
 
     struct event_data_t *data = alloc_and_populate_event();
@@ -1526,6 +1528,8 @@ int BPF_KPROBE(si_kp_commit_creds, struct cred *new_cred) {
         data->marcas |= SI_M_PRIVILEGIADO;
     if (salvo_root)
         data->marcas |= SI_M_SALVO_ROOT;
+    if (arquivos_root)
+        data->marcas |= SI_M_ARQUIVOS_ROOT;
     if (si_tem_permissao(antes, SI_CAP_SETUID))
         data->marcas |= SI_M_CAP_SETUID;
     si_marca_programa(data, task);

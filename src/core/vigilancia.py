@@ -120,7 +120,7 @@ _banco_guardado = {"caminho": None, "quando": 0.0, "marca": None, "banco": None,
 # [F-593, F-594, F-797] What the probe read from the kernel about the caller, at the instant of
 # the event (SI_M_* of src/probes/core/common.h).
 M_PRIVILEGIADO, M_CAP_SETUID, M_DO_KERNEL, M_PERMITIDO, M_PROG_SETUID, M_ACEITO = 1, 2, 4, 8, 16, 32
-M_PID_DE_FORA, M_NA_ABERTURA, M_SALVO_ROOT = 64, 128, 256
+M_PID_DE_FORA, M_NA_ABERTURA, M_SALVO_ROOT, M_ARQUIVOS_ROOT = 64, 128, 256, 512
 # Letters of /proc/modules and bits of the kernel (Documentation/admin-guide/tainted-kernels.rst)
 # of a module without a valid signature, out of the tree or loaded by force.
 LETRAS_SEM_PROCEDENCIA = (("F", 1 << 1), ("O", 1 << 12), ("E", 1 << 13))
@@ -332,11 +332,12 @@ def virou_root(registro):
     [F-594] The uid or the effective uid became 0: a program with either of them has the powers of root.
 
     [F-861] The saved uid alone counts too: with it the process is root when it wants, and that
-    second change comes from who already had the privilege.
+    second change comes from who already had the privilege. [F-882] So does the uid of the files,
+    set by setfsuid: the process opens and writes the files of root with it.
     """
     return registro.get("uid") not in (0, None) and (
         0 in (registro.get("uid_novo"), registro.get("euid_novo"))
-        or bool(int(registro.get("marcas") or 0) & M_SALVO_ROOT))
+        or bool(int(registro.get("marcas") or 0) & (M_SALVO_ROOT | M_ARQUIVOS_ROOT)))
 
 
 def troca_sem_oficio(event, isencao=ISENCAO_PADRAO):
@@ -369,7 +370,9 @@ def fatos_do_evento(tipo, event):
             fatos["programa"] = programa_setuid_conhecido(_programa_do(fatos))
         if marcas & M_SALVO_ROOT and not marcas & M_PROG_SETUID:
             fatos["descricao"] = "uid salvo passou a root sem programa setuid: o processo vira root quando quiser"
-        elif (marcas & M_SALVO_ROOT or 0 in (fatos["uid_novo"], fatos["euid_novo"])) and (
+        elif marcas & M_ARQUIVOS_ROOT and not marcas & M_PROG_SETUID:
+            fatos["descricao"] = "uid de arquivos (fsuid) passou a root sem programa setuid: le e grava como root"
+        elif (marcas & (M_SALVO_ROOT | M_ARQUIVOS_ROOT) or 0 in (fatos["uid_novo"], fatos["euid_novo"])) and (
                 not marcas & M_PRIVILEGIADO or marcas & M_PROG_SETUID and not fatos["programa"]):
             fatos["descricao"] = ("troca para root por programa setuid do sistema" if fatos.get("programa") else
                                   "troca para root por programa setuid fora da lista do sistema"

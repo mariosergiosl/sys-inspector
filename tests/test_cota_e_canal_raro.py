@@ -347,12 +347,15 @@ def test_quem_vira_root_sem_programa_setuid_nao_tem_cota(nome):
 
 
 @SO_ROOT
-@pytest.mark.parametrize("passo", ["(-1, -1, 0)", "(54323, 54323, 0)"], ids=["saved", "saved-and-others"])
+@pytest.mark.parametrize("passo", ["os.setresuid(-1, -1, 0)", "os.setresuid(54323, 54323, 0)", "libc.setfsuid(0)"],
+                         ids=["saved", "saved-and-others", "files"])
 @pytest.mark.parametrize("nome", ["core", "bcc"])
 def test_root_em_dois_passos_pelo_uid_salvo(nome, passo, monkeypatch):
     """
     [F-861] FAILS on 163de8f: the first step was not an event, and the second came from who already
     had root in the saved uid. A process of root that keeps it there and goes back is common use.
+    [F-882] setfsuid(0) FAILS on 0544300: the process wrote a file of root, without any event. A server of
+    files, already root, that changes only that uid and goes back is common use.
     """
     from tests.test_programas_de_32_bits import _motor as sondas
     b = sondas(nome)
@@ -365,14 +368,17 @@ def test_root_em_dois_passos_pelo_uid_salvo(nome, passo, monkeypatch):
             vistos.append((e.pid, V.registro_do_evento(
                 "S", e.pid, e.ppid, e.uid, e.comm.decode(), **V.fatos_do_evento("S", e))))
             m._handle_bpf_event(e)      # only these: the files it opens for the others would be more events
+    capset = "assert libc.capset(ctypes.byref(H(0x20080522, 0)), D(128, 128, 0, 0, 0, 0)) == 0"
     tira = ("import ctypes, os, time\nlibc = ctypes.CDLL(None)\nlibc.prctl(8, 1, 0, 0, 0)\n"
             "os.setgid({0})\nos.setresuid({0}, {0}, {0})\n"
             "class H(ctypes.Structure): _fields_ = [('v', ctypes.c_uint32), ('p', ctypes.c_int)]\n"
             "D = ctypes.c_uint32 * 6\n"
-            "assert libc.capset(ctypes.byref(H(0x20080522, 0)), D(128, 128, 0, 0, 0, 0)) == 0\n").format(COMUM)
+            "{1}\n").format(COMUM, capset)
     fim = "time.sleep(0.5)\nos.setresuid(0, 0, 0)\ntime.sleep(1)\n"
-    ataque = tira + "time.sleep(1)\nos.setresuid%s\n" % passo + fim
-    comum = "import os, time\ntime.sleep(1)\nos.setresuid({0}, {0}, 0)\n".format(COMUM) + fim
+    ataque = tira + "time.sleep(1)\n%s\n%s\n" % (passo, capset) + fim     # the second capset does not repeat the event
+    comum = "import ctypes, os, time\nlibc = ctypes.CDLL(None)\ntime.sleep(1)\n%s\n" % (
+        "libc.setfsuid(%d)\nlibc.setfsuid(0)" % COMUM if "fsuid" in passo else
+        "os.setresuid({0}, {0}, 0)".format(COMUM)) + fim
     try:
         b.definir_filtro(2 ** 31 - 1)
         b.abrir_canais({"events": recebe}, lambda *_a: None)
@@ -386,11 +392,14 @@ def test_root_em_dois_passos_pelo_uid_salvo(nome, passo, monkeypatch):
                 p.kill()
         b.descarregar()
     regras = [[V.regra_disparada(r) for pid, r in vistos if pid == p.pid] for p in filhos]
-    assert regras[0].count("root_sem_trocador") == 1 and not any(regras[1]), regras
-    salvo, = [r for pid, r in vistos if pid == filhos[0].pid and r["marcas"] & V.M_SALVO_ROOT]
-    assert i18n.traduzir_frase(salvo["descricao"], "en").startswith("saved uid became root")
-    mau, bom = (m.tree.nodes[p.pid] for p in filhos)
-    assert mau.root_sem_oficio == COMUM and any("(suid 0)" in c for c in mau.cred_changes)
+    # With only the uid of the files, the uid of root taken afterwards is another change to root.
+    assert regras[0].count("root_sem_trocador") == (2 if "fsuid" in passo else 1) and not any(regras[1]), regras
+    marca, texto = ((V.M_ARQUIVOS_ROOT, "uid of the files (fsuid) became root") if "fsuid" in passo else
+                    (V.M_SALVO_ROOT, "saved uid became root"))
+    salvo, = [r for pid, r in vistos if pid == filhos[0].pid and r["marcas"] & marca]
+    assert i18n.traduzir_frase(salvo["descricao"], "en").startswith(texto)
+    mau, bom = (m.tree.nodes.get(p.pid) for p in filhos)      # root changing the uid of the files is no event
+    assert mau.root_sem_oficio == COMUM and any("suid 0)" in c for c in mau.cred_changes)
     assert getattr(bom, "root_sem_oficio", None) is None
 
 

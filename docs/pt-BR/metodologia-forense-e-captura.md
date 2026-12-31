@@ -115,7 +115,7 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 | `syscall__ptrace` | syscall kprobe | `P` | Depuração ou acesso à memória de outro PID (injeção de código ou leitura de credenciais). Quem chama de dentro de um contêiner indica o alvo pelo número do espaço de PID dele: a sonda acha o número no host, e o relatório mostra os dois. Sem a tradução (alvo que não existe, ou kernel anterior ao 5.2 no BCC), o texto diz de que espaço é o número. |
 | `syscall__process_vm_readv` | syscall kprobe | `P` | Leitura direta de memória de outro processo sem `ptrace`. |
 | `syscall__bpf` | syscall kprobe | `B` | Invocação de `bpf()` por processo distinto do próprio agente (sinal de programa eBPF de terceiro). |
-| `si_kp_commit_creds` | kprobe | `S` | Troca do UID ou do UID efetivo, com os valores anterior e novo e com o que o kernel sabe de quem chamou: se já era root, se roda um programa setuid do root e a identidade desse programa (dispositivo, inode e geração); insumo da regra `root_sem_trocador`. Mudança só de capabilities ou de grupo não gera o evento. |
+| `si_kp_commit_creds` | kprobe | `S` | Troca do UID ou do UID efetivo, ou só do UID salvo ou do UID usado para arquivos (`setfsuid`) de um usuário comum para 0, com os valores anterior e novo e com o que o kernel sabe de quem chamou: se já era root, se roda um programa setuid do root e a identidade desse programa (dispositivo, inode e geração); insumo da regra `root_sem_trocador`. Mudança só de capabilities ou de grupo não gera o evento. |
 | `syscall__init_module` | syscall kprobe | `M` | Carregamento de módulo de kernel a partir de buffer em memória. |
 | `syscall__finit_module` | syscall kprobe | `M` | Carregamento de módulo de kernel a partir de descritor de arquivo. |
 | `TRACEPOINT_PROBE(module, module_load)` | tracepoint | `M` | Módulo que o kernel aceitou, antes de o código dele rodar, com o nome e as marcas de módulo sem assinatura válida, fora da árvore ou forçado. Vê também o módulo que se retira de `/proc/modules` ao iniciar. |
@@ -216,7 +216,7 @@ Até a 2.0.3, um usuário comum que repetisse uma chamada centenas de milhares d
 
 | Classe | Eventos por segundo e por usuário | O que o corte gera |
 | --- | :---: | --- |
-| Troca para root sem programa setuid e sem privilégio antes, também quando só o UID salvo vira 0; módulo aceito pelo kernel | sem cota | nada é cortado |
+| Troca para root sem programa setuid e sem privilégio antes, também quando só o UID salvo ou o UID usado para arquivos vira 0; módulo aceito pelo kernel | sem cota | nada é cortado |
 | `credencial` (outras trocas de credencial) e `setuid` (trocas para root por programa setuid, com 2.000 para todos os usuários juntos) | 200 cada | achado `Medium` |
 | `rara` (memfd, `bpf`, namespaces, montagens, arquivos especiais, bit setuid, `io_uring`, módulo e `kexec` recusados, `PTRACE_ATTACH`, `PTRACE_SEIZE` e `process_vm_writev`) | 500 | achado `Medium` |
 | `execucao` (programas executados) | 1.000 | achado `Info` |
