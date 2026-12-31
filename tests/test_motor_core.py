@@ -159,7 +159,8 @@ def test_bcc_entrega_o_evento_decodificado():
         def open_perf_buffer(self, cb, page_cnt=64, lost_cb=None):
             self.cb = cb
     b = BackendBcc(log=lambda *_a: None)
-    b.bpf = dict((c, _Tabela()) for c in ("events", "events_raros", "dns_events", "tls_events", "args_events"))
+    b.bpf = dict((c, _Tabela()) for c in ("events", "events_raros", "dns_events", "tls_events", "args_events",
+                                          "events_de_root", "args_de_root"))
     recebidos = []
     b.abrir_canais({"events": recebidos.append}, lambda *_a: None)
     b.bpf["events"].cb(3, b"cru", 3)

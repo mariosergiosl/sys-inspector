@@ -316,7 +316,7 @@ class SysInspectorEngine:
             self.eventos_perdidos += quantos
             por_canal = self.__dict__.setdefault("_perdidos_por_canal", {})
             por_canal[canal] = por_canal.get(canal, 0) + quantos
-            if canal == "events" and hasattr(self, "_execucoes"):
+            if canal in ("events", "events_de_root") and hasattr(self, "_execucoes"):
                 self._execucoes.duvida(self._agora_ns())
 
     def _ler_cortes(self):

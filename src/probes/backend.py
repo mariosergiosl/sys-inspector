@@ -241,6 +241,10 @@ def formato_uring_conhecido(ler=None):
 # probes, and their absence does not take down the collection.
 CANAL_PRINCIPAL = "events"
 CANAL_RARO = "events_raros"     # [F-695] same structure and same handler as the main one
+# [F-865] Channel -> the one with the same structure and the same handler. Root has its own, that
+# the events of a common user cannot fill.
+CANAIS_A_PARTE = ((CANAL_RARO, CANAL_PRINCIPAL), ("events_de_root", CANAL_PRINCIPAL),
+                  ("args_de_root", "args_events"))
 CANAIS_OPCIONAIS = (("dns_events", "DNS"), ("tls_events", "TLS/SNI"),
                     ("args_events", "argumentos do execve"))
 
@@ -431,8 +435,12 @@ class BackendBcc(object):
             page_cnt=paginas_por_cpu(os.cpu_count()), lost_cb=lambda n: ao_perder(n, CANAL_PRINCIPAL))
         # [F-696] Without page_cnt BCC gives 8 pages, 32 KiB, to each CPU.
         paginas = max(paginas_por_cpu(os.cpu_count()) // 4, 8)
-        self.bpf[CANAL_RARO].open_perf_buffer(self._decodifica(CANAL_RARO, tratadores[CANAL_PRINCIPAL]),
-                                              page_cnt=paginas, lost_cb=lambda n: ao_perder(n, CANAL_RARO))
+        for canal, igual in CANAIS_A_PARTE:
+            if igual in tratadores:
+                self.bpf[canal].open_perf_buffer(self._decodifica(canal, tratadores[igual]),
+                                                 page_cnt=paginas_por_cpu(os.cpu_count()) if canal == CANAL_RARO
+                                                 else paginas,
+                                                 lost_cb=lambda n, canal=canal: ao_perder(n, canal))
         for canal, desc in CANAIS_OPCIONAIS:
             if canal not in tratadores:
                 continue

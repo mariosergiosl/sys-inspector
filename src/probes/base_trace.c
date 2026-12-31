@@ -221,6 +221,10 @@ BPF_PERF_OUTPUT(args_events);
 BPF_PERF_OUTPUT(events);
 // [F-695] Rare events that matter to a detection: a burst of the frequent ones does not reach it.
 BPF_PERF_OUTPUT(events_raros);
+// [F-865] Executions and ends of the processes of root: with the reader late, what a common user
+// repeats within its quota filled the channel, and took the place of them.
+BPF_PERF_OUTPUT(events_de_root);
+BPF_PERF_OUTPUT(args_de_root);
 
 // DNS query event, in a channel OF ITS OWN.
 //
@@ -872,6 +876,8 @@ static __always_inline void si_envia(void *ctx, struct event_data_t *data) {
         raro = 0;       // repeated at will by who holds CAP_SETUID: changes channel, and is never cut
     }
     if (raro) events_raros.perf_submit(ctx, data, sizeof(*data));
+    else if (!data->uid && (data->type_id == 'E' || data->type_id == 'X'))
+        events_de_root.perf_submit(ctx, data, sizeof(*data));
     else events.perf_submit(ctx, data, sizeof(*data));
 }
 
@@ -1038,7 +1044,8 @@ static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int 
         si_ponteiro_do_argv(argv, 5, curto, &seguinte);
         ae->mais = seguinte ? 1 : 0;
     }
-    if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));
+    if (!data->uid) args_de_root.perf_submit(ctx, ae, sizeof(*ae));
+    else if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));
     return 0;
 }
 

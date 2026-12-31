@@ -335,6 +335,8 @@ struct si_lugar_t {
 #define SI_CANAL_ARGS    2
 #define SI_CANAL_DNS     3
 #define SI_CANAL_TLS     4
-#define SI_CANAIS        5
+#define SI_CANAL_ROOT    5
+#define SI_CANAL_ARGS_ROOT 6
+#define SI_CANAIS        7
 
 #endif /* SI_CORE_COMMON_H */

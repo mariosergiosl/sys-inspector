@@ -8,6 +8,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import ctypes
 import gc
 import os

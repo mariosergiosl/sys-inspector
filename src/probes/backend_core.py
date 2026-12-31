@@ -31,8 +31,8 @@ import platform
 import re
 
 from src.probes import retornos
-from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAL_RARO, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS, Recusas, separa_chave, mostrar_raiz,
-                                entradas_de_32_bits)
+from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_A_PARTE, CANAIS_OPCIONAIS, RETORNOS_SIMULTANEOS, Recusas,
+                                separa_chave, mostrar_raiz, entradas_de_32_bits)
 
 # Compiled object: next to the code (development copy) or where the
 # agent package installs it.
@@ -120,8 +120,10 @@ class CotaT(ctypes.Structure):
 
 
 # Order of the SI_CANAL_* indexes of si_perdidos.
-CANAIS_DAS_PERDAS = ("events", "events_raros", "args_events", "dns_events", "tls_events")
+CANAIS_DAS_PERDAS = ("events", "events_raros", "args_events", "dns_events", "tls_events",
+                     "events_de_root", "args_de_root")
 ESTRUTURA_DO_CANAL = {"events": EventoT, "events_raros": EventoT, "args_events": ArgsT,
+                      "events_de_root": EventoT, "args_de_root": ArgsT,
                       "dns_events": DnsT, "tls_events": TlsT}
 
 # Object programs: (name in the .bpf.c, symbol recorded in opcionais, description,
@@ -417,7 +419,7 @@ class BackendCore(object):
             for nome in ("si_nivel", "si_perdidos", "io_start", "io_soma", "net_bytes_sent",
                          "net_bytes_recv", "tcp_retrans_map", "tcp_drop_map",
                          "io_start_root", "io_async", "io_uring_nome", "si_lugares", "si_sem_lugar",
-                         "si_cota", CANAL_RARO, CANAL_PRINCIPAL) + tuple(c for c, _d in CANAIS_OPCIONAIS):
+                         "si_cota", CANAL_PRINCIPAL) + tuple(c for c, _d in CANAIS_A_PARTE + CANAIS_OPCIONAIS):
                 mapa = self.lib.bpf_object__find_map_by_name(obj, nome.encode())
                 if not mapa:
                     raise RuntimeError("mapa %s ausente no objeto" % nome)
@@ -528,8 +530,9 @@ class BackendCore(object):
         self._ao_perder = ao_perder
         rb = None
         tratadores = dict(tratadores)
-        tratadores[CANAL_RARO] = tratadores[CANAL_PRINCIPAL]
-        for canal in (CANAL_RARO, CANAL_PRINCIPAL) + tuple(c for c, _d in CANAIS_OPCIONAIS):
+        tratadores.update((canal, tratadores[igual]) for canal, igual in CANAIS_A_PARTE if igual in tratadores)
+        # The ones apart first: they are read before what a common user can fill.
+        for canal in tuple(c for c, _i in CANAIS_A_PARTE) + (CANAL_PRINCIPAL,) + tuple(c for c, _d in CANAIS_OPCIONAIS):
             if canal not in tratadores:
                 continue
             cb = _CALLBACK(self._fazer_callback(canal, tratadores[canal]))

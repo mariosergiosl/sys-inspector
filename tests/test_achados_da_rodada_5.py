@@ -188,7 +188,7 @@ def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
     codigo = "\n".join(l for l in corpo.splitlines() if not l.strip().startswith("//"))
     assert "__builtin_memset" not in codigo
     # AUD-077: an empty argv[1] does not discard the others. F-612: the request goes even without arguments.
-    assert "\n    if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));" in corpo
+    assert "\n    else if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));" in corpo
 
 
 # ------------------------------------------------------------------------------
@@ -228,7 +228,8 @@ def test_perda_contada_em_cada_canal():
             abertos.append((self.nome, page_cnt))
             lost_cb(1)
     b = B.BackendBcc(log=lambda *_a: None)
-    b.bpf = {n: _Canal(n) for n in ("events", "events_raros", "dns_events", "tls_events", "args_events")}
+    b.bpf = {n: _Canal(n) for n in ("events", "events_raros", "dns_events", "tls_events", "args_events",
+                                    "events_de_root", "args_de_root")}
     perdas = []
     b.abrir_canais(dict((n, None) for n in b.bpf), lambda n, canal: perdas.append(canal))
     assert perdas == [n for n, _p in abertos] and set(perdas) == set(b.bpf)

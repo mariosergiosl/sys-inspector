@@ -3155,6 +3155,7 @@ def _descartados_por(linhas):
 
 
 NOME_DO_CANAL = {"events": "eventos", "events_raros": "eventos raros", "args_events": "pedidos de execucao",
+                 "events_de_root": "execucoes de root", "args_de_root": "pedidos de execucao de root",
                  "dns_events": "DNS", "tls_events": "TLS"}
 
 

@@ -119,6 +119,18 @@ struct {
     __uint(max_entries, 1 << 21);
 } events_raros SEC(".maps");
 
+/** Executions and ends of the processes of root: the events a common user repeats do not reach it (F-865). */
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 21);
+} events_de_root SEC(".maps");
+
+/** The requests of execve/execveat of root, apart for the same reason. */
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 21);
+} args_de_root SEC(".maps");
+
 /** Dedicated ring buffer for the requests of execve/execveat, with argv[1..4] (C-168, F-612). */
 struct {
     __uint(type, BPF_MAP_TYPE_RINGBUF);
@@ -584,6 +596,8 @@ static __noinline void si_envia(struct event_data_t *data) {
     }
     if (raro)
         si_saida(&events_raros, SI_CANAL_RAROS, data, sizeof(*data));
+    else if (!data->uid && (data->type_id == 'E' || data->type_id == 'X'))
+        si_saida(&events_de_root, SI_CANAL_ROOT, data, sizeof(*data));
     else
         si_saida(&events, SI_CANAL_EVENTOS, data, sizeof(*data));
 }
@@ -1028,7 +1042,9 @@ static __always_inline int si_pede_execucao(struct pt_regs *ctx, int dirfd, int 
         if (si_ponteiro_do_argv(argv, 5, curto, &next_arg) == 0 && next_arg)
             ae->mais = 1;
     }
-    if (si_cabe(SI_COTA_PEDIDO))
+    if (!data->uid)
+        si_saida(&args_de_root, SI_CANAL_ARGS_ROOT, ae, sizeof(*ae));
+    else if (si_cabe(SI_COTA_PEDIDO))
         si_saida(&args_events, SI_CANAL_ARGS, ae, sizeof(*ae));
     return 0;
 }
@@ -1506,7 +1522,7 @@ int BPF_KPROBE(si_kp_commit_creds, struct cred *new_cred) {
     data->type_id = 'S';
     data->new_uid = uid;
     data->new_euid = euid;
-    if (!uid_antes || !euid_antes || BPF_CORE_READ(antes, suid.val) == 0)
+    if (privilegiado)
         data->marcas |= SI_M_PRIVILEGIADO;
     if (salvo_root)
         data->marcas |= SI_M_SALVO_ROOT;
