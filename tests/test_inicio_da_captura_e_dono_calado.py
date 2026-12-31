@@ -32,6 +32,23 @@ def _memoria_limpa():
 # ------------------------------------------------------------------------------
 # Process born during the start of the capture
 # ------------------------------------------------------------------------------
+def _dorme():
+    """
+    A 'sleep 60' whose command line can already be read.
+
+    Popen returns when the kernel closes the error pipe, in the middle of the execve:
+    the program name has changed by then, and /proc/<pid>/cmdline is still empty.
+    """
+    filho = subprocess.Popen(["sleep", "60"])
+    limite = time.time() + 10
+    while time.time() < limite:
+        with open("/proc/%d/cmdline" % filho.pid, "rb") as arq:
+            if arq.read().startswith(b"sleep"):
+                break
+        time.sleep(0.005)
+    return filho
+
+
 @so_linux
 def test_processo_nascido_antes_de_a_janela_abrir_entra_na_captura(monkeypatch):
     E = pytest.importorskip("src.core.engine", reason="engine imports the probe back end")
@@ -50,7 +67,7 @@ def test_processo_nascido_antes_de_a_janela_abrir_entra_na_captura(monkeypatch):
     nascidos = []
 
     def _carga():
-        nascidos.append(subprocess.Popen(["sleep", "60"]))      # after the read of /proc
+        nascidos.append(_dorme())      # after the read of /proc
         motor.backend = Sondas()
     monkeypatch.setattr(motor, "_init_bpf", _carga)
     monkeypatch.setattr(motor, "_zera_io", lambda: None)
@@ -70,13 +87,8 @@ def test_processo_nascido_antes_de_a_janela_abrir_entra_na_captura(monkeypatch):
 def test_segunda_leitura_troca_o_comando_e_nao_repete_os_demais():
     pt = pytest.importorskip("src.collectors.process_tree")
     arvore = pt.ProcessTree()
-    filho = subprocess.Popen(["sleep", "60"])
+    filho = _dorme()
     try:
-        for _ in range(50):
-            with open("/proc/%d/cmdline" % filho.pid, "rb") as arq:
-                if arq.read().startswith(b"sleep"):
-                    break
-            time.sleep(0.05)
         arvore.scan_proc_fs()
         arvore.nodes[filho.pid].cmd = "python3 pai.py"            # as read before its execve
         lidos = []
