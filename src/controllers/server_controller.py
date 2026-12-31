@@ -8286,6 +8286,13 @@ class ServerController:
                              "removed after %d days" % politica.events_max_age_days
                              if politica.events_max_age_days else "all kept")
 
+        # What was waiting before this start: whoever repaired the cause restarts the service.
+        # Before the indexes below: SQLite takes no write while one of them is made.
+        voltaram = self.queue.retomar_esgotadas()
+        if voltaram:
+            self.logger.warning("[INGEST] %d capture(s) that used all the attempts go back to the "
+                                "queue", voltaram)
+
         def _preparar_telas():
             """[F-530] [F-529] Does nothing when the database is already prepared."""
             self.db.prepare_screens(self.shutdown_event.is_set)
@@ -8298,11 +8305,6 @@ class ServerController:
         self.saidas.iniciar(self.shutdown_event)
         self.planos.iniciar(self.shutdown_event)
 
-        # What was waiting before this start: whoever repaired the cause restarts the service.
-        voltaram = self.queue.retomar_esgotadas()
-        if voltaram:
-            self.logger.warning("[INGEST] %d capture(s) that used all the attempts go back to the "
-                                "queue", voltaram)
         depois = DepoisDeGravar(self)
 
         def _drain():

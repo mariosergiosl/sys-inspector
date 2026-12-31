@@ -163,6 +163,15 @@ def test_esgotada_avisa_uma_vez_aparece_na_contagem_e_volta_no_reinicio(par, rel
     assert process_batch(fila, db) == 1 and db.count_snapshots() == 1
 
 
+def test_as_esgotadas_voltam_antes_da_criacao_dos_indices():
+    """[F-913] FAILS on 034c414: SQLite takes no write while an index is made, and they stayed out until another start."""
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "src", "controllers", "server_controller.py"), encoding="utf-8") as f:
+        partida = f.read().split("    def run(self):")[1].split("\n    def ")[0]
+    assert partida.count("retomar_esgotadas()") == partida.count("target=_preparar_telas") == 1
+    assert partida.index("retomar_esgotadas()") < partida.index("target=_preparar_telas")
+
+
 def test_o_aviso_que_falha_nao_para_o_lote(par, monkeypatch):
     fila, db = par
     envs = _envelopes(2)

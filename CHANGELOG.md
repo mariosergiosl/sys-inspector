@@ -419,7 +419,7 @@ Before upgrading:
   starts, and a confirmation that takes more than 5 seconds no longer
   holds the contact of the agent. The first start after the upgrade makes
   the indexes: about 10 seconds for each GB of a SQLite database, in
-  which the panel works and deliveries wait on the agents.
+  which deliveries wait on the agents and the login to the panel may fail.
 - **Probes skipped by the kernel are told.** The kernel does not run a
   probe while another eBPF program, or a read of a map, holds the same
   CPU, and what passed there was missing without a word. The capture and
