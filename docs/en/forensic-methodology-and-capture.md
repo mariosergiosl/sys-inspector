@@ -609,7 +609,7 @@ In distributed forensic triage, severity alone does not suffice to guide decisio
 | **`confidence`** | `confirmed`, `probable`, `heuristic` | `confirmed`: fact directly verified on disk, `/proc`, or `/sys` (e.g., `/sys/module` vs `/proc/modules` mismatch, duplicate UID `0`). `probable`: strong coherent indicator confirmed across multiple reads, still needing external confirmation (e.g., hidden PID across two rounds, anonymous `rwxp` region). `heuristic`: behavioral rule with known false positives (e.g., thread mismatch, network utility). |
 | **`custody`** | `none`, `metadata`, `hash`, `full` | `none`: nothing preserved from the object (e.g., purely volatile event or acquisition disabled). `metadata`: observed metadata only (path, permissions, owner, `mtime`, PID). `hash`: metadata + SHA-256 with declared `hash_scope` + Base64 excerpt (`<= 4 KiB`). `full`: metadata + SHA-256 + excerpt + full copy in `/var/lib/sys-inspector/acquired/` (`<= 256 KiB`, mode `0400`, with `copy_sha256`). |
 | **`referral`** | `analysis`, `reason`, `object` (or empty `{}`) | All three fields are mandatory together via `make_referral()`. Present when definitive proof requires analysis outside the agent's scope (e.g., memory dump of a specific PID); empty when triage closes the finding. |
-| **`fingerprint`** | SHA-256 truncated to 16 hex characters | Computed over `source|category|title|target`, stable across captures for deduplication and cross-host correlation. |
+| **`fingerprint`** | SHA-256 truncated to 16 hex characters | Computed over `source\|category\|title\|target`, stable across captures for deduplication and cross-host correlation. |
 
 Structural example of a complete `Finding` with directed acquisition and referral:
 
