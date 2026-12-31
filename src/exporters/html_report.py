@@ -3173,10 +3173,12 @@ def _perdas_das_sondas(bloco, perdidos):
             texto += " (%s)" % "; ".join("%s: %d" % (t(c), n) for c, n in canais)
         texto += ". "
     if int(numero_finito(bloco.get("cortados")) or 0) > 0:
-        from src.core.vigilancia import NOME_DA_CLASSE
+        from src.core.vigilancia import NOME_DA_CLASSE, COTA_NO_FUNDO
         linhas = [c for c in bloco.get("cortados_por_usuario") or [] if isinstance(c, dict)]
         partes = ["%s, %s: %d" % (t(NOME_DA_CLASSE.get(c.get("tipo")) or "?"),
-                                  t("todo o host") if c.get("uid") is None else "UID %s" % c["uid"],
+                                  t("todo o host") if c.get("uid") is None
+                                  else t("espacos de nomes alem de 8 niveis") if c["uid"] == COTA_NO_FUNDO
+                                  else "UID %s" % c["uid"],
                                   int(numero_finito(c.get("quantos")) or 0)) for c in linhas[:MAX_DESCARTES_NA_TELA]]
         resto = int(bloco["cortados"]) - sum(int(numero_finito(c.get("quantos")) or 0)
                                              for c in linhas[:MAX_DESCARTES_NA_TELA])

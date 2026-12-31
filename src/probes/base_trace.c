@@ -643,6 +643,7 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 #define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
+#define SI_DONO_NO_FUNDO 0xfffffffe      /* one account for whoever is deeper than that */
 #define SI_RAROS_DE_ROOT 100     /* events of root per second, of each type, in the rare channel */
 #define SI_ROOT_NO_COMUM 2000    /* the ones above it, per second and class, in the common channel */
 /* Counts of si_raros_de_root apart from the letters of the types, which are 1 to 26. */
@@ -664,8 +665,22 @@ BPF_ARRAY(si_raros_de_root, struct si_cota_t, 32);  // the ones of root in the r
  * si_dono() - User of the host that answers for the current process.
  *
  * The uids of a user namespace count for who created it: any user can have thousands of them.
- * One created by root (a container with its own range) counts for each uid.
+ * One created by root (a container with its own range) counts for each uid. The kernel accepts
+ * 33 levels, and an inner one may belong to any id of /etc/subuid: the walk goes to the first,
+ * and whoever is deeper than it reaches shares one account.
  */
+// Written out: clang did not unroll it, and kernels before 5.3 refuse a program with a loop. More
+// levels would take the largest probe above the 4096 instructions that the ones before 5.2 accept.
+#define SI_SOBE_1_ESPACO                    \
+    if (nivel > 1) {                        \
+        pai = NULL;                         \
+        SAFE_KREAD(&pai, &ns->parent);      \
+        if (pai) {                          \
+            ns = pai;                       \
+            nivel--;                        \
+        }                                   \
+    }
+#define SI_SOBE_4_ESPACOS SI_SOBE_1_ESPACO SI_SOBE_1_ESPACO SI_SOBE_1_ESPACO SI_SOBE_1_ESPACO
 static __always_inline u32 si_dono(void) {
     u32 uid = bpf_get_current_uid_gid();
     if (!uid) return 0;
@@ -678,15 +693,8 @@ static __always_inline u32 si_dono(void) {
     if (cred) SAFE_KREAD(&ns, &cred->user_ns);
     if (ns) SAFE_KREAD(&nivel, &ns->level);
     if (nivel <= 0) return uid;
-#pragma unroll
-    for (int i = 0; i < 8; i++) {
-        if (nivel <= 1) break;
-        pai = NULL;
-        SAFE_KREAD(&pai, &ns->parent);
-        if (!pai) break;
-        ns = pai;
-        SAFE_KREAD(&nivel, &ns->level);
-    }
+    SI_SOBE_4_ESPACOS SI_SOBE_4_ESPACOS
+    if (nivel > 1) return SI_DONO_NO_FUNDO;
     SAFE_KREAD(&dono, &ns->owner.val);
     return dono ? dono : uid;
 }

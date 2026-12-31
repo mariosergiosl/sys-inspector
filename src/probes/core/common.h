@@ -288,6 +288,8 @@ struct io_uring_nome_t {
 #define SI_COTA_DATA    11      /* date of a file changed, file cut: unpacking an archive repeats the first */
 #define SI_SEM_COTA     -1
 #define SI_COTA_DO_HOST  0xffffffff
+#define SI_NIVEIS        32      /* steps from the deepest user namespace the kernel accepts (33) to the first */
+#define SI_DONO_NO_FUNDO 0xfffffffe      /* one account for whoever is deeper than that */
 #define SI_UDP_SEGMENT   103     /* include/uapi/linux/udp.h */
 #define SI_RAROS_DE_ROOT 100     /* events of root per second, of each type, in the rare channel */
 #define SI_ROOT_NO_COMUM 2000    /* the ones above it, per second and class, in the common channel */

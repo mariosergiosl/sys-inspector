@@ -19,6 +19,7 @@
 # ==============================================================================
 
 from src.core.findings import Finding, SEV_INFO, SEV_MEDIUM, SRC_EBPF, CONF_HEURISTIC
+from src.core.vigilancia import COTA_NO_FUNDO
 
 # Class of src/core/vigilancia.py (CLASSES_DA_COTA) -> (severity, what it is).
 CLASSES = {
@@ -33,6 +34,7 @@ CLASSES = {
 }
 MAX_USUARIOS = 20
 
+ALVO_NO_FUNDO = "User namespaces nested above 8 levels"
 TITULO = "Calls of a user above the quota of the probes"
 TITULO_COMUM = "Repeated calls of a user above the quota of the probes, within reach of common use"
 DESCRICAO = (
@@ -64,7 +66,8 @@ def achados_da_cota(bloco):
         medio = severidade == SEV_MEDIUM
         achados.append(Finding(
             title=TITULO if medio else TITULO_COMUM, severity=severidade, source=SRC_EBPF, category="process",
-            target="UID %d" % uid, description=DESCRICAO if medio else DESCRICAO_COMUM if uid else DESCRICAO_ROOT,
+            target="UID %d" % uid if uid != COTA_NO_FUNDO else ALVO_NO_FUNDO,
+            description=DESCRICAO if medio else DESCRICAO_COMUM if uid else DESCRICAO_ROOT,
             evidence={"uid": uid, "cortados": tipos, "o_que": [CLASSES[t][1] for t in sorted(tipos)],
                       "intervalo": [bloco.get("desde"), bloco.get("ate")]},
             confidence=CONF_HEURISTIC, recommendation=RECOMENDACAO))

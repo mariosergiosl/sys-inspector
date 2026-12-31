@@ -126,9 +126,25 @@ def test_motor_liberado_nao_apaga_os_canais_do_seguinte(nome):
     assert set(pids) <= set(vistos) and not perdas
 
 
+def _entra_em_outro(libc, dono):
+    """One more user namespace, created by the id `dono` of the present one, with it as its root."""
+    def escreve(nome, texto):
+        fd = os.open("/proc/self/" + nome, os.O_WRONLY)
+        os.write(fd, texto)
+        os.close(fd)
+    libc.prctl(4, 1, 0, 0, 0)           # PR_SET_DUMPABLE, lost with the change of uid
+    if libc.unshare(0x10000000):
+        os._exit(4)
+    escreve("setgroups", b"deny")
+    for nome in ("uid_map", "gid_map"):         # without both, the kernel accepts no other level
+        escreve(nome, b"0 %d 1\n" % dono)
+
+
 @SO_ROOT
+@pytest.mark.parametrize("niveis", [1, 12, 33])
 @pytest.mark.parametrize("nome", ["core", "bcc"])
-def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome):
+def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome, niveis):
+    """[F-862] The cases of 12 and 33 levels FAIL on 163de8f: they counted for an id of the range."""
     from tests.test_programas_de_32_bits import _motor as sondas
     libc = ctypes.CDLL(None, use_errno=True)
     pronto, vai = os.pipe(), os.pipe()
@@ -141,9 +157,12 @@ def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome):
             os.write(pronto[1], b"1" if ok else b"0")
             os.read(vai[0], 1)
             try:
+                os.setgid(5)
                 os.setuid(5)
             except OSError:
                 os._exit(3)     # Ubuntu: AppArmor takes the privileges inside the new namespace
+            for i in range(1, niveis):
+                _entra_em_outro(libc, 0 if i > 1 else 5)
             fim = time.time() + 1.5
             while time.time() < fim:
                 try:
@@ -156,8 +175,9 @@ def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome):
     try:
         if os.read(pronto[0], 1) != b"1":
             pytest.skip("this host does not let a common user create a user namespace")
-        with open("/proc/%d/uid_map" % filho, "w") as f:
-            f.write("0 3000000 1000\n")
+        for mapa in ("uid_map", "gid_map"):
+            with open("/proc/%d/%s" % (filho, mapa), "w") as f:
+                f.write("0 3000000 1000\n")
         b.carregar()
         b.definir_filtro(2 ** 31 - 1)
         b.abrir_canais({"events": lambda ev: None}, lambda *_a: None)
@@ -176,7 +196,9 @@ def test_uids_de_um_espaco_de_nomes_contam_para_quem_o_criou(nome):
         b.descarregar()
     if os.WIFEXITED(fim_do_filho) and os.WEXITSTATUS(fim_do_filho) == 3:
         pytest.skip("this host gives no privilege inside the user namespace of a common user")
-    assert cortes.get((0, COMUM), 0) > 100
+    assert not os.WIFEXITED(fim_do_filho) or os.WEXITSTATUS(fim_do_filho) == 0, "the levels were not created"
+    # BCC walks 8 levels: the ones deeper than that share one account.
+    assert cortes.get((0, COMUM if niveis < 9 or nome == "core" else V.COTA_NO_FUNDO), 0) > 100, cortes
     assert not [uid for _c, uid in cortes if 3000000 <= uid < 3001000]
 
 

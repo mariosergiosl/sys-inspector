@@ -600,6 +600,13 @@ Before upgrading:
   per second, the important events of root travel in a channel of their
   own, and what was lost or cut is stated by channel, kind and user.
   Going over the quota is a finding.
+- **Executions of root have a channel of their own.** With the processors
+  busy, a common user within its quotas filled the common channel, and
+  executions of root lost the arguments or the end of the process.
+- **Nested user namespaces count for one user.** Above 8 levels the quota
+  counted for an inner ID, and one user had a new quota with each one.
+- **Change to root through the saved UID.** A change that sets only the
+  saved UID to 0 is recorded and triggers a capture as a change to root.
 - **A change to root is never cut by a quota.** The change made without
   a setuid program has no quota, and the ones by a setuid program have a
   quota apart, whose cut asks for a capture.

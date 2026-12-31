@@ -377,9 +377,13 @@ static __always_inline void si_saida(void *ring, __u32 canal, void *dado, __u64 
  * si_dono() - User of the host that answers for the current process.
  *
  * The uids of a user namespace count for who created it: any user can have thousands of them.
- * One created by root (a container with its own range) counts for each uid.
+ * One created by root (a container with its own range) counts for each uid. The kernel accepts
+ * 33 levels, and an inner one may belong to any id of /etc/subuid: the walk goes to the first.
+ *
+ * Not static on purpose: the kernel checks a global function once, and a static one again in each
+ * path that calls it. With the loop, kernel 7 refused the object for being too complex.
  */
-static __always_inline __u32 si_dono(void) {
+__noinline __u32 si_dono(void) {
     __u32 uid = (__u32)bpf_get_current_uid_gid();
     if (!uid)
         return 0;
@@ -388,16 +392,18 @@ static __always_inline __u32 si_dono(void) {
     int nivel = BPF_CORE_READ(ns, level);
     if (nivel <= 0)
         return uid;
-#pragma unroll
-    for (int i = 0; i < 8; i++) {
+    /* A loop: this engine needs kernel 5.8, and since 5.3 a loop with an end is accepted. */
+    for (int i = 0; i < SI_NIVEIS; i++) {
         if (nivel <= 1)
             break;
         pai = BPF_CORE_READ(ns, parent);
         if (!pai)
             break;
         ns = pai;
-        nivel = BPF_CORE_READ(ns, level);
+        nivel--;
     }
+    if (nivel > 1)
+        return SI_DONO_NO_FUNDO;
     __u32 dono = BPF_CORE_READ(ns, owner.val);
     return dono ? dono : uid;
 }

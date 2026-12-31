@@ -76,6 +76,7 @@ NOME_DO_TIPO = {
 COTA_EXECUTA = 2
 COTA_SETUID = 7
 COTA_DO_HOST = 0xffffffff
+COTA_NO_FUNDO = 0xfffffffe       # one account for who is deeper than the BCC engine walks (SI_DONO_NO_FUNDO)
 CLASSES_DA_COTA = {0: "outros", 1: "pedido", COTA_EXECUTA: "execucao", 3: "fim", 4: "credencial", 5: "nome",
                    6: "descarte", COTA_SETUID: "setuid", 8: "rara", 9: "ptrace",
                    10: "escuta", 11: "data"}

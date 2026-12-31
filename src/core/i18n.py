@@ -8468,6 +8468,12 @@ INGLES = {
         '%d event(s) above the quota per second',
     '%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se foram executados':
         '%d request(s) of execution without an answer, with events lost in the interval: it is not known whether they were executed',
+    'espacos de nomes alem de 8 niveis':
+        'user namespaces above 8 levels',
+    'execucoes de root':
+        'executions of root',
+    'pedidos de execucao de root':
+        'execution requests of root',
     'todo o host':
         'the whole host',
     'eventos raros':
@@ -8573,6 +8579,9 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "espacos de nomes alem de 8 niveis": "espa\u00e7os de nomes al\u00e9m de 8 n\u00edveis",
+    "execucoes de root": "execu\u00e7\u00f5es de root",
+    "pedidos de execucao de root": "pedidos de execu\u00e7\u00e3o de root",
     "Usuario do pai: %s": "Usu\u00e1rio do pai: %s",
     "O processo pai (PID %s) nao esta na arvore.": "O processo pai (PID %s) n\u00e3o est\u00e1 na \u00e1rvore.",
     "a captura anterior deste agente nao esta no servidor":
