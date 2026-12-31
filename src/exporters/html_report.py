@@ -32,7 +32,8 @@ from src.core.i18n import esc as _esc, esc_ou as _esc_ou, esc_rotulo as _rot
 from src.core.scap import pids_do_cruzamento
 from src.core.entrada_do_agente import numero_finito
 from src.core.i18n import t, lang_html, frase_com_dado, traduzir_frase
-from src.core.textos_do_agente import achados_no_idioma, descricao_do_modulo, motivo_do_coletor, no_idioma
+from src.core.textos_do_agente import (PEDIDO_DE_EXECUCAO, achados_no_idioma, alvo_da_sonda, descricao_do_modulo,
+                                       motivo_do_coletor, no_idioma)
 from src.core import badges as badges_reg
 from src.core.attack import describe, technique_url, tecnica_valida, used_techniques
 
@@ -747,9 +748,23 @@ _EXPLICACAO_RISCO_POR_CHAVE.update({
 })
 
 
-def _nomes_na_tela(valores):
+# [F-850] Class of the event behind each list, which says what the agent wrote in it. The lists that
+# are not here hold a sentence of the agent; the ones with None, only names that the host chose.
+_CLASSE_DA_LISTA = {
+    "listening": "L", "accepted": "A", "time_changes": "H", "truncations": "J", "special_files": "V",
+    "setid_changes": "F", "ns_children": "C", "mount_ops": "T", "pivot_roots": "T", "kernel_primitives": "I",
+    "memfd_names": None, "deleted_names": None, "renamed_names": None, "modules_loaded": None, "module_args": None,
+    "execveat_calls": PEDIDO_DE_EXECUCAO, "refused_execs": PEDIDO_DE_EXECUCAO,
+}
+
+
+def _nomes_na_tela(valores, lista=""):
     """The first names of a list of the probes; how many more the capture has is said."""
-    texto = ", ".join(_esc(frase_com_dado(v, lista=False)) for v in list(valores)[:MAX_NOMES_NA_TELA])
+    def no_idioma(valor):
+        if lista in _CLASSE_DA_LISTA:
+            return alvo_da_sonda(_CLASSE_DA_LISTA[lista], valor)
+        return frase_com_dado(valor, lista=False)
+    texto = ", ".join(_esc(no_idioma(v)) for v in list(valores)[:MAX_NOMES_NA_TELA])
     resto = len(valores) - MAX_NOMES_NA_TELA
     return texto + (", " + _esc(t("e mais %d na captura") % resto) if resto > 0 else "")
 
@@ -793,7 +808,7 @@ def _render_probe_signals(node):
                      % (ESTADO_VAZIO[1], _rot(ESTADO_VAZIO[2]),
                         ESTADO_VAZIO[0]))
         elif modo == "list":
-            texto = _nomes_na_tela(valor)
+            texto = _nomes_na_tela(valor, campo)
         elif modo == "count":
             texto = str(valor)
         else:  # "count_with_args:<campo_da_lista>"
@@ -801,7 +816,7 @@ def _render_probe_signals(node):
             args = getattr(node, campo_args, None)
             texto = str(valor)
             if args:
-                texto += " - " + _nomes_na_tela(args)
+                texto += " - " + _nomes_na_tela(args, campo_args)
         significado = _EXPLICACAO_RISCO_POR_CHAVE.get(chave_risco, "")
         # [2026-08-18, request] The icon of the SAME badge that showed
         # in the tree goes next to the label here: "which information is related
@@ -3193,7 +3208,7 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
         % (" style='color:#ff8c42'" if r.get("gatilho") else "",
            _esc(_fmt_epoch(r.get("ts"))), _esc(traduzir_frase(r.get("descricao")) or r.get("tipo")),
            _celula_pid_fora_da_janela(r.get("pid"), pids_da_arvore), _esc(r.get("comm") or ""),
-           _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()
+           _esc(("%s %s" % (alvo_da_sonda(r.get("tipo"), r.get("arquivo")), r.get("args") or "")).strip()
                 + (" (%s)" % r["executavel"] if r.get("executavel") else "")
                 + (" [%s]" % r["procedencia"] if r.get("procedencia") else "")
                 + ((" %s" % (r.get("programa") or "")).rstrip() + " (UID %s -> %s, EUID %s)" % (
@@ -3977,12 +3992,12 @@ def render_controles(resultado, agent_uuid=None):
     # [F-444] LGPD and sources are explanation: at the top, collapsed; the cards
     # of the techniques (content) come after.
     html = (_como_usar_controles(agent_uuid) + cab
-            + "<details class='det-recolhido'><summary>LGPD (Lei 13.709/2018): referencia da "
-              "ferramenta, %s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
+            + "<details class='det-recolhido'><summary>%s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
               "mapeamento publicado da LGPD a partir do ATT&amp;CK; estes artigos sao a "
               "referencia da propria ferramenta, nao do legislador. Texto em <a href='%s' "
               "target='_blank' rel='noopener noreferrer'>planalto.gov.br</a>.</div>%s</div>"
-              "</details>" % (_rot(lgpd["aplica_se"]), _esc(lgpd["url"]), itens_lgpd)
+              "</details>" % (_rot("LGPD (Lei 13.709/2018): referencia da ferramenta, %s" % lgpd["aplica_se"]),
+                              _esc(lgpd["url"]), itens_lgpd)
             + "<details class='det-recolhido'><summary>Fontes e atribuicao (%d)</summary>"
               "<div class='list-box'>%s</div></details>" % (len(fontes), "".join(fontes))
             + tabela)

@@ -150,6 +150,49 @@ GATILHO_DOS_VITAIS = "gatilho dos vitais"
 ESCUTA_SEM_REDE = "local (nao IP)"
 
 
+# [F-850] Targets of the probes written by engine._texto_do_evento, by class of the event: how the
+# sentence begins when the probe has no path, and the classes whose path is followed by "(what happened)".
+_COMECO_DO_ALVO = {
+    "A": ("aceita de ",), "C": ("processo filho em namespace novo: ", "mudou de namespace"),
+    "F": ("(caminho ilegivel)",), "I": ("io_uring_setup (", "userfaultfd ("), "L": (ESCUTA_SEM_REDE,),
+    "P": ("pid ",), "T": ("(destino ",),
+}
+_CLASSES_COM_DESCRITOR = ("F", "H", "J")
+_DESCRITOR = re.compile(r"descritor \d+")
+# A program asked for by descriptor (engine._completa_processo), alone or with its arguments.
+PEDIDO_DE_EXECUCAO = "pedido"
+_PEDIDO_POR_DESCRITOR = re.compile(r"\((descritor \d+)\)(?= |$)")
+_CLASSES_COM_FIM = ("F", "J", "T", "V")
+_FIM_DO_ALVO = re.compile(r"^(.*) \(([^()]*)\)$", re.S)
+_MODO_DO_ARQUIVO = re.compile(r"modo ([0-7]+)")
+_FIM_DA_MONTAGEM = "remontagem, fsconfig"
+
+
+def alvo_da_sonda(classe, alvo, idioma=None):
+    """
+    Target of an event of the probes in the language: only what the agent wrote is translated, and the
+    path stays as the host has it. The class says which one it is: a memfd may be called "local (nao IP)".
+    """
+    alvo = str(alvo or "")
+    if classe == PEDIDO_DE_EXECUCAO:
+        pedido = _PEDIDO_POR_DESCRITOR.match(alvo)
+        return "(%s)%s" % (traduzir_frase(pedido.group(1), idioma), alvo[pedido.end():]) if pedido else alvo
+    fim = _FIM_DO_ALVO.match(alvo) if classe in _CLASSES_COM_FIM else None
+    corpo, sufixo = (fim.group(1), fim.group(2)) if fim else (alvo, "")
+    if corpo.startswith(_COMECO_DO_ALVO.get(classe, ("\0",))) or (
+            classe in _CLASSES_COM_DESCRITOR and _DESCRITOR.fullmatch(corpo)):
+        corpo = traduzir_frase(corpo, idioma)
+    if not fim:
+        return corpo
+    if classe == "T" and sufixo != _FIM_DA_MONTAGEM:    # a mount(2) stores only the path, which may end like this
+        return "%s (%s)" % (corpo, sufixo)
+    modo = _MODO_DO_ARQUIVO.fullmatch(sufixo)
+    if modo:
+        return "%s (%s)" % (corpo, t("modo %s", idioma) % modo.group(1))
+    # The catalogue has these ends with the path in front ("%s (zerado)").
+    return corpo + traduzir_frase("/ (%s)" % sufixo, idioma)[1:]
+
+
 def assunto_do_evento(evento, idioma=None):
     """Subject of a timeline event in the language; a command, a path and a name stay as they came."""
     assunto = str(evento.get("subject") or "")
@@ -161,6 +204,12 @@ def assunto_do_evento(evento, idioma=None):
         return traduzir_frase(assunto, idioma)
     if inicio == GATILHO_DOS_VITAIS:
         return t(inicio, idioma) + separador + traduzir_frase(resto, idioma)
+    # [F-850] With the name of the program in the event, what comes after it is the target.
+    detalhe = evento.get("detail") or {}
+    programa = str(detalhe.get("comm") or "")
+    if programa and resto.startswith(programa + " "):
+        return "%s%s%s %s" % (t(inicio, idioma), separador, programa,
+                              alvo_da_sonda(detalhe.get("tipo"), resto[len(programa) + 1:], idioma))
     fim = _FIM_DO_ASSUNTO.match(resto)
     if fim:
         resto = "%s (%s)" % (fim.group(1), traduzir_frase(fim.group(2), idioma))

@@ -293,7 +293,7 @@ def test_fontes_e_resultado_da_coleta_em_ingles():
     from src.controllers import server_controller as srv
     entrada = {"tipo": "kev", "itens": 1200, "conteudo_de": "2026-12-20", "obtido_em": AGORA - 3 * 86400,
                "sha256": "ab" * 32, "origem": "baixado de https://www.cisa.gov/kev.json", "atribuicao": "CISA"}
-    cab = "<thead><tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th></tr></thead>"
+    cab = "<thead><tr><th>Base de dados</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th></tr></thead>"
     i18n.definir(i18n.EN)
     try:
         linha = srv._linha_da_fonte("kev", entrada, AGORA)

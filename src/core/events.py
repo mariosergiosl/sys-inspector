@@ -787,7 +787,7 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
                                        reg.get("comm") or "", reg.get("arquivo") or "",
                                        reg.get("args") or "")).strip()[:300],
             detail={"pid": reg.get("pid"), "ppid": reg.get("ppid"), "uid": reg.get("uid"),
-                    "tipo": reg.get("tipo"), "gatilho": reg.get("gatilho"),
+                    "tipo": reg.get("tipo"), "comm": reg.get("comm"), "gatilho": reg.get("gatilho"),
                     "fora_da_janela": True},
             severity="Medium" if reg.get("gatilho") else "",
             clock_offset=clock_offset, capture_id=capture_id))

@@ -5424,6 +5424,10 @@ INGLES = {
     "Recolher avisos": "Collapse notices",
     "%d pedidos em andamento ou recentes": "%d running or recent requests",
     "Base": "Framework",
+    "Base de dados": "Database",
+    "modo %s": "mode %s",
+    "(caminho ilegivel)": "(path not readable)",
+    "(destino nao informado na chamada, ou ilegivel)": "(target not given in the call, or not readable)",
     # [AUD-217] Catalogue reports (/relatorios/<chave>): warnings, notes and
     # the values the server writes into the cells.
     'Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.':
@@ -8427,7 +8431,7 @@ INGLES = {
         'no SP 800-53 control, so no path to CSF 2.0',
     'CSF 2.0: sem controle do SP 800-53, logo sem caminho ao CSF 2.0':
         'CSF 2.0: no SP 800-53 control, so no path to CSF 2.0',
-    'cancelled by plano de coleta, janela perdida antes da entrega':
+    'cancelado por plano de coleta, janela perdida antes da entrega':
         'cancelled by the collection plan, window missed before delivery',
     'cadencia gravada em %s: capture_every=%ss, idle_mode=ligado':
         'cadence written to %s: capture_every=%ss, idle_mode=on',

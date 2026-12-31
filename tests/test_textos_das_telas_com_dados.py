@@ -99,7 +99,7 @@ def test_screen_with_data_is_whole_in_each_language(tela):
     "deteccao espera_por_inspetor v1.0: nao executado (falta: inspecao)",
     "coletor(es) nao executado(s): deteccao espera_por_inspetor v1.0; deteccao yara_arquivos v1.0",
     "Leva aos processos (PID 1,2,3,4) apontados pelos achados desta tecnica",
-    "cancelled by plano de coleta, janela perdida antes da entrega",
+    "cancelado por plano de coleta, janela perdida antes da entrega",
     "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de "
     "aprovacao do administrador.",
     "/run/x/reg (arquivo comum)"])

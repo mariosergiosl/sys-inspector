@@ -2681,7 +2681,7 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
     agora = time.time() if agora is None else agora
     if estado_timer is False:
         estado_timer = estado_do_timer_das_fontes()
-    cab = ("<thead><tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
+    cab = ("<thead><tr><th>Base de dados</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
            "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr></thead>")
     partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>%s</div>"
               % _esc(t(TEXTO_DA_TELA_DAS_FONTES)),
