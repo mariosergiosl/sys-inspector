@@ -24,6 +24,10 @@ RestartSec=5s
 # the journal; restarting every 5 s does not change the host.
 RestartPreventExitStatus=78
 LimitMEMLOCK=infinity
+# Each of the 7 channels of the BCC engine opens one file per processor. With
+# the default of 1024, a host with about a hundred processors would lose
+# channels. This is enough for the 8192 processors a kernel can have.
+LimitNOFILE=65536
 # [C-095] Resource ceiling on the inspected host: the agent must not become
 # the incident. CPU up to half a CPU; memory capped at 768 MB (BCC compiles
 # the probes at startup and goes past 200 MB; CO-RE stays near 15 MB), and

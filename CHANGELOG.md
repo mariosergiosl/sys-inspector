@@ -656,6 +656,10 @@ Before upgrading:
   attempt. A burst of executions of one user leaves in doubt only its
   own requests, and the queues that join the two are not walked at each
   event when they are full.
+- **Limit of open files of the agent.** The BCC engine opens one file per
+  processor in each channel, and the channels went from 4 to 7: with the
+  default limit of 1024, a host with about a hundred processors would lose
+  channels. The systemd unit and `run-agent.sh` now ask for 65536.
 - **A burst of one user hid the events of the others.** With one call
   repeated in a loop, executions, module loads and changes of
   credentials of root were lost. Each common user has a quota of events

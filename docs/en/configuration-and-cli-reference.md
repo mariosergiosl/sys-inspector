@@ -51,7 +51,7 @@ The table below summarizes the configuration files and their associated units.
 | File | Service / Usage | Role | Operational note |
 | --- | --- | --- | --- |
 | `conf/config.yaml` | Full commented template of the source tree and default `--config` target when run from it | Reference | Contains all 15 commented sections. Since `v2.0.0` the package no longer installs `/etc/sys-inspector/config.yaml`; it generates the two files below from this template. |
-| `/etc/sys-inspector/config-agent.yaml` | `sys-inspector.service` (`--mode daemon --config /etc/sys-inspector/config-agent.yaml`) | Agent | Bounded by `systemd` to `CPUQuota=50%`, `MemoryHigh=512M`, `MemoryMax=768M`, `Nice=5`, `LimitMEMLOCK=infinity` and `RestartPreventExitStatus=78`. **Must never** contain `private_key_path`. |
+| `/etc/sys-inspector/config-agent.yaml` | `sys-inspector.service` (`--mode daemon --config /etc/sys-inspector/config-agent.yaml`) | Agent | Bounded by `systemd` to `CPUQuota=50%`, `MemoryHigh=512M`, `MemoryMax=768M`, `Nice=5`, `LimitMEMLOCK=infinity`, `LimitNOFILE=65536` and `RestartPreventExitStatus=78`. **Must never** contain `private_key_path`. |
 | `/etc/sys-inspector/config-server.yaml` | `sys-inspector-server.service` (`--mode server --config /etc/sys-inspector/config-server.yaml`) | Server | Loads no eBPF and needs no `LimitMEMLOCK`. Refuses to start if TLS cannot be enabled. |
 | `containers/server/config.yaml.template` | Server OCI container (`containers/server/docker-compose.yml`) | Server (OCI) | Rendered at container startup with PostgreSQL 16 and port `8443`. |
 

@@ -354,6 +354,36 @@ def test_a_unit_do_systemd_chama_um_modo_que_existe():
     assert "'%s'" % modo in escolhas
 
 
+def test_limite_de_arquivos_abertos_do_agente():
+    """
+    FAILS on 30e8df0: the default of 1,024 stayed. In BCC each channel has a file per processor, over about 300
+    of the engine, and Linux goes up to 8,192 processors.
+    """
+    def le(*partes):
+        with io.open(os.path.join(RAIZ, *partes), encoding="utf-8") as arq:
+            return arq.read()
+    canais = len(re.findall(r"^BPF_PERF_OUTPUT\(", le("src", "probes", "base_trace.c"), re.M))
+    precisa = 512 + canais * 8192
+    assert canais >= 7
+    assert int(re.search(r"^LimitNOFILE=(\d+)$", le("systemd", "sys-inspector.service"), re.M).group(1)) >= precisa
+    pedido = re.search(r"--ulimit nofile=(\d+):(\d+)", le("containers", "agent", "run-agent.sh"))
+    assert min(int(x) for x in pedido.groups()) >= precisa
+
+
+def test_quem_liga_o_motor_no_teste_o_solta():
+    """stop() keeps the engine, because the agent has only one; tests that load several ran out of open files."""
+    pasta = os.path.join(RAIZ, "tests")
+    faltam = []
+    for nome in sorted(os.listdir(pasta)):
+        if nome.startswith("test_") and nome.endswith(".py"):
+            with io.open(os.path.join(pasta, nome), encoding="utf-8") as arq:
+                texto = arq.read()
+            ligados = len(re.findall(r'SysInspectorEngine\(.*"probe_engine": nome', texto))
+            if ligados and texto.count("m.stop()") != texto.count("m.cleanup()"):
+                faltam.append(nome)
+    assert not faltam
+
+
 def test_o_processo_trata_sigterm_e_nao_mascara_a_saida():
     fonte = io.open(os.path.join(RAIZ, "main.py"), encoding="utf-8").read()
     assert "signal.signal(signal.SIGTERM, signal_handler)" in fonte

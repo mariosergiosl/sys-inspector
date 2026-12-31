@@ -51,7 +51,7 @@ A tabela abaixo resume os arquivos de configuração e as units associadas.
 | Arquivo | Serviço / Uso | Papel | Observação operacional |
 | --- | --- | --- | --- |
 | `conf/config.yaml` | Modelo completo da árvore de fontes e padrão de `--config` quando a CLI roda a partir dela | Referência | Contém todas as 15 seções comentadas. Desde a `v2.0.0` o pacote não instala mais `/etc/sys-inspector/config.yaml`; gera os dois arquivos abaixo a partir deste modelo. |
-| `/etc/sys-inspector/config-agent.yaml` | `sys-inspector.service` (`--mode daemon --config /etc/sys-inspector/config-agent.yaml`) | Agente | Limitado pela unit `systemd` a `CPUQuota=50%`, `MemoryHigh=512M`, `MemoryMax=768M`, `Nice=5`, `LimitMEMLOCK=infinity` e `RestartPreventExitStatus=78`. **Nunca** deve conter `private_key_path`. |
+| `/etc/sys-inspector/config-agent.yaml` | `sys-inspector.service` (`--mode daemon --config /etc/sys-inspector/config-agent.yaml`) | Agente | Limitado pela unit `systemd` a `CPUQuota=50%`, `MemoryHigh=512M`, `MemoryMax=768M`, `Nice=5`, `LimitMEMLOCK=infinity`, `LimitNOFILE=65536` e `RestartPreventExitStatus=78`. **Nunca** deve conter `private_key_path`. |
 | `/etc/sys-inspector/config-server.yaml` | `sys-inspector-server.service` (`--mode server --config /etc/sys-inspector/config-server.yaml`) | Servidor | Não carrega eBPF nem `LimitMEMLOCK`. Recusa iniciar se TLS não puder ser ativado. |
 | `containers/server/config.yaml.template` | Contêiner OCI do servidor (`containers/server/docker-compose.yml`) | Servidor (OCI) | Modelo preenchido na subida do contêiner com PostgreSQL 16 e porta `8443`. |
 
