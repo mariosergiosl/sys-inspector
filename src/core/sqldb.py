@@ -39,6 +39,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import contextlib
 import functools
 import os
 import re
@@ -715,6 +716,24 @@ def conectar(destino):
     conn = sqlite3.connect(destino, timeout=ESPERA_TRAVA)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+@contextlib.contextmanager
+def com_prazo(conn, segundos):
+    """Queries of the block are interrupted, with an error, after this time."""
+    if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
+        conn.execute("SET statement_timeout = %d" % int(segundos * 1000))
+        try:
+            yield
+        finally:
+            conn.execute("RESET statement_timeout")
+        return
+    fim = time.monotonic() + segundos
+    conn.set_progress_handler(lambda: 1 if time.monotonic() > fim else 0, 100)
+    try:
+        yield
+    finally:
+        conn.set_progress_handler(None, 0)
 
 
 def preparar(conn):

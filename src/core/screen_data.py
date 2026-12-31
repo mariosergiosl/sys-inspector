@@ -31,12 +31,21 @@ LOG = logging.getLogger("Database")
 
 # PostgreSQL keeps the content outside the row, so there the period and the type
 # are enough. It also limits the size of an index row, and the summary is free text.
+#
+# The two of the digest come first: the server looks for a digest at every contact and
+# at every delivery. Without them a host with 14 thousand captures took 20 seconds in
+# each search, the agent gave up in 15 and its queue stopped (2026-12-31). The digest
+# comes from the agent: on PostgreSQL the hash index takes a text of any size.
 INDICES = {
     sqldb.MOTOR_SQLITE: (
+        ("idx_snap_digest", "snapshots(agent_uuid, digest)"),
+        ("idx_snap_elo", "snapshots(agent_uuid, previous_digest)"),
         ("idx_snap_calendario", "snapshots(timestamp, id, agent_uuid, capture_type, findings_summary)"),
         ("idx_snap_tipo", "snapshots(capture_type, timestamp, agent_uuid, LENGTH(json_blob))"),
         ("idx_hb_tamanho", "heartbeats(received_at, LENGTH(data))")),
     sqldb.MOTOR_POSTGRESQL: (
+        ("idx_snap_digest", "snapshots USING hash (digest)"),
+        ("idx_snap_elo", "snapshots USING hash (previous_digest)"),
         ("idx_snap_calendario", "snapshots(timestamp, id)"),
         ("idx_snap_tipo", "snapshots(capture_type, timestamp, agent_uuid)")),
 }

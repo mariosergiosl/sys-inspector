@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Versão do documento | `2.7` |
-| Data | 2026-12-29 |
+| Versão do documento | `2.8` |
+| Data | 2026-12-31 |
 | Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
@@ -25,6 +25,7 @@
 | 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161, com roteiros da FreeTSA e da DigiCert, e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 | 2.6 | 2026-12-24 | Mario Luz | Seção 8.1: prazo dos eventos da Linha do tempo. |
 | 2.7 | 2026-12-29 | Mario Luz | Seção 4.3: mTLS recomendado, renovação, revogação e CA dos agentes. Seção 8: restauração com banco em uso recusada e arquivo frio gravado no disco antes do banco. |
+| 2.8 | 2026-12-31 | Mario Luz | Seção 3: criação dos índices na primeira partida do servidor depois da atualização. |
 
 ## Documentos relacionados
 
@@ -312,6 +313,8 @@ sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml 
 Em servidores sem acesso à internet (*air-gapped*), desative o temporizador (`sudo systemctl disable --now sys-inspector-feeds.timer`) e importe os arquivos offline conforme [Infraestrutura, Requisitos e Dimensionamento](infraestrutura-requisitos-e-dimensionamento.md).
 
 > **Migração a partir da `v1.4.1`:** na `v2.0.0`, agente e servidor passaram a ler arquivos e bancos separados (`/etc/sys-inspector/config-agent.yaml` com `agent.db` e `/etc/sys-inspector/config-server.yaml` com `server.db`). Ao atualizar um pacote `1.4.1`, o `/etc/sys-inspector/config.yaml` anterior é preservado pelo gerenciador de pacotes (`.rpmsave` ou `.dpkg-old`) e deve ter seus parâmetros personalizados transferidos para o arquivo do papel correspondente.
+
+> **Primeira partida do servidor depois da atualização para a `v2.1.0`:** o servidor cria em segundo plano os índices que faltam no banco. Num banco SQLite de 22 GB, com 116 mil capturas, a criação levou 3 minutos e 28 segundos, perto de 10 segundos por GB. Nesse período o painel responde e as gravações esperam: a captura que o agente não consegue entregar fica guardada nele e segue na tentativa seguinte. Reiniciar o servidor no meio não perde dados; ele recomeça pelo índice que faltou. Outro comando que grave no mesmo banco durante a criação pode terminar com `database is locked`; repita-o depois.
 
 ---
 

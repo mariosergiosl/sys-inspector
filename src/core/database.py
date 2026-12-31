@@ -60,6 +60,10 @@ TOMBSTONE = '{"_purged": true}'
 HAS_PAYLOAD = "(json_blob IS NOT NULL AND json_blob != '%s')" % TOMBSTONE
 
 
+# Seconds the server spends confirming stored captures in one contact: well below the 15
+# an agent waits for the whole answer.
+PRAZO_DA_CONFIRMACAO = 5.0
+
 # [F-484] Why a capture was lost on the agent before delivery.
 PERDA_POR_TAMANHO = "queue_size"     # the queue passed storage.max_pending_mb
 PERDA_POR_DISCO = "low_disk"         # less than storage.min_free_mb free on the disk
@@ -1438,6 +1442,10 @@ class DatabaseManager:
 
         [REV-006] Only captures of the agent that asks: until 2026-12-12 any
         agent learned which captures of the other agents were stored.
+
+        The answer cannot delay the contact: an agent that gives up waiting does not
+        deliver. Past PRAZO_DA_CONFIRMACAO none is confirmed, and the agent keeps the
+        captures and asks again.
         """
         if not digests or not agent_uuid:
             return []
@@ -1451,10 +1459,10 @@ class DatabaseManager:
                 # confirmed, and the agent kept it forever.
                 # ORDER BY: without it the order is whatever the engine delivers, and it changes
                 # from SQLite to PostgreSQL.
-                cursor = conn.execute(
-                    "SELECT digest FROM snapshots WHERE agent_uuid = ? AND digest IN (%s) "
-                    "ORDER BY id" % marcas, [agent_uuid] + list(digests))
-                return [r[0] for r in cursor]
+                with sqldb.com_prazo(conn, PRAZO_DA_CONFIRMACAO):
+                    return [r[0] for r in conn.execute(
+                        "SELECT digest FROM snapshots WHERE agent_uuid = ? AND digest IN (%s) "
+                        "ORDER BY id" % marcas, [agent_uuid] + list(digests)).fetchall()]
         except Exception as e:
             self.logger.error(f"Checking digests failed: {e}")
             return []

@@ -411,6 +411,15 @@ Before upgrading:
 
 ### Fixed
 
+- **Delivery that stopped on a host with many captures.** The server
+  looked for the digest of a capture by reading every capture of the
+  host, with its content. With 14 thousand captures (database of 22 GB)
+  each search took 20 seconds: the agent gave up in 15, tried again and
+  never delivered. The search now uses an index, made after the server
+  starts, and a confirmation that takes more than 5 seconds no longer
+  holds the contact of the agent. The first start after the upgrade makes
+  the indexes: about 10 seconds for each GB of a SQLite database, in
+  which the panel works and deliveries wait on the agents.
 - **Probes skipped by the kernel are told.** The kernel does not run a
   probe while another eBPF program, or a read of a map, holds the same
   CPU, and what passed there was missing without a word. The capture and

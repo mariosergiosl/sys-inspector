@@ -89,7 +89,8 @@ def test_preparation_stops_and_continues_at_the_next_start(destino, tmp_path):
         con.execute("DELETE FROM capture_instants")
         con.commit()
     voltas = []
-    parar = lambda: len(voltas) >= 5 or voltas.append(1)  # noqa: E731
+    indices = len(screen_data.INDICES[sqldb.motor_do_destino(destino)])
+    parar = lambda: len(voltas) >= indices + 2 or voltas.append(1)  # noqa: E731
     assert screen_data.preparar(db._get_conn, parar, lote=1, pausa=0) is False
     with closing(db._get_conn()) as con:
         assert 0 < con.execute("SELECT COUNT(*) FROM capture_instants").fetchone()[0] < 6

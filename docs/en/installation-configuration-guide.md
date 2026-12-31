@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
-| Document version | `2.7` |
-| Date | 2026-12-29 |
+| Document version | `2.8` |
+| Date | 2026-12-31 |
 | Status | Published (`v2.1.0`) |
 
 ## Revision History
@@ -25,6 +25,7 @@
 | 2.5 | 2026-12-23 | Mario Luz | Section 5.4, Settings screen; RFC 3161 timestamp step by step, with FreeTSA and DigiCert walkthroughs, and correction: the TSA address may also be `http`; refusal of an agent key. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
 | 2.6 | 2026-12-24 | Mario Luz | Section 8.1: period of the Timeline events. |
 | 2.7 | 2026-12-29 | Mario Luz | Section 4.3: mTLS recommended, renewal, revocation and agent CA. Section 8: restore refuses a database in use, and the cold archive reaches the disk before the database changes. |
+| 2.8 | 2026-12-31 | Mario Luz | Section 3: indexes made at the first start of the server after the upgrade. |
 
 ## Related Documents
 
@@ -312,6 +313,8 @@ sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml 
 On air-gapped servers without internet access, disable the timer (`sudo systemctl disable --now sys-inspector-feeds.timer`) and import files offline as detailed in [Infrastructure, Requirements and Sizing](infrastructure-requirements-and-sizing.md).
 
 > **Upgrading from `v1.4.1`:** in `v2.0.0`, agent and server use separate configuration files and databases (`/etc/sys-inspector/config-agent.yaml` with `agent.db` and `/etc/sys-inspector/config-server.yaml` with `server.db`). When upgrading from `1.4.1`, the previous `/etc/sys-inspector/config.yaml` is preserved by the package manager (`.rpmsave` or `.dpkg-old`); copy your customized settings into the corresponding role file.
+
+> **First start of the server after the upgrade to `v2.1.0`:** the server makes the missing indexes of the database in the background. On a SQLite database of 22 GB, with 116 thousand captures, this took 3 minutes and 28 seconds, close to 10 seconds for each GB. Meanwhile the panel answers and writes wait: a capture the agent cannot deliver stays stored on the agent and goes in the next attempt. Restarting the server halfway loses no data; it goes on from the index that is missing. Another command that writes to the same database at that time may end with `database is locked`; run it again later.
 
 ---
 
