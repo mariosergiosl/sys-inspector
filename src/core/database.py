@@ -492,6 +492,23 @@ class DatabaseManager:
             self.logger.error(f"Get Custody Chain Failed: {e}")
             return []
 
+    @staticmethod
+    def _anteriores(conn, agent_uuid, before_id):
+        """
+        Ids of the captures of the agent before this one, from the newest back. They come
+        from the index alone: a condition on the row makes SQLite read every capture of
+        the host, 30 seconds with 14 thousand of them (2026-12-31).
+        """
+        while True:
+            ids = [r[0] for r in conn.execute(
+                "SELECT id FROM snapshots WHERE agent_uuid = ? AND id < ? "
+                "ORDER BY id DESC LIMIT 50", (agent_uuid, before_id)).fetchall()]
+            if not ids:
+                return
+            for ident in ids:
+                yield ident
+            before_id = ids[-1]
+
     def get_previous_custody(self, agent_uuid, before_id):
         """
         Custody of the capture before `before_id` of the same agent, or None.
@@ -502,31 +519,21 @@ class DatabaseManager:
         last delivered capture on, only a loss that continues the chain counts.
         The same goes for a capture stored late by the server (gravada_depois).
 
-        Asked at every capture stored. The ids come from the index alone, and the
-        rows are read from the newest back to that last delivered capture: reading
-        the conditions in the rows of the whole history of a host with 14 thousand
-        captures took 30 seconds for each one (2026-12-31).
+        Asked at every capture stored: only the rows from the newest back to that last
+        delivered capture are read.
         """
         try:
             with closing(self._get_conn()) as conn:
-                textos, antes, achou = [], before_id, False
-                while not achou:
-                    ids = [r[0] for r in conn.execute(
-                        "SELECT id FROM snapshots WHERE agent_uuid = ? AND id < ? "
-                        "ORDER BY id DESC LIMIT 50", (agent_uuid, antes)).fetchall()]
-                    if not ids:
+                textos = []
+                for ident in self._anteriores(conn, agent_uuid, before_id):
+                    texto, perda, check = conn.execute(
+                        "SELECT custody, loss, custody_check FROM snapshots WHERE id = ?",
+                        (ident,)).fetchone() or (None, None, None)
+                    if texto is None:
+                        continue
+                    textos.append(texto)
+                    if perda is None and '"gravada_depois": true' not in (check or ""):
                         break
-                    antes = ids[-1]
-                    for ident in ids:
-                        texto, perda, check = conn.execute(
-                            "SELECT custody, loss, custody_check FROM snapshots WHERE id = ?",
-                            (ident,)).fetchone() or (None, None, None)
-                        if texto is None:
-                            continue
-                        textos.append(texto)
-                        achou = perda is None and '"gravada_depois": true' not in (check or "")
-                        if achou:
-                            break
                 fim = None
                 for texto in reversed(textos):
                     registro = json.loads(texto)
@@ -1856,11 +1863,11 @@ class DatabaseManager:
         """
         try:
             with closing(self._get_conn()) as conn:
-                row = conn.execute(
-                    "SELECT MAX(id) FROM snapshots WHERE agent_uuid = ? AND id < ? "
-                    "AND json_blob IS NOT NULL AND json_blob != ?",
-                    (agent_uuid, before_id, TOMBSTONE)).fetchone()
-                return row[0] if row and row[0] else None
+                for ident in self._anteriores(conn, agent_uuid, before_id):
+                    if conn.execute("SELECT id FROM snapshots WHERE id = ? AND " + HAS_PAYLOAD,
+                                    (ident,)).fetchone():
+                        return ident
+                return None
         except Exception as e:
             self.logger.error(f"Get Previous Snapshot Failed: {e}")
             return None

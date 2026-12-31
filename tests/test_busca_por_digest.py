@@ -119,6 +119,7 @@ def test_storing_a_capture_does_not_read_the_history_of_the_host(tmp_path, monke
         assert process_batch(fila, base, on_stored=depois) == 1
         assert base.digests_present([anterior], "h0") == [anterior]
         base.update_agent_status("h0", "ONLINE", hostname="h")
+        assert base.get_previous_snapshot_id("h0", i + 1) == (i or None)
     monkeypatch.setattr(sqldb, "conectar", abrir)
     consultas = sorted(set(s for s in lidas if " snapshots " in s and s.lstrip()[:6] in ("SELECT", "UPDATE", "DELETE")))
     assert len(consultas) > 5
@@ -129,6 +130,18 @@ def test_storing_a_capture_does_not_read_the_history_of_the_host(tmp_path, monke
                 if "snapshots" in passo and "INTEGER PRIMARY KEY" not in passo and "COVERING INDEX" not in passo:
                     assert "agent_uuid=? AND" in passo or not passo.startswith("SCAN") and "INDEX" not in passo, (
                         sql, passo)
+
+
+def test_the_previous_capture_with_content(db):
+    """Tombstones are passed over, in more than one page of ids; the other agent does not count."""
+    with closing(db._get_conn()) as con:
+        ids = [r[0] for r in con.execute("SELECT id FROM snapshots WHERE agent_uuid = 'h0' ORDER BY id").fetchall()]
+        con.execute("UPDATE snapshots SET json_blob = ? WHERE agent_uuid = 'h0' AND id > ?",
+                    (database.TOMBSTONE, ids[-131]))
+        con.commit()
+    assert db.get_previous_snapshot_id("h0", ids[-1]) == ids[-131]
+    assert db.get_previous_snapshot_id("h0", ids[0]) is None
+    assert db.get_previous_snapshot_id("nenhum", ids[-1]) is None
 
 
 def test_a_digest_of_any_size_does_not_stop_the_index(db):
