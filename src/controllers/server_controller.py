@@ -2936,6 +2936,9 @@ def _filtros_da_lista():
                _esc(t("Busca")), _esc(t("hostname, IP ou FQDN"))))
 
 
+RESULTADO_NA_LISTA = 70      # characters of the last result on the host row; the whole text is in the tooltip
+
+
 def _selo_comando(ultimo, compacta=False):
     """
     Stepper of the LAST command requested from an agent, with the current step highlighted.
@@ -3034,8 +3037,9 @@ def _selo_comando(ultimo, compacta=False):
     titulo = (" title='%s'" % _rot(resultado)) if resultado else ""
     linha_result = ""
     if resultado:
-        linha_result = ("<div style='color:#949494; font-size:10px'>%s</div>"
-                        % _rot(resultado[:70]))
+        # [F-857] The cut is shown: the path of the scenario log looked complete without it.
+        visivel = resultado if len(resultado) <= RESULTADO_NA_LISTA else resultado[:RESULTADO_NA_LISTA].rstrip() + "..."
+        linha_result = "<div style='color:#949494; font-size:10px'>%s</div>" % _rot(visivel)
 
     if compacta:
         return ("<span class='cmd-step'%s><span style='color:#949494'>%s</span> %s</span>"
