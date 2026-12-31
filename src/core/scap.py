@@ -44,6 +44,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from src.core import pacotes_requisitos
+from src.core.entrada_do_agente import inteiro_do_texto
 
 LOG = logging.getLogger("Scap")
 
@@ -617,8 +618,8 @@ def cruzar_com_execucao(bloco, processos):
         if servico:
             testes.append(servico)
         for observado, predicado in testes:
-            pids = sorted(int(pid) for pid, p in processos.items()
-                          if isinstance(p, dict) and predicado(p) and str(pid).isdigit())
+            pids = sorted(inteiro_do_texto(pid) for pid, p in processos.items()
+                          if isinstance(p, dict) and predicado(p) and inteiro_do_texto(pid) is not None)
             if pids:
                 saida.append({"regra": r["id"], "observado": observado, "pids": pids[:20],
                               "total": len(pids)})

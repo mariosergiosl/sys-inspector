@@ -26,6 +26,7 @@ import urllib.parse
 from contextlib import closing
 
 from src.core import sqldb
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.core.findings import SEVERITY_ORDER
 from src.core.i18n import t
 
@@ -560,10 +561,7 @@ class ConfigDoPainel(object):
         return novo
 
     def _restaurar(self, nome, campos):
-        try:
-            numero = int(campos.get("id") or 0)
-        except ValueError:
-            numero = 0
+        numero = inteiro_do_texto(campos.get("id")) or 0
         linha = next(iter(self._ler("id = ? AND section = ?", (numero, nome))), None)
         if linha is None:
             raise ErroDeConfig(t("Alteracao nao encontrada."))

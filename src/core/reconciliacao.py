@@ -26,6 +26,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.core.findings import Finding, SEV_INFO, SEV_LOW, SRC_EBPF, CONF_HEURISTIC
 
 # Seconds kept off each edge of the interval: the probe attach, the window opening
@@ -107,7 +108,7 @@ def reconciliar(payload, margem=MARGEM):
     processos = payload.get("processes") or {}
     por_pid = dict((str(p.get("pid", k)), p) for k, p in processos.items() if isinstance(p, dict))
     avaliados, sem_registro, donos = 0, [], {}
-    for pid, proc in sorted(por_pid.items(), key=lambda i: int(i[0]) if i[0].isdigit() else 0):
+    for pid, proc in sorted(por_pid.items(), key=lambda i: inteiro_do_texto(i[0]) or 0):
         inicio = _num(proc.get("start_epoch"))
         if inicio is None or proc.get("exited") or _kernel_thread(proc):
             continue

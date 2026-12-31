@@ -40,6 +40,7 @@ import urllib.parse
 import urllib.request
 
 from src.core import ocsf
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.core.findings import SEVERITY_ORDER
 from src.core.notify import _SemRedirecionamento, _ler_segredo, _titulo_em_ingles, webhook_aceito
 from src.core.saida_cef import (FACILIDADES, PRODUTO, PROTOCOLOS, SEVERIDADE_CEF, SEVERIDADE_SYSLOG, SaidaCEF,
@@ -215,7 +216,7 @@ class DestinoHttp(Destino):
         mensagem = "HTTP %d: %s" % (codigo, motivo) if motivo else "HTTP %d" % codigo
         if codigo in RECUSA_DEFINITIVA:
             raise Recusado(mensagem)
-        espera = int(espera) if str(espera or "").isdigit() else None
+        espera = inteiro_do_texto(espera)
         raise Adiado(mensagem, espera)
 
 

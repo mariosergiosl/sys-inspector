@@ -15,6 +15,7 @@ import urllib.parse as urlparse
 
 from src.core import plano_coleta as pc
 from src.core.autenticacao import COMANDAR, pode
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 CSS = """
@@ -97,7 +98,8 @@ def pedido_do_formulario(campos, conhecidos, etiquetas):
         return (campos.get(nome) or [""])[0].strip()
 
     def minutos(nome):
-        return int(um(nome)) * 60 if um(nome).isdigit() else um(nome)
+        numero = inteiro_do_texto(um(nome))
+        return um(nome) if numero is None else numero * 60
     hosts = set(h for v in campos.get("host") or [] for h in v.split(","))
     campo, _, valor = um("label").partition("=")
     if valor:
@@ -225,8 +227,9 @@ def atender(h, controller, rota):
             except pc.PlanoRecusado as exc:
                 controller.logger.warning("[PLAN] refused: %s", exc)
                 _volta(h, "plano_recusado")
-        elif len(partes) == 3 and partes[1] == "cancelar" and partes[2].isdigit():
-            _volta(h, "plano_cancelado" if controller.planos.cancelar(int(partes[2]), quem) else "plano_recusado")
+        elif len(partes) == 3 and partes[1] == "cancelar" and inteiro_do_texto(partes[2]) is not None:
+            feito = controller.planos.cancelar(inteiro_do_texto(partes[2]), quem)
+            _volta(h, "plano_cancelado" if feito else "plano_recusado")
         else:
             h._responde_erro(404, "Pagina nao encontrada.")
         return

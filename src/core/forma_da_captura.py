@@ -23,7 +23,7 @@
 # ==============================================================================
 
 from src.core.attack import tecnica_valida
-from src.core.entrada_do_agente import numero_finito
+from src.core.entrada_do_agente import numero_finito, pid_da_chave
 
 MAX_TEXTO = 1024 * 1024     # a longer text is cut, and the field is said
 MAX_PROFUNDIDADE = 24
@@ -267,25 +267,32 @@ def _pacotes(conferencia, bloco):
     """
     Package rows with one value per column. A wrong value becomes empty in its place: taking it
     out would move the next ones to the column of another. Numbers only in the columns of LINHA.
+    [F-879] A text of a cell has the limit of the others, and what is beyond the last column leaves.
     """
     campos = bloco.get("fields") or []
     for linha in bloco.get("items") or []:
         for n, nome in enumerate(campos[:len(linha)]):
             valor = linha[n]
-            if valor is None or isinstance(valor, str) or (nome in LINHA and numero_finito(valor) is not None):
+            if isinstance(valor, str):
+                linha[n] = conferencia.texto(valor, "packages.items[]." + nome[:60])
+                continue
+            if valor is None or (nome in LINHA and numero_finito(valor) is not None):
                 continue
             linha[n] = None
             conferencia.recusa("packages.items[]." + nome[:60])
         if len(linha) < len(campos):
             conferencia.recusa("packages.items[]")
             linha.extend([None] * (len(campos) - len(linha)))
+        elif campos and len(linha) > len(campos):
+            conferencia.recusa("packages.items[]")
+            del linha[len(campos):]
 
 
 def _processos(conferencia, processos):
     """Each process keeps the names of its own refused fields, shown in its detail."""
     for chave in list(processos):
         dados = processos[chave]
-        if not isinstance(dados, dict):
+        if not isinstance(dados, dict) or pid_da_chave(chave) is None:
             conferencia.recusa("processes.*")
             del processos[chave]
             continue

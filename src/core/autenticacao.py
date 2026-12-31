@@ -43,6 +43,7 @@ import time
 from contextlib import closing
 
 from src.core import sqldb
+from src.core.entrada_do_agente import inteiro_do_texto
 
 LOG = logging.getLogger("Autenticacao")
 
@@ -208,7 +209,7 @@ def passo_do_codigo(segredo, codigo, ultimo_passo, agora=None, janela=1):
     used: the same code does not get in twice (RFC 6238, section 5.2).
     """
     codigo = str(codigo or "").strip()
-    if not segredo or len(codigo) != 6 or not codigo.isdigit():
+    if not segredo or len(codigo) != 6 or inteiro_do_texto(codigo) is None:
         return None
     atual = int((time.time() if agora is None else agora) // PASSO_TOTP)
     for passo in range(atual - janela, atual + janela + 1):

@@ -24,6 +24,7 @@ from cryptography.x509.oid import NameOID
 
 from src.core import config_painel as cp
 from src.core.autenticacao import ORIGEM_LOCAL
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.core.findings import SEVERITY_ORDER
 from src.core.i18n import atual, esc as _esc, esc_rotulo as _rot, t
 
@@ -791,10 +792,8 @@ def receber(h, controller, principal):
         _responder(h, _pagina_da_conferencia(controller, campos, nome, valor, principal,
                                              RECUSAS.get(motivo, RECUSAS["credencial"])), 403)
         return
-    try:
-        base = int(campos.get("base") or 0)
-    except ValueError:
-        base = -1
+    base = inteiro_do_texto(campos.get("base") or 0)
+    base = -1 if base is None else base
     try:
         vale = painel.aplicar(controller, nome, valor, ACOES[op], principal["nome"], base)
     except cp.ErroDeConfig as exc:

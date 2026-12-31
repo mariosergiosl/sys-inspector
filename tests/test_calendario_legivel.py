@@ -135,7 +135,7 @@ def test_dia_de_um_host_nao_vai_para_a_lista_geral():
     corpo = _fonte("src/controllers/server_controller.py").split(
         "def _serve_timeline(")[1].split("\n    def ")[0]
     assert 'params = [("dia", dia_txt)]' in corpo
-    assert 'params = [("capture", captura_txt)]' in corpo
+    assert 'params = [("capture", captura_id)]' in corpo
     assert ">ver tudo</a>" not in corpo
     assert "todos os hosts</a>" in corpo and "todos os tipos</a>" in corpo
 

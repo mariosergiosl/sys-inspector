@@ -26,6 +26,7 @@ from contextlib import closing
 
 from src.core import ocsf, sqldb
 from src.core.destinos import TIPOS, Destino
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.exporters.stix import ESPACO, RE_TECNICA, _cves, _id
 
 ROTA = "/taxii2/"
@@ -213,7 +214,7 @@ def _parametros(consulta):
                 raise _Erro(400, "%s takes at most 100 values" % chave)
             filtros[chave[6:-1]] = lista
     limite = (consulta.get("limit") or [str(LIMITE)])[0]
-    if not limite.isdigit() or int(limite) < 1:
+    if not inteiro_do_texto(limite):
         raise _Erro(400, "limit must be a positive integer")
     # "next" is the time of arrival of the last object served; it already includes added_after.
     depois = (consulta.get("next") or consulta.get("added_after") or [""])[0]

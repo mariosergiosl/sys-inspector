@@ -17,6 +17,8 @@ import threading
 import time
 import urllib.parse as urlparse
 
+from src.core.entrada_do_agente import inteiro_do_texto
+
 VERSAO_DA_API = "1"
 PREFIXO = "/api/pub/v1"
 LIMITE_PADRAO = 50
@@ -162,9 +164,10 @@ def _capturas(h, controller, consulta):
 
 
 def _captura(h, controller, texto_id):
-    if not texto_id.isdigit():
+    ident = inteiro_do_texto(texto_id)
+    if ident is None:
         raise ValueError("id da captura invalido.")
-    meta = controller.db.get_capture_meta(int(texto_id))
+    meta = controller.db.get_capture_meta(ident)
     if not meta:
         _erro(h, 404, "Captura inexistente.")
         return

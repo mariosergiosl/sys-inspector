@@ -335,7 +335,7 @@ def test_aud_140_rota_da_correcao_com_aridade_e_digitos_ascii():
     from src.controllers import server_controller as srv
     codigo = open(srv.__file__, encoding="utf-8").read()
     assert "if len(partes_sc) != 2 or not id_valido(alvo_sc):" in codigo
-    assert r're.match(r"^[0-9]{1,12}\Z", rodada)' in codigo
+    assert 'rodada = inteiro_do_texto((args.get("rodada")' in codigo
     assert 'acao="baixou correcao do OpenSCAP")' in codigo
 
 

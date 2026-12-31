@@ -11,6 +11,7 @@
 import time
 import urllib.parse as urlparse
 
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 ROTA = "/exportacao"
@@ -127,7 +128,7 @@ def corpo(controller, consulta, admin, agora=None):
     host = (consulta.get("host") or [""])[0]
     host = host if host and id_valido(host) else ""
     captura = (consulta.get("capture") or [""])[0]
-    captura = captura if host and captura.isdigit() else ""
+    captura = str(inteiro_do_texto(captura)) if host and inteiro_do_texto(captura) is not None else ""
     hosts = sorted((str(a.get("hostname") or a.get("uuid")), str(a.get("uuid")))
                    for a in controller.db.get_fleet_status() or [] if a.get("uuid"))
     opcoes = "".join("<option value='%s'%s>%s</option>" % (_esc(u), " selected" if u == host else "", _esc(n))

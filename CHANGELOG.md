@@ -385,6 +385,18 @@ Before upgrading:
 
 ### Fixed
 
+- **A capture that stopped the report of its host.** A process whose key
+  is not a PID, or a capture without its date, left the report and the
+  detail of the host without a page. Such a key leaves the capture and
+  is said in the report, and a part that is missing no longer stops it.
+- **Error 500 for a number written with other digits.** The addresses
+  and forms of the server now accept only the digits 0 to 9, up to what
+  the database holds, and answer that the number is not valid. The code
+  of the second factor and the interval asked by a destination too.
+- **Executions not known, in the `captura` mode.** The report now also
+  says there how many executions have no arguments, or no answer.
+- **Text of a package without a limit.** It has the limit of the other
+  texts, and columns beyond the header leave.
 - **A change to root hidden, or charged to who did nothing.** A process
   that became root with no known way to it, and also held a high
   capability, came out as Low or Info, without the finding of the

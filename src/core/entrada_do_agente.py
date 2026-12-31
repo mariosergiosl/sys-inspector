@@ -22,11 +22,14 @@
 
 import json
 import math
+import re
 
 from src.core.findings import SEVERITY_ORDER
 
 # No measure of a host passes it, and a larger one overflows a conversion or a date.
 MAIOR_NUMERO = 2 ** 70
+MAIOR_INTEIRO = 2 ** 63 - 1          # largest integer of the database
+MAIOR_PID = 2 ** 31 - 1              # pid_t
 
 # Numeric columns of the capture summary (collectors/manager.summarize_metrics).
 METRICAS_INTEIRAS = ("pids", "score")
@@ -52,6 +55,29 @@ def numero_finito(valor):
     if isinstance(valor, float) and math.isfinite(valor):
         return valor if abs(valor) <= MAIOR_NUMERO else None
     return None
+
+
+def inteiro_do_texto(texto, maximo=MAIOR_INTEIRO):
+    """
+    The number a text from outside carries, only with the digits 0 to 9; None for anything else.
+
+    [F-877] str.isdigit() also accepts digits int() refuses, as a superscript two, and a number of
+    any size, which the database refuses: a link with one of them answered error 500.
+    """
+    texto = str("" if texto is None else texto).strip()
+    if not re.match(r"[0-9]{1,19}\Z", texto) or int(texto) > maximo:
+        return None
+    return int(texto)
+
+
+def pid_da_chave(chave):
+    """
+    PID of a key of the processes of a capture; None when it is not one (F-875).
+
+    One way only to write each number: "007" would take the place of "7".
+    """
+    pid = inteiro_do_texto(chave, MAIOR_PID) if isinstance(chave, str) else None
+    return pid if pid is not None and str(pid) == chave else None
 
 
 def inteiro_tolerante(valor, padrao=0):
@@ -263,9 +289,7 @@ def reconstruir_arvore(json_data, tree_cls, node_cls):
     if not isinstance(brutos, dict):
         return tree
     for chave, pdata in brutos.items():
-        pid = numero_finito(chave) if not isinstance(chave, str) else None
-        if isinstance(chave, str) and chave.strip().lstrip("-").isdigit():
-            pid = int(chave)
+        pid = pid_da_chave(chave) if isinstance(chave, str) else numero_finito(chave)
         if pid is None or not isinstance(pdata, dict):
             continue
         pid = int(pid)

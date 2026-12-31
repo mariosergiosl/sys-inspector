@@ -3208,6 +3208,23 @@ def _perdas_das_sondas(bloco, perdidos):
     return " <b style='color:#ff8c42'>%s</b>" % _rot(texto.strip()) if texto else ""
 
 
+def _notas_das_execucoes(bloco):
+    """[F-878] What is not known of the executions, in every mode of the probes."""
+    notas = []
+    for campo, texto in (
+            ("argumentos_perdidos", "argumentos de %d execucao(oes) sem o registro correspondente, descartados"),
+            ("execucoes_sem_argumentos",
+             "%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente"),
+            ("execucoes_recusadas", "%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, "
+                                    "contados e nao listados"),
+            ("execucoes_sem_resposta", "%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: "
+                                       "nao se sabe se foram executados")):
+        quantos = int(numero_finito(bloco.get(campo)) or 0)
+        if quantos:
+            notas.append(t(texto) % quantos)
+    return notas
+
+
 def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     """
     [F-241, C-155] What the probes saw outside the window since the previous
@@ -3226,7 +3243,7 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     if bloco.get("modo") == "captura":
         return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Modo das "
                 "sondas: so na captura. Entre a captura anterior e esta, nada foi "
-                "observado.%s</div>" % perda)
+                "observado.%s%s</div>" % (perda, "".join(" %s." % _rot(n) for n in _notas_das_execucoes(bloco))))
     regs = [r for r in (bloco.get("registros") or []) if isinstance(r, dict)]
     gatilhos = sum(1 for r in regs if r.get("gatilho"))
     linhas = "".join(
@@ -3264,18 +3281,7 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
         if isinstance(parada, list) and len(parada) == 2:
             notas.append(t("agente parado de %s a %s: nada foi observado nesse periodo")
                          % (_fmt_epoch(numero_finito(parada[0])), _fmt_epoch(numero_finito(parada[1]))))
-    if int(numero_finito(bloco.get("argumentos_perdidos")) or 0):
-        notas.append(t("argumentos de %d execucao(oes) sem o registro correspondente, descartados")
-                     % int(numero_finito(bloco["argumentos_perdidos"])))
-    if int(numero_finito(bloco.get("execucoes_sem_argumentos")) or 0):
-        notas.append(t("%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente")
-                     % int(numero_finito(bloco["execucoes_sem_argumentos"])))
-    if int(numero_finito(bloco.get("execucoes_recusadas")) or 0):
-        notas.append(t("%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao "
-                       "listados") % int(numero_finito(bloco["execucoes_recusadas"])))
-    if int(numero_finito(bloco.get("execucoes_sem_resposta")) or 0):
-        notas.append(t("%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se "
-                       "foram executados") % int(numero_finito(bloco["execucoes_sem_resposta"])))
+    notas.extend(_notas_das_execucoes(bloco))
     if bloco.get("temporarios_do_servidor"):
         notas.append(t("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, "
                        "contados e nao listados") % int(bloco["temporarios_do_servidor"]))
@@ -3628,7 +3634,7 @@ def generate_report(inventory, process_tree, output_file, version,
             # [SEC-002] Name and time come from the analyzed host: escaped.
             HOSTNAME=_esc((inventory.get('os') or {}).get('fqdn')
                           or (inventory.get('os') or {}).get('hostname') or '?'),
-            TIMESTAMP=(_esc(inventory['generated'])
+            TIMESTAMP=(_esc(inventory.get('generated') or '?')
                        + linha_desvio_relogio(inventory)),
             CSS_BLOCK=CSS_BASE,
             # [F-219] The column drag core goes in HERE, inside the

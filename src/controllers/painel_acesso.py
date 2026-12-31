@@ -25,6 +25,7 @@ import time
 import urllib.parse as urlparse
 
 from src.core import autenticacao as aut
+from src.core.entrada_do_agente import inteiro_do_texto
 from src.core.i18n import t, traduzir_texto
 from src.exporters.estilo_comum import aviso_de_corte, pill, texto_cortado
 from src.core.i18n import esc_ou as _esc_ou, esc_rotulo as _rot
@@ -700,7 +701,7 @@ def acao_de_usuarios(h, controller, principal):
     quem = principal["nome"]
     aviso = ""
     try:
-        alvo = int(campos.get("id") or 0)
+        alvo = inteiro_do_texto(campos.get("id")) or 0
         if acao == "criar":
             senha = aut.senha_aleatoria()
             autz.criar_local(campos.get("nome"), senha, campos.get("perfil"),
@@ -800,7 +801,7 @@ def tela_acessos(h, controller, principal):
         cadeia += "<p style='color:#ffd166'>%s</p>" % _esc(t(
             "Outra conferencia da cadeia inteira esta em andamento. Tente de novo em instantes."))
     linhas = registro.recentes(200, tipo=tipo or None, usuario=usuario or None,
-                               antes_de=int(antes) if antes.isdigit() else None,
+                               antes_de=inteiro_do_texto(antes),
                                resultado=resultado or None, desde=desde, ate=ate,
                                busca=busca or None)
     filtro_atual = dict((k, v) for k, v in (("tipo", tipo), ("usuario", usuario),
@@ -945,6 +946,14 @@ def tela_certificados(h, controller, principal, aviso=""):
     _html(h, 200, h._pagina("Certificados dos agentes", corpo, voltar="/conta"))
 
 
+def _inteiro_do_campo(campos, nome, padrao):
+    """Number of a form field, the default when empty; ValueError when it is not a number."""
+    numero = inteiro_do_texto(campos.get(nome)) if campos.get(nome) else padrao
+    if numero is None:
+        raise ValueError(t("Numero invalido no campo %s.") % nome)
+    return numero
+
+
 def acao_de_certificados(h, controller, principal):
     """POST /admin/certificados."""
     cert = getattr(controller, "certificados", None)
@@ -956,15 +965,15 @@ def acao_de_certificados(h, controller, principal):
         if campos.get("acao") == "token":
             bruto = cert.criar_token(principal["nome"], campos.get("rotulo") or "",
                                      (campos.get("so_uuid") or "").strip(),
-                                     int(campos.get("usos") or 1),
-                                     int(campos.get("validade") or 60))
+                                     _inteiro_do_campo(campos, "usos", 1),
+                                     _inteiro_do_campo(campos, "validade", 60))
             controller.acessos.registrar(principal["nome"], _endereco(h), "", "token de registro "
                                          "criado", None, None, tipo="administracao",
                                          resultado="ok", detalhe=campos.get("rotulo") or "",
                                          perfil=principal["perfil"])
             aviso = "Token (aparece so agora): <code>%s</code>" % _esc(bruto)
         elif campos.get("acao") == "revogar_token":
-            ok = cert.revogar_token(int(campos.get("id") or 0))
+            ok = cert.revogar_token(inteiro_do_texto(campos.get("id")) or 0)
             controller.acessos.registrar(principal["nome"], _endereco(h), "", "token de registro "
                                          "revogado", None, None, tipo="administracao",
                                          resultado="ok" if ok else "sem efeito",
