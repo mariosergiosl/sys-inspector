@@ -38,6 +38,7 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA, M_NA_ABERTURA,
                                  M_ARQUIVOS_ROOT, M_SALVO_ROOT,
                                  fatos_do_evento, letras_sem_procedencia, programa_do_evento, troca_sem_oficio, ISENCAO_PADRAO)
+from src.probes.retornos import conta_as_puladas
 from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
@@ -324,6 +325,7 @@ class SysInspectorEngine:
         if ler is None:
             return
         try:
+            getattr(self.backend, "ler_perdas", lambda: None)()     # before the count is closed
             totais = ler()
         except Exception as exc:
             print("[!] eBPF: falha ao ler a cota por usuario: %s" % exc)
@@ -364,13 +366,16 @@ class SysInspectorEngine:
         return dict((nome, n) for nome, n in novas.items() if n)
 
     def _passagens_puladas(self):
-        """[F-883] {probe: runs the kernel skipped} since the last capture."""
+        """[F-883] {probe: runs the kernel skipped} since the last capture, and whether that was not measured."""
         ler = getattr(getattr(self, "backend", None), "passagens_puladas", None)
+        if ler is None:
+            return {}, False
         try:
-            return self._desde_a_ultima("_puladas_vistas", ler() if ler is not None else {})
+            totais = ler()
         except Exception as exc:
             print("[!] eBPF: falha ao ler as passagens puladas pelo kernel: %s" % exc)
-            return {}
+            return {}, True
+        return self._desde_a_ultima("_puladas_vistas", totais), not conta_as_puladas(totais)
 
     def _fora_da_janela(self, event, ev_type, filename):
         """
@@ -454,9 +459,11 @@ class SysInspectorEngine:
             medidas = self._medidas_perdidas()
             if medidas:
                 bloco["medidas_perdidas"] = medidas
-            puladas = self._passagens_puladas()
+            puladas, sem_medida = self._passagens_puladas()
             if puladas:
                 bloco["passagens_puladas"] = puladas
+            if sem_medida:
+                bloco["puladas_sem_contagem"] = 1
             no_limite = getattr(getattr(self, "backend", None), "retornos_no_limite", None)
             if no_limite:
                 bloco["retornos_no_limite"] = sorted(set(no_limite))

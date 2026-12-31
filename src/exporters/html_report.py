@@ -3215,7 +3215,9 @@ def _perdas_das_sondas(bloco, perdidos):
     if bloco.get("retornos_no_limite"):
         texto += t("Funcoes com o limite de chamadas simultaneas do kernel: %s") % ", ".join(
             str(f) for f in bloco["retornos_no_limite"][:10]) + "."
-    return " <b style='color:#ff8c42'>%s</b>" % _rot(texto.strip()) if texto else ""
+    nota = (" " + _rot(t("Este kernel nao conta as passagens por sondas que ele pula: nao se sabe se houve alguma."))
+            if numero_finito(bloco.get("puladas_sem_contagem")) else "")
+    return (" <b style='color:#ff8c42'>%s</b>" % _rot(texto.strip()) if texto else "") + nota
 
 
 def _notas_das_execucoes(bloco):

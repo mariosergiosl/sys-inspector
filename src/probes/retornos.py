@@ -19,6 +19,7 @@
 
 import binascii
 import os
+import platform
 import re
 
 GRUPO = "sys_inspector"
@@ -95,7 +96,8 @@ def puladas(programas, pasta="/proc/self/fdinfo"):
 
     A kprobe or a tracepoint does not run while another eBPF program, or a read of a map, holds
     the same CPU. In a preemptible kernel that lasts a whole turn of another process: its
-    executions and files are not seen. The kernel counts it from 5.12 on; before, nothing is said.
+    executions and files are not seen. The kernel counts it since 6.7 (trace_call_bpf); the count of
+    the fexit programs is older, 5.12. See conta_as_puladas for a zero that is not a measure.
     """
     saida = {}
     for nome, fd in programas.items():
@@ -107,6 +109,19 @@ def puladas(programas, pasta="/proc/self/fdinfo"):
         if quantas and int(quantas.group(1)):
             saida[nome] = int(quantas.group(1))
     return saida
+
+
+def conta_as_puladas(totais, release=None):
+    """
+    [F-883] Whether this kernel counts the kprobes and tracepoints it skips, of {program: runs}.
+
+    Until 6.6 the field exists and stays at 0. A count above zero shows a kernel that counts, also
+    an older one of a distribution that brought the change back.
+    """
+    if any(n for nome, n in totais.items() if not nome.startswith("si_fx_")):
+        return True
+    versao = re.match(r"([0-9]+)[.]([0-9]+)", release or platform.release())
+    return bool(versao) and (int(versao.group(1)), int(versao.group(2))) >= (6, 7)
 
 
 def perdidos(pasta=None, pid=None):

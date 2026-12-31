@@ -173,10 +173,11 @@ def test_passagens_puladas_pelo_kernel_sao_ditas(monkeypatch, tmp_path):
                       ("8", "prog_id:\t9\nrecursion_misses:\t0\n"), ("9", "prog_id:\t9\n")):
         (tmp_path / fd).write_text(u"" + texto)
     fds = {"si_sys_execve": 7, "si_sys_openat": 8, "si_sys_bpf": 9, "si_sys_ptrace": 10}
-    assert retornos.puladas(fds, str(tmp_path)) == {"si_sys_execve": 41}      # 5.11 says nothing; 10 is gone
+    assert retornos.puladas(fds, str(tmp_path)) == {"si_sys_execve": 41}      # 9 has no count; 10 is gone
     motor = _Cotas({}, {}, {}, {})
     totais = [{"si_sys_execve": 7}, {"si_sys_execve": 7}, {"si_sys_execve": 10, "si_sys_openat": 2}]
     motor.passagens_puladas = lambda: totais.pop(0)
+    monkeypatch.setattr(retornos.platform, "release", lambda: "6.12.0-1-default")
     m = _motor(monkeypatch, motor)
     blocos = [m.recolher_vigilancia() for _ in range(3)]
     assert [b.get("passagens_puladas") for b in blocos] == [
@@ -215,3 +216,47 @@ def test_cada_sonda_anexada_tem_a_contagem_lida(nome):
     finally:
         retornos.puladas = lida
         b.descarregar()
+
+
+@pytest.mark.parametrize("release, totais, conta", [
+    ("6.7.0", {}, True), ("7.3.6-300.fc45.x86_64", {}, True),
+    ("6.6.30", {}, False), ("5.15.0-326.el9uek", {"si_fx_vfs_read": 9}, False),    # only the fexit is counted there
+    ("5.14.0-900.el9", {"si_sys_execve": 3}, True), ("strange", {}, False)])
+def test_zero_medido_nao_e_igual_a_nao_medido(monkeypatch, release, totais, conta):
+    """[F-883] FAILS on 9d48d36: until 6.6 the kernel skips without counting, and nothing was said."""
+    from src.core import forma_da_captura
+    from src.exporters.html_report import render_eventos_entre_capturas
+    from tests.test_cota_e_canal_raro import _Cotas, _motor
+    monkeypatch.setattr(retornos.platform, "release", lambda: release)
+    assert retornos.conta_as_puladas(totais) is conta
+    motor = _Cotas({})
+    motor.passagens_puladas = lambda: totais
+    captura = {"eventos_entre_capturas": _motor(monkeypatch, motor).recolher_vigilancia()}
+    forma_da_captura.sanear_captura(captura)
+    bloco = captura["eventos_entre_capturas"]
+    assert bloco.get("passagens_puladas", {}) == totais and bool(bloco.get("puladas_sem_contagem")) is not conta
+    assert ("nao se sabe se houve alguma" in render_eventos_entre_capturas(bloco).replace(chr(0xe3), "a")) is not conta
+
+
+def test_perdas_nao_sao_lidas_a_cada_volta(monkeypatch):
+    """
+    [F-883] FAILS on 9d48d36, which read 7 values of a map at every poll: on a preemptible kernel each read may
+    make the turn of another process be missed. What is closed with the capture is still read at that moment.
+    """
+    from src.probes import backend_core
+    lidos, perdas, agora = [], [], [100.0]
+    b = backend_core.BackendCore(log=lambda *_a: None, objeto="/x", lib=type("L", (), {
+        "ring_buffer__poll": staticmethod(lambda rb, ms: 1)})())
+    b._rings, b._ao_perder = [1], lambda n, canal: perdas.append((n, canal, b._lendo_perdas.locked()))
+    valores = [0] * len(backend_core.CANAIS_DAS_PERDAS)
+    monkeypatch.setattr(b, "_ler_u64", lambda mapa, i: lidos.append(i) or valores[i])
+    monkeypatch.setattr(backend_core.time, "monotonic", lambda: agora[0])
+    for _ in range(1000):
+        agora[0] += 0.001
+        b.sondar(50)
+    assert len(lidos) <= 5 * len(valores)
+    valores[1] = 4
+    b.ler_perdas()
+    b.ler_perdas()
+    # Told outside the lock: the engine has one of its own, and the other thread may hold it.
+    assert perdas == [(4, backend_core.CANAIS_DAS_PERDAS[1], False)]

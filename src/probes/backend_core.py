@@ -29,6 +29,8 @@ import errno
 import os
 import platform
 import re
+import threading
+import time
 
 from src.probes import retornos
 from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_A_PARTE, CANAIS_OPCIONAIS,
@@ -120,6 +122,10 @@ class CotaT(ctypes.Structure):
                 ("usados", ctypes.c_uint32), ("reservado", ctypes.c_uint32)]
 
 
+# [F-883] The kernel runs no kprobe in a CPU while a map is read there, and a preemptible kernel may
+# give that CPU to another process in the middle of the read. Read at every poll, thousands of times
+# a second under load, the counts of the losses made whole turns of other processes be missed.
+ENTRE_LEITURAS_DAS_PERDAS = 0.25
 # Order of the SI_CANAL_* indexes of si_perdidos.
 CANAIS_DAS_PERDAS = ("events", "events_raros", "args_events", "dns_events", "tls_events",
                      "events_de_root", "args_de_root")
@@ -312,6 +318,7 @@ class BackendCore(object):
         self._fds = {}
         self._perdidos_vistos = {}
         self._ao_perder = None
+        self._perdas_lidas, self._lendo_perdas = 0.0, threading.Lock()
         self.opcionais = {}
         self.sem_limite = {}         # kretprobe replaced by its fexit
         self._fexit_recusados = set()  # functions whose fexit did not attach (AUD-310)
@@ -580,11 +587,21 @@ class BackendCore(object):
             # engine records the stalled read (falha_leitura) instead of spinning silently.
             if rc < 0 and rc != -errno.EINTR:
                 raise OSError(-rc, "ring_buffer__poll: %s" % os.strerror(-rc))
-        for i, canal in enumerate(CANAIS_DAS_PERDAS):
-            perdidos, vistos = self._ler_u64("si_perdidos", i), self._perdidos_vistos.get(canal, 0)
-            if perdidos > vistos and self._ao_perder is not None:
-                self._ao_perder(perdidos - vistos, canal)
-            self._perdidos_vistos[canal] = max(vistos, perdidos)
+        if time.monotonic() - self._perdas_lidas >= ENTRE_LEITURAS_DAS_PERDAS:
+            self.ler_perdas()
+
+    def ler_perdas(self):
+        """New losses of the channels go to ao_perder."""
+        novas = []
+        with self._lendo_perdas:        # the reader thread and the one that closes the capture
+            self._perdas_lidas = time.monotonic()
+            for i, canal in enumerate(CANAIS_DAS_PERDAS):
+                perdidos, vistos = self._ler_u64("si_perdidos", i), self._perdidos_vistos.get(canal, 0)
+                if perdidos > vistos:
+                    novas.append((perdidos - vistos, canal))
+                self._perdidos_vistos[canal] = max(vistos, perdidos)
+        for quantos, canal in novas if self._ao_perder is not None else ():     # it takes the lock of the engine
+            self._ao_perder(quantos, canal)
 
     def evento(self, canal, dados):
         """Compatibility: decodes raw bytes of a channel."""

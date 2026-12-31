@@ -8504,6 +8504,8 @@ INGLES = {
         'listening ports',
     'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
         'changes to root by a setuid program above the quota of the user, not examined',
+    'Este kernel nao conta as passagens por sondas que ele pula: nao se sabe se houve alguma.':
+        'This kernel does not count the runs of the probes that it skips: it is not known whether there were any.',
     '%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa na mesma CPU: o que passou ali nesse instante nao consta':
         '%d run(s) of the probes skipped by the kernel, with another eBPF program or a read of a map on the same CPU: what passed there at that moment is missing',
     '%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)':
@@ -12286,6 +12288,8 @@ PORTUGUES = {
         'ptrace e mem\xf3ria de outro processo',
     'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
         'trocas para root por programa setuid acima da cota do usu\xe1rio, n\xe3o examinadas',
+    'Este kernel nao conta as passagens por sondas que ele pula: nao se sabe se houve alguma.':
+        'Este kernel n\xe3o conta as passagens por sondas que ele pula: n\xe3o se sabe se houve alguma.',
     '%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa na mesma CPU: o que passou ali nesse instante nao consta':
         '%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa na mesma CPU: o que passou ali nesse instante n\xe3o consta',
     '%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)':

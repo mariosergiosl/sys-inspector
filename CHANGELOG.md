@@ -388,7 +388,10 @@ Before upgrading:
 - **Probes skipped by the kernel are told.** The kernel does not run a
   probe while another eBPF program, or a read of a map, holds the same
   CPU, and what passed there was missing without a word. The capture and
-  the report now give the count of each probe, on kernel 5.12 or newer.
+  the report now give the count of each probe, on kernel 6.7 or newer; an
+  older one does not count them, and that is said. The agent read its own
+  counters at every turn, which could cause it, and now reads them four
+  times a second.
 - **A capture that stopped the report of its host.** A process whose key
   is not a PID, or a capture without its date, left the report and the
   detail of the host without a page. Such a key leaves the capture and
