@@ -8,8 +8,10 @@
 # ==============================================================================
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -74,6 +76,98 @@ def test_recusado_so_depois_da_espera():
     fila.pedido(_p(0, "/nao/existe"))
     assert fila.recusados(X.ESPERA_NS) == []
     assert [p.arquivo for p in fila.recusados(X.ESPERA_NS + 1)] == ["/nao/existe"] and not fila._pedidos
+
+
+@pytest.mark.parametrize("especie", ["execucoes", "leituras", "pedidos"])
+def test_a_fila_cheia_nao_e_percorrida(especie):
+    """
+    FAILS on cf301de: with 4,096 waiting, each new one went through all of them, with the lock of the
+    engine. Here half of them, the oldest, are of root, which does not leave. [F-896]
+    """
+    perguntas = []
+    fila = X.Execucoes(dono=lambda uid: perguntas.append(uid) or uid)
+
+    def mais_um(i, uid):
+        if especie == "execucoes":
+            fila.executou(i, i, "/x", lambda _p: None, uid=uid)
+        elif especie == "leituras":
+            fila.leitura(X.Leitura(i, uid, i, [], 0, 0, 2))
+        else:
+            fila.pedido(_p(i, "/nao", pid=i, uid=uid))
+    for i in range(X.MAX_PEDIDOS):
+        mais_um(i, 0 if i < X.MAX_PEDIDOS // 2 else 1000)
+    del perguntas[:]
+    for i in range(100):
+        mais_um(X.MAX_PEDIDOS + i, 1000)
+    assert len(perguntas) <= 1000
+    guardadas = {"execucoes": fila._feitas_por, "leituras": fila._leituras, "pedidos": fila._por_dono}[especie]
+    assert len(guardadas) == X.MAX_PEDIDOS and guardadas.quantas(0) == X.MAX_PEDIDOS // 2
+    fila.recusados(10 ** 15)
+    assert not guardadas and not fila._sem_leitura and not fila._pedidos and not fila._feitas
+
+
+def test_a_conta_e_a_de_quando_entrou():
+    """The ranges of /etc/subuid are read again at each capture: the entry leaves the account it came in."""
+    de = {100000: 1000}
+    fila = X.Fila(lambda uid: de.get(uid, uid))
+    fila.poe("a", 100000, "A")
+    de.clear()
+    assert fila.quantas(1000) == 1 and fila["a"] == "A" and fila.tira("a") == "A" and not fila and not fila._por_conta
+
+
+@pytest.mark.parametrize("pedido, espera", [
+    (_p(1000, "/r", pid=5, uid=0), True), (_p(1000, "/r", pid=5, uid=1000), True), (_p(1000, "/r", pid=200, uid=1000), False)])
+def test_a_duvida_e_do_processo_que_ficou_sem_pedido(pedido, espera):
+    """FAILS on cf301de: 33 executions in a row of any user hid the refused requests of the whole host. [F-897]"""
+    fila = X.Execucoes()
+    for i in range(33):
+        fila.executou(200, 1001 + i, "/x", lambda _p: None, uid=1000)
+    fila.pedido(pedido)
+    assert bool(fila.recusados(10 ** 12)) is espera and fila.sem_resposta == (0 if espera else 1)
+
+
+@pytest.mark.parametrize("dita, de_root, de_ana, de_bia", [
+    ({}, False, False, False), ({"comuns": True}, True, False, False), ({"uid": 0}, False, True, True),
+    ({"uid": 1000}, True, False, True), ({"uid": 1000, "comuns": True}, True, False, True)])
+def test_alcance_da_duvida(dita, de_root, de_ana, de_bia):
+    fila = X.Execucoes()
+    for uid in (0, 1000, 1001):
+        fila.pedido(_p(5, "/nao", pid=100 + uid, uid=uid))
+    fila.duvida(9, **dita)
+    vistos = [p.uid for p in fila.recusados(10 ** 12)]
+    assert [uid in vistos for uid in (0, 1000, 1001)] == [de_root, de_ana, de_bia]
+
+
+def test_as_duvidas_tem_teto_e_prazo():
+    """Above the ceiling, the doubt of the oldest process becomes the one of its user, and never of root."""
+    fila = X.Execucoes(maximo=8)
+    for pid in range(20):
+        for i in range(X.MAX_POR_PROCESSO + 1):
+            fila.executou(pid, 10 * pid + i, "/x", lambda _p: None, uid=1000)
+    assert len(fila._duvida_do_processo) == 8 and list(fila._duvida_da_conta) == [1000]
+    fila.pedido(_p(1, "/nao", pid=0, uid=1000))
+    fila.pedido(_p(1, "/nao", pid=900, uid=0))
+    assert [p.pid for p in fila.recusados(12 * SEGUNDO)] == [900]
+    fila.recusados(10 ** 12)
+    assert not fila._duvida_do_processo and not fila._duvida_da_conta
+
+
+def test_recusa_nao_vai_para_outro_processo_com_o_mesmo_numero():
+    """FAILS on cf301de: the attempt was listed in the process that had the number later. [F-899]"""
+    E = pytest.importorskip("src.core.engine")
+    P = pytest.importorskip("src.collectors.process_tree")
+    from src.core import vigilancia as V
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    m._execucoes, m.em_janela, m.vigilancia, m.tree = X.Execucoes(), True, V.Vigilancia(), P.ProcessTree()
+    m._agora_ns = lambda: 10 ** 12
+    pid = 2 ** 22 + 7
+    m.tree.nodes[pid] = P.ProcessNode(pid, 1, "outro", 1000, 120)
+    m.tree.nodes[pid].start_ticks = 500
+    for ticks in (400, 500):
+        m._execucoes.pedido(_p(1, "/nao/%d" % ticks, pid=pid)._replace(inicio=ticks * 10000000))
+    m._recolher_recusadas()
+    assert m.tree.nodes[pid].refused_execs == ["/nao/500"]
+    assert m.vigilancia.recolher(V.MODO_HIBRIDO)["execucoes_recusadas"] == 1
 
 
 @pytest.mark.parametrize("pedido, arquivo, certo", [
@@ -173,3 +267,61 @@ def test_so_o_que_o_kernel_executou_troca_o_processo(nome, monkeypatch):
     assert ("/bin/true", "fora-da-janela") in nomes
     assert not [n for n, _a in nomes if "nao-existe" in n]
     assert bloco["execucoes_recusadas"] >= 1
+
+
+RAJADA = r'''
+import os, sys, time
+fim = time.time() + 5
+filhos = []
+for _ in range(4):
+    pid = os.fork()
+    if not pid:
+        os.setgid(4242); os.setuid(4242)
+        while time.time() < fim:
+            f = os.fork()
+            if not f:
+                os.execl("/bin/sh", "sh", sys.argv[1] + "/elo", "40")
+            os.waitpid(f, 0)
+        os._exit(0)
+    filhos.append(pid)
+time.sleep(1.5)
+for i in range(20):
+    f = os.fork()
+    if not f:
+        try:
+            os.execv(sys.argv[1] + "/recusado-%d." % i, ["x"])
+        except OSError:
+            os._exit(0)
+    os.waitpid(f, 0)
+    time.sleep(0.1)
+for f in filhos:
+    os.waitpid(f, 0)
+'''
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="loading probes needs root")
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_rajada_de_um_usuario_nao_esconde_a_recusa_de_root(nome):
+    """FAILS on cf301de, and before it: none of the attempts of root was listed during the burst. [F-897]"""
+    E = pytest.importorskip("src.core.engine")
+    pasta = tempfile.mkdtemp(prefix="si-rajada-", dir="/var/tmp")
+    os.chmod(pasta, 0o755)
+    with open(pasta + "/elo", "w") as arq:
+        arq.write('[ "$1" = 0 ] || exec /bin/sh "$0" $(($1 - 1))\n')
+    for i in range(20):
+        open(pasta + "/recusado-%d." % i, "w").close()          # without the permission to execute
+    m = E.SysInspectorEngine({"general": {}, "daemon": {"probe_engine": nome}})
+    try:
+        m.start()
+        if (m.motor_info or {}).get("motor") != nome:
+            pytest.skip("engine %s does not load on this host" % nome)
+        time.sleep(1)
+        subprocess.check_call([sys.executable, "-I", "-c", RAJADA, pasta])
+        time.sleep(X.ESPERA_NS / 1e9 + 1.5)
+    finally:
+        m.stop()
+        m.cleanup()
+        shutil.rmtree(pasta)
+    listadas = [r for no in m.tree.nodes.values() for r in no.refused_execs if "/recusado-" in r]
+    perdidos = m.__dict__.get("_perdidos_por_canal", {})
+    assert len(listadas) == 20 or perdidos.get("events_de_root") or perdidos.get("args_de_root"), (listadas, perdidos)

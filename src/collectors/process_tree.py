@@ -35,7 +35,7 @@ from src.collectors.tetos_da_captura import MAX_COMANDO, Tetos
 from src.core import badges as badges_reg
 from src.core.temp_exec import (CORTE, NAO_LIDO, PASTAS_TEMPORARIAS, VIA_LINHA, VIA_PASTA_DO_PAI, Abertos,
                                 e_script_de_instalacao, interpreta, le_linha_cortada, programa_dos_abertos,
-                                programa_em_pasta_temporaria)
+                                programa_em_pasta_temporaria, usa_a_pasta_atual)
 
 # ------------------------------------------------------------------------------
 # CONSTANTS: BITMASK SCORING
@@ -270,7 +270,7 @@ def _eh_sessao_ssh(cmd):
         return False
     if texto.startswith("sshd:"):
         return "[listener]" not in texto
-    return os.path.basename(texto.split()[0]) == "ssh"
+    return texto.split(None, 1)[0].rpartition("/")[2] == "ssh"
 
 
 def _eh_sudo(cmd):
@@ -284,7 +284,7 @@ def _eh_sudo(cmd):
     texto = (cmd or "").strip()
     if not texto:
         return False
-    return os.path.basename(texto.split()[0]) in ("sudo", "sudoedit", "sudo-rs")
+    return texto.split(None, 1)[0].rpartition("/")[2] in ("sudo", "sudoedit", "sudo-rs")
 
 
 # [C-166] Format of the container ID in the cgroup line, not a substring.
@@ -1017,6 +1017,9 @@ class ProcessNode:
 
     def le_pasta_atual(self):
         """[F-892] Current folder; of a process that has already ended, the one of its parent, as an indication."""
+        if self._exec_caminho and not usa_a_pasta_atual(self._exec_caminho):
+            self._cwd = self._cwd_do_pai = ""
+            return
         self._cwd = _pasta_atual(self.pid)
         self._cwd_do_pai = "" if self._cwd or not self.ppid else _pasta_atual(self.ppid)
 

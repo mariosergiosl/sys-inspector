@@ -26,15 +26,17 @@
 # ==============================================================================
 
 import collections
+import itertools
 import os
 
 ESPERA_NS = 10 * 10 ** 9        # a request older than this without an execution was refused
+ESPERA_LEITURA_NS = 3 * 10 ** 9     # the arguments leave the kernel together with the execution
 MAX_PEDIDOS = 4096              # waiting, of every user together
 MAX_POR_PROCESSO = 32           # waiting, of one process (a shell looks for a program in each folder of PATH)
 TAMANHO_DO_CAMINHO = 255        # text the probe copies
 
-Pedido = collections.namedtuple("Pedido", "pid uid quando arquivo args via_descritor descritor falhas")
-Pedido.__new__.__defaults__ = (0,)
+Pedido = collections.namedtuple("Pedido", "pid uid quando arquivo args via_descritor descritor falhas inicio")
+Pedido.__new__.__defaults__ = (0, 0)
 # Arguments of an execution: args is a list of bytes; via and falhas as in eventfmt.
 Leitura = collections.namedtuple("Leitura", "pid uid quando args mais falhas via")
 
@@ -54,6 +56,68 @@ def _mesmo_programa(pedido, arquivo):
         or (len(arquivo) >= TAMANHO_DO_CAMINHO and pedido.arquivo[:200] == arquivo[:200])
 
 
+class Fila(object):
+    """
+    [F-896] Entries in order of arrival, apart for each account.
+
+    The oldest entry of the account that holds the most is at hand: finding it does not go
+    through the others, whatever their number.
+    PARAMETER dono: function that gives the account of a uid.
+    """
+
+    def __init__(self, dono):
+        self._dono = dono
+        self._conta_de = {}         # {key: account}, as it was when the entry came in
+        self._por_conta = {}        # {account: {key: entry}, oldest first}
+
+    def __len__(self):
+        return len(self._conta_de)
+
+    def __contains__(self, chave):
+        return chave in self._conta_de
+
+    def __getitem__(self, chave):
+        return self._por_conta[self._conta_de[chave]][chave]
+
+    def poe(self, chave, uid, item):
+        """A new entry; returns its account. The one that had the same key leaves."""
+        if chave in self._conta_de:
+            self.tira(chave)
+        conta = self._conta_de[chave] = self._dono(uid)
+        # OrderedDict, and not dict: the first of a dict whose beginning was removed takes a walk to find.
+        self._por_conta.setdefault(conta, collections.OrderedDict())[chave] = item
+        return conta
+
+    def tira(self, chave):
+        """The entry, which leaves."""
+        conta = self._conta_de.pop(chave)
+        dela = self._por_conta[conta]
+        item = dela.pop(chave)
+        if not dela:
+            del self._por_conta[conta]
+        return item
+
+    def quantas(self, conta):
+        """Entries of this account."""
+        return len(self._por_conta.get(conta, ()))
+
+    def a_mais_antiga(self, conta):
+        """Key of the oldest entry of this account."""
+        return next(iter(self._por_conta[conta]))
+
+    def de_quem_tem_mais(self):
+        """Key of the oldest entry of the common account that holds the most; of root only when it is alone."""
+        return self.a_mais_antiga(max((c for c in self._por_conta if c != 0),
+                                      key=lambda c: len(self._por_conta[c]), default=0))
+
+    def vencidas(self, vencida):
+        """[key] of the oldest entries of each account for which vencida(key, entry) is true."""
+        saida = []
+        for dela in self._por_conta.values():
+            saida += [chave for chave, _item in itertools.takewhile(lambda x: vencida(*x), dela.items())]
+        return saida
+
+
 class Execucoes(object):
     """
     Requests and executions waiting for each other. Used under the lock of the engine.
@@ -65,21 +129,41 @@ class Execucoes(object):
     def __init__(self, maximo=MAX_PEDIDOS, dono=None):
         self.maximo = int(maximo)
         self._dono = dono or (lambda uid: uid)
-        self._pedidos = collections.OrderedDict()       # {pid: [Pedido, oldest first]}
-        self._feitas = collections.OrderedDict()        # {pid: [(instant, path, function, uid), oldest first]}
-        self._sem_leitura = collections.OrderedDict()   # {(pid, instant): [function, uid, request arrived]}
-        self._leituras = collections.OrderedDict()      # {(pid, instant): Leitura}: arrived before the execution
-        self._por_dono = {}                             # {account: requests waiting}
-        self._feitas_por = {}                           # {account: executions waiting}
+        self._numero = itertools.count()
+        self._pedidos = {}                              # {pid: [(number, Pedido), oldest first]}
+        self._feitas = {}                               # {pid: [(instant, path, function, uid, number), oldest first]}
+        self._por_dono = Fila(self._dono)               # {number: (pid, Pedido)}: the same requests
+        self._feitas_por = Fila(self._dono)             # {number: (pid, execution)}: the same executions
+        self._sem_leitura = Fila(self._dono)            # {(pid, instant): [function, request arrived]}
+        self._leituras = Fila(self._dono)               # {(pid, instant): Leitura}: arrived before the execution
         self._recusados = []
         self.perdidos = 0                               # requests dropped above the ceiling
         self.sem_pedido = 0                             # executions with no arguments: neither source arrived
         self.sem_resposta = 0                           # it is not known whether they were executed
-        self._duvida = -1
+        self._duvida_geral = self._duvida_dos_comuns = -1
+        self._duvida_da_conta = {}
+        self._duvida_do_processo = collections.OrderedDict()    # {pid: instant}, the latest last
 
-    def duvida(self, agora):
-        """An execution may have been lost until now: the requests that wait are not attempts."""
-        self._duvida = agora
+    def duvida(self, agora, uid=None, comuns=False):
+        """
+        An execution may have been lost until now: the requests that wait are not attempts.
+
+        PARAMETER uid: the user whose executions were lost; None when it is not known.
+        PARAMETER comuns: only executions of common users: the ones of root have a channel of their own.
+        """
+        if uid is not None:
+            self._duvida_da_conta[self._dono(uid)] = agora
+        elif comuns:
+            self._duvida_dos_comuns = agora
+        else:
+            self._duvida_geral = agora
+
+    def _em_duvida(self, pedido):
+        """[F-897] Whether an execution that would answer this request may have been lost."""
+        conta = self._dono(pedido.uid)
+        return pedido.quando <= max(self._duvida_geral, self._duvida_dos_comuns if conta else -1,
+                                    self._duvida_da_conta.get(conta, -1),
+                                    self._duvida_do_processo.get(pedido.pid, -1))
 
     def pedido(self, pedido):
         """A request arrived: completes the execution that waits for it, or waits."""
@@ -89,56 +173,59 @@ class Execucoes(object):
                 self._chegou_o_pedido(pedido.pid, feita[0])
                 feita[2](pedido)
                 return
+        numero = next(self._numero)
         fila = self._pedidos.setdefault(pedido.pid, [])
-        fila.append(pedido)
-        self._conta(self._por_dono, pedido.uid, 1)
+        fila.append((numero, pedido))
+        self._por_dono.poe(numero, pedido.uid, (pedido.pid, pedido))
         if len(fila) > MAX_POR_PROCESSO:
-            self._recusa(fila.pop(0))
-        if sum(self._por_dono.values()) > self.maximo:
-            self._descarta_um()
+            self._recusa(self._tira_pedido(fila[0][0]))
+        if len(self._por_dono) > self.maximo:
+            self._tira_pedido(self._por_dono.de_quem_tem_mais())
+            self.perdidos += 1
+
+    def _tira_pedido(self, numero):
+        """The request stops waiting; returns it."""
+        pid, pedido = self._por_dono.tira(numero)
+        fila = self._pedidos[pid]
+        fila.remove((numero, pedido))
+        if not fila:
+            del self._pedidos[pid]
+        return pedido
 
     def _tira_feita(self, pid, feita):
         """The execution stops waiting for its request."""
         self._feitas[pid].remove(feita)
         if not self._feitas[pid]:
             del self._feitas[pid]
-        self._conta(self._feitas_por, feita[3], -1)
+        self._feitas_por.tira(feita[4])
 
     def _chegou_o_pedido(self, pid, quando):
         if (pid, quando) in self._sem_leitura:
-            self._sem_leitura[(pid, quando)][2] = True
+            self._sem_leitura[(pid, quando)][1] = True
 
     def _tira_sem_leitura(self, chave):
         """The arguments of this execution will not come; without its request either, it is counted (F-870)."""
-        self.sem_pedido += 0 if self._sem_leitura.pop(chave)[2] else 1
+        self.sem_pedido += 0 if self._sem_leitura.tira(chave)[1] else 1
 
     def leitura(self, leitura):
         """[F-889] The arguments read from the memory of the program: exactly the ones of one execution."""
         chave = (leitura.pid, leitura.quando)
         if chave in self._sem_leitura:
-            self._sem_leitura.pop(chave)[0](leitura)
+            self._sem_leitura.tira(chave)[0](leitura)
             return
-        self._leituras[chave] = leitura
+        self._leituras.poe(chave, leitura.uid, leitura)
         if len(self._leituras) > self.maximo:
-            del self._leituras[self._o_mais_antigo_de_quem_tem_mais(self._leituras, lambda x: x.uid)]
-
-    def _o_mais_antigo_de_quem_tem_mais(self, fila, uid_de):
-        por_dono = {}
-        for item in fila.values():
-            dono = self._dono(uid_de(item))
-            por_dono[dono] = por_dono.get(dono, 0) + 1
-        dono = self._quem_tem_mais(por_dono)
-        return next(chave for chave, item in fila.items() if self._dono(uid_de(item)) == dono)
+            self._leituras.tira(self._leituras.de_quem_tem_mais())
 
     def _espera_leitura(self, pid, quando, uid, ao_ler):
         chave = (pid, quando)
         ler = ao_ler or (lambda _leitura: None)
         if chave in self._leituras:
-            ler(self._leituras.pop(chave))
+            ler(self._leituras.tira(chave))
             return
-        self._sem_leitura[chave] = [ler, uid, False]
+        self._sem_leitura.poe(chave, uid, [ler, False])
         if len(self._sem_leitura) > self.maximo:
-            self._tira_sem_leitura(self._o_mais_antigo_de_quem_tem_mais(self._sem_leitura, lambda x: x[1]))
+            self._tira_sem_leitura(self._sem_leitura.de_quem_tem_mais())
 
     def executou(self, pid, quando, arquivo, ao_completar, uid=0, ao_ler=None):
         """
@@ -147,85 +234,59 @@ class Execucoes(object):
         the process were refused.
         """
         self._espera_leitura(pid, quando, uid, ao_ler)
-        fila = self._pedidos.pop(pid, [])
+        fila = [x for x in self._pedidos.get(pid, ()) if x[1].quando <= quando]
         certo = None
-        for i, pedido in enumerate(fila):
-            if pedido.quando <= quando and _mesmo_programa(pedido, arquivo):
-                certo = i
-        nome = os.path.basename(arquivo)
-        depois = []
-        for i, pedido in enumerate(fila):
-            if i == certo:
-                self._conta(self._por_dono, pedido.uid, -1)
-            elif pedido.quando > quando:
-                depois.append(pedido)
-            elif certo is not None and os.path.basename(pedido.arquivo) == nome:
-                self._conta(self._por_dono, pedido.uid, -1)     # the search in PATH that ended in this program
-            else:
+        for numero, pedido in fila:
+            if _mesmo_programa(pedido, arquivo):
+                certo = numero
+        nome, completo = os.path.basename(arquivo), None
+        for numero, pedido in fila:
+            self._tira_pedido(numero)
+            if numero == certo:
+                completo = pedido
+            # Of the same name: the search in PATH that ended in this program.
+            elif certo is None or os.path.basename(pedido.arquivo) != nome:
                 self._recusa(pedido)
-        if depois:
-            self._pedidos[pid] = depois
-        if certo is not None:
+        if completo is not None:
             self._chegou_o_pedido(pid, quando)
-            ao_completar(fila[certo])
+            ao_completar(completo)
             return
         # A script and its interpreter are two executions in a row, read before the two requests.
-        self._feitas.setdefault(pid, []).append((quando, arquivo, ao_completar, uid))
-        self._conta(self._feitas_por, uid, 1)
+        feita = (quando, arquivo, ao_completar, uid, next(self._numero))
+        self._feitas.setdefault(pid, []).append(feita)
+        self._feitas_por.poe(feita[4], uid, (pid, feita))
         if len(self._feitas[pid]) > MAX_POR_PROCESSO:
             self._desiste(pid, self._feitas[pid][0])
-        if sum(self._feitas_por.values()) > self.maximo:
-            dono = self._quem_tem_mais(self._feitas_por)
-            self._desiste(*next((p, f) for p, feitas in self._feitas.items() for f in feitas
-                                if self._dono(f[3]) == dono))
+        if len(self._feitas_por) > self.maximo:
+            self._desiste(*self._feitas_por[self._feitas_por.de_quem_tem_mais()])
 
     def _desiste(self, pid, feita):
-        """The request of this execution may still arrive, and would look like a refused one."""
-        self._duvida = max(self._duvida, feita[0])
+        """[F-897] The request of this execution may still arrive, and would look like a refused one of this process."""
+        self._duvida_do_processo[pid] = max(self._duvida_do_processo.pop(pid, -1), feita[0])
+        if len(self._duvida_do_processo) > self.maximo:
+            self._duvida_do_processo.popitem(last=False)
+            self.duvida(feita[0], uid=feita[3])
         self._tira_feita(pid, feita)
 
     def recusados(self, agora):
         """[Pedido] refused since the last call. PARAMETER agora: clock of the kernel, in nanoseconds."""
-        for pid in list(self._pedidos):
-            fila = self._pedidos[pid]
-            while fila and agora - fila[0].quando > ESPERA_NS:
-                self._recusa(fila.pop(0))
-            if not fila:
-                del self._pedidos[pid]
-        for pid, feita in [(p, f) for p, feitas in self._feitas.items() for f in feitas if agora - f[0] > ESPERA_NS]:
-            self._tira_feita(pid, feita)
-        for chave in [c for c in self._sem_leitura if agora - c[1] > ESPERA_NS]:
+        for numero in self._por_dono.vencidas(lambda _n, x: agora - x[1].quando > ESPERA_NS):
+            self._recusa(self._tira_pedido(numero))
+        for numero in self._feitas_por.vencidas(lambda _n, x: agora - x[1][0] > ESPERA_NS):
+            self._tira_feita(*self._feitas_por[numero])
+        for chave in self._sem_leitura.vencidas(lambda chave, _x: agora - chave[1] > ESPERA_LEITURA_NS):
             self._tira_sem_leitura(chave)
-        for chave in [c for c in self._leituras if agora - c[1] > ESPERA_NS]:
-            del self._leituras[chave]
+        for chave in self._leituras.vencidas(lambda chave, _x: agora - chave[1] > ESPERA_LEITURA_NS):
+            self._leituras.tira(chave)
+        while self._duvida_do_processo and agora - next(iter(self._duvida_do_processo.values())) > 2 * ESPERA_NS:
+            self._duvida_do_processo.popitem(last=False)
+        for conta in [c for c, quando in self._duvida_da_conta.items() if agora - quando > 2 * ESPERA_NS]:
+            del self._duvida_da_conta[conta]
         saida, self._recusados = self._recusados, []
         return saida
 
-    def _conta(self, conta, uid, quanto):
-        dono = self._dono(uid)
-        conta[dono] = conta.get(dono, 0) + quanto
-        if not conta[dono]:
-            del conta[dono]
-
-    @staticmethod
-    def _quem_tem_mais(conta):
-        """The user that holds the most; root only when it is alone."""
-        return max((d for d in conta if d != 0), key=conta.get, default=0)
-
     def _recusa(self, pedido):
-        self._conta(self._por_dono, pedido.uid, -1)
-        if pedido.quando <= self._duvida:
+        if self._em_duvida(pedido):
             self.sem_resposta += 1
         else:
             self._recusados.append(pedido)
-
-    def _descarta_um(self):
-        """Above the ceiling, the oldest one of the user that holds the most; root only when it is alone."""
-        dono = self._quem_tem_mais(self._por_dono)
-        for pid, fila in self._pedidos.items():
-            if fila and self._dono(fila[0].uid) == dono:
-                self._conta(self._por_dono, fila.pop(0).uid, -1)
-                if not fila:
-                    del self._pedidos[pid]
-                self.perdidos += 1
-                return

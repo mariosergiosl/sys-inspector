@@ -302,7 +302,8 @@ class SysInspectorEngine:
                 self._execucoes.pedido(Pedido(
                     pid=int(ev.pid), uid=int(ev.uid), quando=int(ev.quando),
                     arquivo=ev.filename.decode("utf-8", "replace"), args=texto,
-                    via_descritor=via == VIA_EXECVEAT, descritor=int(ev.dirfd), falhas=falhas))
+                    via_descritor=via == VIA_EXECVEAT, descritor=int(ev.dirfd), falhas=falhas,
+                    inicio=int(getattr(ev, "inicio", 0) or 0)))
         except Exception as exc:
             print("[!] eBPF: falha ao tratar argumentos do execve: %s" % exc)
 
@@ -339,11 +340,13 @@ class SysInspectorEngine:
             if not self.em_janela:
                 self.vigilancia.contar_recusada()
                 continue
-            node = self.tree.nodes.get(pedido.pid)
-            if node is not None:
-                self._guardar(node, "refused_execs", ("%s %s" % (
-                    CAMINHO_ILEGIVEL if pedido.falhas & FALHA_CAMINHO
-                    else pedido.arquivo or "(descritor %d)" % pedido.descritor, pedido.args)).strip())
+            node = self._mesmo_processo(pedido.pid, pedido.inicio, em_ns=True)
+            if node is None:            # [F-899] gone, or another process has its number now
+                self.vigilancia.contar_recusada()
+                continue
+            self._guardar(node, "refused_execs", ("%s %s" % (
+                CAMINHO_ILEGIVEL if pedido.falhas & FALHA_CAMINHO
+                else pedido.arquivo or "(descritor %d)" % pedido.descritor, pedido.args)).strip())
 
     def _define_janela(self, aberta):
         """si_nivel index 1: capture window open (1) or closed (0)."""
@@ -372,7 +375,8 @@ class SysInspectorEngine:
             por_canal = self.__dict__.setdefault("_perdidos_por_canal", {})
             por_canal[canal] = por_canal.get(canal, 0) + quantos
             if canal in ("events", "events_de_root") and hasattr(self, "_execucoes"):
-                self._execucoes.duvida(self._agora_ns())
+                # [F-897] The two channels do not mix: a burst of a common user says nothing of root.
+                self._execucoes.duvida(self._agora_ns(), uid=0 if canal == "events_de_root" else None, comuns=True)
 
     def _ler_cortes(self):
         """[F-702] What the quota per second cut of each user since the last read."""
@@ -394,7 +398,8 @@ class SysInspectorEngine:
                 if novos:
                     somas[chave] = somas.get(chave, 0) + novos
                     if chave[0] == COTA_EXECUTA:
-                        self._execucoes.duvida(self._agora_ns())
+                        self._execucoes.duvida(self._agora_ns(), uid=None if chave[1] == COTA_DO_HOST else chave[1],
+                                               comuns=True)
                     elif chave[0] == COTA_SETUID and not self.em_janela:
                         self._avisar_gatilho(registro_do_evento(
                             "S", 0, 0, chave[1], "", descricao=REGRAS["setuid_acima_da_cota"], cortados=novos))
@@ -731,7 +736,10 @@ class SysInspectorEngine:
                 self._trata_evento_bpf(pronto)
 
     def _textos_ilegiveis(self):
-        return self.__dict__.setdefault("_ilegiveis", Ilegiveis())
+        fila = self.__dict__.get("_ilegiveis")
+        if fila is None:                # [F-896] made once, and not at each event
+            fila = self._ilegiveis = Ilegiveis(dono=lambda uid: tetos().dono(uid))
+        return fila
 
     def _soltar_ilegiveis(self, tudo=False):
         """[F-890] Calls whose text the kernel did not give either: recorded, and said to be not read. With the lock."""

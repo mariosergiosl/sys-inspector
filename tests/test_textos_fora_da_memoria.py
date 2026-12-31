@@ -172,17 +172,19 @@ def test_argumentos_de_um_programa_executado(nome, pasta, monkeypatch):
 
 
 @pytest.mark.skipif(SEM_ROOT or platform.machine() != "x86_64", reason="loading probes needs root on x86_64")
+@pytest.mark.parametrize("vetor, linha", [("prog, a1, a2, 0", " do-32 /tmp/b.sh"), ("0", "")])
 @pytest.mark.parametrize("nome", ["core", "bcc"])
-def test_argumentos_de_um_programa_de_32_bits(nome, pasta, monkeypatch):
+def test_argumentos_de_um_programa_de_32_bits(nome, vetor, linha, pasta, monkeypatch):
+    """[F-900] The second case has no argument at all, which the kernels before 5.18 accept: nothing is unread."""
     from src.probes import backend
     if not shutil.which("as") or not shutil.which("ld") or not backend.entradas_de_32_bits():
         pytest.skip("no 32-bit program can be made or run here")
     base = pasta + "/x32"
     with open(base + ".s", "w") as arq:         # nothing touches the page of the texts, nor the one of argv
         arq.write('.globl _start\n.data\nprog: .asciz "%s"\na1: .asciz "do-32"\na2: .asciz "/tmp/b.sh"\n'
-                  ".balign 4096\nargv: .long prog, a1, a2, 0\n.text\n_start:\n"
+                  ".balign 4096\nargv: .long %s\n.text\n_start:\n"
                   "mov $11, %%eax\nmov $prog, %%ebx\nmov $argv, %%ecx\nxor %%edx, %%edx\nint $0x80\n"
-                  "mov $1, %%eax\nmov $1, %%ebx\nint $0x80\n" % base.replace("x32", "y32"))
+                  "mov $1, %%eax\nmov $1, %%ebx\nint $0x80\n" % (base.replace("x32", "y32"), vetor))
     with open(pasta + "/y32.s", "w") as arq:
         arq.write(".globl _start\n.text\n_start:\nmov $1, %eax\nxor %ebx, %ebx\nint $0x80\n")
     for qual in ("x32", "y32"):
@@ -193,7 +195,7 @@ def test_argumentos_de_um_programa_de_32_bits(nome, pasta, monkeypatch):
     except OSError as exc:
         pytest.skip("this kernel refuses 32-bit programs: %s" % exc)
     m, pid = _observa(nome, [base], monkeypatch)
-    assert m.tree.nodes[pid].cmd == pasta + "/y32 do-32 /tmp/b.sh"
+    assert m.tree.nodes[pid].cmd == pasta + "/y32" + linha and not m.tree.nodes[pid].args_unread
 
 
 @pytest.mark.skipif(SEM_ROOT, reason="loading probes needs root")
@@ -236,8 +238,9 @@ def test_fora_da_janela_o_registro_tem_o_texto(nome, pasta, monkeypatch):
 # ------------------------------------------------------------------------------
 # Without probes
 # ------------------------------------------------------------------------------
-def _ev(classe, marcas=0, pid=7, prio=0, valor=0, nome=""):
-    return types.SimpleNamespace(type_id=classe.encode(), marcas=marcas, pid=pid, prio=prio, valor=valor, nome=nome)
+def _ev(classe, marcas=0, pid=7, prio=0, valor=0, nome="", uid=0):
+    return types.SimpleNamespace(type_id=classe.encode(), marcas=marcas, pid=pid, prio=prio, valor=valor, nome=nome,
+                                 uid=uid)
 
 
 def test_a_chamada_e_registrada_uma_vez():
@@ -272,6 +275,38 @@ def test_a_espera_tem_teto_e_nada_se_perde(monkeypatch):
     assert [e.pid for e in saida] == [0, 1, 2, 3, 4]
 
 
+def test_a_espera_de_um_usuario_nao_tira_a_de_outro():
+    """FAILS on cf301de: 4,096 calls of a common user took out the one of root, recorded twice when its text came."""
+    from src.core import textos_ilegiveis as T
+    fila = T.Ilegiveis(relogio=lambda: 1.0, dono=lambda uid: 1000 if uid >= 100000 else uid)
+    assert fila.chega(_ev("G", T.M_NAO_LIDO, pid=42)) == [] == fila.chega(_ev("G", T.M_NAO_LIDO, pid=43, uid=1001))
+    for i in range(5000):
+        fila.chega(_ev("O", T.M_NAO_LIDO, pid=100 + i, uid=1000 if i % 2 else 100000 + i))
+        fila.chega(_ev("O", T.M_COPIADO, pid=9000 + i, uid=1000))
+    assert len(fila._esperando) == T.MAX_ESPERANDO // 4 + 2 and len(fila._adiantados) == T.MAX_ESPERANDO // 4
+    for pid, uid in ((42, 0), (43, 1001)):
+        copia = _ev("G", T.M_COPIADO, pid=pid, uid=uid)
+        assert fila.chega(copia) == [copia]
+    assert not {42, 43} & set(e.pid for e in fila.soltar(tudo=True)) and not fila._da_chave
+    # Many users together have the room, and root keeps its own.
+    fila.chega(_ev("G", T.M_NAO_LIDO, pid=42))
+    for i in range(8 * T.MAX_ESPERANDO // 4):
+        fila.chega(_ev("O", T.M_NAO_LIDO, pid=100 + i, uid=2000 + i % 8))
+    assert len(fila._esperando) == T.MAX_ESPERANDO + 1 and fila.soltar(tudo=True)[0].pid == 42
+
+
+def test_a_fila_dos_textos_e_feita_uma_vez():
+    """FAILS on cf301de: one was made, and thrown away, at each event of the probes."""
+    E = pytest.importorskip("src.core.engine")
+    motor = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    feitas, verdadeira = [], E.Ilegiveis
+    try:
+        E.Ilegiveis = lambda *a, **k: feitas.append(1) or verdadeira(*a, **k)
+        assert motor._textos_ilegiveis() is motor._textos_ilegiveis() and len(feitas) == 1
+    finally:
+        E.Ilegiveis = verdadeira
+
+
 def _fendas(*textos):
     return [t.encode().ljust(48, b"\0") for t in textos] + [b"\0" * 48] * (8 - len(textos))
 
@@ -280,6 +315,7 @@ def _fendas(*textos):
     (2, ("-l", "/tmp"), 0, ("-l /tmp", True)), (2, ("-l", ""), 2, ("-l [?]", False)),
     (2, (), 0x200, ("[?] ...", False)),
     (3, ("-e", "/p/x.sh", "um", "/p/x.sh"), 0, ("um /p/x.sh", True)),
+    (2, tuple("12345678"), 0x200, ("1 2 3 4 5 6 7 8 [?] ...", False)),     # the ninth pointer was not read (F-900)
     (3, ("/p/x.sh", "um", ""), 4, ("um [?]", False)), (3, ("", "/p/x.sh", "um"), 1, ("um", True)),
     # The path is not among them: nothing is left out by guess. Nor is what is not said to be a script.
     (3, ("-e", "um"), 0, ("-e um", True)), (4, ("-e", "/p/x.sh"), 0, ("-e /p/x.sh", True)),

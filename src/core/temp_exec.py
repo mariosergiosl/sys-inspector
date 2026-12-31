@@ -112,6 +112,11 @@ def interpreta(nome):
     return e_interpretador(nome) or nome in _INTERPRETADORES_A_MAIS + _SHELLS
 
 
+def usa_a_pasta_atual(programa):
+    """[F-896] Whether the current folder may be needed to know the file that this program, given by its path, runs."""
+    return not programa.startswith("/") or interpreta(programa) or e_repassador(_nome(programa))
+
+
 def sem_voltas(caminho, pasta=None):
     """
     [F-892] The absolute path in its direct form, by the text only: nothing is read from the disk, which may be another
@@ -123,6 +128,8 @@ def sem_voltas(caminho, pasta=None):
         if not pasta or not pasta.startswith("/"):
             return None
         caminho = pasta + "/" + caminho
+    if "/." not in caminho and "//" not in caminho and not caminho.startswith("/proc/") and caminho[-1] != "/":
+        return caminho                  # [F-896] nearly all of them: this runs at each file opened
     partes = []
     for parte in caminho.split("/"):
         if parte in ("", "."):

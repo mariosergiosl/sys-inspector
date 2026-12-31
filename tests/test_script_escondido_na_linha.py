@@ -123,6 +123,21 @@ def test_linha_cortada_usa_o_que_o_interpretador_abriu(linha, abertos, esperado)
     assert T.programa_de_linha_cortada(linha, abertos) == esperado
 
 
+@pytest.mark.parametrize("caminho,direto", [
+    ("/usr/bin/x", "/usr/bin/x"), ("/a/.b/c", "/a/.b/c"), ("/a/b/", "/a/b"), ("/", "/"), ("/proc/1/root/tmp/x", "/tmp/x"),
+    ("/proc/1/fd", "/proc/1/fd"), ("/a..b/c.", "/a..b/c."), ("/a/..", "/"), ("x", None)])
+def test_forma_direta_do_caminho(caminho, direto):
+    assert T.sem_voltas(caminho) == direto
+
+
+@pytest.mark.parametrize("programa,precisa", [
+    ("/usr/bin/bash", True), ("/usr/bin/python3.12", True), ("/usr/bin/timeout", True), ("./x", True), ("", True),
+    ("/usr/bin/ls", False), ("/tmp/x", False)])
+def test_pasta_atual_lida_so_quando_pode_ser_usada(programa, precisa):
+    """[F-896] It is read at each execution, before the process ends."""
+    assert T.usa_a_pasta_atual(programa) is precisa
+
+
 def test_o_que_o_interpretador_abre_para_si_nao_e_o_script():
     lista = T.Abertos()
     lista.abriu("/tmp/antes", 5)
@@ -286,6 +301,7 @@ def test_captura_acha_cada_forma_e_so_o_que_executa(nome, pasta):
         time.sleep(4)
     finally:
         m.stop()
+        m.cleanup()         # stop() keeps the engine loaded: about 425 open files for each one
         if p is not None:
             p.wait()
     processos = dict((str(k), v) for k, v in json.loads(json.dumps(m.tree.to_json(), default=str)).items())
@@ -566,6 +582,7 @@ def test_usos_comuns_com_a_linha_cortada(nome, pasta):
         time.sleep(1.5)
     finally:
         m.stop()
+        m.cleanup()
     processos = dict((str(k), v) for k, v in json.loads(json.dumps(m.tree.to_json(), default=str)).items())
     achados = PT.detectar(Contexto(processos=processos, raiz="/"))
     assert sorted(a.evidence["programa"] for a in achados if tmp in a.title) == sorted(maus)

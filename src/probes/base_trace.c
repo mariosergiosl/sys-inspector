@@ -1237,7 +1237,7 @@ static __always_inline void si_args_executados(void *ctx, struct event_data_t *d
     } else if (!SAFE_UREAD_N(&p32, sizeof(p32), (void *)(pilha + 4)) && p32 == primeiro) {
         argv = (void *)(pilha + 4);
         curto = 1;
-    } else if (p || quantos) {              // 0 and 0: executed with no argument at all, not even the first
+    } else if (quantos) {                   // 0: executed with no argument at all, not even the first
         ae->falhas = SI_FALHA_VETOR;
     }
     const char *arg = NULL;
@@ -1256,7 +1256,8 @@ static __always_inline void si_args_executados(void *ctx, struct event_data_t *d
     }
     if (arg) {
         const char *seguinte = NULL;
-        if (!si_ponteiro_do_argv(argv, SI_ARGS_EXECUTADOS + 1, curto, &seguinte)) ae->mais = seguinte ? 1 : 0;
+        if (si_ponteiro_do_argv(argv, SI_ARGS_EXECUTADOS + 1, curto, &seguinte)) ae->falhas |= SI_FALHA_VETOR;
+        else ae->mais = seguinte ? 1 : 0;
     }
     if (!data->uid) args_de_root.perf_submit(ctx, ae, sizeof(*ae));
     else if (si_cabe(SI_COTA_LIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));

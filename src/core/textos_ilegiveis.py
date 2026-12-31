@@ -17,7 +17,10 @@
 
 import collections
 import copy
+import itertools
 import time
+
+from src.core.execucoes import Fila
 
 ESPERA_S = 1.0                  # the copy comes in the same call, a disk read later
 MAX_ESPERANDO = 4096
@@ -48,6 +51,10 @@ def _guarda(evento):
         return copy.copy(evento)
 
 
+def _uid(evento):
+    return int(getattr(evento, "uid", 0) or 0)
+
+
 def _chave(evento):
     classe = evento.type_id[:1]
     if classe == b"C":              # the flags are what was not read
@@ -56,12 +63,38 @@ def _chave(evento):
 
 
 class Ilegiveis(object):
-    """Events waiting for the text the kernel copied. Used under the lock of the engine."""
+    """
+    Events waiting for the text the kernel copied. Used under the lock of the engine.
 
-    def __init__(self, relogio=time.monotonic):
+    [F-898] Each common user has a quarter of the room, and root one of its own: above it, the
+    oldest one of the same user is recorded without the text.
+    PARAMETER dono: function that gives the account of a uid.
+    """
+
+    def __init__(self, relogio=time.monotonic, dono=None):
         self._relogio = relogio
-        self._esperando = collections.deque()       # (instant, key, event), oldest first
-        self._adiantados = collections.OrderedDict()    # {key: (instant, how many)}: the copy came first
+        self._numero = itertools.count()
+        self._esperando = Fila(dono or (lambda uid: uid))       # {number: (instant, key, event)}
+        self._da_chave = {}                                     # {key: [number], oldest first}
+        self._adiantados = Fila(dono or (lambda uid: uid))      # {key: (instant, how many)}: the copy came first
+
+    @staticmethod
+    def _demais(fila, conta):
+        """Key of the entry that leaves after one more of this account, or None."""
+        if fila.quantas(conta) > (max(1, MAX_ESPERANDO // 4) if conta else MAX_ESPERANDO):
+            return fila.a_mais_antiga(conta)
+        if len(fila) - fila.quantas(0) > MAX_ESPERANDO:
+            return fila.de_quem_tem_mais()
+        return None
+
+    def _tira(self, numero):
+        """(instant, key, event) of an event that no longer waits."""
+        item = self._esperando.tira(numero)
+        dela = self._da_chave[item[1]]
+        dela.remove(numero)
+        if not dela:
+            del self._da_chave[item[1]]
+        return item
 
     def chega(self, evento):
         """[event] to be recorded now, given the one that arrived."""
@@ -72,23 +105,26 @@ class Ilegiveis(object):
             return [evento]
         chave = _chave(evento)
         if chave in self._adiantados:
-            quando, n = self._adiantados.pop(chave)
+            quando, n = self._adiantados.tira(chave)
             if n > 1:
-                self._adiantados[chave] = (quando, n - 1)
+                self._adiantados.poe(chave, _uid(evento), (quando, n - 1))
             return []
-        self._esperando.append((self._relogio(), chave, _guarda(evento)))
-        return [self._esperando.popleft()[2]] if len(self._esperando) > MAX_ESPERANDO else []
+        numero = next(self._numero)
+        conta = self._esperando.poe(numero, _uid(evento), (self._relogio(), chave, _guarda(evento)))
+        self._da_chave.setdefault(chave, collections.deque()).append(numero)
+        demais = self._demais(self._esperando, conta)
+        return [] if demais is None else [self._tira(demais)[2]]
 
     def _com_a_copia(self, evento):
         chave = _chave(evento)
-        for i, (_quando, dele, _evento) in enumerate(self._esperando):
-            if dele == chave:
-                del self._esperando[i]
-                break
+        if chave in self._da_chave:
+            self._tira(self._da_chave[chave][0])
         else:                       # another CPU, whose channel was read first
-            self._adiantados[chave] = (self._relogio(), self._adiantados.pop(chave, (0, 0))[1] + 1)
-            while len(self._adiantados) > MAX_ESPERANDO:
-                self._adiantados.popitem(last=False)
+            n = self._adiantados[chave][1] if chave in self._adiantados else 0
+            demais = self._demais(self._adiantados,
+                                  self._adiantados.poe(chave, _uid(evento), (self._relogio(), n + 1)))
+            if demais is not None:
+                self._adiantados.tira(demais)
         if evento.type_id[:1] == b"C" and not int(evento.valor):
             return []               # a child with no new namespace: nothing to record
         return [evento]
@@ -96,9 +132,7 @@ class Ilegiveis(object):
     def soltar(self, tudo=False):
         """[event] whose copy did not come: the kernel refused the call, or the text could not be tied to it."""
         limite = self._relogio() - ESPERA_S
-        while self._adiantados and (tudo or next(iter(self._adiantados.values()))[0] < limite):
-            self._adiantados.popitem(last=False)
-        saida = []
-        while self._esperando and (tudo or self._esperando[0][0] < limite):
-            saida.append(self._esperando.popleft()[2])
-        return saida
+        for chave in self._adiantados.vencidas(lambda _c, x: tudo or x[0] < limite):
+            self._adiantados.tira(chave)
+        return [self._tira(numero)[2] for numero in sorted(
+            self._esperando.vencidas(lambda _n, x: tudo or x[0] < limite))]

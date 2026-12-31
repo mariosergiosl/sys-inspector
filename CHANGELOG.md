@@ -653,7 +653,9 @@ Before upgrading:
   for a file that does not exist replaced the command line of the
   process. The executed program now comes from the kernel
   (`sched_process_exec`), and a refused request is counted as an
-  attempt.
+  attempt. A burst of executions of one user leaves in doubt only its
+  own requests, and the queues that join the two are not walked at each
+  event when they are full.
 - **A burst of one user hid the events of the others.** With one call
   repeated in a loop, executions, module loads and changes of
   credentials of root were lost. Each common user has a quota of events

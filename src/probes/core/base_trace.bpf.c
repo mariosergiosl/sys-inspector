@@ -1242,7 +1242,7 @@ static __always_inline void si_args_executados(struct event_data_t *data, int vi
     } else if (bpf_probe_read_user(&p32, sizeof(p32), (void *)(pilha + 4)) == 0 && p32 == primeiro) {
         argv = (const char *const *)(pilha + 4);
         curto = 1;
-    } else if (p || quantos) {      /* 0 and 0: executed with no argument at all, not even the first */
+    } else if (quantos) {           /* 0: executed with no argument at all, not even the first */
         ae->falhas = SI_FALHA_VETOR;
     }
     const char *arg = NULL;
@@ -1262,7 +1262,9 @@ static __always_inline void si_args_executados(struct event_data_t *data, int vi
     }
     if (arg) {
         const char *next_arg = NULL;
-        if (si_ponteiro_do_argv(argv, SI_ARGS_EXECUTADOS + 1, curto, &next_arg) == 0 && next_arg)
+        if (si_ponteiro_do_argv(argv, SI_ARGS_EXECUTADOS + 1, curto, &next_arg) != 0)
+            ae->falhas |= SI_FALHA_VETOR;
+        else if (next_arg)
             ae->mais = 1;
     }
     if (!data->uid)
