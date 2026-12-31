@@ -8526,6 +8526,8 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "a captura anterior deste agente nao esta no servidor":
+        "a captura anterior deste agente n\u00e3o est\u00e1 no servidor",
     "a chave do agente mudou sem evento de criacao": "a chave do agente mudou sem evento de cria\u00e7\u00e3o",
     "resposta nao e um TimeStampResp": "resposta n\u00e3o \u00e9 um TimeStampResp",
     "nao conferida: o servidor nao tem a chave publica do agente, so a impressao digital":
@@ -8932,7 +8934,7 @@ PORTUGUES = {
     "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na arvore. Isso acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia esta sendo executado por alguem. Se o processo ja nao estiver nesta captura, a tela diz isso: e resposta, nao falha.":
         "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na \xe1rvore. Isso "
         'acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia est\xe1 sendo executado '
-        'por algu\xe9m. Se o processo j\xe1 n\xe3o estiver nesta captura, a tela diz isso: e resposta, n\xe3o '
+        'por algu\xe9m. Se o processo j\xe1 n\xe3o estiver nesta captura, a tela diz isso: \xe9 resposta, n\xe3o '
         'falha.',
     "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que um rootkit de espaco de usuario esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso legitimo existe e e raro (instrumentacao, malloc alternativo). A biblioteca listada nao pertence a pacote nenhum.":
         'O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, '
@@ -9086,7 +9088,7 @@ PORTUGUES = {
     "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor nao ser derrubado por todos os hosts reportando ao mesmo tempo.":
         "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor n\u00e3o ser derrubado por todos os hosts reportando ao mesmo tempo.",
     "Uma captura so e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e nao quando a recebe.":
-        'Uma captura s\xf3 e descartada da fila depois que o servidor CONFIRMA que ela est\xe1 guardada, e n\xe3o quando a recebe.',
+        'Uma captura s\xf3 \xe9 descartada da fila depois que o servidor CONFIRMA que ela est\xe1 guardada, e n\xe3o quando a recebe.',
     "Capturas recebidas e ainda nao gravadas":
         "Capturas recebidas e ainda n\u00e3o gravadas",
     "Capturas nao gravadas, ou gravadas com etapa pendente. O servidor tenta de novo, com espera crescente, por cerca de um dia.":
@@ -9269,8 +9271,8 @@ PORTUGUES = {
     "Filtro(s) sem efeito neste relatorio: %s.":
         "Filtro(s) sem efeito neste relat\u00f3rio: %s.",
     "A assinatura de cada registro e conferida com a chave publica cadastrada do agente; o carimbo RFC 3161, quando houver, e conferido contra o proprio registro, sem rede, e a assinatura da TSA vem da conferencia feita na gravacao contra o ca_cert.":
-        'A assinatura de cada registro e conferida com a chave p\xfablica cadastrada do agente; o carimbo RFC '
-        '3161, quando houver, e conferido contra o pr\xf3prio registro, sem rede, e a assinatura da TSA vem da '
+        'A assinatura de cada registro \xe9 conferida com a chave p\xfablica cadastrada do agente; o carimbo RFC '
+        '3161, quando houver, \xe9 conferido contra o pr\xf3prio registro, sem rede, e a assinatura da TSA vem da '
         'confer\xeancia feita na grava\xe7\xe3o contra o ca_cert.',
     "Oculta enderecos do kernel em /proc de usuarios sem privilegio.":
         "Oculta enderecos do kernel em /proc de usu\u00e1rios sem privilegio.",
@@ -9327,7 +9329,7 @@ PORTUGUES = {
     "nao tem linha na aba Vulnerabilidades desta captura.":
         "n\u00e3o tem linha na aba Vulnerabilidades desta captura.",
     "esta na lista \"A conferir\" (pacote vulneravel":
-        "esta na lista \"A conferir\" (pacote vulner\u00e1vel",
+        "est\u00e1 na lista \"A conferir\" (pacote vulner\u00e1vel",
     "nao tem linha na aba Controles e Resposta":
         "n\u00e3o tem linha na aba Controles e Resposta",
     # [AUD-225, AUD-228] Accented forms of the age and importance texts.
