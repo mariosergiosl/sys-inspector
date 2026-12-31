@@ -710,8 +710,11 @@ static __always_inline u32 si_limite_por_segundo(int classe) {
     return 2000;
 }
 
-/** si_cabe_ate() - One more event of this class and user in this second; above the limit, it is counted. */
-static __always_inline int si_cabe_ate(u64 chave, u32 limite) {
+/**
+ * si_cabe_ate() - One more event of this class and user in this second; above the limit, it is counted.
+ * @corte: Key that counts what was cut: the same, or the user of the event when the limit is of the host.
+ */
+static __always_inline int si_cabe_ate(u64 chave, u32 limite, u64 corte) {
     u64 agora = bpf_ktime_get_ns();
     struct si_cota_t *c = si_cota.lookup(&chave);
     if (!c) {
@@ -726,6 +729,16 @@ static __always_inline int si_cabe_ate(u64 chave, u32 limite) {
         c->usados = 0;
     }
     if (c->usados >= limite) {
+        if (corte != chave) {
+            c = si_cota.lookup(&corte);
+            if (!c) {
+                struct si_cota_t dele = {};
+                dele.inicio = agora;
+                dele.cortados = 1;
+                si_cota.insert(&corte, &dele);
+                return 0;
+            }
+        }
         __sync_fetch_and_add(&c->cortados, 1);
         return 0;
     }
@@ -734,10 +747,13 @@ static __always_inline int si_cabe_ate(u64 chave, u32 limite) {
 }
 
 /** si_cabe() - The same with the limit of the class; root of the host has none. */
+static __always_inline int si_cabe_do(int classe, u32 dono) {
+    u64 chave = ((u64)classe << 32) | dono;
+    return !dono || si_cabe_ate(chave, si_limite_por_segundo(classe), chave);
+}
+
 static __always_inline int si_cabe(int classe) {
-    u32 dono = classe == SI_COTA_DESCARTE ? SI_COTA_DO_HOST : si_dono();
-    if (!dono) return 1;
-    return si_cabe_ate(((u64)classe << 32) | dono, si_limite_por_segundo(classe));
+    return si_cabe_do(classe, si_dono());
 }
 
 /**
@@ -840,10 +856,16 @@ static __always_inline void si_envia(void *ctx, struct event_data_t *data) {
     int raro = si_raro(data);
     if (classe != SI_SEM_COTA) {
         int conta = si_conta_de_root(data, raro);
+        u32 dono = 0;
         // The user pays first for what is not root by itself.
-        if ((conta < 0 || conta == SI_CONTA_PROG_SETUID) && !si_cabe(classe)) return;
+        if (conta < 0 || conta == SI_CONTA_PROG_SETUID) {
+            dono = classe == SI_COTA_DESCARTE ? SI_COTA_DO_HOST : si_dono();
+            if (!si_cabe_do(classe, dono)) return;
+        }
         if (conta >= 0 && (!raro || !si_cabe_no_raro(conta))) {
-            if (!si_cabe_ate((u64)classe << 32, SI_ROOT_NO_COMUM)) return;
+            // The users share a limit apart from the one of root, and each one answers for its cuts.
+            u64 corte = ((u64)classe << 32) | dono;
+            if (!si_cabe_ate(dono ? ((u64)classe << 32) | SI_COTA_DO_HOST : corte, SI_ROOT_NO_COMUM, corte)) return;
             raro = 0;
         }
     } else if (data->type_id == 'S' && (data->marcas & SI_M_CAP_SETUID) && !si_cabe_no_raro(SI_CONTA_CAPACIDADE)) {
