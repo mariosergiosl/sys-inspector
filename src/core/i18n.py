@@ -2207,6 +2207,87 @@ INGLES = {
         "the token covers the digest %s, genTime %s; openssl failed: %s",
     "assinatura da TSA recusada pelo openssl: %s":
         "TSA signature refused by openssl: %s",
+    # [F-852] States and problems of the custody check, shown only when something went wrong.
+    '%d cenarios pendentes ou em andamento:':
+        '%d scenarios waiting or running:',
+    'sem custodia':
+        'no custody record',
+    'captura sem registro de custodia':
+        'capture without a custody record',
+    'falha ao decifrar':
+        'decryption failed',
+    'nao conferido (sem a chave do analista)':
+        'not checked (without the key of the analyst)',
+    'o conteudo nao corresponde ao digest registrado':
+        'the content does not match the recorded digest',
+    'cadeia reiniciada':
+        'chain restarted',
+    'a captura declara inicio de cadeia, mas o servidor ja guarda capturas anteriores deste agente':
+        'the capture declares the start of a chain, but the server already keeps earlier captures of this agent',
+    'anterior nao guardada aqui':
+        'previous one not kept here',
+    'a captura anterior deste agente nao esta no servidor':
+        'the previous capture of this agent is not on the server',
+    'o elo nao aponta para a captura anterior guardada (captura perdida ou fora de ordem)':
+        'the link does not point to the previous stored capture (capture lost or out of order)',
+    'trocada sem declaracao':
+        'changed without a declaration',
+    'a chave do agente mudou sem evento de criacao':
+        'the key of the agent changed without a creation event',
+    'a assinatura do agente nao confere com o registro':
+        'the signature of the agent does not match the record',
+    'nao conferida: o servidor nao tem a chave publica do agente, so a impressao digital':
+        'not checked: the server does not have the public key of the agent, only the fingerprint',
+    'sem carimbo de tempo externo':
+        'no external timestamp',
+    'carimbo pedido a %s, ainda sem resposta':
+        'timestamp requested from %s, no answer yet',
+    'TSA recusou o pedido (PKIStatus %d)':
+        'the TSA refused the request (PKIStatus %d)',
+    'o token da TSA nao cobre o digest pedido':
+        'the token of the TSA does not cover the requested digest',
+    'o token da TSA nao traz o nonce do pedido':
+        'the token of the TSA does not bring the nonce of the request',
+    'URL da TSA recusada':
+        'TSA URL refused',
+    'falha ao medir: %s':
+        'measurement failed: %s',
+    '%d coletor(es) concluido(s), cada um com o desfecho registrado':
+        '%d collector(s) completed, each one with its outcome recorded',
+    'o digest a carimbar precisa ter 32 bytes (SHA-256)':
+        'the digest to timestamp must have 32 bytes (SHA-256)',
+    'DER truncado':
+        'truncated DER',
+    'comprimento DER invalido':
+        'invalid DER length',
+    'token sem SignedData':
+        'token without SignedData',
+    'SignedData incompleto':
+        'incomplete SignedData',
+    'o token nao traz TSTInfo':
+        'the token does not bring TSTInfo',
+    'eContent fora do formato DER esperado':
+        'eContent outside the expected DER format',
+    'TSTInfo incompleto':
+        'incomplete TSTInfo',
+    'messageImprint fora do formato DER esperado':
+        'messageImprint outside the expected DER format',
+    'messageImprint incompleto':
+        'incomplete messageImprint',
+    'algoritmo do messageImprint ausente':
+        'messageImprint algorithm missing',
+    'genTime fora do formato DER esperado':
+        'genTime outside the expected DER format',
+    'resposta nao e um TimeStampResp':
+        'the answer is not a TimeStampResp',
+    'resposta vazia':
+        'empty answer',
+    'PKIStatusInfo sem status':
+        'PKIStatusInfo without a status',
+    'resposta com tipo %s':
+        'answer with type %s',
+    'resposta maior que %d bytes':
+        'answer larger than %d bytes',
     "o token nao cobre o registro desta captura":
         "the token does not cover the record of this capture",
     "token ilegivel: %s":
@@ -8445,6 +8526,9 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "resposta nao e um TimeStampResp": "resposta n\u00e3o \u00e9 um TimeStampResp",
+    "nao conferida: o servidor nao tem a chave publica do agente, so a impressao digital":
+        "n\u00e3o conferida: o servidor n\u00e3o tem a chave p\u00fablica do agente, s\u00f3 a impress\u00e3o digital",
     "Afericao do cenario de teste":
         "Aferi\u00e7\u00e3o do cen\u00e1rio de teste",
     "rede (trafego TCP/UDP/DNS)":
@@ -12197,3 +12281,31 @@ PORTUGUES = {
     'usuario reativado': 'usu\xe1rio reativado',
     'serie %s': 's\xe9rie %s',
 }
+
+
+# [F-852] Errors of the timestamp token. Inside "carimbo nao obtido: %s" a value that is a whole key
+# would stay as data of the host, so each pair is a sentence of its own.
+_ERROS_DO_CARIMBO = (
+    "DER truncado",
+    "comprimento DER invalido",
+    "token sem SignedData",
+    "SignedData incompleto",
+    "o token nao traz TSTInfo",
+    "eContent fora do formato DER esperado",
+    "TSTInfo incompleto",
+    "messageImprint fora do formato DER esperado",
+    "messageImprint incompleto",
+    "algoritmo do messageImprint ausente",
+    "genTime fora do formato DER esperado",
+    "resposta nao e um TimeStampResp",
+    "resposta vazia",
+    "PKIStatusInfo sem status",
+    "o token da TSA nao cobre o digest pedido",
+    "o token da TSA nao traz o nonce do pedido",
+    "URL da TSA recusada",
+)
+for _inicio in ("carimbo nao obtido: ", "token ilegivel: "):
+    for _erro in _ERROS_DO_CARIMBO:
+        INGLES[_inicio + _erro] = INGLES[_inicio + "%s"] % INGLES[_erro]
+        if _erro in PORTUGUES:
+            PORTUGUES[_inicio + _erro] = acentuar(_inicio + "%s", PT) % PORTUGUES[_erro]
