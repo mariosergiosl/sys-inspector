@@ -26,6 +26,7 @@ from src.core import custody, i18n, standards
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORTUGUES = re.compile(r"\b(nao|sem|de|do|da|com|foi|chave|resposta|captura|falha|pedido|incompleto|truncado|invalido|"
                        r"ausente|esperado|anterior|cadeia|trocada|registro)\b")
+SEM_ACENTO = re.compile(r"(?<![\w/.\-])(?:nao|versao|modulo|conteudo|serie|[a-z]{2,}(?:cao|coes|sao|soes))(?![\w/.=\-])")
 # Joined to another part before it is shown: the whole sentence is in the second test.
 PEDACOS = ("token cobre o digest",)
 
@@ -69,6 +70,13 @@ def test_every_text_of_the_check_has_an_english_one(arquivo, minimo):
 def test_joined_sentences_of_the_timestamp(texto, ingles):
     assert i18n.traduzir_frase(texto, i18n.EN) == ingles
     assert i18n.sem_acento(i18n.traduzir_frase(texto, i18n.PT)) == texto
+
+
+def test_no_text_of_the_catalogue_is_shown_without_accents():
+    """[F-853] One of 3,412 texts had no accents in Portuguese: the swapped key, on the custody screen."""
+    exemplo = "a chave do agente mudou sem evento de criacao"
+    assert SEM_ACENTO.search(exemplo) and not SEM_ACENTO.search("em /srv/versao e versao=2")
+    assert [x for x in i18n.INGLES if SEM_ACENTO.search(i18n.t(x, i18n.PT))] == []
 
 
 def test_swapped_key_is_told_in_the_language_of_the_screen():

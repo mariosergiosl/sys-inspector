@@ -8526,6 +8526,7 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "a chave do agente mudou sem evento de criacao": "a chave do agente mudou sem evento de cria\u00e7\u00e3o",
     "resposta nao e um TimeStampResp": "resposta n\u00e3o \u00e9 um TimeStampResp",
     "nao conferida: o servidor nao tem a chave publica do agente, so a impressao digital":
         "n\u00e3o conferida: o servidor n\u00e3o tem a chave p\u00fablica do agente, s\u00f3 a impress\u00e3o digital",
