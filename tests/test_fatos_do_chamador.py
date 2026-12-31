@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import pytest
@@ -38,13 +39,20 @@ def _da_volta():
 
 @SO_ROOT
 @pytest.mark.parametrize("nome", ["core", "bcc"])
-def test_o_kernel_diz_quem_chamou(tmp_path, nome):
+def test_o_kernel_diz_quem_chamou(nome):
     """FAILS on 6a05f87: the events carried nothing of the caller besides its name and uid."""
-    os.chmod(str(tmp_path), 0o755)
-    for pai in tmp_path.parents:
-        if str(pai).startswith("/tmp/") or "pytest" in str(pai):
-            os.chmod(str(pai), 0o755)
-    plantado = str(tmp_path / "sudo")
+    # Not tmp_path: each pytest that starts closes the folder of them all to the other users. The one of
+    # the session is closed too.
+    pasta = tempfile.mkdtemp(prefix="si-chamador-", dir="/tmp")
+    try:
+        os.chmod(pasta, 0o755)
+        _confere_quem_chamou(pasta, nome)
+    finally:
+        shutil.rmtree(pasta)
+
+
+def _confere_quem_chamou(pasta, nome):
+    plantado = os.path.join(pasta, "sudo")
     shutil.copy(shutil.which("true"), plantado)
     os.chmod(plantado, 0o4755)
     if os.statvfs(plantado).f_flag & os.ST_NOSUID:

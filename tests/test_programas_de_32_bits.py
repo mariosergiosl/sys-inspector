@@ -115,7 +115,7 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
     except OSError as exc:      # CONFIG_IA32_EMULATION_DEFAULT_DISABLED, as on SLES 16.1
         pytest.skip("this kernel refuses 32-bit programs: %s" % exc)
     os.remove(pasta + "/fifo")
-    eventos, argumentos = collections.defaultdict(list), {}
+    eventos, argumentos = collections.defaultdict(list), collections.defaultdict(list)
     b = _motor(nome)
     b.carregar()
     try:
@@ -123,15 +123,15 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
             "events": lambda e: eventos[e.pid].append(
                 (e.type_id.decode(), e.filename.split(b"\0")[0].decode("utf-8", "replace"), int(e.valor),
                  int(e.dport), int(e.inspector_pid))),
-            "args_events": lambda e: argumentos.__setitem__(
-                e.pid, ([bytes(b.bytes_do_campo(e, "args", 192))[i * 48:(i + 1) * 48].split(b"\0")[0].decode()
-                         for i in range(4)], int(e.mais)))}, lambda *_a: None)
+            "args_events": lambda e: argumentos[e.pid].append(
+                ([bytes(b.bytes_do_campo(e, "args", 192))[i * 48:(i + 1) * 48].split(b"\0")[0].decode()
+                  for i in range(4)], int(e.mais)))}, lambda *_a: None)
         b.ajustar(1, 1)
         b.ajustar(0, 2)
         p = subprocess.Popen([programa])
         p.wait()
         fim = time.time() + 5
-        while time.time() < fim and p.pid not in argumentos:
+        while time.time() < fim and len(argumentos[p.pid]) < 2:
             b.sondar(100)
         for _ in range(5):
             b.sondar(50)
@@ -143,7 +143,9 @@ def test_acoes_de_um_programa_de_32_bits_sao_gravadas(tmp_path, nome):
                       and (valor is None or e[2] == valor)]]
     assert faltam == [], vistos
     assert [e for e in vistos if e[0] == "E" and e[1] == "/bin/true"]
-    assert argumentos[p.pid] == (["um", "dois", "tres", "quatro"], 1)
+    # The start of the program itself, and its execve. In BCC there is one buffer for each CPU, and the
+    # two may arrive in the other order; the agent pairs them by the time of the kernel.
+    assert sorted(argumentos[p.pid]) == [([""] * 4, 0), (["um", "dois", "tres", "quatro"], 1)]
     assert [e for e in vistos if e[0] == "L"][0][3] == 0x3412       # the port, in network order
     assert [e for e in vistos if e[0] == "P"][0][4] == 999999
     # Each call is recorded once: a kernel with two entries of the same name uses one.
