@@ -8314,6 +8314,8 @@ INGLES = {
         '%d file opening(s) above the limit per process, counted and not listed',
     '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
         '%d measure(s) of processes above the limit of summed processes, not kept',
+    '%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente':
+        '%d execution(s) without the arguments, because their request did not reach the agent',
     'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
         'arguments of %d execution(s) without the matching record, dropped',
     'e mais %d na captura':
@@ -12146,6 +12148,8 @@ PORTUGUES = {
         '%d abertura(s) de arquivo acima do limite por processo, contadas e n\xe3o listadas',
     '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
         '%d medida(s) de processos acima do limite de processos somados, n\xe3o guardadas',
+    '%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente':
+        '%d execu\xe7\xe3o(\xf5es) sem os argumentos, porque o pedido delas n\xe3o chegou ao agente',
     'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
         'argumentos de %d execu\xe7\xe3o(\xf5es) sem o registro correspondente, descartados',
     '%d vezes, a ultima em':

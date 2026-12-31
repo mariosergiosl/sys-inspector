@@ -385,6 +385,22 @@ Before upgrading:
 
 ### Fixed
 
+- **A change to root hidden, or charged to who did nothing.** A process
+  that became root with no known way to it, and also held a high
+  capability, came out as Low or Info, without the finding of the
+  escalation: the two are now separate facts. A setuid program from
+  outside the system that was running before the agent, dropped root and
+  took it again, now counts. `sg` and `newgrp` change only the group and
+  no longer explain a root process under them. The official setuid
+  programs in folders inside `/usr/lib`, `/usr/lib64` and `/usr/libexec`
+  are known, and no longer give a false High. A service born root that
+  changes to its user and back is not a common user that became root.
+  `systemd_exemption` also applies inside the capture window.
+- **Limits of the agent that one user could use up for the others.** The
+  executions that wait for their arguments, the sums per process of the
+  `continuo` mode and the TLS names in pieces are now limited for each
+  user, with room for root, and the ids of a user namespace count for
+  who created it. What is left out is counted and said in the report.
 - **A capture without a limit of size.** One process opening many files,
   making many connections or starting many programs took the capture from
   0.5 MB to 48 MB and the agent to its memory limit, where the capture did

@@ -37,8 +37,7 @@ from src.core.vigilancia import (Vigilancia, CLASSES_DA_COTA, ORDEM_DOS_CORTES, 
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO, M_ACEITO, M_PERMITIDO, M_PID_DE_FORA, M_NA_ABERTURA,
                                  M_SALVO_ROOT,
-                                 fatos_do_evento, letras_sem_procedencia, programa_do_evento, troca_sem_oficio,
-                                 virou_root_sem_oficio)
+                                 fatos_do_evento, letras_sem_procedencia, programa_do_evento, troca_sem_oficio, ISENCAO_PADRAO)
 from src.core.eventfmt import (junta_argumentos, caminho_da_remocao, descreve_mknod,
                                descreve_truncate,
                                TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
@@ -375,7 +374,7 @@ class SysInspectorEngine:
             if self.modo == MODO_CONTINUO:
                 # The ticks of the start, in the 32 bits the maps of the kernel have for them.
                 self.vigilancia.somar(event.pid, comm, 'O', arquivo=filename,
-                                      inicio=int(event.inicio) // 10000000 & 0xffffffff)
+                                      inicio=int(event.inicio) // 10000000 & 0xffffffff, uid=int(event.uid))
             return
         if ev_type not in tipos or _unshare_sem_namespace(event):
             return
@@ -408,7 +407,7 @@ class SysInspectorEngine:
         self._avisar_gatilho(registro)
         if ev_type == 'E':
             self._execucoes.executou(int(event.pid), int(event.quando), filename,
-                                     lambda p: p.args and registro.setdefault("args", p.args))
+                                     lambda p: p.args and registro.setdefault("args", p.args), uid=int(event.uid))
 
     def _avisar_gatilho(self, registro):
         """Keeps the record, and says to the daemon the rule it fires."""
@@ -448,6 +447,8 @@ class SysInspectorEngine:
                 bloco["execucoes_sem_resposta"], self._execucoes.sem_resposta = self._execucoes.sem_resposta, 0
             if self._execucoes.perdidos:
                 bloco["argumentos_perdidos"], self._execucoes.perdidos = self._execucoes.perdidos, 0
+            if self._execucoes.sem_pedido:
+                bloco["execucoes_sem_argumentos"], self._execucoes.sem_pedido = self._execucoes.sem_pedido, 0
             return bloco
 
     def _mesmo_processo(self, pid, inicio, em_ns=False):
@@ -710,7 +711,8 @@ class SysInspectorEngine:
             node.is_new = True
             node.update_static_info()
             self._check_heuristics(node)
-            self._execucoes.executou(int(pid), int(event.quando), filename, self._completa_processo(node, filename))
+            self._execucoes.executou(int(pid), int(event.quando), filename,
+                                     self._completa_processo(node, filename), uid=int(event.uid))
 
         elif ev_type == 'O':  # OpenAt
             if not filename.startswith(("/proc", "/sys", "/dev", "/run")):
@@ -757,14 +759,19 @@ class SysInspectorEngine:
                 novo, efetivo = int(event.new_uid), int(event.new_euid)
                 marca = "%d->%d" % (anterior, novo) if anterior != novo else ""
                 self.tree.troca_uid(node, novo, int(getattr(event, "quando", 0) or 0))
-                if anterior != 0 and novo == 0:
-                    node.virou_root = True      # said by the kernel, whatever was seen before
-                if virou_root_sem_oficio(event):    # judged now: the process may run another program later
+                isencao = getattr(getattr(getattr(self, "vigilancia", None), "escalada", None),
+                                  "isencao_systemd", ISENCAO_PADRAO)
+                sem_oficio = troca_sem_oficio(event, isencao)       # [F-874] the same exemption of the trigger
+                # Said by the kernel, whatever was seen before; [F-869] a service born root that
+                # changes to its user and back did not come from a common user.
+                if anterior != 0 and novo == 0 and (sem_oficio or not getattr(node, "foi_root", False)):
+                    node.virou_root = True
+                if sem_oficio:      # judged now: the process may run another program later
                     node.root_sem_oficio = anterior
                     node.programa_da_troca = programa_do_evento(event) or getattr(node, "programa_da_troca", "")
-                if not marca and efetivo == 0 and troca_sem_oficio(event):
+                if not marca and efetivo == 0 and sem_oficio:
                     marca = "%d->%d (euid 0)" % (anterior, novo)       # [F-594]
-                if int(getattr(event, "marcas", 0) or 0) & M_SALVO_ROOT and troca_sem_oficio(event):
+                if int(getattr(event, "marcas", 0) or 0) & M_SALVO_ROOT and sem_oficio:
                     marca = "%d->%d (suid 0)" % (anterior, novo)       # [F-861]
                 if marca:
                     if marca not in node.cred_changes and self._guardar(node, "cred_changes", marca):
@@ -995,7 +1002,7 @@ class SysInspectorEngine:
             print("[!] eBPF: falha ao tratar evento DNS: %s" % exc)
 
     def _nomes_tls(self):
-        return self.__dict__.setdefault("_nomes_de_tls", NomesTls())
+        return self.__dict__.setdefault("_nomes_de_tls", NomesTls(dono=lambda uid: tetos().dono(uid)))
 
     def _handle_tls_event(self, evento):
         """

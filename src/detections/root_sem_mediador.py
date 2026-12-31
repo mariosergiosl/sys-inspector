@@ -46,10 +46,14 @@ SERVICOS_DE_LOGIN = ("sshd", "sshd-session", "sshd-auth", "login", "lightdm", "g
 
 # Setuid programs measured on 2026-12-22 in five images and on .161 (support for the
 # setuid bit, which a copy outside the package may lack after a reinstall).
-MEDIADORES = ("sudo", "sudo-rs", "sudoedit", "su", "runuser", "pkexec", "doas", "newgrp", "gpasswd", "passwd",
+MEDIADORES = ("sudo", "sudo-rs", "sudoedit", "su", "runuser", "pkexec", "doas", "gpasswd", "passwd",
               "chsh", "chfn", "chage", "expiry", "crontab", "mount", "umount", "fusermount", "fusermount3",
               "newuidmap", "newgidmap", "unix_chkpwd", "unix2_chkpwd", "pam_timestamp_check", "userhelper",
               "polkit-agent-helper-1", "dbus-daemon-launch-helper", "systemd-run")
+
+# [F-871] They change the group only, and stay as root as the parent of the command of the user:
+# legitimate themselves, and no explanation for a root process under them.
+SO_TROCAM_O_GRUPO = ("newgrp", "sg")
 
 DIRS_DO_SISTEMA = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/", "/usr/lib64/", "/usr/libexec/",
                    "/lib/", "/lib64/")
@@ -102,13 +106,15 @@ def _setuid_root(contexto, exe):
 
 
 def papel(contexto, no, cache):
-    """'login', 'mediador' or '' for a process of the chain."""
+    """'login', 'mediador', 'grupo' or '' for a process of the chain."""
     exe = _instalado(contexto, no, cache)
     if not exe:
         return ""
     nome = _nome(no)
     if nome in SERVICOS_DE_LOGIN:
         return "login"
+    if nome in SO_TROCAM_O_GRUPO:
+        return "grupo"
     if nome in MEDIADORES or _setuid_root(contexto, exe):
         return "mediador"
     return ""
@@ -184,7 +190,7 @@ def seguir(contexto, processos, no, cache, desfechos):
         pais.append(ppid)
         if len(passos) < MAX_PAIS_NA_EVIDENCIA:
             passos.append({"pid": ppid, "programa": _nome(pai), "uid": _uid(pai.get("uid")), "papel": funcao})
-        if funcao:
+        if funcao and funcao != "grupo":
             desfecho = funcao
             break
         if _adotado(contexto, ppid, pai, cache):

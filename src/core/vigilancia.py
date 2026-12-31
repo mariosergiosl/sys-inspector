@@ -128,8 +128,12 @@ LETRAS_SEM_PROCEDENCIA = (("F", 1 << 1), ("O", 1 << 12), ("E", 1 << 13))
 # The setuid programs of the distribution (sudo, su, exim4, mount, fusermount3, crontab) switch
 # to root by the bit, not by an attack. Read once, when the agent starts: a bit turned on later
 # does not enter the list. A shell or interpreter never enters it.
-PASTAS_DE_SETUID = ("/usr/bin", "/usr/sbin", "/bin", "/sbin", "/usr/libexec", "/usr/lib/openssh",
-                    "/usr/lib/dbus-1.0", "/usr/lib/polkit-1", "/usr/lib/policykit-1")
+PASTAS_DE_SETUID = ("/usr/bin", "/usr/sbin", "/bin", "/sbin")
+# [F-867] The helpers are in folders whose name changes with the distribution (dbus-1, polkit-1,
+# libgnomesu, sssd, x86_64-linux-gnu/...): these are looked at with the folders inside them.
+ARVORES_DE_SETUID = ("/usr/libexec", "/usr/lib", "/usr/lib64")
+NIVEIS_DAS_ARVORES = 2
+MAX_PASTAS_DE_SETUID = 20000
 _setuid_do_host = None
 _programas_do_pid_1 = None
 
@@ -155,20 +159,48 @@ def _tem_o_inode(caminho, inode):
         return False
 
 
-def programas_setuid(pastas=PASTAS_DE_SETUID):
-    """{(device, inode, generation): path} of the setuid programs owned by root."""
+def _so_do_root(pasta):
+    """True for a folder in which only root can write: what is in it was put there by root."""
+    try:
+        st = os.stat(pasta)
+    except OSError:
+        return False
+    de_outro = stat.S_IWOTH | (stat.S_IWGRP if st.st_gid else 0)
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & de_outro
+
+
+def programas_setuid(pastas=PASTAS_DE_SETUID, arvores=ARVORES_DE_SETUID):
+    """
+    {(device, inode, generation): path} of the setuid programs owned by root.
+
+    PARAMETER arvores: folders looked at with NIVEIS_DAS_ARVORES levels inside them. No link is
+              followed, and a folder where another user can write is not entered.
+    """
     from src.core.correlation import e_interpretador
     achados = {}
-    for pasta in pastas:
+    fila = collections.deque([(p, 0) for p in pastas] + [(a, NIVEIS_DAS_ARVORES) for a in arvores])
+    vistas = 0
+    while fila and vistas < MAX_PASTAS_DE_SETUID:
+        pasta, niveis = fila.popleft()
+        vistas += 1
+        if not _so_do_root(pasta):
+            continue
         try:
-            arquivos = os.listdir(pasta)
+            entradas = list(os.scandir(pasta))
         except OSError:
             continue
-        for nome in arquivos:
-            caminho = os.path.join(pasta, nome)
-            programa = None if e_interpretador(nome) else _identidade_setuid(caminho)
+        for entrada in entradas:
+            try:
+                if niveis and entrada.is_dir(follow_symlinks=False):
+                    fila.append((entrada.path, niveis - 1))
+                if not entrada.is_file(follow_symlinks=False) \
+                        or not entrada.stat(follow_symlinks=False).st_mode & stat.S_ISUID:
+                    continue
+            except OSError:
+                continue
+            programa = None if e_interpretador(entrada.name) else _identidade_setuid(entrada.path)
             if programa is not None:
-                achados.setdefault(programa, caminho)
+                achados.setdefault(programa, entrada.path)
     return achados
 
 
@@ -209,6 +241,18 @@ def _programa(pid):
     try:
         return os.readlink("/proc/%d/exe" % int(pid))
     except (OSError, TypeError, ValueError):
+        return None
+
+
+def _uid_do_processo(pid):
+    """
+    Real uid of a live process, or None. Not from the owner of /proc/<pid>, which is root for a
+    process that a common user made undumpable.
+    """
+    try:
+        with open("/proc/%d/status" % int(pid)) as arq:
+            return next(int(linha.split()[1]) for linha in arq if linha.startswith("Uid:"))
+    except (OSError, ValueError, IndexError, StopIteration):
         return None
 
 
@@ -262,6 +306,9 @@ def _troca_por_oficio(registro, isencao=ISENCAO_PADRAO):
     own name: one that called itself sudo became root without firing the rule. Now the proof
     comes from the probe: the process was already root (uid, euid or saved uid), or it runs a
     setuid program that was in the folders of the system when the agent started.
+
+    [F-868] A setuid program from outside the system counts even when it already had the effective
+    uid of root: it may have been running before the agent, and drop and take root again.
     """
     marcas = int(registro.get("marcas") or 0)
     comm = str(registro.get("comm") or "")
@@ -275,9 +322,9 @@ def _troca_por_oficio(registro, isencao=ISENCAO_PADRAO):
             return True
         if marcas & M_CAP_SETUID and _do_pid_1(_programa_do(registro)):
             return True
-    if marcas & M_PRIVILEGIADO:
-        return True
-    return bool(marcas & M_PROG_SETUID and programa_setuid_conhecido(_programa_do(registro)))
+    if marcas & M_PROG_SETUID:
+        return bool(programa_setuid_conhecido(_programa_do(registro)))
+    return bool(marcas & M_PRIVILEGIADO)
 
 
 def virou_root(registro):
@@ -292,26 +339,11 @@ def virou_root(registro):
         or bool(int(registro.get("marcas") or 0) & M_SALVO_ROOT))
 
 
-def troca_sem_oficio(event):
-    """[F-594] True when only the effective or the saved uid became root, and not by a setuid program of the system."""
+def troca_sem_oficio(event, isencao=ISENCAO_PADRAO):
+    """[F-594] True when a common user reached root and the kernel shows no known way to it (F-874: isencao)."""
     registro = dict(fatos_do_evento("S", event), uid=int(event.uid), ppid=int(event.ppid),
                     comm=event.comm.decode("utf-8", "backslashreplace"))
-    return virou_root(registro) and not _troca_por_oficio(registro)
-
-
-def virou_root_sem_oficio(event):
-    """
-    True when a common user reached root and the kernel shows no known way to it.
-
-    A setuid program from outside the list of the system counts even when it already had the
-    effective uid of root: it may have started before the capture.
-    """
-    registro = dict(fatos_do_evento("S", event), uid=int(event.uid), ppid=int(event.ppid),
-                    comm=event.comm.decode("utf-8", "backslashreplace"))
-    if not virou_root(registro):
-        return False
-    return not _troca_por_oficio(registro) or bool(
-        registro["marcas"] & M_PROG_SETUID and not registro.get("programa"))
+    return virou_root(registro) and not _troca_por_oficio(registro, isencao)
 
 
 def programa_do_evento(event):
@@ -337,7 +369,8 @@ def fatos_do_evento(tipo, event):
             fatos["programa"] = programa_setuid_conhecido(_programa_do(fatos))
         if marcas & M_SALVO_ROOT and not marcas & M_PROG_SETUID:
             fatos["descricao"] = "uid salvo passou a root sem programa setuid: o processo vira root quando quiser"
-        elif (marcas & M_SALVO_ROOT or 0 in (fatos["uid_novo"], fatos["euid_novo"])) and not marcas & M_PRIVILEGIADO:
+        elif (marcas & M_SALVO_ROOT or 0 in (fatos["uid_novo"], fatos["euid_novo"])) and (
+                not marcas & M_PRIVILEGIADO or marcas & M_PROG_SETUID and not fatos["programa"]):
             fatos["descricao"] = ("troca para root por programa setuid do sistema" if fatos.get("programa") else
                                   "troca para root por programa setuid fora da lista do sistema"
                                   if marcas & M_PROG_SETUID else "troca para root sem programa setuid")
@@ -562,8 +595,7 @@ class Vigilancia(object):
         self._registros = self._novos_registros()
         self._execucoes_recusadas = 0
         self._temporarios_do_servidor = 0
-        self._somados = {}
-        self._somados_descartados = 0
+        self._novos_somados()
         self._desde = agora()
         self._interrupcoes = []
         self._guardado_em = None
@@ -571,6 +603,23 @@ class Vigilancia(object):
     def _novos_registros(self):
         """An empty room. The ranges of /etc/subuid are read again: accounts come and go."""
         return RegistrosComReserva(self.maximo, Tetos().dono)
+
+    def _novos_somados(self, somados=None):
+        """Room of the sums per process, empty or with what guardar_em left (their users are not known)."""
+        self._somados = dict(somados or {})
+        self._somados_descartados = 0
+        self._somados_fora = {}                                         # {account: measures not kept}
+        self._somados_por_dono = {None: len(self._somados)} if self._somados else {}
+
+    def _cabe_mais_um_somado(self, dono):
+        """[F-872] A common user has up to a quarter of the room, and all of them together three quarters."""
+        total, parte = len(self._somados), max(1, MAX_PROCESSOS_SOMADOS // 4)
+        if total >= MAX_PROCESSOS_SOMADOS:
+            return False
+        if dono == 0:
+            return True
+        comuns = total - self._somados_por_dono.get(0, 0)
+        return self._somados_por_dono.get(dono, 0) < parte and comuns < max(1, MAX_PROCESSOS_SOMADOS - parte)
 
     def registrar(self, registro):
         """Keeps the record and returns the rule it fires, or None."""
@@ -585,19 +634,26 @@ class Vigilancia(object):
         """[F-612] A request to execute a program the kernel refused: counted, not recorded."""
         self._execucoes_recusadas += 1
 
-    def somar(self, pid, comm, tipo, valor=0, arquivo="", inicio=0):
+    def somar(self, pid, comm, tipo, valor=0, arquivo="", inicio=0, uid=None):
         """
         Continuous mode: I/O, network and opened files summed per process.
 
+        PARAMETER uid: user of the process; read in /proc when the event does not say it.
         PARAMETER inicio: start of the process, in the ticks of the kernel. [F-704] Another process
                   with the same PID is another sum, with "PID/start" as its key.
         """
         chave = str(int(pid))
         if inicio and self._somados.get(chave, {}).get("inicio", inicio) != inicio:
             chave = "%s/%d" % (chave, inicio)
-        if chave not in self._somados and len(self._somados) >= MAX_PROCESSOS_SOMADOS:
-            self._somados_descartados += 1
-            return
+        if chave not in self._somados:
+            if uid is None:
+                uid = _uid_do_processo(pid)
+            dono = None if uid is None else self._registros._dono(uid)
+            if not self._cabe_mais_um_somado(dono):
+                self._somados_descartados += 1
+                self._somados_fora[dono] = self._somados_fora.get(dono, 0) + 1
+                return
+            self._somados_por_dono[dono] = self._somados_por_dono.get(dono, 0) + 1
         item = self._somados.setdefault(chave, {"comm": comm, "lidos": 0, "gravados": 0, "arquivos": []})
         if inicio:
             item["inicio"] = inicio
@@ -651,7 +707,7 @@ class Vigilancia(object):
             por = self._registros.descartados_por
             por[chave] = por.get(chave, 0) + int(perda.get("quantos") or 0)
         self._registros.descartados += int(bloco.get("descartados") or 0)
-        self._somados = dict(bloco.get("somados_por_processo") or {})
+        self._novos_somados(bloco.get("somados_por_processo"))
         self._somados_descartados = int(bloco.get("somados_descartados") or 0)
         self._interrupcoes = list(bloco.get("interrupcoes") or []) + [[ate, self._desde]]
         self._desde, self._guardado_em = desde, caminho
@@ -671,6 +727,9 @@ class Vigilancia(object):
             bloco["somados_por_processo"] = dict(self._somados)
         if self._somados_descartados:
             bloco["somados_descartados"] = self._somados_descartados
+            bloco["somados_descartados_por"] = [
+                {"uid": uid, "quantos": n} for uid, n in
+                sorted(self._somados_fora.items(), key=lambda i: -i[1])[:MAX_USUARIOS_NOS_REGISTROS]]
         if self._temporarios_do_servidor:
             bloco["temporarios_do_servidor"] = self._temporarios_do_servidor
         if self._execucoes_recusadas:
@@ -687,8 +746,7 @@ class Vigilancia(object):
         self._temporarios_do_servidor = 0
         self._registros = self._novos_registros()
         self._execucoes_recusadas = 0
-        self._somados = {}
-        self._somados_descartados = 0
+        self._novos_somados()
         self._desde = agora
         return bloco
 

@@ -87,8 +87,10 @@ class NomesTls(object):
     limit: they are also what a program that does not speak TLS on port 443 gives.
     """
 
-    def __init__(self, relogio=time.time):
+    def __init__(self, relogio=time.time, dono=None):
         self._relogio = relogio
+        # [F-873] Account that answers for a uid: the ids of a range of /etc/subuid count for its user.
+        self._dono = dono or (lambda uid: uid)
         self._pendentes = OrderedDict()      # connection -> _Juntada
         self._feitas = OrderedDict()
         self._por_usuario = {}
@@ -157,6 +159,7 @@ class NomesTls(object):
     def receber(self, chave, uid, posicao, trecho, quem=None):
         """The name of the server, when this piece completes it; None otherwise."""
         agora = self._esquece_antigas()
+        uid = self._dono(uid)
         if posicao == 0:
             if chave in self._pendentes and self._pendentes[chave].junto:
                 self._esquece(chave)         # the address was used again, by another connection

@@ -3154,6 +3154,17 @@ def _descartados_por(linhas):
                         "; " + t("outros: %d") % resto if resto else "")
 
 
+def _medidas_por_usuario(linhas):
+    """[F-872] " (UID n: how many; ...)", largest first; the rest is summed."""
+    linhas = [d for d in linhas if isinstance(d, dict)] if isinstance(linhas, list) else []
+    quantos = [int(numero_finito(d.get("quantos")) or 0) for d in linhas]
+    partes = ["%s: %d" % (t("usuario nao identificado") if d.get("uid") is None else "UID %s" % d["uid"], n)
+              for d, n in zip(linhas, quantos)][:MAX_DESCARTES_NA_TELA]
+    if len(linhas) > len(partes):
+        partes.append(t("outros: %d") % sum(quantos[MAX_DESCARTES_NA_TELA:]))
+    return " (%s)" % "; ".join(partes) if partes else ""
+
+
 NOME_DO_CANAL = {"events": "eventos", "events_raros": "eventos raros", "args_events": "pedidos de execucao",
                  "events_de_root": "execucoes de root", "args_de_root": "pedidos de execucao de root",
                  "dns_events": "DNS", "tls_events": "TLS"}
@@ -3247,7 +3258,8 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
             notas.append(t("%d abertura(s) de arquivo acima do limite por processo, contadas e nao listadas") % fora)
     if int(numero_finito(bloco.get("somados_descartados")) or 0):
         notas.append(t("%d medida(s) de processos acima do limite de processos somados, nao guardadas")
-                     % int(numero_finito(bloco["somados_descartados"])))
+                     % int(numero_finito(bloco["somados_descartados"]))
+                     + _medidas_por_usuario(bloco.get("somados_descartados_por")))
     for parada in (bloco.get("interrupcoes") if isinstance(bloco.get("interrupcoes"), list) else [])[:3]:
         if isinstance(parada, list) and len(parada) == 2:
             notas.append(t("agente parado de %s a %s: nada foi observado nesse periodo")
@@ -3255,6 +3267,9 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     if int(numero_finito(bloco.get("argumentos_perdidos")) or 0):
         notas.append(t("argumentos de %d execucao(oes) sem o registro correspondente, descartados")
                      % int(numero_finito(bloco["argumentos_perdidos"])))
+    if int(numero_finito(bloco.get("execucoes_sem_argumentos")) or 0):
+        notas.append(t("%d execucao(oes) sem os argumentos, porque o pedido delas nao chegou ao agente")
+                     % int(numero_finito(bloco["execucoes_sem_argumentos"])))
     if int(numero_finito(bloco.get("execucoes_recusadas")) or 0):
         notas.append(t("%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao "
                        "listados") % int(numero_finito(bloco["execucoes_recusadas"])))

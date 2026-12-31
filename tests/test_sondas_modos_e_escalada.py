@@ -190,7 +190,7 @@ def test_lista_de_programas_setuid_do_host(tmp_path):
     os.chown(str(tmp_path / "alheio"), 1000, 1000)
     os.chmod(str(tmp_path / "alheio"), 0o4755)
     nomes = ("exim4", "um-nome-bem-comprido")
-    assert V.programas_setuid((str(tmp_path), "/nao/existe")) == dict(
+    assert V.programas_setuid((str(tmp_path), "/nao/existe"), ()) == dict(
         (identidade(str(tmp_path / n))[:3], str(tmp_path / n)) for n in nomes)
 
 

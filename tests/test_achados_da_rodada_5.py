@@ -253,7 +253,7 @@ def test_perda_contada_com_a_trava():
 def test_soma_do_continuo_tem_teto_de_processos():
     v = V.Vigilancia()
     for pid in range(V.MAX_PROCESSOS_SOMADOS + 5):
-        v.somar(pid, "x", "R", 10)
+        v.somar(pid, "x", "R", 10, uid=0)
     v.somar(1, "x", "TX", 7)
     bloco = v.recolher("continuo")
     assert len(bloco["somados_por_processo"]) == V.MAX_PROCESSOS_SOMADOS

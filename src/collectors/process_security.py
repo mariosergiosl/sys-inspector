@@ -252,7 +252,7 @@ MEDIADORES_DE_PRIVILEGIO = (
     "sshd", "sshd-session", "sshd-auth", "login", "su", "sudo", "sudo-rs", "sudoedit",
     "passwd", "chage", "gpasswd", "newgrp", "unix_chkpwd", "unix2_chkpwd",
     # The other setuid programs of the distributions, as measured for root_sem_mediador.
-    "pkexec", "polkit-agent-helper-1", "doas", "chsh", "chfn", "expiry", "crontab", "mount", "umount", "fusermount",
+    "runuser", "pkexec", "polkit-agent-helper-1", "doas", "chsh", "chfn", "expiry", "crontab", "mount", "umount", "fusermount",
     "fusermount3", "newuidmap", "newgidmap", "pam_timestamp_check", "userhelper", "dbus-daemon-launch-helper")
 
 
@@ -461,7 +461,8 @@ def collect_process_security(processos, contexto=None):
                           "seccomp": seg.get("seccomp"),
                           "packaged_service": servico},
                 technique="T1548", confidence=CONF_CONFIRMED))
-        elif proc.get("root_sem_oficio") and not _da_sessao_de_um_usuario(proc):
+        # [F-866] A fact of its own: until 2026-12-31 a high capability took the place of this finding.
+        if proc.get("root_sem_oficio") and not _da_sessao_de_um_usuario(proc):
             achados.append(achado_troca_para_root(pid, proc))
         abertos = [f for f in (proc.get("open_files") or [])
                    if str(f) in ARQUIVOS_DE_CREDENCIAL]
