@@ -238,7 +238,7 @@ class Tetos(object):
             self._devolver("linhas", uid, cabe - len(pedacos[-1]))
             lida = len(pedacos[-1]) < cabe
         bruto = b"".join(pedacos)
-        quantos = bruto.count(b"\0") + 1
+        quantos = bruto.count(b"\0") + (0 if bruto.endswith(b"\0") else 1)     # each one ends with it (F-907)
         cabe = max(ARGUMENTOS_LIVRES, self._parte("argumentos", uid, quantos)) if quantos > ARGUMENTOS_LIVRES else quantos
         if not lida or cabe < quantos:
             self.linhas_em_parte += 1

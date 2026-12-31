@@ -488,6 +488,17 @@ def test_linha_lida_so_no_comeco_diz_que_o_tamanho_nao_e_conhecido():
     assert "5000" in texto and "SHA-256" not in texto
 
 
+@pytest.mark.parametrize("quantos, toda", [(63, True), (64, True), (65, False)])
+def test_o_zero_do_fim_nao_e_um_argumento(quantos, toda):
+    """FAILS on 818f5dc: 64 arguments, all read, were counted as a line read in part. [F-907]"""
+    limites = L.Tetos([])
+    limites._parte("argumentos", ANA, 10 ** 9)
+    for fim in (b"\0", b""):
+        _bruto, lidos, lida, inteira = limites.linha_de_comando(5, ANA, io.BytesIO(b"\0".join([b"a"] * quantos) + fim))
+        assert len(lidos) == min(quantos, 64) and lida and inteira is toda
+    assert limites.linhas_em_parte == (0 if toda else 2)
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 @pytest.mark.parametrize("some", [False, True])
 def test_arquivo_aberto_pode_ser_dado_mesmo_pela_pasta_do_pai(tmp_path, some):
