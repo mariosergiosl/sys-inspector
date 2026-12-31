@@ -48,19 +48,44 @@ def _tirar_setuid(pasta):
                 pass
 
 
+_DONO, _CONFIG = os.getpid(), []
+
+
 def _ao_sair():
     """Also when the run is interrupted; a runner without pytest never comes to pytest_sessionfinish."""
-    _tirar_setuid(TMP_DA_SESSAO)
+    if os.getpid() != _DONO:        # a child made by fork has the same handlers, and the folder is not its own
+        return
+    _tirar_das_pastas()
     if "_pytest" not in sys.modules:
         tempfile.tempdir = None
         shutil.rmtree(TMP_DA_SESSAO, ignore_errors=True)
+
+
+def _tirar_das_pastas():
+    _tirar_setuid(TMP_DA_SESSAO)
+    for config in _CONFIG:
+        fabrica = getattr(config, "_tmp_path_factory", None) or getattr(config, "_tmpdirhandler", None)
+        base = getattr(fabrica, "_basetemp", None)
+        if base is not None:        # pytest keeps its last three runs
+            _tirar_setuid(str(base))
+
+
+def _ao_terminar(sinal, _quadro):
+    """Cleans and lets the signal end the process: an exception here is only a failed test for pytest, which goes on."""
+    _ao_sair()
+    signal.signal(sinal, signal.SIG_DFL)
+    os.kill(os.getpid(), sinal)
+
+
+def pytest_configure(config):
+    _CONFIG.append(config)
 
 
 atexit.register(_ao_sair)
 try:
     # Without this, a run ended by timeout(1) does not come to atexit.
     if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
-        signal.signal(signal.SIGTERM, lambda *_a: sys.exit(143))
+        signal.signal(signal.SIGTERM, _ao_terminar)
 except ValueError:
     pass        # not the main thread
 
@@ -150,10 +175,7 @@ _serializar_motores()
 def pytest_sessionfinish(session, exitstatus):
     """Removes the session temporaries if the suite passed; otherwise says where they are."""
     tempfile.tempdir = None
-    fabrica = getattr(session.config, "_tmp_path_factory", None) or getattr(session.config, "_tmpdirhandler", None)
-    base = getattr(fabrica, "_basetemp", None)
-    if base is not None:        # pytest keeps its last three runs
-        _tirar_setuid(str(base))
+    _tirar_das_pastas()         # at the end of the process pytest has already forgotten its folder
     if exitstatus == 0:
         shutil.rmtree(TMP_DA_SESSAO, ignore_errors=True)
     else:
