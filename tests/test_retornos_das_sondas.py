@@ -161,3 +161,57 @@ def test_kernel_conta_o_retorno_que_perdeu(nome, monkeypatch):
         assert b.medidas_perdidas().get("vfs_read", 0) >= 50, b.medidas_perdidas()
     finally:
         b.descarregar()
+
+
+def test_passagens_puladas_pelo_kernel_sao_ditas(monkeypatch, tmp_path):
+    """[F-883] FAILS on 94208aa: the count was in the kernel, and neither the capture nor the report said it."""
+    from src.core import forma_da_captura
+    from src.core import i18n
+    from src.exporters.html_report import render_eventos_entre_capturas
+    from tests.test_cota_e_canal_raro import _Cotas, _motor
+    for fd, texto in (("7", "prog_id:\t9\nrun_cnt:\t5\nrecursion_misses:\t41\n"),
+                      ("8", "prog_id:\t9\nrecursion_misses:\t0\n"), ("9", "prog_id:\t9\n")):
+        (tmp_path / fd).write_text(u"" + texto)
+    fds = {"si_sys_execve": 7, "si_sys_openat": 8, "si_sys_bpf": 9, "si_sys_ptrace": 10}
+    assert retornos.puladas(fds, str(tmp_path)) == {"si_sys_execve": 41}      # 5.11 says nothing; 10 is gone
+    motor = _Cotas({}, {}, {}, {})
+    totais = [{"si_sys_execve": 7}, {"si_sys_execve": 7}, {"si_sys_execve": 10, "si_sys_openat": 2}]
+    motor.passagens_puladas = lambda: totais.pop(0)
+    m = _motor(monkeypatch, motor)
+    blocos = [m.recolher_vigilancia() for _ in range(3)]
+    assert [b.get("passagens_puladas") for b in blocos] == [
+        {"si_sys_execve": 7}, None, {"si_sys_execve": 3, "si_sys_openat": 2}]
+    captura = {"eventos_entre_capturas": dict(blocos[2])}
+    forma_da_captura.sanear_captura(captura)
+    assert captura["eventos_entre_capturas"]["passagens_puladas"] == blocos[2]["passagens_puladas"]
+    antes = i18n.atual()
+    try:
+        for idioma, frase in (("pt-BR", "5 passagem(ns) por sondas pulada(s)"), ("en", "5 run(s) of the probes skipped")):
+            i18n.definir(idioma)
+            texto = render_eventos_entre_capturas(blocos[2])
+            assert frase in texto and "si_sys_execve: 3; si_sys_openat: 2" in texto
+            assert frase[2:] not in render_eventos_entre_capturas(blocos[1])
+            assert frase[2:] not in render_eventos_entre_capturas(dict(blocos[1], passagens_puladas="x"))
+    finally:
+        i18n.definir(antes)
+
+
+@SO_ROOT
+@pytest.mark.parametrize("nome", ["core", "bcc"])
+def test_cada_sonda_anexada_tem_a_contagem_lida(nome):
+    """[F-883] In the kernel: every attached program is asked, and what is said is what the kernel counts."""
+    from tests.test_programas_de_32_bits import _motor as sondas
+    b = sondas(nome)
+    pedidos = {}
+    lida = retornos.puladas
+    try:
+        b.carregar()
+        retornos.puladas = lambda programas: pedidos.update(programas) or lida(programas)
+        assert all(n >= 0 for n in b.passagens_puladas().values())
+        assert len(pedidos) >= 60, sorted(pedidos)
+        for programa, fd in pedidos.items():
+            with open("/proc/self/fdinfo/%d" % fd) as arq:
+                assert "prog_id:" in arq.read(), programa
+    finally:
+        retornos.puladas = lida
+        b.descarregar()

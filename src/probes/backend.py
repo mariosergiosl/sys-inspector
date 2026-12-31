@@ -355,6 +355,11 @@ class BackendBcc(object):
         """[F-697, F-705] {function or user: measures not counted} since the probes were loaded."""
         return self._recusas.total(self._lugares(), self.bpf["si_sem_lugar"][0].value, retornos.perdidos())
 
+    def passagens_puladas(self):
+        """[F-883] {program: runs the kernel skipped} since the probes were loaded."""
+        return retornos.puladas(dict((n.decode() if isinstance(n, bytes) else n, f.fd)
+                                     for n, f in self.bpf.funcs.items()))
+
     def _lugares(self):
         return [(k.value, v.recusados) for k, v in self.bpf["si_lugares"].items()]
 

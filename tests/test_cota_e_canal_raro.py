@@ -81,7 +81,10 @@ def test_rajada_de_um_usuario_nao_tira_a_execucao_de_root(nome, chamada, monkeyp
                 p.kill()
         b.descarregar()
     com_args = set(n.exec_args for n in m.tree.nodes.values() if n.exec_args.startswith("marca-"))
-    assert len(com_args) == 60, dict((k, v) for k, v in bloco.items() if "perdid" in k or "cortad" in k)
+    # [F-883] A preemptible kernel may skip the probe itself: it counts that, and the capture says it.
+    puladas = sum(n for p, n in (bloco.get("passagens_puladas") or {}).items() if "exec" in p)
+    assert len(com_args) == 60 or puladas and len(com_args) >= 55, (len(com_args), dict(
+        (k, v) for k, v in bloco.items() if "perdid" in k or "cortad" in k or "puladas" in k))
     cortes = [c for c in bloco["cortados_por_usuario"] if c["uid"] == COMUM]
     assert cortes[0]["tipo"] == {"pedido": "pedido", "abre": "outros"}[chamada] and cortes[0]["quantos"] > 1000
     # Another program of root may repeat a rare call, as an installed agent that reads its maps.

@@ -385,6 +385,10 @@ Before upgrading:
 
 ### Fixed
 
+- **Probes skipped by the kernel are told.** The kernel does not run a
+  probe while another eBPF program, or a read of a map, holds the same
+  CPU, and what passed there was missing without a word. The capture and
+  the report now give the count of each probe, on kernel 5.12 or newer.
 - **A capture that stopped the report of its host.** A process whose key
   is not a PID, or a capture without its date, left the report and the
   detail of the host without a page. Such a key leaves the capture and

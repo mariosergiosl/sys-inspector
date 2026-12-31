@@ -354,9 +354,23 @@ class SysInspectorEngine:
         except Exception as exc:
             print("[!] eBPF: falha ao ler as medidas nao contadas: %s" % exc)
             return {}
-        vistos, self._medidas_vistas = self.__dict__.get("_medidas_vistas") or {}, dict(totais)
+        return self._desde_a_ultima("_medidas_vistas", totais)
+
+    def _desde_a_ultima(self, guarda, totais):
+        """What each count grew since the last capture; below the last one, it began again."""
+        vistos = self.__dict__.get(guarda) or {}
+        setattr(self, guarda, dict(totais))
         novas = dict((nome, n - vistos.get(nome, 0) if n >= vistos.get(nome, 0) else n) for nome, n in totais.items())
         return dict((nome, n) for nome, n in novas.items() if n)
+
+    def _passagens_puladas(self):
+        """[F-883] {probe: runs the kernel skipped} since the last capture."""
+        ler = getattr(getattr(self, "backend", None), "passagens_puladas", None)
+        try:
+            return self._desde_a_ultima("_puladas_vistas", ler() if ler is not None else {})
+        except Exception as exc:
+            print("[!] eBPF: falha ao ler as passagens puladas pelo kernel: %s" % exc)
+            return {}
 
     def _fora_da_janela(self, event, ev_type, filename):
         """
@@ -440,6 +454,9 @@ class SysInspectorEngine:
             medidas = self._medidas_perdidas()
             if medidas:
                 bloco["medidas_perdidas"] = medidas
+            puladas = self._passagens_puladas()
+            if puladas:
+                bloco["passagens_puladas"] = puladas
             no_limite = getattr(getattr(self, "backend", None), "retornos_no_limite", None)
             if no_limite:
                 bloco["retornos_no_limite"] = sorted(set(no_limite))

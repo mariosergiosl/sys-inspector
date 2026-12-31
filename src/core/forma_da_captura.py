@@ -151,7 +151,7 @@ CAPTURA = _junta(
                                 "execucoes_sem_argumentos": N, "argumentos_perdidos": N,
                                 "somados_descartados": N, "somados_descartados_por": [{"uid": N, "quantos": N}],
                                 "cortados": N, "perdidos_por_canal": {"*": N}, "medidas_perdidas": {"*": N},
-                                "retornos_no_limite": [T],
+                                "retornos_no_limite": [T], "passagens_puladas": {"*": N},
                                 "cortados_por_usuario": [{"tipo": T, "uid": N, "quantos": N}], "registros": [REGISTRO]},
      "hw": {"cpu": T, "mem_mb": N},
      "inspection_waits": _junta(

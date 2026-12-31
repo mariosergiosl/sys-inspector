@@ -3202,6 +3202,16 @@ def _perdas_das_sondas(bloco, perdidos):
     if sum(n for _nome, n in medidas) > 0:
         texto += t("%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)") % sum(n for _n, n in medidas)
         texto += " (%s). " % "; ".join("%s: %d" % (t("mapa cheio") if nome == "mapas" else nome, n) for nome, n in medidas)
+    puladas = bloco.get("passagens_puladas")
+    puladas = sorted(((int(numero_finito(n) or 0), str(nome)) for nome, n in puladas.items()),
+                     reverse=True) if isinstance(puladas, dict) else []
+    total = sum(n for n, _nome in puladas)
+    if total > 0:
+        texto += t("%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa "
+                   "na mesma CPU: o que passou ali nesse instante nao consta") % total
+        texto += " (%s). " % "; ".join(["%s: %d" % (nome, n) for n, nome in puladas[:MAX_DESCARTES_NA_TELA]]
+                                       + ([t("outros: %d") % sum(n for n, _x in puladas[MAX_DESCARTES_NA_TELA:])]
+                                          if len(puladas) > MAX_DESCARTES_NA_TELA else []))
     if bloco.get("retornos_no_limite"):
         texto += t("Funcoes com o limite de chamadas simultaneas do kernel: %s") % ", ".join(
             str(f) for f in bloco["retornos_no_limite"][:10]) + "."

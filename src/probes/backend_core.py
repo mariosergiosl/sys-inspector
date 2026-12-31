@@ -319,6 +319,7 @@ class BackendCore(object):
         self._recusas = Recusas()
         self.retornos_no_limite = []     # functions left with the kernel limit of simultaneous returns
         self._retornos = []              # events of retornos.criar in use
+        self._programas = {}             # {attached program: descriptor}
 
     # ------------------------------------------------------------------
     # CARGA
@@ -333,6 +334,7 @@ class BackendCore(object):
                 ("bpf_object__find_program_by_name", vp, [vp, cp]),
                 ("bpf_object__find_map_by_name", vp, [vp, cp]),
                 ("bpf_program__attach", vp, [vp]),
+                ("bpf_program__fd", ci, [vp]),
                 ("bpf_program__attach_kprobe", vp, [vp, ctypes.c_bool, cp]),
                 ("bpf_program__attach_tracepoint", vp, [vp, cp, cp]),
                 ("bpf_program__set_autoload", ci, [vp, ctypes.c_bool]),
@@ -449,6 +451,7 @@ class BackendCore(object):
         if not p:
             self._log("[!] CO-RE: programa %s ausente no objeto" % prog)
             return False
+        self._programas[prog] = self.lib.bpf_program__fd(p)
         funcao = SEM_LIMITE[prog][1] if prog.startswith("si_kr_") and prog in SEM_LIMITE else None
         if funcao and self._anexar_retorno(p, funcao):
             return True
@@ -456,6 +459,7 @@ class BackendCore(object):
                 else self.lib.bpf_program__attach(p))
         erro = self._erro(link)
         if erro:
+            self._programas.pop(prog, None)
             self._log("[!] CO-RE: %s (%s) INDISPONIVEL neste kernel: %s"
                       % (entrada or prog, desc, os.strerror(-erro)))
             return False
@@ -484,6 +488,10 @@ class BackendCore(object):
         """[F-697, F-705] {function or user: measures not counted} since the probes were loaded."""
         return self._recusas.total(self._lugares(), self._ler_u64("si_sem_lugar", 0),
                                    retornos.perdidos() if self._retornos else {})
+
+    def passagens_puladas(self):
+        """[F-883] {program: runs the kernel skipped} since the probes were loaded."""
+        return retornos.puladas(self._programas)
 
     def _lugares(self):
         return [(chave, int(v.recusados)) for chave, v in self._ler_lugares()]
@@ -671,7 +679,7 @@ class BackendCore(object):
             except (IOError, OSError) as exc:
                 if not silencioso:
                     self._log("[!] CO-RE: falha ao remover %s: %s" % (nome, exc))
-        self._retornos, self.retornos_no_limite = [], []
+        self._retornos, self.retornos_no_limite, self._programas = [], [], {}
         if self._obj:
             self.lib.bpf_object__close(self._obj)
         self._obj = None

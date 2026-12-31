@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/probes/retornos.py
-# DESCRIPTION: Return probes with room for many simultaneous calls, and the returns the
-#              kernel missed (F-697).
+# DESCRIPTION: Return probes with room for many simultaneous calls, the returns the kernel
+#              missed (F-697), and the runs of the probes it skipped (F-883).
 #
 # WHY: A kretprobe follows a fixed number of calls at the same time, and a return above it
 #      never reaches the probe: bytes, operations and accepted connections stay out of the
@@ -87,6 +87,26 @@ def limpar_abandonados(pasta=None, vivo=lambda pid: os.path.exists("/proc/%d" % 
             except OSError:
                 pass
     return fora
+
+
+def puladas(programas, pasta="/proc/self/fdinfo"):
+    """
+    [F-883] {program: runs the kernel skipped since it was loaded}, of {program: descriptor}.
+
+    A kprobe or a tracepoint does not run while another eBPF program, or a read of a map, holds
+    the same CPU. In a preemptible kernel that lasts a whole turn of another process: its
+    executions and files are not seen. The kernel counts it from 5.12 on; before, nothing is said.
+    """
+    saida = {}
+    for nome, fd in programas.items():
+        try:
+            with open(os.path.join(pasta, str(int(fd)))) as arq:
+                quantas = re.search(r"(?m)^recursion_misses:\s*([0-9]+)", arq.read())
+        except (IOError, OSError):
+            continue
+        if quantas and int(quantas.group(1)):
+            saida[nome] = int(quantas.group(1))
+    return saida
 
 
 def perdidos(pasta=None, pid=None):
