@@ -94,6 +94,31 @@ def test_script_de_instalacao_de_usuario_comum_continua_achado(tmp_path, exe, ui
     assert len(_achados(tmp_path, processos, ["/var/tmp/rpm-tmp.Ab12"])) == 1
 
 
+TRAVA = "/var/lib/rpm/.rpm.lock"
+
+
+@pytest.mark.parametrize("exe,uid,abertos,esperados", [
+    ("/usr/bin/python3.12", 0, ["/usr/lib/sysimage/rpm/.rpm.lock"], 0),
+    ("/usr/bin/python3.9", 0, ["/etc/hosts", TRAVA], 0),
+    ("/usr/libexec/platform-python3.6", 0, [TRAVA], 0),
+    ("/usr/bin/python3.12", 0, [], 1),
+    ("/usr/bin/python3.12", 0, None, 1),
+    ("/usr/bin/python3.12", 0, ["/tmp/.rpm.lock"], 1),
+    ("/usr/bin/python3.12", 1000, [TRAVA], 1),
+    ("/tmp/python3.12", 0, [TRAVA], 2),
+    ("/usr/bin/bash", 0, [TRAVA], 1),
+    ("/usr/bin/python3.12-x", 0, [TRAVA], 1),
+    ("/usr/bin/rpmbuild", 0, [TRAVA], 1)])
+def test_script_de_instalacao_do_dnf_em_python(tmp_path, exe, uid, abertos, esperados):
+    """
+    [F-859] On AlmaLinux 10.3, on 2026-12-30, "dnf install" of one package gave a finding for its
+    script: the dnf is a Python program. The command line "dnf" alone still gives the finding.
+    """
+    processos = {"90": _p(90, "/bin/sh /var/tmp/rpm-tmp.Ab12 1", "/usr/bin/bash", ppid=89, uid=0),
+                 "89": _p(89, "/usr/bin/dnf -y install x", exe, uid=uid, open_files=abertos)}
+    assert len(_achados(tmp_path, processos, ["/var/tmp/rpm-tmp.Ab12", "/tmp/python3.12"])) == esperados
+
+
 def test_rpm_tmp_criado_por_outro_programa_continua_achado(tmp_path):
     processos = {"91": _p(91, "/bin/sh /var/tmp/rpm-tmp.Ab12", "/usr/bin/bash", ppid=88),
                  "88": _p(88, "/tmp/rpm", "/tmp/rpm")}

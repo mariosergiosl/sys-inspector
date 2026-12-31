@@ -31,7 +31,7 @@ from src.detections._comum import caminho, descricao_do_processo
 
 META = {
     "nome": "pasta_temporaria",
-    "versao": "1.2",
+    "versao": "1.3",
     "descricao": "Programa executado de /tmp, /dev/shm, /var/tmp ou /run/shm",
     "custo": "captura",
     "precisa": ["processos"],
@@ -172,7 +172,7 @@ def cadeias(contexto):
         if not programa:
             continue
         pai = _no_do_pai(processos, no)
-        if e_script_de_instalacao(programa, pai.get("exe_path"), pai.get("uid")):
+        if e_script_de_instalacao(programa, pai.get("exe_path"), pai.get("uid"), pai.get("open_files")):
             continue
         candidatos[pid] = programa
     grupos = OrderedDict()

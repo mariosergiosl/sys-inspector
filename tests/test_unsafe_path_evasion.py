@@ -122,3 +122,14 @@ def test_script_de_instalacao_de_pacote(pai, cmd, pontos):
     nos = _pontuar(_no(20, 1, "rpm -U x", pai), _no(21, 20, cmd, "/usr/bin/bash", ["UNSAFE"], [motivo]))
     assert nos[21].anomaly_score == pontos
     assert ("UNSAFE" in nos[21].context_tags) == bool(pontos) == bool(nos[21].detection_reasons)
+
+
+@pytest.mark.parametrize("abertos,pontos", [({"/var/lib/rpm/.rpm.lock"}, 0), (set(), 2)])
+def test_script_de_instalacao_do_dnf_em_python(abertos, pontos):
+    """[F-859] The process tree follows the same proof as the finding: the lock of the package database."""
+    cmd = "/bin/sh /var/tmp/rpm-tmp.AbC 1"
+    pai = _no(20, 1, "/usr/bin/dnf -y install x", "/usr/bin/python3.9")
+    pai.open_files = abertos
+    nos = _pontuar(pai, _no(21, 20, cmd, "/usr/bin/bash", ["UNSAFE"], ["Executed from unsafe path: x [+2]"]))
+    assert nos[21].anomaly_score == pontos
+    assert ("UNSAFE" in nos[21].context_tags) == bool(pontos)

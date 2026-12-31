@@ -164,9 +164,14 @@ _INSTALADORES = ("rpm", "zypper", "dnf", "dnf5", "dnf-3", "yum", "packagekitd", 
                  "rpm-ostree", "microdnf")
 _PASTAS_DO_SISTEMA = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/", "/usr/lib64/",
                       "/usr/libexec/")
+# [F-859] The dnf of RHEL 8 to 10 and of Amazon Linux is a Python program: the kernel gives
+# the interpreter as the executable. The command line is not proof; the lock of the package
+# database, open in a process of root, is: the transaction keeps it open until the end.
+_RE_PYTHON = re.compile(r"(platform-)?python\d*(\.\d+)*")
+_TRAVAS_DO_RPM = ("/var/lib/rpm/.rpm.lock", "/usr/lib/sysimage/rpm/.rpm.lock")
 
 
-def e_script_de_instalacao(caminho, exe_do_pai, uid_do_pai):
+def e_script_de_instalacao(caminho, exe_do_pai, uid_do_pai, arquivos_do_pai=()):
     """
     True for /var/tmp/rpm-tmp.* started by the installed package manager, run by root.
 
@@ -175,4 +180,8 @@ def e_script_de_instalacao(caminho, exe_do_pai, uid_do_pai):
     exe = exe_do_pai or ""
     if str(uid_do_pai) != "0" or not (caminho or "").startswith("/var/tmp/rpm-tmp."):
         return False
-    return exe.startswith(_PASTAS_DO_SISTEMA) and _nome(exe) in _INSTALADORES
+    if not exe.startswith(_PASTAS_DO_SISTEMA):
+        return False
+    if _nome(exe) in _INSTALADORES:
+        return True
+    return bool(_RE_PYTHON.fullmatch(_nome(exe))) and any(t in (arquivos_do_pai or ()) for t in _TRAVAS_DO_RPM)

@@ -138,7 +138,8 @@ def _pontua_pasta_temporaria(node, pai):
     package manager (/var/tmp/rpm-tmp.*) loses the mark.
     """
     caminho = _execucao_insegura(node)
-    if caminho and e_script_de_instalacao(caminho, getattr(pai, "exe_path", None), getattr(pai, "uid", None)):
+    if caminho and e_script_de_instalacao(
+            caminho, getattr(pai, "exe_path", None), getattr(pai, "uid", None), getattr(pai, "open_files", None)):
         node.detection_reasons = [r for r in node.detection_reasons
                                   if not r.startswith("Executed from unsafe path")]
         if not _tem_biblioteca_insegura(node) and "UNSAFE" in node.context_tags:
