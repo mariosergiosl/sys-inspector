@@ -77,14 +77,31 @@ def test_linha_cortada_em_cada_posicao():
     assert not erros, (len(erros), erros[:10])
 
 
-def test_valor_cortado_no_meio():
-    """The path of the file, cut in the middle: the file opened with that beginning is the one."""
-    for familia, tipo, n, valor, pasta, opcao in LINHAS:
-        if tipo not in ("arquivo", "carrega", "jar") or not valor.startswith("/tmp/"):
+def _que_recebem_arquivo():
+    """(line, path) of each option that receives a file, in each way of writing it."""
+    for familia, tipo, formas in _opcoes():
+        if tipo not in CARREGA + ("ajuste",):
             continue
-        linha = ["/usr/bin/" + PROGRAMA.get(familia, familia)] + opcao
-        linha[-1] = linha[-1][:-len(FIM.get(familia, ".x"))] + T.CORTE
-        assert T.programa_de_linha_cortada(linha, [valor]) == (valor, "comeco"), linha
+        antes = [nome + "=" for nome in T._AJUSTES_QUE_CARREGAM] if tipo == "ajuste" else [""]
+        for forma, comeco in itertools.product(formas, antes):
+            caminho = "/tmp/" + "0123456789" * 6 + FIM.get(familia, ".x")
+            yield ["/usr/bin/" + PROGRAMA.get(familia, familia)] + forma(comeco + caminho), caminho
+    for comeco, _tipo in T._DO_JAVA:
+        yield ["/usr/bin/java", comeco + "/tmp/" + "0123456789" * 6 + ".jar"], "/tmp/" + "0123456789" * 6 + ".jar"
+
+
+def test_valor_cortado_no_meio():
+    """
+    The path of the file, cut at each position: the file opened with that beginning is the one.
+    FAILS on 3d97b90: "php -d auto_prepend_file=/tmp/x..." gave the cut path as if it were whole. [F-910]
+    """
+    erros = []
+    for linha, caminho in _que_recebem_arquivo():
+        for fica in range(1, len(caminho)):
+            cortada = linha[:-1] + [linha[-1][:fica - len(caminho)] + T.CORTE]
+            if T.programa_de_linha_cortada(cortada, [caminho])[0] != caminho:
+                erros.append(cortada)
+    assert not erros, (len(erros), erros[:5])
 
 
 def test_arquivo_de_cada_opcao_e_o_programa_depois_dela():

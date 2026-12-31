@@ -377,7 +377,7 @@ class _Leitor(object):
                 valor = valor.strip("'\"")
                 # An extension without a folder is looked for in the folder of the extensions.
                 procura = nome in _AJUSTES_QUE_CARREGAM and ("/" in valor or "extension" not in nome)
-                achado = _temporario(valor, self.pasta) if procura else None
+                achado = self._arquivo(valor) if procura else None
                 if achado:
                     return achado
             elif tipo in ("arquivo", "carrega"):
