@@ -418,9 +418,11 @@ def _render_badges(node, tree=None):
             if tag == "ZOMBIE" and tree:
                 parent_node = tree.get(node.ppid)
                 if parent_node:
-                    tooltip += f"\nWaiting for Parent PID: {node.ppid}\nParent Cmd: {parent_node.cmd}\nParent User: {parent_node.username}"
+                    tooltip += "\n" + "\n".join((t("Espera o processo pai: PID %s") % node.ppid,
+                                                 t("Comando do pai: %s") % parent_node.cmd,
+                                                 t("Usuario do pai: %s") % parent_node.username))
                 else:
-                    tooltip += f"\nParent PID {node.ppid} not found in tree."
+                    tooltip += "\n" + t("O processo pai (PID %s) nao esta na arvore.") % node.ppid
             # The parent process cmdline goes here; without escaping, a quote in it
             # closes the attribute title="..." and the rest of the text leaks into the page.
             badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{_rot(tooltip)}">{icon}<span class="visually-hidden">{tag}</span></span>')
@@ -449,9 +451,8 @@ def _render_badges(node, tree=None):
         desc_d = max(0, tree_drops - proprios_d)
         desc_r = max(0, tree_retrans - proprios_r)
         tooltip = (
-            f"Network Issues: {net_issues} = {tree_drops} drops + "
-            f"{tree_retrans} retransmits.\n"
-            + "\n".join((
+            "\n".join((
+                t("Falhas de rede: %d = %d drops + %d retransmits.") % (net_issues, tree_drops, tree_retrans),
                 t("O numero cobre este processo E todos os descendentes dele."),
                 t("Deste processo: %d drops, %d retransmits.") % (proprios_d, proprios_r),
                 t("Dos descendentes: %d drops, %d retransmits.") % (desc_d, desc_r),

@@ -168,7 +168,7 @@ def corpo(hosts, principal, celulas, momento, resultado=""):
     if tambem:
         # [F-736] Each host is counted once above; the change that waits hid the problem of the write.
         saida += "<p style='color:#ff4d4d'>%s</p>" % _esc(
-            t("Dos hosts com troca de chave esperando, %d tambem tem problema na gravacao.") % tambem)
+            t("Dos hosts com troca de chave esperando, %d com problema tambem na gravacao.") % tambem)
     if esperando:
         saida += _quadro_das_trocas(esperando, principal, celulas, momento)
     linhas = ""

@@ -28,6 +28,7 @@
 import collections
 import functools
 import html as _html
+import itertools
 import re
 import threading
 import unicodedata
@@ -267,7 +268,7 @@ def _pode_ser_traduzido(texto, idioma, fundo=0):
     if partes and (partes[0] or partes[2]):
         pares += [(partes[1], partes[1]), (sem_acento(partes[1]), partes[1])]
     for c, original in collections.OrderedDict.fromkeys(pares):
-        if c.startswith(_TITULOS_DE_CREDENCIAL):
+        if c.startswith(_TITULOS_DE_CREDENCIAL) or c in _TITULOS_DA_FUGA:
             return True
         # A value inside a sentence is not a key: it stays as it came (_valor_no_idioma).
         if (not fundo or " " in c) and _chave_muda(c, original, idioma):
@@ -325,6 +326,11 @@ def esc_ou(valor, rotulo):
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
 # sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
+    "Espera o processo pai: PID %s",
+    "Comando do pai: %s",
+    "Usuario do pai: %s",
+    "O processo pai (PID %s) nao esta na arvore.",
+    "Falhas de rede: %d = %d drops + %d retransmits.",
     'serie %s',
     'sem rota (entrada nula do kernel)',
     'inverter',
@@ -1167,6 +1173,8 @@ def _busca_no_catalogo(chave, idioma):
     for candidata in candidatas:
         if candidata in INGLES or candidata in PORTUGUES:
             return t(candidata, idioma)
+    if junto in _TITULOS_DA_FUGA:
+        return _TITULOS_DA_FUGA[junto][0 if idioma == PT else 1]
     novo = _com_frase_do_pacote(junto, idioma) or _com_tipo_de_credencial(junto, idioma)
     if novo is not None:
         return novo
@@ -1219,6 +1227,27 @@ def _com_tipo_de_credencial(texto, idioma):
     if idioma == EN:
         return inicio + separador + INGLES[tipo]
     return _frase_em_ingles(texto, idioma)
+
+
+# [F-855] The title of the container escape is English and brings the names of the signals seen,
+# which are Portuguese: with the general template they would stay as they came, like host data.
+_SINAIS_DA_FUGA = (("modulo de kernel", "kernel module"), ("montagem", "mount"),
+                   ("troca de namespace", "namespace change"), ("troca de raiz", "root change"))
+
+
+def _titulos_da_fuga():
+    """Every title the detection can write: title -> (Portuguese, English)."""
+    molde = "Possible container escape: %s"
+    titulos = {}
+    for quantos in range(1, len(_SINAIS_DA_FUGA) + 1):
+        for sinais in itertools.combinations(_SINAIS_DA_FUGA, quantos):
+            nomes = ", ".join(n for n, _i in sinais)
+            titulos[molde % nomes] = (FRASES_EM_INGLES[molde] % nomes.replace("modulo", "m\u00f3dulo"),
+                                      molde % ", ".join(i for _n, i in sinais))
+    return titulos
+
+
+_TITULOS_DA_FUGA = _titulos_da_fuga()
 
 
 _MOLDES_EM_INGLES = None
@@ -2155,6 +2184,11 @@ INGLES = {
     "deixou ainda podem aparecer nesta captura.":
         "The test scenario (%s) ended %s s ago: the agent saw it from %s to %s (%s). Artifacts it left "
         "may still show in this capture.",
+    "Espera o processo pai: PID %s": "Waiting for parent PID: %s",
+    "Comando do pai: %s": "Parent command: %s",
+    "Usuario do pai: %s": "Parent user: %s",
+    "O processo pai (PID %s) nao esta na arvore.": "The parent process (PID %s) is not in the tree.",
+    "Falhas de rede: %d = %d drops + %d retransmits.": "Network issues: %d = %d drops + %d retransmits.",
     "O numero cobre este processo E todos os descendentes dele.":
         "The number covers this process AND all its descendants.",
     "Deste processo: %d drops, %d retransmits.":
@@ -8367,8 +8401,8 @@ INGLES = {
         'Showing the 30 most recent changes.',
     'Exibindo os 50 planos mais recentes.':
         'Showing the 50 most recent plans.',
-    'Dos hosts com troca de chave esperando, %d tambem tem problema na gravacao.':
-        'Of the hosts with a key change waiting, %d also have a problem in the write.',
+    'Dos hosts com troca de chave esperando, %d com problema tambem na gravacao.':
+        'Of the hosts with a key change waiting, %d also with a problem in the write.',
     'Limite de %d tokens validos por usuario: revogue um que nao usa mais.':
         'Limit of %d valid tokens per user: revoke one you no longer use.',
     'versao do coletor %s; nao registrado: caso e operador':
@@ -8526,6 +8560,8 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "Usuario do pai: %s": "Usu\u00e1rio do pai: %s",
+    "O processo pai (PID %s) nao esta na arvore.": "O processo pai (PID %s) n\u00e3o est\u00e1 na \u00e1rvore.",
     "a captura anterior deste agente nao esta no servidor":
         "a captura anterior deste agente n\u00e3o est\u00e1 no servidor",
     "a chave do agente mudou sem evento de criacao": "a chave do agente mudou sem evento de cria\u00e7\u00e3o",
@@ -12160,8 +12196,8 @@ PORTUGUES = {
         'O filtro de usu\xe1rio mostra as contas e os 500 primeiros nomes do registro. Para outro nome, use a busca.',
     'Exibindo as 30 alteracoes mais recentes.':
         'Exibindo as 30 altera\xe7\xf5es mais recentes.',
-    'Dos hosts com troca de chave esperando, %d tambem tem problema na gravacao.':
-        'Dos hosts com troca de chave esperando, %d tamb\xe9m t\xeam problema na grava\xe7\xe3o.',
+    'Dos hosts com troca de chave esperando, %d com problema tambem na gravacao.':
+        'Dos hosts com troca de chave esperando, %d com problema tamb\xe9m na grava\xe7\xe3o.',
     'Limite de %d tokens validos por usuario: revogue um que nao usa mais.':
         'Limite de %d tokens v\xe1lidos por usu\xe1rio: revogue um que n\xe3o usa mais.',
     'versao do coletor %s; nao registrado: caso e operador':

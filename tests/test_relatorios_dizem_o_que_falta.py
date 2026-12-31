@@ -245,7 +245,7 @@ def test_custodia_diz_problema_de_quem_espera_a_troca():
     host = {"uuid": "u", "info": {}, "chave": {"impressao": "a", "pendente_impressao": "b"}, "total": 3,
             "com_problema": 2, "sem_conferencia": 0, "ultimo_problema": 1, "situacao": tela_custodia.ESPERANDO}
     html = tela_custodia.corpo([host], {"perfil": "auditor"}, lambda i, u: "", lambda q: "")
-    assert "esperando, 1 tamb" in html
+    assert "esperando, 1 com problema tamb" in html
 
 
 def test_planos_dizem_o_corte(monkeypatch):
