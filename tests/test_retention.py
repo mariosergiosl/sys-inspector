@@ -199,6 +199,44 @@ def test_space_is_returned_to_the_system(banco):
     assert os.path.getsize(banco) < antes
 
 
+@pytest.mark.parametrize("ficam,compacta", [(38, False), (2, True)])
+def test_the_database_is_compacted_only_when_half_of_it_is_free(banco, monkeypatch, ficam, compacta):
+    """
+    [F-837] FAILS on ab56534: each 500 removals wrote the whole database again. With 14 GB the server stored
+    nothing for seven minutes, and the heartbeats of nine agents in that time were lost.
+    """
+    import os
+    from src.core import retention
+    monkeypatch.setattr(retention, "FREE_TO_COMPACT", 100000, raising=False)
+    _inserir(banco, peso=200000, n=40)
+    politica = RetentionPolicy(banco, {"retention": {
+        "by_type": {"full": {"auto": True, "max_per_agent": ficam, "max_age_days": 0, "max_total_mb": 0}},
+        "vacuum_every": 1}})
+    feitas, original = [], politica.reclaim_space
+    monkeypatch.setattr(politica, "reclaim_space", lambda: (feitas.append(1), original()))
+    antes = os.path.getsize(banco)
+    assert politica.apply()["purged"] == 40 - ficam
+    assert bool(feitas) is compacta and (os.path.getsize(banco) < antes / 2) is compacta
+
+
+def test_without_room_on_the_disk_the_database_is_not_compacted(banco, monkeypatch, caplog):
+    """[F-812] FAILS on 8a63b6f: the copy filled the disk of the host, and other services stopped."""
+    from types import SimpleNamespace
+    from src.core import sqldb
+    _inserir(banco, peso=200000, n=10)
+    livre = {"n": 1048576}
+    feitas, original = [], sqldb.compactar
+    monkeypatch.setattr(sqldb, "shutil", SimpleNamespace(disk_usage=lambda p: SimpleNamespace(free=livre["n"])),
+                        raising=False)
+    monkeypatch.setattr(sqldb, "compactar", lambda conn: (feitas.append(1), original(conn)))
+    politica = RetentionPolicy(banco)
+    with caplog.at_level("WARNING"):
+        assert politica.reclaim_space() is False
+    assert not feitas and "more of free disk space needed" in caplog.text
+    livre["n"] = 1 << 30
+    assert politica.reclaim_space() is True and feitas == [1]
+
+
 def test_usage_reports_what_can_still_be_reclaimed(banco):
     _inserir(banco, n=3)
     uso = RetentionPolicy(banco).usage()

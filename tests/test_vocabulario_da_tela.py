@@ -11,9 +11,8 @@
 #
 # This test reads the code strings through the syntax tree and ignores docstrings, log messages and CSS/HTML/JS
 # comments,
-# which do not appear on screen. A code comment is still free to say "laudo": whoever reads the code is not whoever
-# reads
-# the report.
+# which do not appear on screen. Since 2026-12-22 (F-385) "laudo" is also gone from comments, docstrings and names
+# of the code: test_nenhum_laudo_no_codigo below reads every versioned code file.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -99,11 +98,17 @@ def test_a_tela_usa_o_vocabulario_decidido():
     assert not achados, "vocabulario antigo na tela:\n" + "\n".join(achados)
 
 
-def test_o_botao_de_navegacao_diz_hosts():
+def test_o_botao_de_navegacao_diz_manager():
+    """
+    The main button said "Hosts" since 2026-10-09 (it replaced the old word for
+    the set of machines). In 2026-12-22 the navigation design of 2.1.0 (D-070) renamed it
+    "Manager", the name of the screen it opens; the old word must not come back.
+    """
     with io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"),
                  encoding="utf-8") as fh:
         fonte = fh.read()
-    assert '("&#127968;", "/", "Hosts")' in fonte
+    assert '("&#127968;", "/", "Manager")' in fonte
+    assert '("&#127968;", "/", "Frota")' not in fonte
 
 
 def test_o_log_do_servidor_tambem_deixou_frota():
@@ -179,3 +184,37 @@ def test_encaminhamento_para_analise_e_nao_bancada():
     with io.open(os.path.join(RAIZ, "src/exporters/html_report.py"),
                  encoding="utf-8") as fh:
         assert "Encaminhamento para analise" in fh.read()
+
+
+# Files where "laudo" is data, not vocabulary: the rule itself, the assert that checks report texts and the
+# backlog table generator, which classifies Portuguese backlog lines that still say it.
+LAUDO_PERMITIDO = {"tests/test_vocabulario_da_tela.py", "tests/test_relatorios.py", "tools/gerar_tabela_backlog.py"}
+
+
+def test_nenhum_laudo_no_codigo():
+    """
+    F-385: on 2026-12-22 "laudo" was still in 20 code files (comments, docstrings, function, variable and file
+    names). Every versioned Python, shell, C and JavaScript file under src, tests, tools and main.py is read.
+    """
+    import subprocess
+    try:
+        arquivos = subprocess.check_output(["git", "ls-files", "src", "tests", "tools", "main.py"],
+                                           cwd=RAIZ, universal_newlines=True).split()
+    except (OSError, subprocess.CalledProcessError):
+        arquivos = []
+        for base in ("src", "tests", "tools"):
+            for raiz, _d, nomes in os.walk(os.path.join(RAIZ, base)):
+                arquivos.extend(os.path.relpath(os.path.join(raiz, n), RAIZ).replace(os.sep, "/") for n in nomes)
+        arquivos.append("main.py")
+    achados = []
+    for rel in arquivos:
+        if rel in LAUDO_PERMITIDO or not rel.endswith((".py", ".sh", ".bash", ".c", ".h", ".js")):
+            continue
+        caminho = os.path.join(RAIZ, rel)
+        if not os.path.isfile(caminho):
+            continue
+        with io.open(caminho, encoding="utf-8", errors="replace") as fh:
+            for n, linha in enumerate(fh, 1):
+                if re.search(r"laudo", linha, re.I):
+                    achados.append("%s:%d" % (rel, n))
+    assert achados == [], achados

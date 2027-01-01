@@ -82,8 +82,8 @@ def test_result_is_in_tooltip_and_summarized():
     # the tooltip carries the whole result (the "see details")
     assert "title=" in html
     assert longo in html
-    # the visible line (the summary div) closes at 70 characters, it does not dump everything
-    assert ("x" * 70 + "</div>") in html
+    # the visible line (the summary div) keeps 70 characters and says that it was cut
+    assert (">" + "x" * 70 + "...</div>") in html
 
 
 def test_in_progress_has_live_countdown_hook():

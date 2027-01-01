@@ -76,8 +76,16 @@ PADRAO = {
     # Budget of the whole CAPTURE. Without it, a host with 200 findings acquires 200
     # times the individual ceiling, and the individual ceiling loses its purpose.
     "capture_max_bytes": 4 * 1024 * 1024,
+    # [F-657] Bytes READ in the whole capture to compute the hashes. Past it the hash covers
+    # only the excerpt, and the custody says so.
+    "read_max_bytes": 256 * 1024 * 1024,
     "dir": "/var/lib/sys-inspector/acquired",
 }
+
+# [F-649] Of each budget, one common user takes at most a quarter and all of them together
+# three quarters: the rest is kept for what belongs to root.
+PARTE_DE_UM_USUARIO = 0.25
+PARTE_DOS_COMUNS = 0.75
 
 # Reasons for not acquiring. They are report data, not error messages: each
 # one answers "why there is no preserved evidence here".
@@ -180,6 +188,7 @@ class Acquirer(object):
         self.cfg = _config_de(config)
         self.enabled = bool(self.cfg.get("enabled"))
         self.gasto = 0
+        self._por_dono = {}
         self._dir_pronto = False
 
     # --------------------------------------------------------------------------
@@ -197,8 +206,28 @@ class Acquirer(object):
             base.update(extra)
         return base
 
-    def _orcamento_disponivel(self):
-        return max(0, int(self.cfg["capture_max_bytes"]) - self.gasto)
+    def _dono(self, uid):
+        """Account that answers for the uid (ranges of user namespaces)."""
+        from src.collectors.process_tree import tetos
+        return tetos().dono(uid)
+
+    def _resta(self, chave, uid):
+        """Bytes of the budget of this key (capture_max_bytes, read_max_bytes) the owner may still use."""
+        teto = int(self.cfg[chave])
+        gasto = self._por_dono.setdefault(chave, {})
+        resta = teto - sum(gasto.values())
+        dono = self._dono(uid)
+        if dono != 0:
+            comuns = sum(v for d, v in gasto.items() if d != 0)
+            resta = min(resta, int(teto * PARTE_DE_UM_USUARIO) - gasto.get(dono, 0),
+                        int(teto * PARTE_DOS_COMUNS) - comuns)
+        return max(0, resta)
+
+    def _gastar(self, chave, uid, quantos):
+        gasto, dono = self._por_dono.setdefault(chave, {}), self._dono(uid)
+        gasto[dono] = gasto.get(dono, 0) + quantos
+        if chave == "capture_max_bytes":
+            self.gasto += quantos
 
     def _garante_dir(self):
         if self._dir_pronto:
@@ -216,7 +245,7 @@ class Acquirer(object):
     # --------------------------------------------------------------------------
     # NUCLEO: HASH DO INTEIRO + RECORTE
     # --------------------------------------------------------------------------
-    def _digere(self, leitor, tamanho):
+    def _digere(self, leitor, tamanho, uid=0):
         """
         Hash of the object and an excerpt of its start, in a single pass.
 
@@ -228,7 +257,7 @@ class Acquirer(object):
         means it covers only the excerpt, and the report MUST say so,
         otherwise a partial hash is read as if it identified the whole object.
         """
-        teto_hash = int(self.cfg["hash_max_bytes"])
+        teto_hash = min(int(self.cfg["hash_max_bytes"]), self._resta("read_max_bytes", uid))
         teto_recorte = int(self.cfg["excerpt_bytes"])
         escopo = "full"
         if tamanho and tamanho > teto_hash:
@@ -237,7 +266,7 @@ class Acquirer(object):
         h = hashlib.sha256()
         recorte = b""
         lidos = 0
-        limite = teto_recorte if escopo == "excerpt" else teto_hash
+        limite = teto_recorte if escopo == "excerpt" else max(teto_hash, teto_recorte)
         while lidos < limite:
             pedaco = leitor(min(65536, limite - lidos))
             if not pedaco:
@@ -251,6 +280,7 @@ class Acquirer(object):
         # "full" and the report said "whole object" about a truncated hash.
         if escopo == "full" and not tamanho and lidos >= limite and leitor(1):
             escopo = "prefix"
+        self._gastar("read_max_bytes", uid, lidos)
         return h.hexdigest(), escopo, recorte, lidos
 
     # --------------------------------------------------------------------------
@@ -290,14 +320,14 @@ class Acquirer(object):
                                        {"path": caminho,
                                         "mode": oct(st.st_mode & 0o170000)})
 
-        disponivel = self._orcamento_disponivel()
+        disponivel = self._resta("capture_max_bytes", st.st_uid)
         if disponivel <= 0:
-            return self._sem_aquisicao(SEM_ORCAMENTO, {"path": caminho})
+            return self._sem_aquisicao(SEM_ORCAMENTO, {"path": caminho, "uid": st.st_uid})
 
         try:
             fh, st = _abre_regular(alvo, seguir, inode)
             try:
-                sha, escopo, recorte, lidos = self._digere(fh.read, st.st_size)
+                sha, escopo, recorte, lidos = self._digere(fh.read, st.st_size, st.st_uid)
             finally:
                 fh.close()
         except ObjetoTrocado:
@@ -312,7 +342,7 @@ class Acquirer(object):
             return self._sem_aquisicao(ILEGIVEL, {"error": str(exc),
                                                   "path": caminho})
 
-        self.gasto += len(recorte)
+        self._gastar("capture_max_bytes", st.st_uid, len(recorte))
         custodia = {
             "level": CUSTODY_HASH,
             "acquired": True,
@@ -370,7 +400,7 @@ class Acquirer(object):
                 # the whole size again counted the excerpt twice.
                 # Counts what was WRITTEN to the copy, not the size read in the
                 # first stat: the file may have changed between the two.
-                self.gasto += max(0, copiados - len(recorte))
+                self._gastar("capture_max_bytes", st.st_uid, max(0, copiados - len(recorte)))
             except (IOError, OSError) as exc:
                 # ObjetoNaoRegular inherits from OSError and lands here on purpose: a
                 # failed copy does NOT invalidate the acquisition, because the hash and the
@@ -384,6 +414,14 @@ class Acquirer(object):
     # --------------------------------------------------------------------------
     # REGIAO DE MEMORIA
     # --------------------------------------------------------------------------
+    @staticmethod
+    def _uid_do_processo(pid):
+        """Owner of the process; no account in particular (-1) when it already ended."""
+        try:
+            return os.stat("/proc/%d" % pid).st_uid
+        except OSError:
+            return -1
+
     def acquire_memory_region(self, pid, inicio, fim):
         """
         Acquires the memory region the tool ALREADY flagged.
@@ -412,13 +450,14 @@ class Acquirer(object):
         if not tamanho:
             return self._sem_aquisicao(ILEGIVEL, {"region": regiao})
 
-        if self._orcamento_disponivel() <= 0:
-            return self._sem_aquisicao(SEM_ORCAMENTO, {"region": regiao})
+        uid = self._uid_do_processo(pid)
+        if self._resta("capture_max_bytes", uid) <= 0:
+            return self._sem_aquisicao(SEM_ORCAMENTO, {"region": regiao, "uid": uid})
 
         try:
             with open("/proc/%d/mem" % int(pid), "rb", 0) as fh:
                 fh.seek(ini)
-                sha, escopo, recorte, lidos = self._digere(fh.read, tamanho)
+                sha, escopo, recorte, lidos = self._digere(fh.read, tamanho, uid)
         except (IOError, OSError, ValueError) as exc:
             # A process that ended, an unmapped region, or permission denied.
             # None of the three is evidence of anything, but all of them must
@@ -427,7 +466,7 @@ class Acquirer(object):
                                        {"error": str(exc), "pid": int(pid),
                                         "region": regiao})
 
-        self.gasto += len(recorte)
+        self._gastar("capture_max_bytes", uid, len(recorte))
         return {
             "level": CUSTODY_HASH,
             "acquired": True,

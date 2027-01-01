@@ -121,10 +121,10 @@ def test_f230_tabela_ocupa_a_largura_da_tela():
 
 
 # ------------------------------------------------------------------------------
-# LAUDO
+# RELATORIO
 # ------------------------------------------------------------------------------
 
-def test_f231_e_f232_barra_do_laudo():
+def test_f231_e_f232_barra_do_relatorio():
     """F-231: lower bar. F-232: icons without a box and the button with the name of the DESTINATION."""
     src = _fonte("src/controllers/server_controller.py")
     assert "&larr; Manager</a>" in src, (
@@ -135,13 +135,13 @@ def test_f231_e_f232_barra_do_laudo():
         'the back button border reappeared (F-232)')
 
 
-def test_f235_laudo_identifica_o_host_como_a_manager():
+def test_f235_relatorio_identifica_o_host_como_a_manager():
     """
     F-235: the report is the document that leaves here; it must not identify the host less precisely than the panel.
     """
     src = _fonte("src/exporters/html_report.py")
     # Since 2026-11-23 the value goes through _esc (SEC-002); the FQDN is still the first choice.
-    assert "HOSTNAME=_esc(inventory['os'].get('fqdn')" in src, (
+    assert "HOSTNAME=_esc((inventory.get('os') or {}).get('fqdn')" in src, (
         'the report went back to showing only the short name (F-235)')
 
 
@@ -187,7 +187,7 @@ def test_f238_arvore_rola_nos_dois_eixos_com_cabecalho_junto():
         'the header columns lost the link to the variables')
 
 
-def test_f219_larguras_do_laudo_tem_fonte_unica():
+def test_f219_larguras_do_relatorio_tem_fonte_unica():
     """
     F-219: the width of each column lived in TWO places (the header divs and the colgroup). Now both ends read the
     same
@@ -218,8 +218,8 @@ def test_f219_f223_um_mecanismo_de_arraste_para_as_duas_telas():
     assert 'JS_COLUNAS_AJUSTAVEIS = "<script>" + _JS_COLUNAS_CORE' in css
     server = _fonte("src/controllers/server_controller.py")
     assert "JS_COLUNAS_AJUSTAVEIS" in server, "a Manager perdeu o arraste"
-    laudo = _fonte("src/exporters/html_report.py")
-    assert "_JS_COLUNAS_CORE" in laudo, 'the report lost the dragging'
+    relatorio = _fonte("src/exporters/html_report.py")
+    assert "_JS_COLUNAS_CORE" in relatorio, 'the report lost the dragging'
     assert 'data-col="--w-cmd"' in css, (
         'the report header lost the link to the variable')
 
@@ -242,7 +242,7 @@ def test_f223_manager_tem_alcas_e_largura_fixa():
         'the handles stopped moving the width variable')
 
 
-def test_f237_e_f239_sem_espaco_desperdicado_no_laudo():
+def test_f237_e_f239_sem_espaco_desperdicado_no_relatorio():
     """
     F-237: the strip between the filter and the header was worth almost a process row. F-239: the side frame was width
     taken

@@ -46,6 +46,12 @@ class _Comandos(object):
     def pending_count(self, *a, **k):
         return 0
 
+    def pendentes_por_agente(self):
+        return {}
+
+    def ultimos(self, command=None):
+        return {}
+
 
 class _Ctl(object):
     def __init__(self):
@@ -97,4 +103,5 @@ def test_manager_desenhada_em_ingles(servidor):
     assert "2 agent(s)" in corpo
     assert ">Agent status<span" in corpo and ">Next / cadence<span" in corpo
     assert "captures every 10m" in corpo
-    assert "Timeline" in corpo
+    # [F-253] (D-070) The menu item is the calendar (the timeline is one of its tabs).
+    assert "Calendar" in corpo

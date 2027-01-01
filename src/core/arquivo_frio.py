@@ -10,7 +10,8 @@
 #              and the file is checkable against it: the SHA-256 of the whole file
 #              is recorded, that of each capture too, and the full check
 #              decrypts each capture and compares it with the chain digest.
-#              The database only changes after the file is reread and checked. The
+#              The database only changes after the file is reread, checked and forced
+#              to the disk with its folder. One capture is in memory at a time. The
 #              way back to the database (restore) goes through the same check.
 #              Compatible with Python 3.6.
 #
@@ -26,14 +27,14 @@ import time
 from contextlib import closing
 
 from src.core import sqldb
-from src.core.custody import compute_digest, conferir_serie
+from src.exporters.estilo_comum import primeiros
+from src.core.custody import compute_digest, conferir_serie, registros_na_ordem
 from src.core.database import HAS_PAYLOAD, TOMBSTONE, apagar_detalhe_do_indice
 from src.core.tar_seguro import TETO_DO_MANIFESTO, ErroDeTar, conferir_membros, ler_membro
 
 MANIFESTO = "MANIFESTO.json"
 FORMATO = 1
 PREFIXO = "sys-inspector-arquivo-frio"
-LOTE = 500
 
 
 class ErroDeArquivo(Exception):
@@ -57,6 +58,7 @@ def _sha_do_arquivo(caminho):
 def preparar(conn):
     """Archiving columns and table (idempotent)."""
     sqldb.adicionar_coluna(conn, "snapshots", "purged_at", "REAL")
+    sqldb.adicionar_coluna(conn, "snapshots", "loss", "TEXT")
     sqldb.adicionar_coluna(conn, "snapshots", "archive_file", "TEXT")
     sqldb.adicionar_coluna(conn, "snapshots", "archive_sha256", "TEXT")
     conn.execute(sqldb.ddl("""
@@ -79,9 +81,8 @@ def _json(bruto):
 
 
 def candidatas(conn, antes_de, agent_uuid=None, limite=None):
-    """Captures with content, stored before antes_de (epoch), in order."""
-    sql = ("SELECT id, agent_uuid, timestamp, capture_type, json_blob, custody, "
-           "custody_check FROM snapshots WHERE " + HAS_PAYLOAD + " AND timestamp < ?")
+    """Captures stored before antes_de (epoch) that still have content, in order; without it."""
+    sql = ("SELECT id, agent_uuid, timestamp, capture_type, custody, custody_check FROM snapshots WHERE " + HAS_PAYLOAD + " AND timestamp < ?")
     params = [float(antes_de)]
     if agent_uuid:
         sql += " AND agent_uuid = ?"
@@ -90,6 +91,18 @@ def candidatas(conn, antes_de, agent_uuid=None, limite=None):
     if limite:
         sql += " LIMIT %d" % int(limite)
     return conn.execute(sql, params).fetchall()
+
+
+def _conteudo(conn, ident):
+    """Stored content of one capture, as text."""
+    bruto = conn.execute("SELECT json_blob FROM snapshots WHERE id = ?", (ident,)).fetchone()[0]
+    return bruto if isinstance(bruto, str) else json.dumps(bruto)
+
+
+def _acrescentar(tar, nome, bruto, agora):
+    info = tarfile.TarInfo(nome)
+    info.size, info.mtime, info.mode = len(bruto), int(agora), 0o600
+    tar.addfile(info, io.BytesIO(bruto))
 
 
 def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite=None,
@@ -103,56 +116,57 @@ def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite
         preparar(conn)
         conn.commit()
         linhas = candidatas(conn, antes_de, agent_uuid, limite)
-    if not linhas:
-        return None
-    itens = []
-    for r in linhas:
-        blob = r[4] if isinstance(r[4], str) else json.dumps(r[4])
-        itens.append({"id": int(r[0]), "agent_uuid": r[1], "timestamp": float(r[2]),
-                      "capture_type": r[3], "custody": _json(r[5]),
-                      "custody_check": _json(r[6]), "blob_sha256": _sha(blob),
-                      "membro": "capturas/%d.json" % int(r[0]), "_blob": blob})
-    os.makedirs(pasta, exist_ok=True)
-    nome = "%s-%s-%d.tar.gz" % (PREFIXO, time.strftime("%Y%m%d-%H%M%SZ", time.gmtime(agora)),
-                                itens[0]["id"])
-    final = os.path.join(pasta, nome)
-    if os.path.exists(final):
-        raise ErroDeArquivo("Ja existe: %s" % final)
-    manifesto = {"formato": FORMATO, "criado": agora, "criado_por": str(quem)[:64],
-                 "versao": versao, "antes_de": float(antes_de), "agente": agent_uuid,
-                 "capturas": [dict((k, v) for k, v in it.items() if k != "_blob")
-                              for it in itens]}
-    parcial = final + ".parcial"
-    antigo = os.umask(0o077)
-    try:
-        with tarfile.open(parcial, "w:gz") as tar:
-            for nome_membro, dado in ([(MANIFESTO, json.dumps(manifesto, indent=1,
-                                                              sort_keys=True))]
-                                      + [(it["membro"], it["_blob"]) for it in itens]):
-                bruto = dado.encode("utf-8")
-                info = tarfile.TarInfo(nome_membro)
-                info.size, info.mtime, info.mode = len(bruto), int(agora), 0o600
-                tar.addfile(info, io.BytesIO(bruto))
-    finally:
-        os.umask(antigo)
-    os.chmod(parcial, 0o600)
-    # Reread and checked before the database changes.
-    _ler(parcial)
-    os.rename(parcial, final)
-    sha_arquivo = _sha_do_arquivo(final)
-    viraram = 0
-    lapides = []
-    with closing(sqldb.conectar(destino_banco)) as conn:
-        for i in range(0, len(itens), LOTE):
-            for it in itens[i:i + LOTE]:
-                # It only becomes a tombstone if the content is still what was archived.
-                antes = viraram
-                viraram += conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ?, "
-                                        "archive_file = ?, archive_sha256 = ? WHERE id = ? AND "
-                                        "json_blob = ?", (TOMBSTONE, agora, nome, it["blob_sha256"],
-                                                          it["id"], it["_blob"])).rowcount
-                if viraram > antes:
-                    lapides.append(it["id"])
+        if not linhas:
+            return None
+        itens = []
+        for r in linhas:
+            itens.append({"id": int(r[0]), "agent_uuid": r[1], "timestamp": float(r[2]),
+                          "capture_type": r[3], "custody": _json(r[4]),
+                          "custody_check": _json(r[5]), "blob_sha256": _sha(_conteudo(conn, r[0])),
+                          "membro": "capturas/%d.json" % int(r[0])})
+        os.makedirs(pasta, exist_ok=True)
+        nome = "%s-%s-%d.tar.gz" % (PREFIXO, time.strftime("%Y%m%d-%H%M%SZ", time.gmtime(agora)),
+                                    itens[0]["id"])
+        final = os.path.join(pasta, nome)
+        if os.path.exists(final):
+            raise ErroDeArquivo("Ja existe: %s" % final)
+        manifesto = {"formato": FORMATO, "criado": agora, "criado_por": str(quem)[:64],
+                     "versao": versao, "antes_de": float(antes_de), "agente": agent_uuid,
+                     "capturas": itens}
+        parcial = final + ".parcial"
+        antigo = os.umask(0o077)
+        pronto = False
+        try:
+            # The manifest goes first, as in every file already written, and it carries the
+            # SHA-256 of each content: each capture is read twice instead of kept.
+            with tarfile.open(parcial, "w:gz") as tar:
+                _acrescentar(tar, MANIFESTO, json.dumps(manifesto, indent=1, sort_keys=True).encode("utf-8"),
+                             agora)
+                for it in itens:
+                    _acrescentar(tar, it["membro"], _conteudo(conn, it["id"]).encode("utf-8"), agora)
+            os.chmod(parcial, 0o600)
+            # Reread and checked, and on the disk, before the database changes: a content that
+            # changed between the two reads is refused here.
+            for _it, _blob in percorrer(parcial):
+                pass
+            sqldb.gravar_no_disco(parcial)
+            os.rename(parcial, final)
+            sqldb.gravar_no_disco(pasta)
+            pronto = True
+        finally:
+            os.umask(antigo)
+            if not pronto and os.path.lexists(parcial):
+                os.remove(parcial)
+        sha_arquivo = _sha_do_arquivo(final)
+        lapides = []
+        for it in itens:
+            # It only becomes a tombstone if the content is still what was archived.
+            blob = _conteudo(conn, it["id"])
+            if _sha(blob) == it["blob_sha256"] and conn.execute(
+                    "UPDATE snapshots SET json_blob = ?, purged_at = ?, archive_file = ?, "
+                    "archive_sha256 = ? WHERE id = ? AND json_blob = ?",
+                    (TOMBSTONE, agora, nome, it["blob_sha256"], it["id"], blob)).rowcount:
+                lapides.append(it["id"])
         apagar_detalhe_do_indice(conn, lapides)
         conn.execute("INSERT INTO archive_files (nome, sha256, capturas, primeira, ultima, "
                      "criado, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -163,11 +177,14 @@ def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite
     # database; the file check points out the mismatch.
     return {"arquivo": final, "sha256": sha_arquivo, "capturas": len(itens),
             "primeira": itens[0]["id"], "ultima": itens[-1]["id"],
-            "viraram_lapide": viraram}
+            "viraram_lapide": len(lapides)}
 
 
-def _ler(caminho):
-    """Manifest and contents, with the SHA-256 of each capture checked."""
+def percorrer(caminho):
+    """
+    (manifest entry, content) of each capture of the file, one at a time, with its
+    SHA-256 checked. Raises on the first one that does not match.
+    """
     try:
         tar = tarfile.open(caminho, "r:gz")
     except (OSError, tarfile.TarError) as exc:
@@ -182,7 +199,6 @@ def _ler(caminho):
             raise ErroDeArquivo("Arquivo sem MANIFESTO.json legivel.")
         if manifesto.get("formato") != FORMATO:
             raise ErroDeArquivo("Formato desconhecido: %s" % manifesto.get("formato"))
-        blobs = {}
         for it in manifesto.get("capturas") or []:
             try:
                 blob = ler_membro(tar, it["membro"]).decode("utf-8")
@@ -191,8 +207,7 @@ def _ler(caminho):
             if _sha(blob) != it.get("blob_sha256"):
                 raise ErroDeArquivo("SHA-256 da captura %s diferente do manifesto: arquivo "
                                     "alterado ou corrompido." % it.get("id"))
-            blobs[int(it["id"])] = blob
-    return manifesto, blobs
+            yield it, blob
 
 
 def conferir(destino_banco, caminho, decifrar=None):
@@ -204,8 +219,8 @@ def conferir(destino_banco, caminho, decifrar=None):
     the database recorded; those of the chain are breaks of the series in the database, which may
     predate the archiving and do not prevent the content from coming back.
     """
-    manifesto, blobs = _ler(caminho)
     nome = os.path.basename(caminho)
+    capturas = 0
     problemas = []
     with closing(sqldb.conectar(destino_banco)) as conn:
         preparar(conn)
@@ -217,7 +232,8 @@ def conferir(destino_banco, caminho, decifrar=None):
         elif reg[0] != _sha_do_arquivo(caminho):
             problemas.append("SHA-256 do arquivo diferente do registrado no banco")
         agentes = set()
-        for it in manifesto["capturas"]:
+        for it, blob in percorrer(caminho):
+            capturas += 1
             linha = conn.execute("SELECT archive_file, archive_sha256, custody FROM snapshots "
                                  "WHERE id = ?", (it["id"],)).fetchone()
             if linha is None:
@@ -234,7 +250,7 @@ def conferir(destino_banco, caminho, decifrar=None):
                                  "banco" % it["id"])
             if decifrar is not None and custodia:
                 try:
-                    conteudo = decifrar(json.loads(blobs[it["id"]]))
+                    conteudo = decifrar(json.loads(blob))
                 except Exception as exc:
                     conteudo = None
                     problemas.append("captura %s: nao decifrou (%s)" % (it["id"], exc))
@@ -243,9 +259,10 @@ def conferir(destino_banco, caminho, decifrar=None):
                                      % it["id"])
         series, da_cadeia = {}, []
         for agente in sorted(agentes):
-            registros = [_json(r[0]) for r in conn.execute(
-                "SELECT custody FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
-                (agente,)) if r[0]]
+            registros = registros_na_ordem(
+                [{"custody": _json(r[0]), "loss": r[1], "check": _json(r[2])} for r in conn.execute(
+                    "SELECT custody, loss, custody_check FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
+                    (agente,)) if r[0]])
             ok, falhas = conferir_serie([r for r in registros if r])
             # [REV-039] Starting outside this database is said, not failed.
             from src.core.custody import inicio_da_serie
@@ -256,7 +273,7 @@ def conferir(destino_banco, caminho, decifrar=None):
             da_cadeia.extend("cadeia de %s: %s" % (agente, f) for f in falhas)
     return {"ok": not (problemas or da_cadeia), "problemas": problemas + da_cadeia,
             "problemas_do_arquivo": problemas, "problemas_da_cadeia": da_cadeia,
-            "capturas": len(blobs), "conteudo_conferido": decifrar is not None,
+            "capturas": capturas, "conteudo_conferido": decifrar is not None,
             "series": series}
 
 
@@ -269,15 +286,14 @@ def restaurar(destino_banco, caminho, decifrar=None):
     resultado = conferir(destino_banco, caminho, decifrar)
     if resultado["problemas_do_arquivo"]:
         raise ErroDeArquivo("Conferencia do arquivo reprovou; nada foi restaurado: %s"
-                            % "; ".join(resultado["problemas_do_arquivo"][:5]))
-    _manifesto, blobs = _ler(caminho)
+                            % primeiros(resultado["problemas_do_arquivo"], 5, "; "))
     nome = os.path.basename(caminho)
     voltaram = 0
     with closing(sqldb.conectar(destino_banco)) as conn:
-        for ident, blob in sorted(blobs.items()):
+        for it, blob in percorrer(caminho):
             cursor = conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = NULL "
                                   "WHERE id = ? AND archive_file = ? AND json_blob = ?",
-                                  (blob, ident, nome, TOMBSTONE))
+                                  (blob, int(it["id"]), nome, TOMBSTONE))
             voltaram += max(0, cursor.rowcount or 0)
         conn.commit()
     return voltaram, resultado["problemas_da_cadeia"]

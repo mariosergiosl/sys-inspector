@@ -32,9 +32,9 @@ def _c():
     return io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
 
 
-def _funcao(c, assinatura):
+def _funcao(c, assinatura, fim="\n}\n"):
     corpo = c[c.index(assinatura):]
-    return corpo[:corpo.index("\n}\n")]
+    return corpo[:corpo.index(fim)]
 
 
 # ------------------------------------------------------------------------------
@@ -44,10 +44,10 @@ def _funcao(c, assinatura):
                                            ("int si_kr_vfs_write(", "W")])
 def test_retorno_de_disco_consulta_o_nivel_antes_de_somar(funcao, letra):
     """FAILS on 7263ddc: outside the window the feedback added everything into io_soma."""
-    corpo = _funcao(_c(), funcao)
-    gate = corpo.index("if (!si_pode_enviar('%s')) return 0;" % letra)
-    assert corpo.index("io_start.delete(&id);") < gate
-    assert gate < corpo.index("io_soma.lookup_or_try_init")
+    assert "si_fim_de_io(PT_REGS_RC(ctx), '%s')" % letra in _funcao(_c(), funcao, "\n")
+    corpo = _funcao(_c(), "int si_fim_de_io(")
+    gate = corpo.index("if (si_pode_enviar(tipo)) si_soma_io(")
+    assert corpo.index("io_start.delete(&id);") < gate and corpo.index("io_start_root.delete(&id);") < gate
 
 
 # ------------------------------------------------------------------------------
@@ -86,6 +86,7 @@ class _EvNome(object):
         self.comm = b"resolver\0"
         self.payload = payload
         self.payload_len = len(payload)
+        self.uid, self.inicio, self.conexao, self.posicao = 0, 0, 1, 0
 
 
 def _consulta(nome):
@@ -104,7 +105,7 @@ def _motor(modo):
     m.modo = modo
     m.vigilancia = V.Vigilancia()
     m.eventos_perdidos = 0
-    m._args_pendentes = {}
+    m._execucoes = E.Execucoes()
     return E, m
 
 
@@ -169,8 +170,8 @@ def test_dns_e_sni_vao_direto_ao_vetor_antes_do_6_0():
     the probe goes straight to the array.
     """
     c = _c()
-    assert "#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)\n    #define SI_SO_VETOR 1" in c
-    for assinatura in ("int si_kp_udp_sendmsg(", "int si_kp_tcp_sendmsg("):
+    assert "#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)\n        #define SI_SO_VETOR 1" in c
+    for assinatura in ("int si_consulta_dns(", "int si_kp_tcp_sendmsg("):
         assert "SI_SO_VETOR ||" in _funcao(c, assinatura), assinatura
 
 
@@ -178,14 +179,16 @@ def test_io_start_zerado_ao_abrir_a_janela():
     motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
     corpo = motor[motor.index("    def _zera_io(self):"):]
     corpo = corpo[:corpo.index("\n    def ")]
-    assert 'self.backend.zerar("io_start")' in corpo
+    from src.probes.backend import MAPAS_EM_ANDAMENTO
+    assert "self.backend.zerar(*MAPAS_EM_ANDAMENTO)" in corpo and "io_start" in MAPAS_EM_ANDAMENTO
 
 
 def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
-    corpo = _funcao(_c(), "int syscall__execve(")
+    corpo = _funcao(_c(), "int si_pede_execucao(")
     codigo = "\n".join(l for l in corpo.splitlines() if not l.strip().startswith("//"))
     assert "__builtin_memset" not in codigo
-    assert "if (lidos > 0) args_events.perf_submit" in corpo   # AUD-077
+    # AUD-077: an empty argv[1] does not discard the others. F-612: the request goes even without arguments.
+    assert "\n    else if (si_cabe(SI_COTA_PEDIDO)) args_events.perf_submit(ctx, ae, sizeof(*ae));" in corpo
 
 
 # ------------------------------------------------------------------------------
@@ -198,10 +201,11 @@ def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
 def test_contadores_de_rede_so_dentro_da_janela(assinatura):
     corpo = _funcao(_c(), assinatura)
     assert "si_pode_enviar('R')" in corpo
-    assert corpo.index("si_pode_enviar('R')") < corpo.index("lookup_or_try_init")
+    assert corpo.index("si_pode_enviar('R')") < corpo.index("si_soma_")
 
 
 @pytest.mark.parametrize("assinatura, letra", [("int si_kp_udp_sendmsg(", "Q"),
+                                               ("int si_kp_udpv6_sendmsg(", "Q"),
                                                ("int si_kp_tcp_sendmsg(", "Y")])
 def test_dns_e_sni_consultam_o_nivel_antes_de_copiar(assinatura, letra):
     corpo = _funcao(_c(), assinatura)
@@ -211,8 +215,8 @@ def test_dns_e_sni_consultam_o_nivel_antes_de_copiar(assinatura, letra):
     assert primeira.startswith("if (!si_pode_enviar('%s')) return 0;" % letra)
 
 
-def test_perda_contada_nos_quatro_canais():
-    """The four channels open with the engine loss counter (measured, C-025)."""
+def test_perda_contada_em_cada_canal():
+    """Every channel opens with the engine loss counter (measured, C-025), and says which one it is (F-695)."""
     B = pytest.importorskip("src.probes.backend", reason="backend importa bcc")
     abertos = []
 
@@ -220,13 +224,17 @@ def test_perda_contada_nos_quatro_canais():
         def __init__(self, nome):
             self.nome = nome
 
-        def open_perf_buffer(self, tratador, lost_cb=None):
-            abertos.append((self.nome, lost_cb))
+        def open_perf_buffer(self, tratador, page_cnt=64, lost_cb=None):
+            abertos.append((self.nome, page_cnt))
+            lost_cb(1)
     b = B.BackendBcc(log=lambda *_a: None)
-    b.bpf = {n: _Canal(n) for n in ("events", "dns_events", "tls_events", "args_events")}
-    perda = object()
-    b.abrir_canais(dict((n, None) for n in b.bpf), perda)
-    assert len(abertos) == 4 and all(l is perda for _n, l in abertos)
+    b.bpf = {n: _Canal(n) for n in ("events", "events_raros", "dns_events", "tls_events", "args_events",
+                                    "events_de_root", "args_de_root")}
+    perdas = []
+    b.abrir_canais(dict((n, None) for n in b.bpf), lambda n, canal: perdas.append(canal))
+    assert perdas == [n for n, _p in abertos] and set(perdas) == set(b.bpf)
+    # [F-696] FAILS on 6a05f87: DNS, TLS and the arguments had 32 KiB for each CPU.
+    assert all(p >= 16 for _n, p in abertos)
 
 
 def test_perda_contada_com_a_trava():
@@ -245,7 +253,7 @@ def test_perda_contada_com_a_trava():
 def test_soma_do_continuo_tem_teto_de_processos():
     v = V.Vigilancia()
     for pid in range(V.MAX_PROCESSOS_SOMADOS + 5):
-        v.somar(pid, "x", "R", 10)
+        v.somar(pid, "x", "R", 10, uid=0)
     v.somar(1, "x", "TX", 7)
     bloco = v.recolher("continuo")
     assert len(bloco["somados_por_processo"]) == V.MAX_PROCESSOS_SOMADOS
@@ -260,7 +268,11 @@ def test_janela_fecha_mesmo_com_falha_na_espera(monkeypatch):
     paradas = []
 
     class _Motor(object):
+        lock = threading.RLock()
+
         class tree(object):
+            nodes = {}
+
             @staticmethod
             def reset():
                 pass
@@ -284,24 +296,123 @@ def test_janela_fecha_mesmo_com_falha_na_espera(monkeypatch):
     assert paradas == [1]
 
 
+def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
+    """FAILS on d757bb6: the scenario window reused the name and the modules saw no disk."""
+    D = pytest.importorskip("src.controllers.daemon_controller",
+                            reason="daemon_controller importa bcc (so Linux)")
+    disco = {"disco": "dm-3", "grupo": "dm-outros", "leituras": 108, "ms_leitura": 84.0}
+
+    class _Parar(Exception):
+        pass
+
+    class _Trava(object):
+        presa = False
+
+        def __enter__(self):
+            _Trava.presa = True
+
+        def __exit__(self, *_a):
+            _Trava.presa = False
+
+    vistos = []
+
+    class _Medidas(object):
+        def iniciar(self, nos):
+            # [AUD-308] The tree read when the window opens comes from a copy taken under the engine lock.
+            vistos.append((nos, nos is _Arvore.nodes))
+
+        def amostrar(self):
+            pass
+
+        def encerrar(self):
+            return {"discos": [disco], "inspecao": {"inspetores": [7]}}
+
+    lida_com_trava = []
+
+    class _Nos(dict):
+        """Records whether the engine lock is held when the tree is read."""
+
+        def __iter__(self):
+            lida_com_trava.append(_Trava.presa)
+            return dict.__iter__(self)
+
+        def keys(self):
+            lida_com_trava.append(_Trava.presa)
+            return dict.keys(self)
+
+        def items(self):
+            lida_com_trava.append(_Trava.presa)
+            return dict.items(self)
+
+    class _Arvore(object):
+        nodes = _Nos({"7": "inspetor"})
+        limites, pids_reutilizados = [], 0
+
+        def reset(self):
+            pass
+
+        def aggregate_stats(self):
+            pass
+
+        def to_json(self):
+            return {}
+
+    class _Motor(object):
+        tree = _Arvore()
+        lock = _Trava()
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+    recebida = []
+
+    def _achados(*_a, **k):
+        recebida.append(k.get("janela"))
+        raise _Parar()
+    monkeypatch.setattr(D, "MedidasDaJanela", _Medidas)
+    monkeypatch.setattr(D, "collect_full_inventory", lambda: {})
+    monkeypatch.setattr(D, "collect_packages", lambda _c: {})
+    monkeypatch.setattr(D, "collect_findings", _achados)
+    monkeypatch.setattr(D.conexoes_abertas, "preencher", lambda _n, **_k: None)
+    monkeypatch.setattr(D, "cenario_observado", lambda _p: False)
+    monkeypatch.setattr(D.time, "sleep", lambda _s: None)
+    d = object.__new__(D.DaemonController)
+    d.logger = logging.getLogger("teste")
+    d.capture_duration = 2
+    d.shutdown_event = threading.Event()
+    d.config = {}
+    d.agent_uuid = "ag"
+    d._janela_do_cenario = lambda _o: {"de": 1.0, "ate": 2.0}
+    with pytest.raises(_Parar):
+        d.collect_and_store(_Motor(), 1)
+    assert recebida[0]["discos"] == [disco] and recebida[0]["inspecao"] == {"inspetores": [7]}
+    assert vistos == [({"7": "inspetor"}, False)]
+    assert lida_com_trava and all(lida_com_trava), lida_com_trava
+
+
 # ------------------------------------------------------------------------------
 # AUD-077: heuristics with the arguments, visible arguments
 # ------------------------------------------------------------------------------
 class _ArgsEv(ctypes.Structure):
-    _fields_ = [("pid", ctypes.c_uint32), ("mais", ctypes.c_uint8),
-                ("args", ctypes.c_char * 192)]
+    _fields_ = [("pid", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("quando", ctypes.c_uint64),
+                ("dirfd", ctypes.c_int32), ("via_fd", ctypes.c_uint8), ("mais", ctypes.c_uint8),
+                ("args", ctypes.c_char * 192), ("filename", ctypes.c_char * 256)]
 
 
 def test_argumentos_tardios_passam_pelas_heuristicas_uma_vez():
     """FAILS on 7263ddc: a short-lived curl lost NET_TOOL."""
     _E, m = _motor("hibrido")
-    ev = _ArgsEv(pid=300, mais=0)
+    ev = _ArgsEv(pid=300, mais=0, quando=5, filename=b"/usr/bin/curl")
     bruto = b"-s".ljust(48, b"\0") + b"http://x.test/a.sh"
     ctypes.memmove(ctypes.addressof(ev) + _ArgsEv.args.offset, bruto, len(bruto))
     m.backend = _backend_falso(ev)
     m.em_janela = True
     no = m.tree.nodes[300]
-    no._exec_caminho = "/usr/bin/curl"
+    no._exec_caminho, no._exec_em = "/usr/bin/curl", 6
+    m._execucoes.executou(300, 6, "/usr/bin/curl", m._completa_processo(no, "/usr/bin/curl", 6)[0])
     m._handle_args_event(ev)
     assert no.cmd == "/usr/bin/curl -s http://x.test/a.sh"
     assert "NET_TOOL" in no.context_tags

@@ -16,6 +16,7 @@ import io
 import os
 
 from src.core import cenario as C
+from src.core.i18n import sem_acento
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -54,7 +55,8 @@ def test_captura_da_rodada_e_a_primeira_de_cenario_depois_da_entrega():
 
 def test_faixa_ativa_tem_contagem_fim_e_link():
     est = C.estado_da_rodada(_cmd("DONE", 1005), 1100)
-    html = C.render_faixa(est, "ag-1", 778, host="gwlocal")
+    # The bar goes through t() since 2026-12-22: in pt-BR it carries the accents of the catalogue.
+    html = sem_acento(C.render_faixa(est, "ag-1", 778, host="gwlocal"))
     assert "CENARIO ATIVO" in html and "gwlocal" in html
     assert "data-cen-desde='1005'" in html and "data-cen-ate='1305'" in html
     assert "/agent/ag-1?capture=778" in html
@@ -94,7 +96,7 @@ def test_afericao_separa_nao_gerado_de_nao_detectado():
     assert estados["artifact_net.py"] == C.NAO_GERADO
     assert [l["artifact"] for l in af["falhas"]] == ["kryptominer"]
     html = C.render_aferimento(af)
-    assert "NAO detectado" in html and "mineracao" in html
+    assert "NAO detectado" in html and "minera\xe7\xe3o" in html
 
 
 def test_rootkit_carregado_tem_de_aparecer_nos_achados():
@@ -123,7 +125,7 @@ def test_cenario_completo_e_dito_completo():
 def test_botao_roda_tudo_e_gateway_nao_desliga_rede():
     fonte = io.open(os.path.join(RAIZ, "src", "controllers",
                                  "daemon_controller.py"), encoding="utf-8").read()
-    assert '"--all", "--rootkit", "--duration"' in fonte
+    assert '"--all", "--rootkit", "--verbose", "--duration"' in fonte
     script = io.open(os.path.join(RAIZ, "tools", "chaos_maker.sh"),
                      encoding="utf-8").read()
     trava = script[script.index('if [ "${SAFE_ON_GATEWAY:-0}" = "1" ]'):]
@@ -147,14 +149,14 @@ def test_rodada_entregue_sem_hora_nao_derruba_a_pagina():
     """REPROVA a versao anterior (AUD-053): TypeError com delivered_at None."""
     for status in ("SENT", "DONE"):
         est = C.estado_da_rodada(_cmd(status, None), 1100)
-        html = C.render_faixa(est, "ag", None)
+        html = sem_acento(C.render_faixa(est, "ag", None))
         assert "hora de entrega nao registrada" in html
 
 
 def test_faixa_ativa_diz_que_a_captura_ja_foi_feita():
     """F-366: the report exists before the scenario ends, and the banner says why."""
     est = C.estado_da_rodada(_cmd("DONE", 1005), 1100)
-    html = C.render_faixa(est, "ag", {"id": 778, "timestamp": 1017})
+    html = sem_acento(C.render_faixa(est, "ag", {"id": 778, "timestamp": 1017}))
     assert "captura ja feita as" in html and "unica da rodada" in html
 
 

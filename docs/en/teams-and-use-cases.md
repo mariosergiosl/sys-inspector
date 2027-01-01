@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.2` |
-| Date | 2026-12-18 |
-| Status | Published (`v2.0.3`) |
+| Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
+| Document version | `2.5` |
+| Date | 2026-12-29 |
+| Status | Published (`v2.1.0`) |
 
 ## Version history
 
@@ -21,6 +21,9 @@
 | 2.0 | 2026-12-08 | Mario Luz | Sync for `v2.0.0` (`a887d8a`): incorporation of the **8 detection modules** (`2026.12.2`, new `bit_setid.py` and `utilitario_renomeado.py`), **28-report** catalog (`src/reports/`, `--report` and `--report-index`), server-verified signature (`chaves_agentes.py`) + optional RFC 3161 timestamping (`carimbo_tempo.py`), GDPR in `controls.py`, public API `/api/pub/v1/`, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO (`DigitalSignatureInfoFacet`), and Prometheus `/metrics`. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.3 | 2026-12-23 | Mario Luz | Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.4 | 2026-12-24 | Mario Luz | Coverage matrix: 31 techniques emitted and the three possible situations. |
+| 2.5 | 2026-12-29 | Mario Luz | Corrected the count of ATT&CK techniques: 35. |
 
 ## Related documents
 
@@ -28,9 +31,9 @@ The table below guides navigation between this teams guide and the other technic
 
 | Document | Relationship to this guide |
 | --- | --- |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 44 eBPF probes (CO-RE and BCC), detection modules, 31 risk bits, targeted acquisition, and cryptographic chain consumed by SOC, Blue Team, and DFIR. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Details the 85 eBPF probes (CO-RE and BCC), detection modules, 32 risk bits, targeted acquisition, and cryptographic chain consumed by SOC, Blue Team, and DFIR. |
 | [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | Specifies the RBAC model (`admin`, `analista`, `auditor`), TOTP, OIDC, mTLS, nominal access trail (`acessos.py`), containers, PostgreSQL, and project security pipeline. |
-| [Standards, Frameworks, and Vulnerabilities Coverage Matrix](standards-compliance.md) | Details the three normative layers (`standards.py`, `vulndb.py`, `controls.py`), the 34 MITRE ATT&CK techniques, OpenSCAP/ARF, multi-distribution OVAL, LGPD, and GDPR. |
+| [Standards, Frameworks, and Vulnerabilities Coverage Matrix](standards-compliance.md) | Details the three normative layers (`standards.py`, `vulndb.py`, `controls.py`), the 35 MITRE ATT&CK techniques, OpenSCAP/ARF, multi-distribution OVAL, LGPD, and GDPR. |
 | [Public Architecture Decision Catalog (ADR)](architecture-decisions.md) | Documents the trade-offs defining usage boundaries for each team, especially passive scope (`D-024`), distributed forensics (`D-027`), and targeted acquisition (`D-032`). |
 | [Infrastructure, Requirements, Networking, Directories, and Sizing Guide](infrastructure-requirements-and-sizing.md) | Consolidates ports, external official URLs, per-role packages, disk sizing estimates, and the directory map where the configuration manager delivers custom files. |
 
@@ -67,10 +70,10 @@ The table below consolidates the relationship between each team, the recommended
 | Team / Role | Recommended RBAC role | Primary modules, screens, and commands | Applicable standards and frameworks | Primary boundary (what it does not replace) |
 | --- | :---: | --- | --- | --- |
 | **SOC (L1 to L3)** | `analista` | Alerts dashboard, timeline (`events.py`), `vigilancia.py`, `hibrido` mode, `collect` command. | NIST SP 800-61 Rev. 3, NIST SP 800-92, MITRE ATT&CK. | Does not replace a corporate SIEM, SOAR, or network NDR. |
-| **Blue Team** | `analista` | 44 eBPF probes (`base_trace.bpf.c`), 31 bits (`risk.py`), 8 modules (`src/detections/`), YARA, `snapshot_diff.py`, D3FEND (`controls.py`). | MITRE ATT&CK (34 techniques), MITRE D3FEND, CIS Controls v8.1.2. | Does not block processes or run automated containment (passive scope `D-024`). |
+| **Blue Team** | `analista` | 85 eBPF probes (`base_trace.bpf.c`), 32 bits (`risk.py`), 18 modules (`src/detections/`), YARA, `snapshot_diff.py`, D3FEND (`controls.py`). | MITRE ATT&CK (35 techniques), MITRE D3FEND, CIS Controls v8.1.2. | Does not block processes or run automated containment (passive scope `D-024`). |
 | **DFIR and Forensic Examiners** | `analista` or `auditor` | `custody.py`, `acquisition.py` (`4 KiB` + `referral`), `retention.py` (`TOMBSTONE`), `acessos.py`, `carimbo_tempo.py`, two timestamps per fact, standalone HTML report. | RFC 3227, NIST SP 800-86, ISO/IEC 27037/27042/27043, CPP arts. 158-A to 158-F. | Does not perform full RAM dump (`LiME`) or disk imaging. |
 | **Purple Team** | `analista` | `cobertura.py` (ATT&CK matrix and Atomic Red Team catalog), `src/detections/`, YARA rules, `snapshot_diff.py`. | MITRE ATT&CK, MITRE D3FEND, Atomic Red Team, NIST SP 800-53r5 (`CA-8`). | Covers techniques observable on a Linux host; does not validate phishing, WAF, or cloud controls. |
-| **Red Team** | `analista` (in lab) | `chaos` command (`chaos_maker.sh`), `cobertura.py`, 44 eBPF probes, and evasion modules (`T1620`, `T1611`, `T1036.003`). | MITRE ATT&CK, PTES, OWASP / NIST SP 800-115. | Not an offensive exploitation framework or C2; serves as a reference sensor and noise benchmark. |
+| **Red Team** | `analista` (in lab) | `chaos` command (`chaos_maker.sh`), `cobertura.py`, 85 eBPF probes, and evasion modules (`T1620`, `T1611`, `T1036.003`). | MITRE ATT&CK, PTES, OWASP / NIST SP 800-115. | Not an offensive exploitation framework or C2; serves as a reference sensor and noise benchmark. |
 | **Green Team (DevSecOps)** | `analista` | `vulndb.py` (multi-distro OVAL, CVSS, EPSS, KEV, `em_uso`), `sbom.py` (`/sbom/<uuid>`), `scap.py` (`bash`/`ansible` scripts), `.github/workflows/security.yml`. | CVE, CWE (via KEV), OVAL, CVSS v3.1/v4.0, EPSS, CISA KEV, CycloneDX 1.5, SPDX 2.3, OWASP ASVS. | Does not replace application source-code scanners or automated patch managers. |
 | **Gray Team (SRE / Infra)** | `admin` | CO-RE engine (`backend_core.py`, `selecao.py`, `requisitos.py`), `containers/agent/Containerfile`, PostgreSQL 16, `init-server`/`init-agent`, `cadence`, `restart`, `mtls.py`. | CIS Benchmarks (via `scap`), NIST SP 800-123, ITIL / change management. | Does not replace APM, business metrics monitoring (Prometheus/Grafana), or configuration orchestrators (Ansible). |
 | **Auditors, GRC, and DPO** | `auditor` | `standards.py` (8 requirements), `controls.py` (800-53r5, CSF 2.0, CIS, ISO 27001, PCI DSS, LGPD, GDPR), `acessos.py`, `scap.py` (ARF/drift). | ISO/IEC 27001:2022, NIST CSF 2.0, NIST SP 800-53r5, PCI DSS, LGPD (Law 13.709/2018), GDPR, CPP art. 158-E. | Delivers host technical evidence; does not replace policies, business risk management, or formal notification to ANPD/supervisory authorities. |
@@ -88,7 +91,7 @@ The features below operate directly in L1, L2, and L3 shift routines:
 - **`hibrido` mode with automatic escalation (`src/core/vigilancia.py`):** keeps lightweight probes active between periodic captures and triggers an immediate full capture whenever an event hits severity criteria (such as in-memory execution, reverse shell, or container escape), avoiding blind windows between cycles.
 - **Alerts dashboard and multi-host timeline (`src/core/events.py`):** consolidates events and findings across all monitored hosts with temporal ordering adjusted by `clock_offset` and two timestamps per fact (occurrence time separated from observation time).
 - **Closed `collect` command (`src/core/commands.py`):** lets an L2/L3 analyst request an on-demand capture on a specific host as soon as an external alert (SIEM, firewall, or ticket) flags suspicious activity.
-- **Severity rating and 31 risk bits (`src/core/risk.py`):** summarizes into an auditable score which kernel and posture signals triggered for each process, accelerating L1 triage.
+- **Severity rating and 32 risk bits (`src/core/risk.py`):** summarizes into an auditable score which kernel and posture signals triggered for each process, accelerating L1 triage.
 
 ### Standards and operational example
 
@@ -110,14 +113,14 @@ The Blue Team deepens threat investigations, conducts active threat hunting for 
 
 The defensive team uses the full telemetry and detection layer of the agent and server:
 
-- **44 eBPF probes (`src/probes/core/base_trace.bpf.c` CO-RE and `src/probes/base_trace.c` BCC):** capture fileless execution (`execveat` + `memfd_create`), cross-process memory writes (`process_vm_writev`), module loading and `kexec_file_load`, `setuid`/`setgid` bit changes (`chmod`/`fchmodat`), anti-forensics (`utimensat`, `truncate`, `unlink`), and kernel primitives (`io_uring_setup`, `userfaultfd`).
-- **8 pluggable detection modules (`src/detections/`, set `2026.12.2`):** cover accounts and SSH keys (`contas_e_chaves`), unauthorized access to private keys, keyrings, and browsers (`credenciais`), container escape (`fuga_de_conteiner`), first-seen execution against baseline (`primeira_execucao`), reverse shells (`shell_reverso`), `setid` bit activation (`bit_setid`), renamed system utilities (`utilitario_renomeado`), and YARA rule scanning (`yara_arquivos`, disabled by default in `forensics.yara.enabled: false`, requiring `yara-python` and `.yar`/`.yara` files placed locally on the host in `forensics.yara.rules_dir`, with no web upload).
+- **85 eBPF probes (`src/probes/core/base_trace.bpf.c` CO-RE and `src/probes/base_trace.c` BCC):** capture fileless execution (`execveat` + `memfd_create`), cross-process memory writes (`process_vm_writev`), module loading and `kexec_file_load`, `setuid`/`setgid` bit changes (`chmod`/`fchmodat`), anti-forensics (`utimensat`, `truncate`, `unlink`), and kernel primitives (`io_uring_setup`, `userfaultfd`).
+- **18 pluggable detection modules (`src/detections/`, set `2026.12.8`):** cover accounts and SSH keys (`contas_e_chaves`), unauthorized access to private keys, keyrings, and browsers (`credenciais`), container escape (`fuga_de_conteiner`), programs run from a temporary folder (`pasta_temporaria`), root processes of a user session with no mediator (`root_sem_mediador`), privileged containers (`conteiner_privilegiado`), setuid or setgid files outside any package (`setid_fora_de_pacote`), packet sockets inside a user namespace of their own (`namespace_e_packet`), first-seen execution against baseline (`primeira_execucao`), reverse shells (`shell_reverso`), `setid` bit activation (`bit_setid`), renamed system utilities (`utilitario_renomeado`), kernel thread names on ordinary programs (`nome_de_thread_do_kernel`), programs only in memory (`execucao_na_memoria`), processes held by an inspector (`espera_por_inspetor`), a disk slower than its peers (`disco_lento`), memory that grows until a restart (`memoria_crescente`), and YARA rule scanning (`yara_arquivos`, disabled by default in `forensics.yara.enabled: false`, requiring `yara-python` and `.yar`/`.yara` files placed locally on the host in `forensics.yara.rules_dir`, with no web upload).
 - **Differential capture comparator (`src/core/snapshot_diff.py`, route `/diff/`):** highlights new processes, added `systemd` services, `cron` entries, modified `sudo`/`PAM` rules, and loaded kernel modules between two points in time.
 - **Mapping to MITRE D3FEND countermeasures (`src/core/controls.py`):** from each observed ATT&CK technique, directly lists official defensive countermeasures under `Detect`, `Harden`, `Isolate`, and `Evict`.
 
 ### Standards and operational example
 
-Blue Team work draws on **MITRE ATT&CK Enterprise** (34 local techniques), **MITRE D3FEND**, and **CIS Controls v8.1.2** (especially `CIS 4`, `CIS 8`, and `CIS 10`).
+Blue Team work draws on **MITRE ATT&CK Enterprise** (35 local techniques), **MITRE D3FEND**, and **CIS Controls v8.1.2** (especially `CIS 4`, `CIS 8`, and `CIS 10`).
 
 **Concrete routine example:** during a threat-hunting cycle, infrastructure engineers distribute `.yar` files for known Linux implant families to the local `forensics.yara.rules_dir` directory on monitored servers (with `forensics.yara.enabled: true` in agent `config.yaml` and `yara-python` installed) so `yara_arquivos` scans executables of flagged processes or writable directories. In parallel, the analyst compares database servers in `/diff/` against the previous week's capture via `snapshot_diff.py`. Upon spotting a library listed in `/etc/ld.so.preload` (`T1574.006`) and a newly set `setuid` bit (`T1548.001`), the analyst reviews D3FEND countermeasures directly in the report and prepares the hardening package for infrastructure.
 
@@ -139,7 +142,7 @@ The entire custody and preservation core of Sys-Inspector is built around formal
 - **Targeted acquisition with verifiable excerpt (`src/core/acquisition.py`):** preserves `copy_sha256`, explicit `hash_scope` (`full`, `excerpt`, `prefix`), a `4 KiB` excerpt of flagged artifacts, and emits the `referral` block indicating precisely when the examiner should proceed to bench acquisition (RAM or disk image).
 - **Chained nominal access trail (`src/core/acessos.py`):** logs user, role, timestamp, and capture viewed or downloaded on every server decryption, chaining entries with `SHA-256` to satisfy the handling record required by RFC 3227 and Brazilian CPP (`art. 158-E, par. 3`).
 - **Auditable tombstone retention (`src/core/retention.py`):** when old captures expire under the retention policy, retains a `TOMBSTONE` record with the original `digest` so the `previous_digest` chain never loses verifiable continuity.
-- **Two timestamps per fact and standalone HTML report (`src/exporters/html_report.py`):** separates occurrence time from collection time and delivers a self-contained report usable offline (including the local 34-technique ATT&CK catalog).
+- **Two timestamps per fact and standalone HTML report (`src/exporters/html_report.py`):** separates occurrence time from collection time and delivers a self-contained report usable offline (including the local 35-technique ATT&CK catalog).
 
 ### Standards and operational example
 
@@ -161,8 +164,8 @@ The Purple Team bridges offense and defense to answer an objective, measurable q
 
 The project provides direct instrumentation for continuous coverage validation cycles:
 
-- **Automated coverage matrix (`src/core/cobertura.py`, run via CLI or CI against the codebase):** correlates every one of the 34 techniques emitted across `src/collectors/`, `src/detections/`, and `src/core/correlation.py` against the test scenario manifest (`detection_check.ARTEFATOS` and tests aligned with **Atomic Red Team**), listing exercised and detected techniques, detected-without-scenario techniques, and measured gaps without manual spreadsheets.
-- **Versioned detection modules (`src/detections/`, `VERSAO_DOS_MECANISMOS = "2026.12.2"`):** track exactly which version of the detection set produced or missed a finding in each experiment.
+- **Automated coverage matrix (`src/core/cobertura.py`, run via CLI or CI against the codebase):** correlates every one of the 31 techniques emitted across `src/collectors/`, `src/detections/`, and `src/core/correlation.py` against the test scenario manifest (`detection_check.ARTEFATOS` and tests aligned with **Atomic Red Team**), listing techniques exercised and detected, detected with proof only in the automatic tests (those that would need a change in the host), and measured gaps, without manual spreadsheets.
+- **Versioned detection modules (`src/detections/`, `VERSAO_DOS_MECANISMOS = "2026.12.8"`):** track exactly which version of the detection set produced or missed a finding in each experiment.
 - **Local YARA rules (`yara_arquivos`) and `/diff/` comparator (`snapshot_diff.py`):** allow testing new `.yar`/`.yara` signatures placed in `forensics.yara.rules_dir` on a lab host and measuring false-positive rates before distributing them via automation (Ansible/RPM) to other hosts.
 
 ### Standards and operational example
@@ -209,7 +212,7 @@ The Green Team (often organized as Security Engineering, AppSec, or DevSecOps) f
 
 Sys-Inspector directly delivers inventory, vulnerability, and assisted remediation artifacts:
 
-- **Multi-distribution OVAL engine with in-memory exposure (`src/core/vulndb.py`):** matches RPM and `dpkg` packages against official feeds for **SUSE/openSUSE**, **Red Hat / AlmaLinux / Rocky Linux**, **Oracle Linux**, **Ubuntu**, and **Debian** (including `extend_definition` and `rpmverifyfile`), avoiding backport false positives. Combines `CVSS v3.1/v4.0`, `EPSS`, `CISA KEV`, `em_uso` state (loaded in `/proc/<pid>/maps` or `/proc/<pid>/exe`), and `escuta` (open TCP/UDP ports) to separate `imediata` from `planejar`.
+- **Multi-distribution OVAL engine with in-memory exposure (`src/core/vulndb.py`):** matches RPM and `dpkg` packages against official feeds for **SUSE/openSUSE**, **Red Hat / AlmaLinux / Rocky Linux**, **Oracle Linux**, **Ubuntu**, and **Debian** (including `extend_definition`, `rpmverifyfile`, and the running kernel on Ubuntu), and against the advisories of **Fedora**, **Amazon Linux 2023**, and **RHEL 10**, avoiding backport false positives. Combines `CVSS v3.1/v4.0`, `EPSS`, `CISA KEV`, `em_uso` state (loaded in `/proc/<pid>/maps` or `/proc/<pid>/exe`), and `escuta` (open TCP/UDP ports) to separate `imediata` from `planejar`.
 - **Detection of `copias_apagadas`:** flags processes still running vulnerable libraries in memory after the package was updated on disk, pointing out services that still need a restart.
 - **SBOM export (`src/core/sbom.py`, routes `/sbom/<uuid>` and `/pacotes/<uuid>`):** generates host component inventories in **CycloneDX 1.5** and **SPDX 2.3** formats with `purl` identifiers (`pkg:rpm`, `pkg:deb`), ready for vulnerability management and supply-chain platforms.
 - **OpenSCAP remediation scripts (`src/core/scap.py`):** generates `bash` and `ansible` scripts (capped at `512 KiB`) from failed XCCDF benchmark rules for review and inclusion in version-controlled engineering playbooks.

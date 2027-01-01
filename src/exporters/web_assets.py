@@ -182,7 +182,7 @@ body {
 }
 /* The tabs that are NOT the tree (Findings, ATT&CK) also scroll inside, for the same reason: two
    scrollbars on the same screen are always one too many. */
-.findings-container { overflow: auto; flex: 1 1 auto; min-height: 0; }
+.findings-container { overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-color: #555 #1a1a1a; }
 .table-container { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
 .table-container.panel-hidden, .findings-container.panel-hidden { display: none; }
 
@@ -221,7 +221,7 @@ body {
    sticky bar and the tabs have their own height, and the tree gets what is left. Only the tree
    scrolls. */
 .tabela-rolagem {
-    overflow: auto; flex: 1 1 auto; min-height: 120px;
+    overflow: auto; flex: 1 1 auto; min-height: 120px; scrollbar-color: #555 #1a1a1a;
     border: 1px solid var(--border); border-radius: 4px;
 }
 /* Fixed header while scrolling: losing the column name after twenty rows turns a number into a
@@ -381,6 +381,13 @@ body {
 
 .net-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; font-size: 0.95em; margin-bottom: 5px; }
 .net-iface { font-weight: bold; color: var(--acc-txt); }
+/* [F-504] The whole network, inside a box of the height of the disks one. */
+.net-box { max-height: 180px; overflow-y: auto; padding-right: 6px; }
+.net-box::-webkit-scrollbar { width: 12px; }
+.net-box::-webkit-scrollbar-track { background: #000; border-left: 1px solid #333; }
+.net-box::-webkit-scrollbar-thumb { background: #888; border-radius: 6px; border: 2px solid #000; }
+.net-linhas { color: #bbb; font-family: monospace; font-size: 11px; padding: 1px 0 1px 10px; }
+.net-linhas div { overflow-wrap: anywhere; }
 .net-gw-dns { margin-top: 8px; border-top: 1px dashed #444; padding-top: 4px; font-size: 0.9em; color: #888; }
 
 /* --- BADGES & ICONS --- */
@@ -520,7 +527,9 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .ctx-lbl { color:#949494; width:150px; vertical-align:top; }
 .ctx-val { color:#ccc; font-family:'Consolas',monospace; white-space: pre-wrap; word-break: break-all; }
 .hctl { color:var(--cyn); font-weight:bold; background:rgba(78, 201, 176, 0.1); padding:0 3px; border-radius:2px; }
-.disk-str { color:#888; font-size:0.9em; margin-left:10px; }
+.disk-str { color:#888; font-size:0.9em; margin-left:10px; font-style:normal; }
+/* Without JavaScript the mount point stays visible. */
+.disk-str[data-dk]:empty::after { content:"(" attr(data-dk) ")"; }
 .d-na { opacity:0.4; font-style:italic; }
 .io-r { color:var(--grn); } .io-w { color:var(--red); }
 .io-agg { color:#a0a0a0; font-size:10px; display:block; margin-top:2px; }
@@ -834,7 +843,7 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
     .legend-backdrop, .score-tooltip, .legend-icon { display: none !important; }
     /* [AUD-035] Disk topology, library lists and finding evidence had a fixed height or their own
        scrolling: the PDF cut the rest. */
-    .disk-topology-wrapper, .disk-topology-box, .lib-list, .fnd-ev-v {
+    .disk-topology-wrapper, .disk-topology-box, .net-box, .lib-list, .fnd-ev-v {
         height: auto !important; max-height: none !important;
         overflow: visible !important; }
     .fnd-ev-v { white-space: pre-wrap !important; word-break: break-word; }
@@ -944,7 +953,7 @@ function alternarInventario(){
             el.classList.toggle('show');
             if(el.classList.contains('show')) state.detailsOpenPids.add(parseInt(pid));
             else state.detailsOpenPids.delete(parseInt(pid));
-            if (el.classList.contains('show')) { carregarDetalhe(el, pid); }
+            if (el.classList.contains('show')) { preencheDetalhe(el); carregarDetalhe(el, pid); }
         }
     }
 
@@ -964,6 +973,7 @@ function alternarInventario(){
             })
             .then(function (html) {
                 caixa.outerHTML = html;
+                preencheDetalhe(el);
                 if (typeof prepararTeclado === 'function') { prepararTeclado(el); }
             })
             .catch(function (e) {
@@ -1072,7 +1082,8 @@ function alternarInventario(){
         if (!state.currentFilter && !state.badgeFilter) {
             modo = state.sortMetric ? ' (ordenados)' : ' (arvore: ramos recolhidos nao contam)';
         }
-        caixa.textContent = 'Exibindo ' + visiveis + ' de ' + linhas.length + ' processos' + modo;
+        caixa.textContent = 'Exibindo __V__ de __T__ processos'.replace('__V__', visiveis)
+            .replace('__T__', linhas.length) + modo;
     }
 
     // Fixed pill of the active badge filter, with the X to clear it.
@@ -1108,7 +1119,7 @@ function alternarInventario(){
             'Filtro aplicado: <span class="fv-termo"></span>. ' +
             'Foram examinados ' + total + ' processos.' + '<br>' +
             '<span class="fv-dica">Isto e uma resposta, e nao uma falha: o sinal ' +
-            'procurado nao esta presente nesta captura. Use CLEAR para voltar a ' +
+            'procurado nao esta presente nesta captura. Use LIMPAR para voltar a ' +
             'arvore inteira.</span>';
         // The term comes from the search box, that is, from the operator. It goes in as TEXT, never
         // concatenated into HTML.
@@ -1367,6 +1378,21 @@ function alternarInventario(){
             setTimeout(function () { pivotToCve(c[1]); }, 80);
             return;
         }
+        // [F-505] #fnd=<fingerprint> opens the Findings tab on that finding; #aba=<name> opens a tab.
+        var f = /(?:^|[#&])fnd=([^&]+)/.exec(window.location.hash || '');
+        if (f) {
+            var achado = '';
+            // [AUD-284] A link cut in the middle of a %XX raises URIError.
+            try { achado = decodeURIComponent(f[1]); } catch (e) { return; }
+            setTimeout(function () { pivotToFinding(achado); }, 80);
+            return;
+        }
+        var aba = /(?:^|[#&])aba=([a-z]+)/.exec(window.location.hash || '');
+        if (aba) {
+            var botao = document.querySelector('.tab[data-tab="' + aba[1] + '"]');
+            if (botao) { showTab(aba[1], botao); }
+            return;
+        }
         var m = /(?:^|[#&])pid=(\d+)/.exec(window.location.hash || '');
         if (!m) { return; }
         // Waits for the tree to finish building before pivoting.
@@ -1408,6 +1434,29 @@ function alternarInventario(){
             if (btn && btn.innerText === '+' && !btn.classList.contains('disabled')) {
                 toggleBranch(chain[i]);
             }
+        }
+    }
+
+    // [F-505] Opens one finding by its fingerprint, which is the same in every capture.
+    function pivotToFinding(marca) {
+        showTab('findings', document.querySelector('.tab[data-tab="findings"]'));
+        filterFindings('');
+        var alvo = null;
+        document.querySelectorAll('.fnd-item').forEach(function (e) {
+            if (e.getAttribute('data-fp') === marca) { alvo = e; }
+        });
+        if (!alvo) {
+            avisaPivo('Este achado nao esta nesta captura.');
+            return;
+        }
+        var det = alvo.querySelector('.fnd-det');
+        if (det) { det.style.display = 'block'; }
+        alvo.classList.add('pivot-target');
+        var caixa = alvo.closest('.findings-container');
+        if (caixa && caixa.scrollHeight > caixa.clientHeight) {
+            caixa.scrollTop += alvo.getBoundingClientRect().top - caixa.getBoundingClientRect().top - 60;
+        } else {
+            alvo.scrollIntoView({block: 'center'});
         }
     }
 
@@ -1618,8 +1667,8 @@ function alternarInventario(){
         }
         achou.scrollIntoView({behavior: 'smooth', block: 'center'});
         if (dentro) {
-            avisaPivo('A ' + cve + ' esta na lista "A conferir" (versao menor que a '
-                      + 'corrigida, pacote assinado por outra chave), aberta e em destaque.');
+            avisaPivo('A ' + cve + ' esta na lista "A conferir" (pacote vulneravel '
+                      + 'assinado por outra chave), aberta e em destaque.');
         }
     }
     function pivotToControls(tid) {
@@ -1682,7 +1731,35 @@ function alternarInventario(){
             preencheSinais(d);
         }
     }, true);
-    window.addEventListener('beforeprint', function () { preencheSinais(document); });
+    window.addEventListener('beforeprint', function () {
+        preencheSinais(document);
+        preencheDetalhe(document);
+    });
+
+    // [F-426] Disk data of each file and library: it comes once in window.SI_DISCOS, by mount
+    // point, and goes next to the file when the process detail opens or before printing. The
+    // long hints of the detail follow the same path, from the hidden block si-dicas.
+    function preencheDetalhe(raiz) {
+        var dicas = document.getElementById('si-dicas');
+        raiz.querySelectorAll('[data-dica]:not([title])').forEach(function (el) {
+            var dica = dicas && dicas.children[parseInt(el.getAttribute('data-dica'))];
+            if (dica) { el.title = dica.title; }
+        });
+        var dic = window.SI_DISCOS || {};
+        raiz.querySelectorAll('.disk-str[data-dk]:empty').forEach(function (el) {
+            var ponto = el.getAttribute('data-dk');
+            if (!Object.prototype.hasOwnProperty.call(dic, ponto)) { return; }
+            el.textContent = '(' + dic[ponto][0];
+            if (dic[ponto][1]) {
+                var hctl = document.createElement('span');
+                hctl.className = 'hctl-tag';
+                hctl.textContent = 'HCTL:' + dic[ponto][1];
+                el.appendChild(document.createTextNode(' '));
+                el.appendChild(hctl);
+            }
+            el.appendChild(document.createTextNode(')'));
+        });
+    }
 
     // [UX-012, F-063] Keyboard: the report controls are <span> with onclick. They get focus
     // (tabindex), a button role and activation by Enter and Space, without changing the markup the
@@ -1769,12 +1846,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="meta">{TIMESTAMP}<br>{HOSTNAME}</div>
         </div>
+        <!-- barras-da-captura -->
 
         <!-- [F-220] O bloco das tres caixas (System, Storage, Network) ocupa
              metade da altura util e quase nunca muda durante uma analise. O
              controle abaixo o recolhe e devolve a tela para a arvore de
              processos, que e onde o analista trabalha. Reversivel, e o estado
-             fica gravado no navegador para nao ter que recolher a cada laudo. -->
+             fica gravado no navegador para nao ter que recolher a cada relatorio. -->
         <div class="inv-toggle" onclick="alternarInventario()"
              title="Mostrar ou ocultar System, Storage e Network, para dar espaco a arvore">
             <span id="inv-seta">&#9660;</span>

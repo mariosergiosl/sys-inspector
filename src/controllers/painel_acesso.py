@@ -25,27 +25,44 @@ import time
 import urllib.parse as urlparse
 
 from src.core import autenticacao as aut
-from src.core.i18n import traduzir_texto
-from src.exporters.estilo_comum import pill
+from src.core.entrada_do_agente import inteiro_do_texto
+from src.core.i18n import t, traduzir_texto
+from src.exporters.estilo_comum import aviso_de_corte, pill, texto_cortado
+from src.core.i18n import esc_ou as _esc_ou, esc_rotulo as _rot
 from src.exporters.html_report import _esc
 
 COOKIE = "si_sessao"
 # Public read API: access only by token (Bearer).
 ROTA_DA_API = "/api/pub/"
+# [C-100] TAXII 2.1: the same token, by Bearer or as the password of HTTP Basic, which is the
+# scheme every TAXII client has.
+ROTA_TAXII = "/taxii2/"
 # Routes read by scripts: token only (Bearer), error response in JSON.
-ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics")
+ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics", ROTA_TAXII)
 # Tokens refused per address, to slow down serial attempts.
 JANELA_DE_RECUSAS = 60.0
 MAXIMO_DE_RECUSAS = 20
 _recusas = {}
 # The server answers in several threads: the count goes through a lock.
 _trava_recusas = threading.Lock()
+# [F-728] Requests of one user, by all their tokens, in the same window. A collector that reads a
+# route every second fits; the ceiling is per user, so one cannot take the turn of another.
+MAXIMO_DE_CONSULTAS = 300
+_consultas = {}
+# [F-731] One check of the whole record at a time: each one reads every row.
+_trava_da_cadeia = threading.Lock()
+
+
+def e_rota_taxii(rota):
+    """[AUD-278] /taxii2 and what is under it (not /taxii2x)."""
+    rota = (rota or "").split("?")[0]
+    return rota == ROTA_TAXII.rstrip("/") or rota.startswith(ROTA_TAXII)
 
 
 def e_rota_de_token(rota):
     """Token-only route: the whole API and /metrics exactly (not /metricsx)."""
     rota = (rota or "").split("?")[0]
-    return rota.startswith(ROTA_DA_API) or rota == "/metrics"
+    return rota.startswith(ROTA_DA_API) or rota == "/metrics" or e_rota_taxii(rota)
 
 
 def _recusas_demais(endereco, agora=None, somar=False):
@@ -63,6 +80,17 @@ def _recusas_demais(endereco, agora=None, somar=False):
     return n > MAXIMO_DE_RECUSAS
 
 
+def _consultas_demais(usuario, agora=None):
+    """[F-728] Counts one request of the user; seconds to wait when the window is spent, else 0."""
+    agora = time.time() if agora is None else agora
+    with _trava_recusas:
+        inicio, n = _consultas.get(usuario, (agora, 0))
+        if agora - inicio >= JANELA_DE_RECUSAS:
+            inicio, n = agora, 0
+        _consultas[usuario] = (inicio, n + 1)
+    return max(1, int(inicio + JANELA_DE_RECUSAS - agora)) if n >= MAXIMO_DE_CONSULTAS else 0
+
+
 CARTAO = ("background:#1a1a1a;border:1px solid #333;border-radius:6px;padding:10px 14px;"
           "min-width:280px;flex:1")
 LIMITE_DO_FORMULARIO = 16384
@@ -72,6 +100,7 @@ ROTULO_DO_PERFIL = {aut.ADMIN: "administrador", aut.ANALISTA: "analista",
 BOTAO_DO_PERFIL = {aut.ADMIN: "tornar administrador", aut.ANALISTA: "tornar analista",
                    aut.AUDITOR: "tornar auditor"}
 _FRASE_DE_RECUSA = "Usuario, senha ou codigo invalidos, ou acesso temporariamente travado."
+_FRASE_DO_LIMITE = "Muitas tentativas deste endereco. Espere um minuto e tente de novo."
 
 
 def _hora(instante):
@@ -152,9 +181,13 @@ def _html(h, status, corpo, cookie=None):
 
 def _json_erro(h, status, mensagem, cabecalhos=()):
     """Public API error in JSON (cache is already disabled in every response)."""
-    dados = json.dumps({"erro": mensagem}).encode("utf-8")
+    dados, tipo = json.dumps({"erro": mensagem}).encode("utf-8"), "application/json; charset=utf-8"
+    if e_rota_taxii(h.path):
+        # [AUD-280] A TAXII client expects the error message and the media type of the protocol.
+        from src.core import taxii
+        dados, tipo = taxii.corpo_do_erro(status, mensagem), taxii.MIDIA
     h.send_response(status)
-    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Content-Type", tipo)
     h.send_header("Content-Length", str(len(dados)))
     for nome, valor in cabecalhos:
         h.send_header(nome, valor)
@@ -176,6 +209,12 @@ def principal_do_pedido(h, controller):
         # Public API and /metrics: token only (Bearer). A session cookie does not apply here, so
         # a script does not inherit the browser session, and the token does not apply on the
         # screens.
+        if cabecalho.startswith("Basic ") and e_rota_taxii(h.path):
+            try:
+                token = base64.b64decode(cabecalho[6:].strip()).decode("utf-8", "replace").partition(":")[2]
+            except ValueError:
+                return None
+            return autz.principal_do_token(token)
         if not cabecalho.startswith("Bearer "):
             return None
         return autz.principal_do_token(cabecalho[7:].strip())
@@ -228,8 +267,10 @@ def porteiro(h, controller):
     if principal is None and e_rota_de_token(rota):
         _recusas_demais(_endereco(h), somar=True)
         controller.logger.warning("[API] token ausente ou recusado em %s", rota)
-        _json_erro(h, 401, "Token ausente, vencido ou revogado.",
-                   [("WWW-Authenticate", 'Bearer realm="sys-inspector"')])
+        desafios = [("WWW-Authenticate", 'Bearer realm="sys-inspector"')]
+        if e_rota_taxii(rota):
+            desafios.insert(0, ("WWW-Authenticate", 'Basic realm="sys-inspector"'))
+        _json_erro(h, 401, "Token ausente, vencido ou revogado.", desafios)
         return None
     if principal is None:
         if (h.headers.get("Authorization") or "").startswith("Basic "):
@@ -241,6 +282,11 @@ def porteiro(h, controller):
             from src.controllers.server_controller import volta_depois_do_login
             _redireciona(h, "/login?volta=" + urlparse.quote(
                 volta_segura(volta_depois_do_login(h.path)), safe=""))
+        return None
+    espera = _consultas_demais(principal["id"]) if e_rota_de_token(rota) else 0
+    if espera:
+        _json_erro(h, 429, "Consultas demais deste usuario; tente de novo em %d s." % espera,
+                   [("Retry-After", str(espera))])
         return None
     if principal["trocar_senha"] and not rota.startswith(("/conta", "/logout")):
         _redireciona(h, "/conta?aviso_conta=trocar")
@@ -260,7 +306,7 @@ def porteiro(h, controller):
 # ------------------------------------------------------------------------------
 # LOGIN E SAIDA
 # ------------------------------------------------------------------------------
-def tela_login(h, controller, erro=""):
+def tela_login(h, controller, erro="", codigo=401):
     """GET /login: local form and, if configured, the OIDC button."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     volta = volta_segura((consulta.get("volta") or ["/"])[0])
@@ -269,7 +315,7 @@ def tela_login(h, controller, erro=""):
         oidc = ("<p style='margin-top:18px'><a href='/auth/oidc/login?volta=%s' "
                 "style='color:#4ec9b0'>Entrar pelo provedor corporativo (OIDC)</a></p>"
                 % _esc(urlparse.quote(volta, safe="")))
-    aviso = ("<p style='color:#ff8c42'>%s</p>" % _esc(erro)) if erro else ""
+    aviso = ("<p style='color:#ff8c42'>%s</p>" % _rot(erro)) if erro else ""
     estilo_campo = ("display:block;width:260px;margin:4px 0 12px;padding:6px;background:#111;"
                     "color:#eee;border:1px solid #444;border-radius:4px")
     from src.core import marca
@@ -300,7 +346,7 @@ def tela_login(h, controller, erro=""):
              "Entrar</button></form>%s</div></body></html>"
              % (aviso, _esc(volta), estilo_campo, estilo_campo, estilo_campo, oidc))
     from src.core.i18n import traduzir_html
-    _html(h, 401 if erro else 200, traduzir_html(corpo))
+    _html(h, codigo if erro else 200, traduzir_html(corpo))
 
 
 def entrar(h, controller):
@@ -310,11 +356,14 @@ def entrar(h, controller):
         h._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
         return
     campos = ler_formulario(h) or {}
-    usuario, _ = controller.autenticacao.entrar(
+    usuario, motivo = controller.autenticacao.entrar(
         campos.get("usuario"), campos.get("senha"), campos.get("codigo"),
         endereco=_endereco(h), navegador=_navegador(h))
     if not usuario:
         h.path = "/login?volta=" + urlparse.quote(volta_segura(campos.get("volta")), safe="")
+        if motivo == "limite":
+            tela_login(h, controller, erro=_FRASE_DO_LIMITE, codigo=429)
+            return
         tela_login(h, controller, erro=_FRASE_DE_RECUSA)
         return
     token = controller.autenticacao.abrir_sessao(usuario, _endereco(h), _navegador(h))
@@ -346,7 +395,7 @@ def oidc_iniciar(h, controller):
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     try:
         destino, estado = controller.oidc.iniciar_com_estado(
-            volta_segura((consulta.get("volta") or ["/"])[0]))
+            volta_segura((consulta.get("volta") or ["/"])[0]), _endereco(h))
     except Exception as exc:
         controller.logger.error("[OIDC] Falha ao iniciar: %s", exc)
         tela_login(h, controller, erro="Provedor corporativo indisponivel.")
@@ -392,7 +441,7 @@ def oidc_retorno(h, controller):
 def _botao(rotulo, cor="#4ec9b0"):
     return ("<button type='submit' style='background:transparent;color:%s;border:1px solid %s;"
             "border-radius:4px;padding:4px 12px;cursor:pointer;font-size:12px'>%s</button>"
-            % (cor, cor, _esc(rotulo)))
+            % (cor, cor, _rot(rotulo)))
 
 
 def _form_com_senha(acao, rotulo, campo, cor="#4ec9b0"):
@@ -424,12 +473,13 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
     """GET /conta: identity, password change, second factor, links by profile."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     aviso = aviso or _AVISOS_DA_CONTA.get((consulta.get("aviso_conta") or [""])[0], "")
-    partes = ["<p>Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.</p>"
-              % (_esc(principal["nome"]), _esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
-                 _esc(principal["origem"]),
-                 ", conta de emergencia" if principal.get("emergencia") else "")]
+    partes = ["<p>%s</p>"
+              % (t("Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.")
+                 % (_esc(principal["nome"]), _rot(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
+                    _rot(principal["origem"]),
+                    t(", conta de emergencia") if principal.get("emergencia") else ""))]
     if aviso:
-        partes.append("<p style='color:#ffd166'>%s</p>" % _esc(aviso))
+        partes.append("<p style='color:#ffd166'>%s</p>" % _rot(aviso))
     links = []
     if aut.pode(principal["perfil"], aut.GERIR_USUARIOS):
         links.append("<a class='btn' href='/admin/usuarios'>Usuarios</a>")
@@ -442,7 +492,7 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
               aut.ANALISTA: "O perfil analista permite: telas, relatorios e pedidos aos agentes.",
               aut.AUDITOR: "O perfil auditor permite: leitura das telas e do registro de acessos."}
     partes.append("<p style='color:#a0a0a0;font-size:12px'>%s</p>"
-                  % _esc(escopo.get(principal["perfil"], "")))
+                  % _rot(escopo.get(principal["perfil"], "")))
     if links:
         # [UX-031] Administration separate from the data of the account itself.
         partes.append("<div style='border:1px solid #333;border-radius:6px;padding:8px 12px;"
@@ -474,7 +524,7 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
                 qr = ("<p style='color:#ffd166'>O endereco deste segredo nao cabe num QR "
                       "code; use a entrada manual abaixo.</p>")
             partes.append(
-                "<h3>Segundo fator</h3><p>Leia o QR code no aplicativo autenticador (Ente Auth, "
+                "<h3 style='margin-top:0'>Segundo fator</h3><p>Leia o QR code no aplicativo autenticador (Ente Auth, "
                 "por exemplo) e confirme com o primeiro codigo. O QR e o segredo aparecem so "
                 "agora.</p><div style='margin:8px 0'>%s</div>"
                 "<p style='font-size:12px;color:#a0a0a0'>Entrada manual: segredo <code>%s</code>, "
@@ -484,11 +534,11 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
                 "%s</form>" % (qr, _esc(segredo[0]), campo,
                                _botao("Confirmar")))
         elif principal.get("totp_ligado"):
-            partes.append("<h3>Segundo fator</h3><p>Ligado.</p>"
+            partes.append("<h3 style='margin-top:0'>Segundo fator</h3><p>Ligado.</p>"
                           + _form_com_senha("totp_desligar", "Desligar o segundo fator",
                                             campo, "#ff8c42"))
         else:
-            partes.append("<h3>Segundo fator</h3><p>Desligado. Codigo de 6 digitos de um "
+            partes.append("<h3 style='margin-top:0'>Segundo fator</h3><p>Desligado. Codigo de 6 digitos de um "
                           "aplicativo autenticador, pedido a cada login.</p>"
                           + _form_com_senha("totp_iniciar", "Ligar o segundo fator", campo))
     if principal["origem"] == aut.ORIGEM_LOCAL:
@@ -504,18 +554,18 @@ def _cartao_tokens(controller, principal, campo, novo_token):
     def quando(t):
         return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "nunca"
     linhas = []
-    for t in controller.autenticacao.tokens_api(principal["id"]):
-        situacao = ("revogado" if t["revogado"] else "valido" if t["valido"] else "vencido")
+    for tok in controller.autenticacao.tokens_api(principal["id"]):
+        situacao = ("revogado" if tok["revogado"] else "valido" if tok["valido"] else "vencido")
         acao = ""
-        if t["valido"]:
+        if tok["valido"]:
             acao = ("<form method='post' action='/conta' style='display:inline'>"
                     "<input type='hidden' name='acao' value='api_revogar'>"
                     "<input type='hidden' name='id' value='%d'>%s</form>"
-                    % (t["id"], _botao("revogar", "#ff8c42")))
+                    % (tok["id"], _botao("revogar", "#ff8c42")))
         linhas.append("<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                       "<td>%s</td><td>%s</td></tr>"
-                      % (_esc(t["nome"]), quando(t["criado"]), quando(t["expira"]),
-                         quando(t["ultimo_uso"]), situacao, acao))
+                      % (_esc(tok["nome"]), quando(tok["criado"]), quando(tok["expira"]),
+                         quando(tok["ultimo_uso"]), situacao, acao))
     tabela = ("<table><tr><th>Nome</th><th>Criado</th><th>Vence</th><th>Ultimo uso</th>"
               "<th>Situacao</th><th></th></tr>%s</table>" % "".join(linhas)) if linhas else ""
     novo = ""
@@ -597,6 +647,7 @@ def tela_usuarios(h, controller, principal, aviso=""):
     """GET /admin/usuarios."""
     autz = controller.autenticacao
     sessoes = autz.sessoes_ativas()
+    travados = autz.enderecos_travados()
     linhas = []
     for u in autz.usuarios():
         acoes = [_form("perfil", [("id", u["id"]), ("perfil", p), ("atual", u["perfil"])],
@@ -619,9 +670,9 @@ def tela_usuarios(h, controller, principal, aviso=""):
         linhas.append(
             "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
             "<td>%d</td><td>%s</td></tr>"
-            % (_esc(u["nome"]), _esc(ROTULO_DO_PERFIL.get(u["perfil"], u["perfil"])),
-               _esc(u["origem"]), "desativada" if u["desativado"] else
-               ("travada" if float(u["travado_ate"] or 0) > time.time() else "ativa"),
+            % (_esc(u["nome"]), _rot(ROTULO_DO_PERFIL.get(u["perfil"], u["perfil"])),
+               _rot(u["origem"]), "desativada" if u["desativado"] else
+               ("travada para %d endereco(s)" % travados[u["id"]] if travados.get(u["id"]) else "ativa"),
                "sim" if u["totp_ligado"] else "nao",
                _esc(_hora(u["ultimo_login"])), sessoes.get(u["id"], 0), " ".join(acoes)))
     campo = ("style='margin:0 8px 0 4px;padding:4px;background:#111;color:#eee;"
@@ -650,7 +701,7 @@ def acao_de_usuarios(h, controller, principal):
     quem = principal["nome"]
     aviso = ""
     try:
-        alvo = int(campos.get("id") or 0)
+        alvo = inteiro_do_texto(campos.get("id")) or 0
         if acao == "criar":
             senha = aut.senha_aleatoria()
             autz.criar_local(campos.get("nome"), senha, campos.get("perfil"),
@@ -684,7 +735,7 @@ def acao_de_usuarios(h, controller, principal):
         else:
             raise ValueError("Acao desconhecida.")
     except ValueError as exc:
-        aviso = _esc(str(exc))
+        aviso = _rot(str(exc))
     h.path = "/admin/usuarios"
     tela_usuarios(h, controller, principal, aviso=aviso)
 
@@ -700,6 +751,12 @@ def _dia_utc(texto, fim=False):
     base = calendar.timegm(dia.timetuple())
     # [AUD-194] Exclusive end of day: the query uses instant < end.
     return base + 86400.0 if fim else float(base)
+
+
+# Actions whose detail is only a name someone typed (an account, a token): data, never translated.
+_DETALHE_E_NOME = frozenset((
+    "usuario criado", "usuario desativado", "usuario reativado", "usuario senha redefinida",
+    "usuario sessoes encerradas", "segundo fator desligado", "token da API criado", "token de registro criado"))
 
 
 def tela_acessos(h, controller, principal):
@@ -722,17 +779,29 @@ def tela_acessos(h, controller, principal):
         ate_txt = time.strftime("%Y-%m-%d", time.gmtime(ate - 86400.0))
     registro = controller.acessos
     completa = (consulta.get("conferir") or [""])[0] == "1"
-    ok, valor = registro.conferir_cadeia(completa=completa)
+    pediu_completa = completa
+    # Another full check running: this screen does the short one and says so.
+    completa = completa and _trava_da_cadeia.acquire(False)
+    try:
+        ok, valor = registro.conferir_cadeia(completa=completa)
+    finally:
+        if completa:
+            _trava_da_cadeia.release()
     # [F-464] Same visual pattern as the new screens: chain state in a
     # pill, selected filter highlighted, action separate from the filters and the
     # cited capture as a link to its report.
-    cadeia = ("<p>%s Cadeia %s: %s.</p>"
+    # [F-486] The sentence goes through t() whole: the chain state and the count split it.
+    cadeia = ("<p>%s %s</p>"
               % (pill("confere" if ok else "rompida", "ok" if ok else "erro"),
-                 "completa" if completa else "desde o ultimo ponto conferido",
-                 ("%d registro(s) conferidos" % valor) if ok
-                 else "rompida na linha %s" % _esc(valor)))
+                 t("Cadeia %s: %s.") % (
+                     t("completa") if completa else t("desde o ultimo ponto conferido"),
+                     (t("%d registro(s) conferidos") % valor) if ok
+                     else t("rompida na linha %s") % _esc(valor))))
+    if pediu_completa and not completa:
+        cadeia += "<p style='color:#ffd166'>%s</p>" % _esc(t(
+            "Outra conferencia da cadeia inteira esta em andamento. Tente de novo em instantes."))
     linhas = registro.recentes(200, tipo=tipo or None, usuario=usuario or None,
-                               antes_de=int(antes) if antes.isdigit() else None,
+                               antes_de=inteiro_do_texto(antes),
                                resultado=resultado or None, desde=desde, ate=ate,
                                busca=busca or None)
     filtro_atual = dict((k, v) for k, v in (("tipo", tipo), ("usuario", usuario),
@@ -748,10 +817,14 @@ def tela_acessos(h, controller, principal):
     classe_tipo = {"evidencia": "info", "autenticacao": "ok", "administracao": "alerta"}
 
     def detalhe(l):
-        texto = _esc(l.get("detalhe") or "")
+        texto = str(l.get("detalhe") or "")
+        if texto.startswith("serie "):
+            texto = _esc(t("serie %s") % texto[len("serie "):])
+        else:
+            texto = (_esc if l["acao"] in _DETALHE_E_NOME else _rot)(texto)
         if l.get("capture_id"):
             alvo = str(l.get("agent_uuid") or "")
-            if re.match(r"^[A-Za-z0-9_.-]{1,64}$", alvo):
+            if re.match(r"^[A-Za-z0-9_.-]{1,64}\Z", alvo):
                 texto += (" <a href='/agent/%s?capture=%d'>captura %d</a>"
                           % (_esc(alvo), int(l["capture_id"]), int(l["capture_id"])))
             else:
@@ -761,11 +834,11 @@ def tela_acessos(h, controller, principal):
         "<tr><td class='num'>%d</td><td data-sort='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td>"
         "<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
         % (int(l["id"]), _esc(str(l["instante"] or "")), _esc(_hora(l["instante"])),
-           pill(_esc(l.get("tipo") or "evidencia"),
+           pill(_rot(l.get("tipo") or "evidencia"),
                 classe_tipo.get(l.get("tipo") or "evidencia", "info")),
-           _esc(l["usuario"]), _esc(l.get("perfil") or ""), _esc(l["origem"] or ""),
-           _esc(l["acao"]),
-           pill(_esc(l.get("resultado") or ""), "ok" if (l.get("resultado") or "") == "ok"
+           _esc(l["usuario"]), _rot(l.get("perfil") or ""), _rot(l["origem"] or ""),
+           _rot(l["acao"]),
+           pill(_rot(l.get("resultado") or ""), "ok" if (l.get("resultado") or "") == "ok"
                 else "erro") if l.get("resultado") else "",
            detalhe(l))
         for l in linhas)
@@ -777,7 +850,15 @@ def tela_acessos(h, controller, principal):
                                         ("autenticacao", "login"),
                                         ("administracao", "administracao")))
     try:
-        nomes = registro.usuarios()
+        nomes = registro.usuarios(501)
+        if len(nomes) > 500:
+            # [F-782] A refused login writes the name that was typed: those names must not push the
+            # accounts out of the list.
+            contas = [u["nome"] for u in controller.autenticacao.usuarios()]
+            nomes = sorted(set(contas) | set(nomes[:500]))
+            cadeia += "<p class='aviso-limite' style='color:#ffd166;font-size:12px'>%s</p>" % _esc(t(
+                "O filtro de usuario mostra as contas e os 500 primeiros nomes do registro. Para outro nome, "
+                "use a busca."))
     except Exception:
         nomes = []
     if usuario and usuario not in nomes:
@@ -825,25 +906,28 @@ def tela_certificados(h, controller, principal, aviso=""):
     linhas = "".join(
         "<tr class='item'><td><code>%s</code></td><td><code>%s</code></td><td>%s</td><td>%s</td>"
         "<td>%s</td></tr>"
-        % (_esc(c["agent_uuid"]), _esc(c["serial"][:16]), _esc(c["situacao"]),
+        % (_esc(c["agent_uuid"]), texto_cortado(c["serial"], 16), _rot(c["situacao"]),
            _esc(_hora(c["ate"])),
            _form("revogar", [("serial", c["serial"])], "revogar", "#ff4d4d",
                  destino="/admin/certificados") if c["situacao"] != "revogado" else
            _esc(c.get("motivo") or ""))
         for c in cert.do_agente())
+    todos = cert.tokens()
     tokens = "".join(
         "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%d de %d</td><td>%s</td>"
         "<td>%s</td></tr>"
-        % (_esc(t["rotulo"]), _esc(t["so_uuid"] or "qualquer"), int(t["usos"]),
+        % (_esc(t["rotulo"]), _esc_ou(t["so_uuid"], "qualquer"), int(t["usos"]),
            int(t["usos_max"]), _esc(_hora(t["vence"])),
            "revogado" if t["revogado"] else _form("revogar_token", [("id", t["id"])], "revogar",
                                                   "#ff4d4d", destino="/admin/certificados"))
-        for t in cert.tokens()[:50])
+        for t in todos[:50])
     campo = ("style='margin:0 8px 0 4px;padding:4px;background:#111;color:#eee;"
              "border:1px solid #444;border-radius:4px'")
     corpo = ("%s<p>Modo: <b>%s</b>, porta dos agentes %s.</p>"
              "<h3>Certificados emitidos</h3><table><tr><th>Agente</th><th>Serie</th>"
              "<th>Situacao</th><th>Vence</th><th>Acao</th></tr>%s</table>"
+             "<p style='color:#949494;font-size:12px'>Revogar um certificado revoga todos os do "
+             "mesmo agente ainda dentro da validade.</p>"
              "<h3>Token de registro</h3><form method='post' action='/admin/certificados'>"
              "<input type='hidden' name='acao' value='token'>"
              "<label>Rotulo<input name='rotulo' %s></label>"
@@ -855,11 +939,19 @@ def tela_certificados(h, controller, principal, aviso=""):
              "informe o uuid dele.</p>"
              "<table><tr><th>Rotulo</th><th>Agente</th><th>Usos</th><th>Vence</th><th>Acao</th>"
              "</tr>"
-             "%s</table>"
+             "%s</table>%s"
              % (("<p style='color:#ffd166'>%s</p>" % aviso) if aviso else "",
                 _esc(controller.modo_dos_agentes), _esc(controller.porta_dos_agentes), linhas,
-                campo, campo, campo, campo, _botao("Gerar"), tokens))
+                campo, campo, campo, campo, _botao("Gerar"), tokens, aviso_de_corte(50, len(todos))))
     _html(h, 200, h._pagina("Certificados dos agentes", corpo, voltar="/conta"))
+
+
+def _inteiro_do_campo(campos, nome, padrao):
+    """Number of a form field, the default when empty; ValueError when it is not a number."""
+    numero = inteiro_do_texto(campos.get(nome)) if campos.get(nome) else padrao
+    if numero is None:
+        raise ValueError(t("Numero invalido no campo %s.") % nome)
+    return numero
 
 
 def acao_de_certificados(h, controller, principal):
@@ -873,31 +965,31 @@ def acao_de_certificados(h, controller, principal):
         if campos.get("acao") == "token":
             bruto = cert.criar_token(principal["nome"], campos.get("rotulo") or "",
                                      (campos.get("so_uuid") or "").strip(),
-                                     int(campos.get("usos") or 1),
-                                     int(campos.get("validade") or 60))
+                                     _inteiro_do_campo(campos, "usos", 1),
+                                     _inteiro_do_campo(campos, "validade", 60))
             controller.acessos.registrar(principal["nome"], _endereco(h), "", "token de registro "
                                          "criado", None, None, tipo="administracao",
                                          resultado="ok", detalhe=campos.get("rotulo") or "",
                                          perfil=principal["perfil"])
             aviso = "Token (aparece so agora): <code>%s</code>" % _esc(bruto)
         elif campos.get("acao") == "revogar_token":
-            ok = cert.revogar_token(int(campos.get("id") or 0))
+            ok = cert.revogar_token(inteiro_do_texto(campos.get("id")) or 0)
             controller.acessos.registrar(principal["nome"], _endereco(h), "", "token de registro "
                                          "revogado", None, None, tipo="administracao",
                                          resultado="ok" if ok else "sem efeito",
                                          detalhe=str(campos.get("id")), perfil=principal["perfil"])
             aviso = "Token revogado." if ok else "Nada a revogar."
         elif campos.get("acao") == "revogar":
-            ok = cert.revogar(campos.get("serial") or "", principal["nome"])
+            quantos = cert.revogar(campos.get("serial") or "", principal["nome"])
             controller.acessos.registrar(principal["nome"], _endereco(h), "", "certificado "
                                          "revogado", None, None, tipo="administracao",
-                                         resultado="ok" if ok else "sem efeito",
-                                         detalhe=(campos.get("serial") or "")[:40],
+                                         resultado="ok" if quantos else "sem efeito",
+                                         detalhe="%s (%d)" % ((campos.get("serial") or "")[:40], quantos),
                                          perfil=principal["perfil"])
-            aviso = "Certificado revogado." if ok else "Nada a revogar."
+            aviso = "Certificados do agente revogados: %d." % quantos if quantos else "Nada a revogar."
         else:
             raise ValueError("Acao desconhecida.")
     except Exception as exc:
-        aviso = _esc(str(exc))
+        aviso = _rot(str(exc))
     h.path = "/admin/certificados"
     tela_certificados(h, controller, principal, aviso=aviso)

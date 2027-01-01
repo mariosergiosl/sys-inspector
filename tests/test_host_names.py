@@ -72,7 +72,7 @@ def test_report_lists_the_other_names():
     html = render_os_block({"hostname": "web01", "fqdn": "web01.lab.local",
                             "hostnames": ["web01", "web01.lab.local",
                                           "www.lab.local", "intranet.lab.local"]}, {})
-    assert "Other names" in html
+    assert "Outros nomes" in html
     assert "www.lab.local" in html
     assert "intranet.lab.local" in html
 
@@ -92,9 +92,9 @@ def test_redundant_names_still_show_their_line():
     html = render_os_block({"hostname": "web01", "fqdn": "web01",
                             "hostnames": ["web01"]}, {})
     assert "FQDN" in html
-    assert "Other names" in html
+    assert "Outros nomes" in html
     # No alias besides the name itself: the field says it looked and there was none.
-    assert "nao havia valor" in html
+    assert "n\xe3o havia valor" in html
 
 
 def test_report_survives_missing_name_data():

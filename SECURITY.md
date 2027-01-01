@@ -14,8 +14,8 @@ Use GitHub's private vulnerability reporting instead:
 
 1. Go to the [Security tab](../../security) of this repository.
 2. Click **"Report a vulnerability"**.
-3. Describe the issue: affected version, run mode (`snapshot` / `daemon` /
-   `server` / `live`), reproduction steps, and impact.
+3. Describe the issue: affected version, where it happens (agent or
+   server), reproduction steps, and impact.
 
 This opens a private conversation with the maintainer only; nothing is
 public until a fix is available and the report is disclosed.

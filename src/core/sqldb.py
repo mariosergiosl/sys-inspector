@@ -39,8 +39,14 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import contextlib
+import functools
+import os
 import re
+import shutil
 import sqlite3
+import threading
+import time
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 try:
@@ -164,6 +170,60 @@ def conferir_sqlite(caminho):
     finally:
         con.close()
     return integro, capturas
+
+
+# What SQLite keeps beside the database. The -wal holds writes that are not in the
+# database file yet, and stays on disk when the process ends without closing it.
+AUXILIARES_DO_SQLITE = ("-wal", "-shm", "-journal")
+SUFIXO_EM_USO = ".in-use"
+
+
+def marcar_em_uso(caminho):
+    """
+    Lock file of the server beside its SQLite database, held while it runs. The
+    kernel frees it when the process ends, whatever the way. Returns the open file
+    (the caller keeps it), or None when another process holds it.
+    """
+    import fcntl
+    arquivo = open(caminho + SUFIXO_EM_USO, "a")
+    try:
+        fcntl.flock(arquivo.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (IOError, OSError):
+        arquivo.close()
+        return None
+    return arquivo
+
+
+def em_uso(caminho):
+    """
+    Who uses this SQLite database now, in words, or "" when nobody does: the lock of
+    the server, and any process with one of its files open.
+    """
+    if os.path.exists(caminho + SUFIXO_EM_USO):
+        trava = marcar_em_uso(caminho)
+        if trava is None:
+            return "o servidor esta no ar"
+        trava.close()
+    alvos = set(os.path.realpath(caminho) + s for s in ("",) + AUXILIARES_DO_SQLITE)
+    for pid in (os.listdir("/proc") if os.path.isdir("/proc") else []):
+        if not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        try:
+            for fd in os.listdir("/proc/%s/fd" % pid):
+                if os.readlink("/proc/%s/fd/%s" % (pid, fd)) in alvos:
+                    return "o processo %s esta com o banco aberto" % pid
+        except OSError:
+            continue            # it ended, or belongs to another user
+    return ""
+
+
+def gravar_no_disco(caminho):
+    """fsync of a file or of a folder (after a rename inside it)."""
+    fd = os.open(caminho, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def destino_da_config(storage):
@@ -321,6 +381,7 @@ def traduzir_ddl(sql):
     return s
 
 
+@functools.lru_cache(maxsize=512)     # the modules repeat a few hundred commands
 def traduzir(sql):
     """
     Command written for SQLite, ready for PostgreSQL.
@@ -396,13 +457,92 @@ class _CursorPg(object):
         return self._descricao
 
 
+# [F-073] Idle PostgreSQL connections kept to be used again. The modules open a connection
+# per operation, which costs nothing on SQLite and a new server process on PostgreSQL:
+# measured on 2026-12-22, 3.4 ms to connect against 0.12 ms for a query on an open
+# connection, and 37,118 connections to store 2,016 captures.
+MAX_OCIOSAS = 8
+OCIOSA_POR = 60.0                     # seconds; older than this it is closed instead of reused
+_ociosas = {}                         # destination -> [(connection, instant it was returned)]
+_trava_ociosas = threading.Lock()
+
+
+def _reaproveitar(destino):
+    """An idle connection to the destination that still answers, or None."""
+    while True:
+        with _trava_ociosas:
+            guardadas = _ociosas.get((os.getpid(), destino))
+            if not guardadas:
+                return None
+            bruta, desde = guardadas.pop()
+        if time.time() - desde <= OCIOSA_POR and _responde(bruta):
+            return bruta
+        _encerrar(bruta)
+
+
+def _responde(bruta):
+    """The server may have restarted while the connection was idle."""
+    try:
+        cur = bruta.cursor()
+        cur.execute("SELECT 1")
+        cur.fetchone()
+        cur.close()
+        return True
+    except Exception:
+        return False
+
+
+def _encerrar(bruta):
+    try:
+        bruta.close()
+    except Exception:
+        pass
+
+
+def _devolver(destino, bruta):
+    """Keeps the connection for the next operation; False when it has to be closed."""
+    try:
+        parada = (not bruta.closed and bruta.autocommit
+                  and bruta.get_transaction_status() == psycopg2.extensions.TRANSACTION_STATUS_IDLE)
+    except Exception:
+        return False
+    if not parada:
+        return False
+    with _trava_ociosas:
+        guardadas = _ociosas.setdefault((os.getpid(), destino), [])
+        if len(guardadas) >= MAX_OCIOSAS:
+            return False
+        guardadas.append((bruta, time.time()))
+    return True
+
+
+def fechar_ociosas():
+    """Closes every idle connection kept by this process."""
+    with _trava_ociosas:
+        todas = [bruta for (pid, _d), lista in _ociosas.items() if pid == os.getpid() for bruta, _t in lista]
+        _ociosas.clear()
+    for bruta in todas:
+        _encerrar(bruta)
+
+
+class _Devolvida(object):
+    """Stands in for the connection after close(): using it is an error, as with a closed one."""
+
+    closed = 1
+
+    def __getattr__(self, nome):
+        raise psycopg2.InterfaceError("connection already closed")
+
+
 class ConexaoPg(object):
     """PostgreSQL connection that behaves like the sqlite3 one the modules use."""
 
     motor = MOTOR_POSTGRESQL
 
-    def __init__(self, bruta):
+    def __init__(self, bruta, destino=None):
         self._c = bruta
+        self._destino = destino
+        self._lotes = 0               # batch reads still open: that connection is not reused
         self._c.autocommit = True
         self._em_transacao = False
         tipo = psycopg2.extensions.new_type(
@@ -453,6 +593,7 @@ class ConexaoPg(object):
             # A named cursor needs a transaction; outside ours, psycopg2's
             # own, turning autocommit off only during the read.
             self._c.autocommit = False
+        self._lotes += 1
         cur = None
         try:
             # Inside the try: if creating the cursor fails, the finally still
@@ -484,6 +625,7 @@ class ConexaoPg(object):
                     self._c.autocommit = True
                 except Exception:
                     pass
+            self._lotes -= 1
 
     def executemany(self, sql, linhas):
         total = 0
@@ -543,7 +685,10 @@ class ConexaoPg(object):
             # an exception here, inside closing(), would hide the original.
             self._em_transacao = False
         finally:
-            self._c.close()
+            if not isinstance(self._c, _Devolvida):
+                bruta, self._c = self._c, _Devolvida()
+                if self._destino is None or self._lotes or not _devolver(self._destino, bruta):
+                    _encerrar(bruta)
 
 
 # ------------------------------------------------------------------------------
@@ -558,16 +703,37 @@ def conectar(destino):
     """
     motor = conferir_destino(destino)
     if motor == MOTOR_POSTGRESQL:
+        pronta = _reaproveitar(destino)
+        if pronta is not None:
+            return ConexaoPg(pronta, destino)
         try:
             bruta = psycopg2.connect(destino, connect_timeout=int(ESPERA_TRAVA))
         except psycopg2.Error as exc:
             # The libpq message may repeat the address, or part of it.
             raise MotorIndisponivel("conexao com %s falhou: %s" % (
                 destino_sem_senha(destino), ocultar_senha(exc, destino)))
-        return ConexaoPg(bruta)
+        return ConexaoPg(bruta, destino)
     conn = sqlite3.connect(destino, timeout=ESPERA_TRAVA)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+@contextlib.contextmanager
+def com_prazo(conn, segundos):
+    """Queries of the block are interrupted, with an error, after this time."""
+    if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
+        conn.execute("SET statement_timeout = %d" % int(segundos * 1000))
+        try:
+            yield
+        finally:
+            conn.execute("RESET statement_timeout")
+        return
+    fim = time.monotonic() + segundos
+    conn.set_progress_handler(lambda: 1 if time.monotonic() > fim else 0, 100)
+    try:
+        yield
+    finally:
+        conn.set_progress_handler(None, 0)
 
 
 def preparar(conn):
@@ -700,6 +866,34 @@ def tamanho(conn):
     return paginas * pagina, livres * pagina
 
 
+def _pasta_temporaria():
+    """Folder where SQLite puts the copy of VACUUM (https://www.sqlite.org/tempfiles.html, section 5)."""
+    for pasta in (os.environ.get("SQLITE_TMPDIR"), os.environ.get("TMPDIR"), "/var/tmp", "/usr/tmp", "/tmp"):
+        if pasta and os.path.isdir(pasta) and os.access(pasta, os.W_OK | os.X_OK):
+            return pasta
+    return "."
+
+
+def falta_para_compactar(conn):
+    """
+    Bytes missing on the disk for compactar(); 0 when it fits, or when the database is not a file.
+
+    VACUUM copies what is in use to a temporary file and then writes it back through the
+    journal: up to twice the database (https://www.sqlite.org/lang_vacuum.html). Without the
+    room it fills the disk of the host before it fails, and the other services stop writing.
+    """
+    if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
+        return 0
+    arquivo = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not arquivo:
+        return 0
+    total, sobra = tamanho(conn)
+    em_uso, pasta, temporaria = int((total - sobra) * 1.1), os.path.dirname(arquivo), _pasta_temporaria()
+    if os.stat(pasta).st_dev == os.stat(temporaria).st_dev:
+        return max(0, em_uso * 2 - shutil.disk_usage(pasta).free)
+    return max(0, em_uso - shutil.disk_usage(pasta).free, em_uso - shutil.disk_usage(temporaria).free)
+
+
 def compactar(conn):
     """Gives the space of the removed rows back to the system (VACUUM)."""
     conn.execute("VACUUM")
@@ -723,10 +917,12 @@ def ler_em_lotes(conn, sql, parametros=(), pagina=500):
         yield lote
 
 
-def acertar_sequencia(conn, tabela, coluna="id"):
+def acertar_sequencia(conn, tabela, coluna="id", minimo=0):
     """
     After writing explicit ids, makes the next automatic id come after
     the largest existing one. Only PostgreSQL needs it: SQLite starts from the largest id.
+
+    PARAMETER minimo: largest id ever used, when the rows that had it may be gone.
     """
     if motor_da_conexao(conn) != MOTOR_POSTGRESQL:
         return
@@ -734,5 +930,5 @@ def acertar_sequencia(conn, tabela, coluna="id"):
     _nome_valido(coluna, "coluna")
     conn.execute(
         "SELECT setval(pg_get_serial_sequence('%s', '%s'), "
-        "COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)"
-        % (tabela, coluna, coluna, tabela))
+        "GREATEST(COALESCE((SELECT MAX(%s) FROM %s), 0), %d) + 1, false)"
+        % (tabela, coluna, coluna, tabela, int(minimo)))

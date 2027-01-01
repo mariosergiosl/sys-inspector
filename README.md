@@ -2,7 +2,7 @@
   <img src="docs/assets/branding/sys-inspector-mascot.png" alt="Sys-Inspector" width="148">
 </p>
 
-# Sys-Inspector (v2.0.3)
+# Sys-Inspector (v2.1.0)
 
 **Language / Idioma:** English | [Português](README.pt-BR.md)
 
@@ -30,10 +30,10 @@
 
 It combines four disciplines in a lightweight single-server architecture (SQLite or PostgreSQL 16, no search cluster required):
 
-1. **Kernel runtime telemetry (`44` eBPF probes):** `CO-RE` object loaded via `libbpf1` with no compiler or kernel headers on the monitored host (automatic `BCC` fallback on older kernels without BTF), `31` risk bits and `8` pluggable detection modules (`src/detections/`, set `2026.12.2`).
+1. **Kernel runtime telemetry (`85` eBPF probes):** `CO-RE` object loaded via `libbpf1` with no compiler or kernel headers on the monitored host (automatic `BCC` fallback on older kernels without BTF), `32` risk bits and `18` pluggable detection modules (`src/detections/`, set `2026.12.8`).
 2. **External-grade chain of custody:** Captures encrypted before touching disk (`AES-256-GCM` + `RSA-4096-OAEP`), `SHA-256` hash chaining with `TOMBSTONE` retention, server-side `rsa-pss-sha256` agent signature verification (`agent_signing_keys`, TOFU with proof of possession), optional RFC 3161 external timestamping (`custody.tsa`, offline `openssl ts -verify`), `SHA-256` chained access log (`acessos.py`) and CASE/UCO (`DigitalSignatureInfoFacet`).
-3. **Execution-aware vulnerability prioritization and SBOM:** Multi-distro OVAL evaluation (SUSE/openSUSE, Red Hat/Rocky/AlmaLinux, Oracle Linux, Ubuntu and Debian) combined with CVSS v3.1/v4.0, FIRST EPSS, CISA KEV, in-memory process usage (`em_uso`), listening ports and `copias_apagadas`, plus CycloneDX 1.5 and SPDX 2.3 SBOM export.
-4. **Compliance, reporting and open integrations:** On-demand OpenSCAP/ARF evaluation with drift tracking, `28` reports (`src/reports/`, `/relatorios` and `--report`), MITRE ATT&CK (`34` local techniques), MITRE D3FEND, NIST SP 800-53r5, CIS Controls v8.1.2, NIST CSF 2.0, ISO/IEC 27001:2022, PCI DSS, LGPD, GDPR, read-only REST API (`/api/pub/v1/`), Syslog CEF, STIX 2.1, OCSF 1.1, Prometheus `/metrics`, RBAC (`admin`/`analista`/`auditor`), TOTP 2FA, OIDC with PKCE and per-agent mTLS.
+3. **Execution-aware vulnerability prioritization and SBOM:** Multi-distro evaluation (SUSE/openSUSE, SLE Micro, Red Hat/Rocky/AlmaLinux, Oracle Linux, Fedora, Amazon Linux 2023, Ubuntu and Debian) combined with CVSS v3.1/v4.0, FIRST EPSS, CISA KEV, in-memory process usage (`em_uso`), listening ports and `copias_apagadas`, plus CycloneDX 1.5 and SPDX 2.3 SBOM export.
+4. **Compliance, reporting and open integrations:** On-demand OpenSCAP/ARF evaluation with drift tracking, `28` reports (`src/reports/`, `/relatorios` and `--report`), MITRE ATT&CK (`35` local techniques), MITRE D3FEND, NIST SP 800-53r5, CIS Controls v8.1.2, NIST CSF 2.0, ISO/IEC 27001:2022, PCI DSS, LGPD, GDPR, read-only REST API (`/api/pub/v1/`), Syslog CEF, STIX 2.1, OCSF 1.1, Prometheus `/metrics`, RBAC (`admin`/`analista`/`auditor`), TOTP 2FA, OIDC with PKCE and per-agent mTLS.
 
 ## Why Sys-Inspector Exists
 
@@ -45,8 +45,8 @@ Sys-Inspector was built to close that gap: bringing eBPF kernel observability, v
 
 Sys-Inspector combines three complementary detection layers rather than relying on binary names or static hashes alone:
 
-1. **Kernel behavioral / TTP-based detection (primary layer):** `44` eBPF probes (`CO-RE`/`BCC`) and `8` modular detectors observe kernel primitives directly (`memfd_create` + `execveat`, `W+X` memory pages, `dup2` + socket reverse shells, `setuid`/`setgid` outside package managers, `setns`/`unshare` container escapes, and hidden PIDs) independently of process names.
-2. **Heuristic risk scoring and correlation:** combines `31` risk bits (`src/core/risk.py`), execution context (`CONTAINER`, `SSH`, `SUDO`, deleted binary on disk, renamed utility), and multi-event correlation across processes and captures while explicitly declaring confidence (`confirmed`, `probable`, or `heuristic`).
+1. **Kernel behavioral / TTP-based detection (primary layer):** `85` eBPF probes (`CO-RE`/`BCC`) and `18` modular detectors observe kernel primitives directly (`memfd_create` + `execveat`, `W+X` memory pages, `dup2` + socket reverse shells, `setuid`/`setgid` outside package managers, `setns`/`unshare` container escapes, and hidden PIDs) independently of process names.
+2. **Heuristic risk scoring and correlation:** combines `32` risk bits (`src/core/risk.py`), execution context (`CONTAINER`, `SSH`, `SUDO`, deleted binary on disk, renamed utility), and multi-event correlation across processes and captures while explicitly declaring confidence (`confirmed`, `probable`, or `heuristic`).
 3. **Signature and deterministic integrity (complementary layer):** optional YARA file rules (`src/detections/yara_arquivos.py`), multi-distro OVAL feeds crossed with CISA KEV and EPSS, package integrity checks (`rpmverifyfile`/`dpkg`), and `SHA-256` hashes.
 
 ## Architecture Principles
@@ -56,7 +56,7 @@ Sys-Inspector combines three complementary detection layers rather than relying 
 - **No file push from server to agents:** Custom files (local YARA rules in `forensics.yara.rules_dir`, custom SCAP datastreams in `/usr/share/xml/scap/ssg/content/`, `config-agent.yaml`, keys and certificates) are delivered exclusively by the organization's configuration manager (RPM/DEB, Ansible, Salt or Uyuni).
 - **Linux-only focus:** Built exclusively for Linux to preserve depth across eBPF CO-RE, `/proc`, `auditd`/`journald`, RPM/`dpkg` integrity, OVAL and OpenSCAP.
 
-## Target Distribution Matrix (v2.0.3)
+## Target Distribution Matrix (v2.1.0)
 
 The **server** role is packaged natively for SUSE / openSUSE and distributed universally via OCI container (`containers/server/docker-compose.yml` with PostgreSQL 16). The **agent** role is packaged as GPG-signed RPM and DEB packages on the openSUSE Build Service (OBS) for **15 targets**, one repository each:
 
@@ -66,14 +66,14 @@ The **server** role is packaged natively for SUSE / openSUSE and distributed uni
 
 The agent runs on lab machines with 13 of these distributions (openSUSE Leap `15.3` and `15.6`, SLES `15 SP6`, `15 SP7`, `16.0` and `16.1`, Debian `13`, Ubuntu `24.04`, Rocky Linux `9`, Oracle Linux `9`, AlmaLinux `10`, Fedora `45`, Amazon Linux `2023`), and the packages of every target were installed from the release repositories; the [Test Matrix](docs/en/test-matrix.md) records each test.
 
-## Installation Channels (v2.0.3)
+## Installation Channels (v2.1.0)
 
 Sys-Inspector is distributed across five free channels:
 
 | Channel | Role | Command / Verification |
 | --- | --- | --- |
 | **OBS (RPM / DEB, GPG-signed)** | Server (SUSE/openSUSE) and Agent (15 OBS targets) | `zypper` / `dnf` / `apt-get`; verify installed RPM signature with `rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent` (Key ID `9f8d1ac9e2beeabc`) |
-| **OCI Containers (`ghcr.io` and `docker.io`)** | Server + PostgreSQL 16 and Agent (CO-RE) | `podman` or `docker` with `ghcr.io/mariosergiosl/sys-inspector-{server,agent}:2.0.3` or `docker.io/mariosergiosl/sys-inspector-{server,agent}:2.0.3`, or a local build from `containers/` |
+| **OCI Containers (`ghcr.io` and `docker.io`)** | Server + PostgreSQL 16 and Agent (CO-RE) | `podman` or `docker` with `ghcr.io/mariosergiosl/sys-inspector-{server,agent}:2.1.0` or `docker.io/mariosergiosl/sys-inspector-{server,agent}:2.1.0`, or a local build from `containers/` |
 | **GitHub Releases** | Source distribution, wheel, CycloneDX SBOM, PDF manuals, release signing key, `SHA256SUMS`, `SHA256SUMS.asc` | `gpg --verify SHA256SUMS.asc SHA256SUMS` (key fingerprint `2CB9 39E5 E354 EDE2 CF37 705D 8E6C 7A7E 7A51 75B8`) and `sha256sum -c SHA256SUMS` |
 | **PyPI** | CLI / Python 3.6 to 3.14 | `pip install sys-inspector` |
 | **Disposable Lab (Vagrant)** | 2 VMs (`si-server` + `si-agent`) | `cd examples/lab-vagrant && vagrant up` |
@@ -93,7 +93,7 @@ sudo sys-inspector init-agent --server https://<SERVER_IP>:8080
 sudo sys-inspector --mode daemon
 ```
 
-## Official Documentation Suite (v2.0.3)
+## Official Documentation Suite (v2.1.0)
 
 | Document | English | Português |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ sudo sys-inspector --mode daemon
 
 ## Licensing, Governance and Commercial Support
 
-- **Open-source license:** `AGPL-3.0-only` for the `v2.0.3` core (`GPL-2.0-only OR AGPL-3.0-only` for kernel eBPF probe files).
+- **Open-source license:** `AGPL-3.0-only` for the `v2.1.0` core (`GPL-2.0-only OR AGPL-3.0-only` for kernel eBPF probe files).
 - **Governance:** Contributions require accepting `CLA.md`; trademark guidelines are in `TRADEMARK.md`; private vulnerability reports follow `SECURITY.md`.
-- **Open Core (upcoming releases):** Optional enterprise scale modules (multi-node HA, multi-tenancy, bidirectional connectors) follow an Open Core / commercial licensing model while keeping the `v2.0.3` core open under `AGPL-3.0-only`.
+- **Open core and premium modules:** The open core continues in 3.x under `AGPL-3.0-only`, with new features, security updates and fixes. Optional commercial modules (high availability, host fields and groups, complete data output) will be installed on top of the same open core version. See [ROADMAP.md](ROADMAP.md).
 - **Official contact:** `sys-inspector@nordico.club` (support, commercial licensing and security disclosures).

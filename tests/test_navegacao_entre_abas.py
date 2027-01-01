@@ -13,6 +13,7 @@
 import re
 
 from src.core import controls
+from src.core.i18n import sem_acento, traduzir_frase
 from src.exporters import html_report as hr
 from src.exporters.web_assets import CSS_BASE, HTML_TEMPLATE, JS_BLOCK
 
@@ -28,8 +29,8 @@ def test_achado_com_processo_e_tecnica_tem_um_botao_por_aba():
     html = hr.render_findings_panel([_achado(technique="T1053.003",
                                              evidence={"pid": 42}, related_pids=[42])])
     nav = re.search(r"<div class='fnd-nav'>(.*?)</div>", html, re.S).group(1)
-    for rotulo, funcao in (("Processes", "pivotToProcess"), ("Vulnerabilidades", "pivotToVulns"),
-                           ("Coleta e Custodia", "showTab('coleta'"),
+    for rotulo, funcao in (("Processos", "pivotToProcess"), ("Vulnerabilidades", "pivotToVulns"),
+                           ("Coleta e Cust\xf3dia", "showTab('coleta'"),
                            ("Controles e Resposta", "pivotToControls"), ("ATT&amp;CK", "pivotToAttack")):
         assert rotulo in nav and funcao in nav, rotulo
     assert "fnd-ir-off" not in nav
@@ -40,8 +41,8 @@ def test_destino_sem_ligacao_aparece_apagado_com_o_motivo():
     nav = re.search(r"<div class='fnd-nav'>(.*?)</div>",
                     hr.render_findings_panel([_achado()]), re.S).group(1)
     assert nav.count("fnd-ir-off") == 4
-    assert "O achado nao aponta processo." in nav
-    assert "O achado nao cita tecnica ATT&amp;CK." in nav
+    assert "O achado n\xe3o aponta processo." in nav
+    assert "O achado n\xe3o cita t\xe9cnica ATT&amp;CK." in nav
 
 
 def test_valor_do_achado_nunca_entra_no_onclick():
@@ -96,7 +97,7 @@ def test_controles_um_item_por_linha_e_taticas_na_ordem_da_matriz():
     bloco = hr._bloco_da_tecnica(linha, {})
     ordem = [bloco.index("<b>%s</b>" % t) for t in ("Harden", "Detect", "Evict")]
     assert ordem == sorted(ordem)
-    assert dict(controls.TATICAS_D3FEND)["Detect"] in bloco
+    assert traduzir_frase(dict(controls.TATICAS_D3FEND)["Detect"]) in bloco
     assert bloco.count("<div class='ctl-item'>") == 5          # 3 defesas + 2 controles
     assert "; CM-06" not in bloco and "CM-06 Configuration Settings; " not in bloco
 
@@ -174,7 +175,8 @@ def test_attack_com_resumo_matriz_controles_e_fonte():
     assert "<b>1 tecnica(s)</b> em 1 tatica(s): 1 ligada(s) a processo" in atk
     assert "class='atk-matriz'" in atk and "class='atk-cel' data-tid='T1014'" in atk
     assert "Controles e resposta:" in atk and "Fonte do catalogo" in atk
-    sem = hr.render_attack_panel([_achado(technique="T1014")])
+    # Since 2026-12-22 the sentence goes through t(): in pt-BR it carries the accents.
+    sem = sem_acento(hr.render_attack_panel([_achado(technique="T1014")]))
     assert "controles nao avaliados nesta captura" in sem
 
 

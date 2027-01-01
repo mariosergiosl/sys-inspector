@@ -1,6 +1,6 @@
 # Public API and SIEM/SOAR Integrations Reference
 
-> Complete specification of Sys-Inspector `v2.0.3` integration interfaces: read-only public REST API (`/api/pub/v1/`), asynchronous Syslog CEF output (RFC 5424), STIX 2.1 threat intelligence export, OCSF 1.1 events (JSON Lines), CASE/UCO forensic provenance (JSON-LD with `DigitalSignatureInfoFacet`), SBOM (CycloneDX 1.5 and SPDX 2.3), Prometheus metrics (`/metrics`), and sanitized alerts.
+> Complete specification of Sys-Inspector `v2.1.0` integration interfaces: read-only public REST API (`/api/pub/v1/`), asynchronous Syslog CEF output (RFC 5424), STIX 2.1 threat intelligence export, OCSF 1.1 events (JSON Lines), CASE/UCO forensic provenance (JSON-LD with `DigitalSignatureInfoFacet`), SBOM (CycloneDX 1.5 and SPDX 2.3), Prometheus metrics (`/metrics`), and sanitized alerts.
 
 **Language / Idioma:** English | [Português](../pt-BR/api-e-integracoes.md)
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.2` |
-| Date | 2026-12-18 |
-| Status | Published (`v2.0.3`) |
+| Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
+| Document version | `2.3` |
+| Date | 2026-12-23 |
+| Status | Published (`v2.1.0`) |
 
 ## Version history
 
@@ -20,6 +20,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Creation of the Public API and Integrations Reference for `v2.0.0` (`a887d8a`), covering `/api/pub/v1/`, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO (`DigitalSignatureInfoFacet`), SBOM, Prometheus `/metrics`, and external alerts. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.3 | 2026-12-23 | Mario Luz | Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
 
 ## Related documents
 
@@ -40,7 +41,7 @@ The table below guides consultation of complementary documents covering security
 3. [Exchange exporters: STIX 2.1, OCSF 1.1, CASE/UCO, and SBOM](#3-exchange-exporters-stix-21-ocsf-11-caseuco-and-sbom)
 4. [Prometheus metrics (`/metrics`)](#4-prometheus-metrics-metrics)
 5. [Sanitized external alerts (Telegram and Webhook)](#5-sanitized-external-alerts-telegram-and-webhook)
-6. [Limits and planned evolution (upcoming releases (Open Core))](#6-limits-and-planned-evolution-upcoming-releases-open-core)
+6. [Limits and planned evolution](#6-limits-and-planned-evolution)
 7. [References](#7-references)
 
 ---
@@ -52,6 +53,7 @@ Implemented in `src/controllers/api_publica.py`, the public API exposes JSON dat
 ### 1.1 Authentication, RBAC, and access auditing
 
 - **Personal token:** every request requires the `Authorization: Bearer si_<token>` header. Tokens are created and revoked by the user on the `/conta` page and inherit the full RBAC role (`auditor`, `analista`, or `admin`) of the owning account.
+- **Limits per user:** 20 valid tokens, 300 requests per minute over all the tokens of the user, and two readings of `/findings` at a time. Above them the answer is `429`, with `Retry-After` in seconds. One user does not spend the share of another.
 - **Mandatory nominal trail:** every query that decrypts capture content (such as `/captures/<id>` and `/findings`) writes a `SHA-256`-chained entry to `src/core/acessos.py`, identical to web dashboard reads.
 - **Protection limits:** `LIMITE_PADRAO = 50`, `LIMITE_MAXIMO = 500`, `HOSTS_POR_CONSULTA = 50` (prevents bulk decryption in a single call), and `JANELA_PADRAO = 86400` seconds (`24` hours).
 
@@ -97,11 +99,66 @@ siem:
 
 Delivery runs on a dedicated asynchronous queue (`1,000` events in memory) so it never blocks agent ingestion. When the SIEM is unreachable, the server applies exponential backoff from `5 s` up to `300 s` and tracks overflow drops in the `siem_events_dropped_total` metric (exposed on `/metrics` and on the `/saude` page).
 
+### 2.1 Outputs with a queue in the database (`exports:`)
+
+> Available from `2.1.0` on.
+
+The `exports:` section sends new findings to several destinations at the same time. Each capture with a new finding enters a queue in the database once, and each destination keeps its own place in it: a stopped destination delays only itself, and restarting the server loses nothing. The queue keeps only the identification of the finding; the content stays encrypted in the capture and is opened at sending time.
+
+| `type` | What it receives | Own fields |
+| --- | --- | --- |
+| `webhook` | Signed JSON, one request per capture | `url`, `secret_file` |
+| `splunk` | OCSF events through the HTTP Event Collector | `url`, `secret_file` (token), `index`, `sourcetype` |
+| `elastic` | OCSF events through the `_bulk` API | `url`, `secret_file` (API key), `index` |
+| `otlp` | OpenTelemetry log records (OTLP over HTTP, in JSON) | `url`, `secret_file` and `secret_header`, if the collector asks |
+| `email` | Summary, with the capture address | `host`, `port`, `security` (`starttls` or `tls`), `username`, `secret_file`, `from`, `to` |
+| `syslog` | LEEF 2.0 (QRadar) or CEF | `host`, `port`, `protocol`, `format` (`leef` or `cef`), `facility` |
+| `gelf` | Graylog GELF messages, over HTTP | `url` |
+| `taxii` | Nothing is sent: the other program fetches from `/taxii2/` | `title`, `keep_days` |
+
+All of them accept `name` (mandatory and unique), `min_severity` (default `High`), `ca_file` and `enabled`. The `conf/config.yaml` file has an example of each.
+
+- **Transport:** HTTPS or TLS with the certificate checked. HTTP without TLS is accepted only to the same machine (`127.0.0.1`), where a local collector usually is. Syslog over `udp` or `tcp` goes in clear text; prefer `tls`.
+- **New attempt:** after `5 s`, doubling up to `300 s`, or the time the destination asks for in `Retry-After`. What was not delivered in `max_age_hours` (`72`) is dropped and counted.
+- **At least once delivery:** if the answer is lost, the finding goes again with the same identifier (`<capture>-<fingerprint>`), so the destination can discard the repeated one. Elasticsearch does it by itself.
+- **Content:** webhook, e-mail and TAXII carry title, severity, technique and capture address. Splunk, Elasticsearch, OpenTelemetry, syslog and GELF also carry the description and the target, which may contain host paths.
+- **Follow-up:** **Exports** screen (`/exportacao`) and `sysinspector_export_*` metrics, per destination.
+
+### 2.2 Checking the signed webhook
+
+The body follows the `sys-inspector.findings.v1` schema: `host`, `agent_id`, `capture_id`, `capture_url`, `time`, `count`, `text` and `findings[]`, each with `id`, `severity`, `title`, `technique`, `category`, `source` and `confidence`. The `X-SysInspector-Signature` header has `sha256=` and the HMAC-SHA256 of `<X-SysInspector-Timestamp>.<body>`. The receiver checks the signature, refuses a time older than five minutes and refuses a signature already seen:
+
+```python
+import hashlib
+import hmac
+import time
+
+
+def accepted(headers, body, secret, seen):
+    moment = headers["X-SysInspector-Timestamp"]
+    right = "sha256=" + hmac.new(secret, moment.encode() + b"." + body, hashlib.sha256).hexdigest()
+    received = headers["X-SysInspector-Signature"]
+    if not hmac.compare_digest(right, received) or abs(time.time() - int(moment)) > 300 or received in seen:
+        return False
+    seen.add(received)
+    return True
+```
+
+### 2.3 TAXII 2.1 collection
+
+With a `type: taxii` destination, the server publishes at `/taxii2/` a read-only collection with the findings in STIX 2.1. Access uses the same API token, by `Bearer` or as the HTTP Basic password (the user name is ignored), because Basic is the scheme TAXII clients have in common. A finding seen again becomes a new version of the same object, and only the last one is kept, for `keep_days` (`90`).
+
+```bash
+curl -sS --cacert /etc/sys-inspector/server_cert.pem -u "taxii:si_YOUR_TOKEN" \
+  -H "Accept: application/taxii+json;version=2.1" \
+  "https://127.0.0.1:8443/taxii2/findings/collections/"
+```
+
 ---
 
 ## 3. Exchange exporters: STIX 2.1, OCSF 1.1, CASE/UCO, and SBOM
 
-In addition to the REST API and Syslog CEF, Sys-Inspector `v2.0.3` exports standardized artifacts via the dashboard, reporting engine (`src/reports/`), and CLI (`--report`):
+In addition to the REST API and Syslog CEF, Sys-Inspector `v2.1.0` exports standardized artifacts via the dashboard, reporting engine (`src/reports/`), and CLI (`--report`):
 
 | Standard | File format | Module / Route or CLI | Primary purpose |
 | --- | --- | --- | --- |
@@ -117,7 +174,7 @@ In addition to the REST API and Syslog CEF, Sys-Inspector `v2.0.3` exports stand
 The `src/core/metricas.py` module exposes operational metrics in **Prometheus** text format (also compatible with OpenTelemetry Collector) on the `GET /metrics` route of the HTTPS server. Published indicators include:
 
 - Agent status (active, inactive, alerts by severity).
-- Ingestion queue health, processed captures, and rejected captures.
+- Ingestion queue health, processed captures, and rejected captures; in the queue metric, `state` is `pending`, `done`, `failed`, `exhausted` (not stored) or `exhausted_stored` (stored, with a step pending).
 - SIEM queue health (`siem_events_dropped_total`).
 - Counters for the asynchronous RFC 3161 timestamping queue (when `custody.tsa.enabled: true`).
 
@@ -127,16 +184,16 @@ The same consolidated view appears in human-readable form on the `/saude` page.
 
 ## 5. Sanitized external alerts (Telegram and Webhook)
 
-The `src/core/notify.py` module sends immediate notifications to Telegram or HTTPS webhooks whenever a capture records a finding of relevant severity (`Medium` or higher) or an automatic escalation. For privacy and security:
+The `src/core/notify.py` module sends immediate notifications to Telegram or HTTPS webhooks whenever a capture records a finding at or above `notify.min_severity` (`High` by default). For privacy and security:
 
 - **Strict sanitization:** external messages always omit process command lines, environment variables, file excerpts, and raw payloads, sending only host, severity, finding title, and a link to `network.public_url`.
 - **Secrets in dedicated files (`0600`):** the Telegram token and chat ID are preferably read from dedicated files (`notify.telegram_token_file` and `notify.telegram_chat_file`) outside `config.yaml`.
 
 ---
 
-## 6. Limits and planned evolution (upcoming releases (Open Core))
+## 6. Limits and planned evolution
 
-In `v2.0.3`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). Bidirectional and proprietary connectors (active MISP API integration, automated ticket creation in ticketing systems, and bidirectional SOAR orchestration) are planned as optional modules starting in **upcoming releases (Open Core)**.
+In `v2.1.0`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). A complete data output for SIEM, SOAR, and ticketing tools, with an integration guide, is planned as an optional commercial module, installed on top of the same open core version.
 
 ---
 

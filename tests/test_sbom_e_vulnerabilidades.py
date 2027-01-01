@@ -597,9 +597,63 @@ def test_aba_lista_as_vulnerabilidades_com_uso_rede_e_salto(tmp_path, oval):
     assert "data-pids='10'" in linha
     assert "9.3 <span style='color:#a0a0a0'>(v4.0)</span>" in linha
     bash = [l for l in html.split("<tr class='vuln-linha'") if "CVE-2026-0005" in l][0]
-    assert "data-kev='1'" in bash and "usa copia apagada" in bash
-    assert "CC-BY-4.0" in html and "Fontes e criterio" in html
-    assert "Processos que ainda usam a copia apagada" in html
+    assert "data-kev='1'" in bash and "usa c\xf3pia apagada" in bash
+    assert "CC-BY-4.0" in html and "Fontes e crit\xe9rio" in html
+    assert "Processos que ainda usam a c\xf3pia apagada" in html
+
+
+@pytest.mark.parametrize("idioma,partes", [
+    ("pt-BR", ["<b>2 vulnerabilidade(s)</b>", "Sem corre\xe7\xe3o publicada: 1", "Defini\xe7\xf5es n\xe3o avaliadas: 3"]),
+    ("en", ["<b>2 vulnerability(ies)</b>", "With no fix published: 1", "Definitions not evaluated: 3"])])
+def test_cabecalho_da_aba_conta_o_que_nao_tem_correcao(idioma, partes):
+    """
+    [F-468, F-476] The header said "with a published fix" for every finding, and it was
+    never translated. The updateinfo of Fedora and Amazon Linux lists only what was
+    already fixed, and the tab says so.
+    """
+    from src.core import i18n
+    from src.exporters import html_report as hr
+
+    def linha(cve, corrigido):
+        return {"categoria": "vulneravel", "prioridade": "planejar", "cve": cve,
+                "pacotes": [{"nome": "a", "instalado": "1", "corrigido_em": corrigido}]}
+    antes = i18n.atual()
+    try:
+        i18n.definir(idioma)
+        base = {"situacao": "avaliado", "nao_avaliadas": 3,
+                "linhas": [linha("CVE-2026-1", "2"), linha("CVE-2026-2", "")]}
+        ubuntu = hr.render_vulnerabilidades(dict(base, produto="ubuntu-24.04"))[0]
+        aviso = i18n.t("Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada "
+                       "nao aparece aqui.")
+        for trecho in partes:
+            assert trecho in ubuntu, trecho
+        assert aviso not in ubuntu
+        for produto in ("fedora-45", "amzn-2023"):
+            assert aviso in hr.render_vulnerabilidades(dict(base, produto=produto, linhas=[]))[0]
+    finally:
+        i18n.definir(antes)
+
+
+def test_aba_com_milhares_sem_correcao_corta_e_diz_quantas(monkeypatch):
+    """
+    [F-476] A host with 7,918 vulnerabilities with no fix gave a page of 15.6 MB. What has
+    a fix, is urgent or is in the KEV always shows; what is left out is counted.
+    """
+    from src.exporters import html_report as hr
+    monkeypatch.setattr(hr, "MAX_SEM_CORRECAO", 3)
+
+    def linha(n, corrigido="", prio="planejar", kev=None):
+        return {"categoria": "vulneravel", "prioridade": prio, "cve": "CVE-2026-%d" % n, "kev": kev,
+                "pacotes": [{"nome": nome, "instalado": "1", "corrigido_em": corrigido}
+                            for nome in ("kernel", "kernel-core")]}
+    linhas = [linha(n) for n in range(10)] + [linha(100, "2"), linha(101, prio="alta"),
+                                              linha(102, kev={"dateAdded": "2026-01-01"})]
+    html, total = hr.render_vulnerabilidades({"situacao": "avaliado", "produto": "ubuntu-24.04",
+                                              "linhas": linhas})
+    assert total == 13 and html.count("class='vuln-linha'") == 6
+    assert all("data-cve='CVE-2026-%d'" % n in html for n in (0, 2, 100, 101, 102))
+    assert "Mais 7 vulnerabilidade(s) sem corre" in html
+    assert "kernel, kernel-core <span" in html
 
 
 def test_aba_sem_avaliacao_diz_o_motivo_e_nao_conta_zero(tmp_path):
@@ -608,7 +662,7 @@ def test_aba_sem_avaliacao_diz_o_motivo_e_nao_conta_zero(tmp_path):
     html, n = hr.render_vulnerabilidades(r)
     assert n is None and "ainda nao obtido" in sem_acento(html)
     html, n = hr.render_vulnerabilidades(None)
-    assert n is None and "nao avaliadas nesta geracao" in html
+    assert n is None and "nao avaliadas nesta geracao" in sem_acento(html)
 
 
 def test_aba_entra_no_relatorio_antes_da_attack(tmp_path, oval):

@@ -25,20 +25,14 @@ def _pt():
 # ------------------------------------------------------------------------------
 # AUD-018B
 # ------------------------------------------------------------------------------
-def test_varredura_de_imutaveis_reaproveitada_na_mesma_captura(monkeypatch):
+def test_varredura_de_imutaveis_olha_o_disco_a_cada_pedido(monkeypatch):
+    """F-541: the list of the start, reused for 30 s, hid the file marked during the capture."""
     pt = _pt()
-    chamadas = []
+    listas = [[], ["/tmp/x (i)"]]
     monkeypatch.setattr(pt, "_varrer_imutaveis",
-                        lambda d, c, m, b: chamadas.append(d) or ["/tmp/x (i)"])
-    monkeypatch.setattr(pt, "_CACHE_IMUTAVEIS", {"chave": None, "quando": 0.0, "lista": []})
+                        lambda *_resto: listas.pop(0))
+    assert pt._immutable_files_in(["/tmp"]) == []
     assert pt._immutable_files_in(["/tmp"]) == ["/tmp/x (i)"]
-    assert pt._immutable_files_in(["/tmp"]) == ["/tmp/x (i)"]
-    assert len(chamadas) == 1
-    pt._immutable_files_in(["/var/tmp"])
-    assert len(chamadas) == 2
-    pt._CACHE_IMUTAVEIS["quando"] -= pt.VALIDADE_IMUTAVEIS + 1
-    pt._immutable_files_in(["/var/tmp"])
-    assert len(chamadas) == 3
 
 
 def test_montagem_remota_sem_stat(tmp_path, monkeypatch):

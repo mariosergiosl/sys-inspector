@@ -542,11 +542,37 @@ def test_aviso_de_molde_traduz_o_texto_e_preserva_o_dado(em_ingles):
     assert "<td>sem contato</td>" in pagina and "<td>3 of 5</td>" in pagina
 
 
+@pytest.mark.parametrize("carga, arquivo, confere, digest, dono, signer", [
+    (100.0, "/lib/modules/x/misc/vboxguest.ko", True, "0d2e6c", False, ""),
+    (9100.0, "/lib/modules/x/extra/m.ko", False, None, None, None),
+    (100.0, "/lib/modules/x/kernel/m.ko", None, "ab12", "kernel-default-6.4", "SUSE Secure Boot CA"),
+    (0, None, None, None, None, None),
+])
+def test_descricao_do_modulo_de_kernel_em_ingles(monkeypatch, carga, arquivo, confere, digest, dono, signer):
+    """FAILS on 636929d: the module description of the agent stayed in Portuguese on the English screen."""
+    from src.collectors import rootkit
+    monkeypatch.setattr(rootkit, "modulos_em_sysfs", lambda _r="": {"m": {"data_da_pasta": carga}})
+    monkeypatch.setattr(rootkit, "_boot_time", lambda _r="": 99.0)
+    monkeypatch.setattr(rootkit, "arquivo_do_modulo", lambda _n: (arquivo, confere))
+    monkeypatch.setattr(rootkit, "_sha256", lambda _c: digest)
+    monkeypatch.setattr(rootkit, "_pacote_dono", lambda _c: dono)
+    monkeypatch.setattr(rootkit, "_modinfo", lambda _k, _c: signer)
+    texto = rootkit._descreve_modulo("m", ["O", "E"])
+    ingles = i18n._valor_no_idioma(texto, "en", 0)
+    assert ingles.startswith("m [O, E]; ")
+    palavras = set(re.findall(r"[a-z]+", ingles.lower()))
+    assert not palavras & {"carregado", "arquivo", "confere", "modulo", "memoria", "pacote", "assinatura",
+                           "nenhum", "nao", "sem", "indisponivel", "instante", "apos", "difere", "carga",
+                           "data", "compativel", "hora", "conhecida"}, ingles
+    for valor in (arquivo, digest, dono, signer):
+        assert not valor or valor in ingles
+
+
 def test_moldura_sem_tempo_quadratico_e_com_os_mesmos_grupos():
     """AUD-218: with a space in the first class and in the following optional space, 8000 spaces took 1 s."""
     inicio = time.perf_counter()
-    assert i18n._MOLDURA.match(" " * 20000 + "(") is None
+    assert i18n._separa_moldura(" " * 20000 + "(") is None
     assert time.perf_counter() - inicio < 0.5
-    assert i18n._MOLDURA.match(": descricao").groups() == (": ", "descricao", "")
-    assert i18n._MOLDURA.match("Custodia:").groups() == ("", "Custodia", ":")
-    assert i18n._MOLDURA.match("- Conta").groups() == ("- ", "Conta", "")
+    assert i18n._separa_moldura(": descricao") == (": ", "descricao", "")
+    assert i18n._separa_moldura("Custodia:") == ("", "Custodia", ":")
+    assert i18n._separa_moldura("- Conta") == ("- ", "Conta", "")

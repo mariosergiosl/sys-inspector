@@ -48,6 +48,13 @@ network:
   # Port for the Web Interface (Live/Server mode)
   bind_port: 8080
 
+  # Simultaneous connections of each port, in total and from the same address;
+  # above them the connection is refused at once. 0: no limit. With agents
+  # behind the same NAT address or a proxy, raise the second one, and prefer
+  # server.agent_port, which gives the agents their own count.
+  max_connections: 512
+  max_connections_per_address: 64
+
   # Address the dashboard is reached at, used in the links of the alerts
   # (Telegram). Without it, a wildcard bind_address (0.0.0.0) falls back to
   # the host FQDN, with a warning in the log.
@@ -74,11 +81,17 @@ network:
     secret_key_path: ""
     session_idle_minutes: 30
     session_max_hours: 8
-    # Wrong passwords and wrong second-factor codes count the same. The local
-    # emergency account is never locked as a whole: the lock applies to the
-    # address the attempts came from, so nobody can lock it from outside.
+    # Wrong passwords and wrong second-factor codes count the same. The lock is
+    # of the account for the address the attempts came from, so nobody can keep
+    # a person out from another address. When the errors of all addresses reach
+    # 4 x max_attempts within lockout_minutes, every login of that user name
+    # waits before the answer, 5 seconds at most.
     max_attempts: 5
     lockout_minutes: 15
+    # Password checks each address may cause per minute, before the server
+    # computes the password hash. 0: no limit. Behind a reverse proxy, every
+    # user has the address of the proxy.
+    max_attempts_per_address: 20
     min_password_length: 12
     # true lets the analista role run the test scenario and restart agents.
     analyst_can_run_destructive: false
@@ -131,8 +144,20 @@ storage:
   sqlite_path: "/var/lib/sys-inspector/sys_inspector.db"
 
   # [v0.70] Retention Policy: Max number of snapshots to keep per Agent.
-  # When limit is reached, oldest snapshots are deleted (Circular Buffer).
+  # When limit is reached, the content of the oldest snapshots is removed. On an
+  # agent with a server, a snapshot is removed when the server confirms it was
+  # stored, and this limit applies only with little free disk (min_free_mb).
   max_snapshots: 100
+
+  # Agent with a server: disk limit, in MB, for snapshots waiting for delivery
+  # or for the confirmation of the server (down, slow or unable to store). Past
+  # it, the delivered ones leave first, then the others, from the oldest: its
+  # signed custody record goes to the server as a declared loss.
+  max_pending_mb: 1024
+
+  # With less than this free on the disk, in MB, the undelivered queue keeps no
+  # more than max_snapshots snapshots.
+  min_free_mb: 512
 
 
 # ------------------------------------------------------------------------------
@@ -152,7 +177,7 @@ packages:
 # ------------------------------------------------------------------------------
 # When a finding is raised, preserve enough of the artifact to IDENTIFY it and
 # DIRECT the next analysis -- never the bulk of it. Mass collection (memory
-# images, traffic dumps) is bench work and is deliberately out of scope: what is
+# images, traffic dumps) is laboratory work and deliberately out of scope: what is
 # kept here is the full-object hash, the metadata, and a small excerpt.
 #
 # DISABLED BY DEFAULT ON PURPOSE. Turning this on makes the agent WRITE to the
@@ -163,8 +188,16 @@ forensics:
   # YARA rules (optional; needs the yara-python module): .yar/.yara files
   # delivered by configuration management. Without the folder, the YARA
   # detection reports "not run", never "nothing found".
+  # Both keys are needed: the folder alone does not turn the detection on.
   # yara:
+  #   enabled: true
   #   rules_dir: "/etc/sys-inspector/yara"
+  #   max_files: 500     # executables checked in one capture
+  #   max_mb: 100        # read of each executable
+  #   timeout_s: 10      # of each check
+  # Written in the custody record of each capture.
+  # case_id: ""
+  # operator: ""
   # Host logs on the timeline: journald and auditd entries of the capture
   # window, read by the agent, with passwords and tokens masked.
   host_logs:
@@ -198,7 +231,13 @@ forensics:
     # Budget for the WHOLE capture. Without it, a host with 200 findings would
     # acquire 200 times the per-artifact cap and the per-artifact cap would mean
     # nothing.
+    # Of this budget and of the next one, a common user takes at most a quarter
+    # and all common users together three quarters; the rest is kept for root.
     capture_max_bytes: 4194304
+
+    # Bytes READ in the whole capture to compute the hashes. Past it the hash
+    # covers only the excerpt, and the report states that.
+    read_max_bytes: 268435456
 
     # Where preserved copies land. Created with mode 0700, files with 0400.
     dir: "/var/lib/sys-inspector/acquired"
@@ -218,8 +257,20 @@ security:
   # private_key_path: "conf/private_key.pem"
   private_key_path: "/etc/sys-inspector/private_key.pem"
 
-  # [v0.70 NEW] Backend for symmetric encryption (fernet/aes-gcm)
-  crypto_backend: "fernet"
+  # Agent: pair that signs the captures. Default: agent_private_key.pem and
+  # agent_public_key.pem next to the agent database.
+  # agent_private_key_path: "/var/lib/sys-inspector/agent_private_key.pem"
+  # agent_public_key_path: "/var/lib/sys-inspector/agent_public_key.pem"
+
+  # [C-190] Agent: where the key that signs the captures is kept.
+  #   file  a file readable only by root, next to the agent database (default)
+  #   tpm   inside the TPM 2.0 of the host. The key cannot be copied to another
+  #         machine. Needs /dev/tpmrm0 and the package tpm2-tools
+  #         (tpm2.0-tools on SUSE). Without them the agent does not start: it
+  #         never goes back to the file by itself.
+  # Update the server BEFORE turning this on in the agents. The change of key
+  # is signed by the key in use and shows in the custody chain.
+  # agent_key_store: "file"
 
 # ------------------------------------------------------------------------------
 # 7. MODE SPECIFIC SETTINGS
@@ -245,7 +296,7 @@ daemon:
   # elapses). A cycle that does not capture SAYS SO in the log, with the reason
   # and the time left: an idle agent and a stuck agent must not look alike.
   #
-  # Turning this on changes what an agent does in the field, which is a
+  # Turning this on changes what an agent does on its host, which is a
   # decision for whoever operates it, not a side effect of an upgrade.
   #
   # The check-in itself is cheap: the host capabilities and the clock offset
@@ -273,6 +324,10 @@ daemon:
   # when idle_mode is off. Set to 0 to disable the cadence entirely, leaving
   # captures to analyst commands only.
   capture_every: 3600
+
+  # Collection plan: with a load average per CPU above this, the agent skips
+  # the capture of the plan and says so. 0 turns the check off.
+  plan_max_load_per_cpu: 2.0
 
   # What the eBPF probes do BETWEEN captures (see src/core/vigilancia.py).
   #   captura:  report only during the capture window; nothing is observed
@@ -320,11 +375,16 @@ daemon:
     timeout: 1800
     keep_arf: 3
     fix_types: [bash, ansible]
+    # SCAP content file instead of the one of the distribution.
+    # datastream: "/usr/share/xml/scap/ssg/content/ssg-sle15-ds.xml"
+    # Local OVAL definitions, evaluated together with the profile.
+    # oval_file: ""
 
   # Escalation (hibrido and continuo): a trigger rule hit starts a full capture
   # at once, and each NEW finding (Medium or above) of an escalation capture
   # asks for the next one. Limits: min_interval seconds between escalation
-  # captures, max_chain captures in one chain, chain_window seconds for a chain,
+  # captures, max_chain captures of the same rule in one chain (the whole chain has twice
+  # as many, and the first capture of each rule is always kept), chain_window seconds for a chain,
   # capture_duration seconds for each escalation capture. The server alert of an
   # escalation capture says which rule started it.
   escalation:
@@ -335,6 +395,9 @@ daemon:
     capture_duration: 30
     # Trigger rules: modulo_de_kernel, root_sem_trocador, memoria_alheia,
     # executavel_inseguro, conta_alterada, kexec. Omit the key for all.
+    # modulo_automatico, modulo_sem_procedencia and tentativa_de_modulo follow
+    # modulo_de_kernel; tentativa_de_kexec follows kexec; setuid_acima_da_cota
+    # follows root_sem_trocador.
     rules: [modulo_de_kernel, root_sem_trocador, memoria_alheia,
             executavel_inseguro, conta_alterada, kexec]
     # Heartbeat triggers, each one fired when the threshold is CROSSED: 5 min
@@ -349,10 +412,16 @@ daemon:
     mode: auto
     # agora: one capture of capture_duration. rajada: 10 captures of 20 s.
     recipe: agora
+    # Exemption of a systemd child named "(service)" in the root_sem_trocador
+    # rule. pid1: only while it still runs the program of PID 1 (some legitimate
+    # children ask for an escalation capture). name: by the name, the parent and
+    # the service account (no extra capture; a compromised service account can
+    # imitate it, and the agent logs a warning). none: no exemption.
+    systemd_exemption: pid1
     # Every key of this block can be overridden per agent on the server
     # screen (/ocioso/<agent>); the override travels in the check-in answer.
 
-  # [FUTURE] Remote Server Config (Store-and-Forward)
+  # Server that receives the captures (store and forward)
   server_ip: "10.0.0.1"
   # With server.agent_port set on the server, this is that port.
   server_port: 443
@@ -390,9 +459,15 @@ daemon:
   # Empty: the system CA store.
   ca_cert: ""
 
-  # [LEGACY v0.60] Direct Sender Options (Not used in v0.80 Local logic yet)
+  # Delivery: captures sent in each attempt, and seconds of each request.
   # batch_size: 10
-  # retry_limit: 3
+  # timeout: 15
+
+# Detections. Scan for setuid/setgid files outside packages: seconds between
+# two scans and maximum seconds of each one.
+detections:
+  setid_scan_interval_s: 86400
+  setid_scan_timeout_s: 120
 
 # Chain of custody, server side. Each agent signs the custody record of every
 # capture (rsa-pss-sha256); the server checks that signature with the agent's
@@ -436,6 +511,14 @@ retention:
     full: {auto: false, max_age_days: 90, max_total_mb: 10240, max_per_agent: 500}
     chaos: {auto: false, max_age_days: 30, max_total_mb: 2048, max_per_agent: 100}
     idle: {auto: true, max_age_days: 7}
+  # Events of the Timeline (programs started, connections, findings) received
+  # more days ago than this leave by themselves, a part at each round; 0 keeps them all. They are
+  # read from the captures, which follow the limits above. In forensic mode no
+  # event leaves.
+  events_max_age_days: 365
+  # Removals after which the free space of the database goes back to the system, when it is
+  # at least half of the file. Until then the next captures use it.
+  vacuum_every: 500
 
 server:
   # TLS Configuration (Required for Server Mode)
@@ -467,7 +550,8 @@ server:
   auth_token_previous_file: ""
   auth_token_previous_until: ""
   # agent_auth_mode: token (shared token only), hibrido (certificate or
-  # token, to migrate) or mtls (certificate only). hibrido and mtls need
+  # token, to migrate; the token is refused for an agent that already has a
+  # valid certificate) or mtls (certificate only). hibrido and mtls need
   # agent_port: the agent API moves to its own port, so the dashboard port
   # never asks the browser for a client certificate. The agent CA is created
   # on first start next to the server certificate (agent_ca_cert.pem and
@@ -513,6 +597,96 @@ vulnerability:
     epss_probable: 0.1
     # CVSS (v4 or v3) from which a package in use counts as high priority.
     cvss_high: 7.0
+
+# Collection plan: captures of some hosts for a limited time, or once a day.
+# Ceilings checked when the plan is created and while it runs.
+collection_plan:
+  max_hosts: 20                  # per plan
+  max_captures_per_minute: 200   # all plans together
+  max_mb: 2048                   # space of one plan
+  min_free_mb: 2048              # free disk that has to remain on the server (SQLite)
+
+# Outputs with a queue in the database: signed webhook, Splunk, Elasticsearch,
+# OpenTelemetry, e-mail, syslog LEEF (QRadar) or CEF, Graylog and TAXII. Each
+# destination has its own place in the queue, so a slow one delays only itself,
+# and a restart loses nothing. Secrets go in files (0600), read on each send.
+# The certificate is always checked; an own CA goes in ca_file.
+# State of each one: Exports screen and /metrics (sysinspector_export_*).
+exports:
+  # The same finding of the same host is sent once in this window, in seconds.
+  repeat_window: 86400
+  # What was not delivered in this time is dropped, and counted.
+  max_age_hours: 72
+  destinations: []
+  # - name: "soar"
+  #   type: webhook            # signed with HMAC-SHA256
+  #   url: "https://soar.example/hooks/sys-inspector"
+  #   secret_file: "/etc/sys-inspector/export-soar.key"
+  #   min_severity: "High"     # Info, Low, Medium, High or Critical
+  # - name: "splunk"
+  #   type: splunk
+  #   url: "https://splunk.example:8088"
+  #   secret_file: "/etc/sys-inspector/export-splunk.token"
+  #   index: "security"
+  # - name: "elastic"
+  #   type: elastic
+  #   url: "https://elastic.example:9200"
+  #   secret_file: "/etc/sys-inspector/export-elastic.key"
+  #   index: "logs-sys_inspector-default"
+  # - name: "otel"
+  #   type: otlp
+  #   url: "https://otel.example:4318"
+  # - name: "mail"
+  #   type: email
+  #   host: "smtp.example"
+  #   security: starttls       # starttls or tls
+  #   username: "sys-inspector"
+  #   secret_file: "/etc/sys-inspector/export-mail.password"
+  #   from: "sys-inspector@example.org"
+  #   to: ["soc@example.org"]
+  # - name: "qradar"
+  #   type: syslog
+  #   format: leef             # leef or cef
+  #   host: "qradar.example"
+  #   port: 6514
+  #   protocol: tls            # udp (no confirmation), tcp or tls
+  #   ca_file: "/etc/sys-inspector/siem-ca.pem"
+  # - name: "graylog"
+  #   type: gelf
+  #   url: "https://graylog.example:12201"
+  # - name: "taxii"            # read-only collection in /taxii2/, with the API token
+  #   type: taxii
+  #   keep_days: 90
+
+# Settings screen of the dashboard (administrators only). It changes the
+# timestamp, the retention limits, the exports and the alerts without a restart.
+# The changes stay in the database and prevail over this file, which is never
+# written. enabled: false turns the screen off AND ignores every change stored,
+# so this file always has the last word. allowed_hosts: the only hosts the
+# screen may point the server to ("*.example.org" accepts the subdomains);
+# empty accepts any host but this machine and link-local addresses.
+settings_screen:
+  enabled: true
+  allowed_hosts: []
+
+# Alerts by Telegram or webhook, one message per capture with new findings. No
+# command line, file excerpt or content of the capture leaves the server.
+notify:
+  enabled: false
+  # Lowest severity alerted: Low, Medium, High or Critical.
+  min_severity: "High"
+  # The same finding of the same host is alerted once in this window, in seconds.
+  repeat_window: 3600
+  # Findings named in one message; the others are counted.
+  max_per_round: 3
+  # Telegram message without sound.
+  quiet: false
+  # Files of their own (0600) with the bot token and the chat identifier. They win
+  # over telegram_token and telegram_chat written here.
+  # telegram_token_file: "/etc/sys-inspector/notify-telegram-token"
+  # telegram_chat_file: "/etc/sys-inspector/notify-telegram-chat"
+  # webhook_url: "https://chat.example/hooks/sys-inspector"
+  verify_tls: true
 
 # Findings sent to a SIEM as CEF over syslog (RFC 5424). Off by default.
 # Sending runs on a background queue (1000 events); when the SIEM does not

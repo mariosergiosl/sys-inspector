@@ -23,7 +23,7 @@ import uuid
 # deduplication for whoever already imported).
 ESPACO = uuid.UUID("6c1f6f0e-8a0e-5b5e-9a4f-2d2b0d8c5a11")
 RE_CVE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
-RE_TECNICA = re.compile(r"^T\d{4}(?:\.\d{3})?$")
+RE_TECNICA = re.compile(r"^T\d{4}(?:\.\d{3})?\Z")
 
 
 def _id(tipo, chave):

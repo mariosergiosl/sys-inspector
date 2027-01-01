@@ -158,5 +158,6 @@ def test_servidor_envia_na_ingestao():
     from src.controllers import server_controller as srv
     codigo = open(srv.__file__, encoding="utf-8").read()
     assert "self.siem = SaidaCEF(config, __version__)" in codigo
-    assert "self.siem.enfileirar(host.get(\"hostname\") or agent_uuid, agent_uuid, snap_id," \
-        in codigo
+    from src.controllers import depois_de_gravar
+    codigo = open(depois_de_gravar.__file__, encoding="utf-8").read()
+    assert "self.c.siem.enfileirar(" in codigo and '("siem", self.enviar_ao_siem)' in codigo

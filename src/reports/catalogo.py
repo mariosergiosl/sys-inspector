@@ -21,9 +21,11 @@ import datetime
 import json
 import time
 
+from src.exporters.estilo_comum import primeiros
 from src.reports.modelo import Relatorio, TextoDoServidor, agente_passa, instante_passa
 from src.core.entrada_do_agente import inteiro_tolerante, real_tolerante
 from src.reports.saidas import data_legivel
+from src.core.ocsf import evento as evento_ocsf, nome_da_tecnica, tatica
 
 _SEVERIDADES = ("critical", "high", "medium", "low")
 _GRAVES = ("critical", "high")
@@ -215,7 +217,7 @@ def _instante_evento(e):
     return e.get("corrected_ts") if e.get("corrected_ts") is not None else e.get("ts")
 
 
-def _capturas(rel, fontes, filtros, chave):
+def _capturas(rel, fontes, filtros, chave, eventos_no_periodo=False):
     """
     [(agent, capture_id, instant, data)] of the last full capture of each
     filtered host, decrypted with the access recorded. Declares what did not open.
@@ -243,24 +245,15 @@ def _capturas(rel, fontes, filtros, chave):
     if sem:
         rel.avisar("Sem captura completa legivel: %s.", ", ".join(sorted(sem)), dado=(0,))
     if filtros.get("desde") is not None or filtros.get("ate") is not None:
-        rel.avisar("O filtro de periodo nao se aplica: vale a ultima captura de cada host.")
+        # [F-772] A report that also reads events does follow the period, in that part.
+        rel.avisar("O filtro de periodo vale para os eventos; os achados sao os da ultima captura de cada host."
+                   if eventos_no_periodo else
+                   "O filtro de periodo nao se aplica: vale a ultima captura de cada host.")
     return saida
 
 
 def _achados(dados):
     return [f for f in (dados or {}).get("findings") or [] if isinstance(f, dict)]
-
-
-def _tatica(tecnica):
-    from src.core.attack import describe
-    d = describe(tecnica) or describe((tecnica or "").split(".")[0])
-    return d[1] if d else ""
-
-
-def _nome_tecnica(tecnica):
-    from src.core.attack import describe
-    d = describe(tecnica)
-    return d[0] if d else ""
 
 
 # ------------------------------------------------------------------------------
@@ -289,12 +282,19 @@ def panorama_executivo(fontes, filtros, agora=None):
               [[n, c, h, s] for c, h, n, s in sorted(piores, key=lambda x: (x[0], x[1]),
                                                      reverse=True)[:15] if c or h],
               pilulas=("Nivel de alerta",), numericas=("Criticos", "Altos"))
+    graves = sum(1 for c, h, _n, _s in piores if c or h)
+    if graves > 15:
+        rel.avisar("Hosts com achados graves: a tabela mostra %d de %d.", 15, graves)
     scap = _fonte(fontes, "scap")
     if scap is not None and hasattr(scap, "rodadas_de_todos_os_hosts"):
         uuids = set(a.get("uuid") for a in agentes)
         nomes = dict((a.get("uuid"), _nome(a)) for a in agentes)
         vistos, linhas = set(), []
-        for r in scap.rodadas_de_todos_os_hosts():
+        rodadas = scap.rodadas_de_todos_os_hosts() or []
+        if len(rodadas) >= TETO_RODADAS_SCAP:
+            rel.avisar("Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada so mais antiga que "
+                       "elas nao aparece.", TETO_RODADAS_SCAP)
+        for r in rodadas:
             chave = (r.get("agent_uuid"), r.get("perfil"))
             if r.get("agent_uuid") not in uuids or chave in vistos:
                 continue
@@ -456,7 +456,7 @@ def matriz_de_controles(fontes, filtros, agora=None):
     por_tecnica = dict((l.get("tecnica"), l) for l in (cruz or {}).get("tecnicas") or [])
     for t in sorted(tecnicas):
         l = por_tecnica.get(t, {})
-        linhas.append([t, _nome_tecnica(t), _tatica(t), len(tecnicas[t]),
+        linhas.append([t, nome_da_tecnica(t), tatica(t), len(tecnicas[t]),
                        lista(l.get("nist")), lista(l.get("cis")), lista(l.get("csf")),
                        lista(l.get("d3fend"))])
         for chave, base in _BASES_DA_MATRIZ:
@@ -710,7 +710,7 @@ def insumos_de_incidente(fontes, filtros, agora=None):
     notification to the authority and to data subjects asks for, without legal judgement.
     """
     rel = Relatorio("incidente", "Insumos para comunicacao de incidente", filtros, agora)
-    capturas = _capturas(rel, fontes, filtros, "incidente")
+    capturas = _capturas(rel, fontes, filtros, "incidente", eventos_no_periodo=True)
     afetados, achados, tecnicas = [], [], set()
     for a, cid, ts, dados in capturas:
         graves = [f for f in _achados(dados) if str(f.get("severity")).lower() in _GRAVES]
@@ -739,7 +739,7 @@ def insumos_de_incidente(fontes, filtros, agora=None):
     rel.secao("Achados graves", ["Host", "Severidade", "Achado", "Tecnica", "Alvo"], achados,
               pilulas=("Severidade",))
     rel.secao("Tecnicas ATT&CK", ["Tecnica", "Nome", "Tatica"],
-              [[t, _nome_tecnica(t), _tatica(t)] for t in sorted(tecnicas)])
+              [[t, nome_da_tecnica(t), tatica(t)] for t in sorted(tecnicas)])
     rel.avisar("Quais dados pessoais o host trata nao e medido pela ferramenta: a "
                "categoria dos dados e o numero de titulares vem do responsavel pelo sistema.")
     rel.avisar("Referencias proprias: LGPD art. 48 e Resolucao CD/ANPD n. 15/2024; GDPR "
@@ -799,7 +799,7 @@ def mapa_attck(fontes, filtros, agora=None):
         rel.avisar("Base D3FEND nao guardada no servidor: contramedidas nao avaliadas.")
     por_tatica = {}
     for t, g in por_tecnica.items():
-        for tat in [x.strip() for x in (_tatica(t) or "").split(",") if x.strip()] \
+        for tat in [x.strip() for x in (tatica(t) or "").split(",") if x.strip()] \
                 or ["(tatica desconhecida)"]:
             por_tatica[tat] = por_tatica.get(tat, 0) + g["n"]
     rel.acrescentar_resumo("Tecnicas", len(por_tecnica))
@@ -809,7 +809,7 @@ def mapa_attck(fontes, filtros, agora=None):
               numericas=("Ocorrencias",))
     rel.secao("Por tecnica", ["Tecnica", "Nome", "Tatica", "Ocorrencias", "Hosts",
                               "Contramedidas D3FEND"],
-              [[t, _nome_tecnica(t), _tatica(t), g["n"], len(g["hosts"]),
+              [[t, nome_da_tecnica(t), tatica(t), g["n"], len(g["hosts"]),
                 ", ".join(_sem_repeticao(d3.get(t))) or "-"]
                for t, g in sorted(por_tecnica.items(), key=lambda x: -x[1]["n"])],
               numericas=("Ocorrencias", "Hosts"))
@@ -837,7 +837,7 @@ _CATEGORIAS_SOC05 = (("persistencia", ("Persistence",),
 
 def _categoria_soc05(tecnica):
     base = (tecnica or "").split(".")[0]
-    tat = _tatica(tecnica)
+    tat = tatica(tecnica)
     for nome, taticas, prefixos in _CATEGORIAS_SOC05:
         if base in prefixos:
             return nome
@@ -870,7 +870,7 @@ def persistencia_e_privilegio(fontes, filtros, agora=None):
         rel.acrescentar_resumo(cat.capitalize(), contagem.get(cat, 0))
     rel.secao("Eventos", ["Instante", "Host", "Categoria", "Severidade", "Evento", "Tecnica",
                           "Captura"], linhas, pilulas=("Severidade",), numericas=("Captura",),
-              traduzidas=("Categoria",))
+              traduzidas=("Categoria", "Evento"))
     rel.avisar("O detalhe de cada achado (evidencia, alvo completo) fica na captura cifrada; "
                "abra pela coluna Captura na pagina do host.")
     return rel
@@ -981,14 +981,14 @@ def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
             g["hosts"].add(_nome(a))
             if l.get("em_uso"):
                 g["uso"].add(_nome(a))
-            g["pacotes"].update(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])
+            g["pacotes"].update(_pacote_legivel(p) for p in l.get("pacotes") or [])
             if prio in ("imediata", "alta"):
                 graves.append([_nome(a), l.get("cve"), prio, ssvc,
                                l.get("cvss4") or l.get("cvss3"), l.get("epss"),
                                "sim" if l.get("kev") else "nao",
                                "sim" if l.get("em_uso") else "nao",
                                ", ".join(l.get("escuta") or []),
-                               ", ".join(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])])
+                               primeiros([_pacote_legivel(p) for p in l.get("pacotes") or []], 5)])
         por_host.append([_nome(a), cid, conta.get("imediata", 0), conta.get("alta", 0),
                          conta.get("planejar", 0), conta.get("conferir", 0)])
     linhas_cve = []
@@ -997,7 +997,7 @@ def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
         linhas_cve.append([cve, g["prio"], g["ssvc"], None if g["cvss"] in (None, -1) else g["cvss"],
                            None if g["epss"] in (None, -1) else g["epss"],
                            "sim" if g["kev"] else "nao", len(g["hosts"]), len(g["uso"]),
-                           ", ".join(sorted(g["hosts"])[:10]), ", ".join(sorted(g["pacotes"])[:5])])
+                           primeiros(sorted(g["hosts"]), 10), primeiros(sorted(g["pacotes"]), 5)])
     rel.acrescentar_resumo("Hosts avaliados", len(por_host))
     rel.acrescentar_resumo("CVEs distintos", len(por_cve))
     rel.acrescentar_resumo("Prioridade imediata", sum(h[2] for h in por_host))
@@ -1082,7 +1082,7 @@ def integridade_de_pacotes(fontes, filtros, agora=None):
         for l in r.get("linhas") or []:
             if l.get("categoria") and l.get("categoria") != "vulneravel":
                 outra_chave.append([_nome(a), l.get("cve"), l.get("categoria"),
-                                    ", ".join(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])])
+                                    primeiros([_pacote_legivel(p) for p in l.get("pacotes") or []], 5)])
         por_host.append([_nome(a), cid, len(bloco.get("items") or []), sem, len(chaves),
                          len(r.get("copias_apagadas") or [])])
     rel.secao("Por host", ["Host", "Captura", "Pacotes", "Sem assinatura", "Chaves distintas",
@@ -1315,29 +1315,45 @@ def certidao_de_custodia(fontes, filtros, agora=None):
     if db is None:
         rel.avisar("Banco do servidor indisponivel.")
         return rel
-    from src.core.custody import (conferir_serie, conferencia_viva, SIG_VERIFICADA,
-                                  SIG_INVALIDA, SIG_CHAVE_DIVERGENTE)
+    from src.core.custody import (conferir_serie, conferencia_viva_guardada, SIG_VERIFICADA,
+                                  SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, recebida_em, registros_na_ordem)
     agentes, _ = _agentes(fontes, filtros)
-    linhas, problemas = [], []
+    linhas, problemas, das_chaves = [], [], []
     # Public signing key of each agent, to check the signature of
     # each record (since 2026-12-08). Without the table, the column says there was
     # no check.
     try:
-        from src.core.chaves_agentes import ChavesDosAgentes
+        from src.core.chaves_agentes import ChavesDosAgentes, TEXTO_DA_GUARDA, TEXTO_DA_ORIGEM
         chaves = ChavesDosAgentes(db.db_path)
     except Exception:
         chaves = None
-    for a in agentes:
+    lidas = 0
+    for n, a in enumerate(agentes):
+        # [F-765] The ceiling is of the report: one per host made the work grow with the hosts.
+        if lidas >= TETO_SERIE_CUSTODIA:
+            rel.avisar("Teto de %d registros lidos: %d host(s) ficaram de fora. Filtre os hosts.",
+                       TETO_SERIE_CUSTODIA, len(agentes) - n)
+            break
         # The series is checked whole (the first link is the initial record);
         # the period only trims what is displayed (AUD-179).
         todos = db.get_custody_rows(a.get("uuid"), limite=TETO_SERIE_CUSTODIA) or []
+        lidas += len(todos)
         if len(todos) >= TETO_SERIE_CUSTODIA:
             rel.avisar("%s: teto de %d registros lidos; a conferencia cobre so os primeiros.",
                        str(_nome(a)), TETO_SERIE_CUSTODIA, dado=(0,))
-        cust = [r.get("custody") for r in todos if r.get("custody")]
-        ok, erros = conferir_serie(cust) if cust else (None, [])
+        cust = registros_na_ordem(todos)
+        perdas = sum(1 for r in todos if r.get("loss"))
+        if perdas:
+            rel.avisar("%s: %d captura(s) perdida(s) no agente antes da entrega; o registro "
+                       "assinado chegou e o elo confere.", str(_nome(a)), perdas, dado=(0,))
         chave = chaves.chave(a.get("uuid")) if chaves else None
-        vivas = [(r.get("id"), conferencia_viva(r["custody"], chave, r.get("check")))
+        ok, erros = conferir_serie(cust, chave) if cust else (None, [])
+        for k in ([] if not chave else list(chave["anteriores"].values()) + [chave]):
+            das_chaves.append([
+                _nome(a), k["impressao"], TEXTO_DA_GUARDA.get(k["guarda"], k["guarda"]),
+                TEXTO_DA_ORIGEM.get(k["origem"], k["origem"]), data_legivel(k["registrada_em"]),
+                data_legivel(k["substituida_em"]) if k.get("substituida_em") else "em uso"])
+        vivas = [(r.get("id"), conferencia_viva_guardada(r["custody"], chave, r.get("check"), recebida_em(r)))
                  for r in todos if r.get("custody")]
         for ident, v in vivas:
             if v["assinatura"] in (SIG_INVALIDA, SIG_CHAVE_DIVERGENTE):
@@ -1369,6 +1385,8 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                         or (ultimo.get("custody") or {}).get("payload_sha256") or "")[:64]])
         for e in erros[:50]:
             problemas.append([_nome(a), e])
+        if len(erros) > 50:
+            rel.avisar("%s: a tabela de problemas mostra %d de %d.", str(_nome(a)), 50, len(erros), dado=(0,))
     rel.acrescentar_resumo("Hosts", len(linhas))
     rel.acrescentar_resumo("Series que conferem", sum(1 for l in linhas if l[6] == "confere"))
     rel.secao("Serie por host", ["Host", "Capturas", "Com registro de custodia",
@@ -1377,6 +1395,9 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                                  "Resumo da ultima"], linhas, pilulas=("Cadeia",),
               traduzidas=("Assinaturas conferidas", "Carimbos RFC 3161 validos"),
               numericas=("Capturas", "Com registro de custodia", "Arquivadas ou apagadas"))
+    rel.secao("Chaves de assinatura dos agentes", [
+        "Host", "Chave", "Onde fica, informado pelo agente", "Como entrou", "Desde", "Ate"],
+        das_chaves, traduzidas=("Onde fica, informado pelo agente", "Como entrou", "Ate"))
     rel.secao("Problemas encontrados na conferencia", ["Host", "Problema"], problemas)
     rel.avisar("A conferencia usa os registros de custodia guardados (elos, resumos e "
                "continuidade da chave do agente), sem decifrar as capturas.")
@@ -1412,7 +1433,6 @@ def linha_do_tempo(fontes, filtros, agora=None):
 # ------------------------------------------------------------------------------
 # Exchange (F-466): OCSF and CASE/UCO from the clear events
 # ------------------------------------------------------------------------------
-_OCSF_SEVERIDADE = {"info": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
 
 
 def ocsf(fontes, filtros, agora=None):
@@ -1427,33 +1447,12 @@ def ocsf(fontes, filtros, agora=None):
     versao = getattr(fontes, "versao", "") or ""
     saida = []
     for e in eventos:
-        sev = str(e.get("severity") or "").lower()
-        d = e.get("detail") or {}
-        base = {"time": int((_instante_evento(e) or 0) * 1000),
-                "severity_id": _OCSF_SEVERIDADE.get(sev, 0),
-                "severity": sev.capitalize() or "Unknown",
-                "message": e.get("subject"),
-                "metadata": {"version": "1.1.0", "uid": e.get("fingerprint") or str(e.get("id")),
-                             "product": {"name": "Sys-Inspector", "vendor_name": "Sys-Inspector",
-                                         "version": versao},
-                             "original_time": str(e.get("ts"))},
-                "device": {"uid": e.get("agent_uuid"),
-                           "hostname": nomes.get(e.get("agent_uuid"), "")},
-                "unmapped": {"sys_inspector_type": e.get("type"),
-                             "capture_id": e.get("capture_id"),
-                             "clock_offset": e.get("clock_offset")}}
-        if e.get("type") == "finding.raised":
-            base.update({"class_uid": 2004, "category_uid": 2, "type_uid": 200401,
-                         "activity_id": 1, "status_id": 1,
-                         "finding_info": {"uid": e.get("fingerprint") or str(e.get("id")),
-                                          "title": e.get("subject")}})
-            if d.get("technique"):
-                base["finding_info"]["attacks"] = [{
-                    "technique": {"uid": d["technique"], "name": _nome_tecnica(d["technique"])},
-                    "tactic": {"name": _tatica(d["technique"])}}]
-        else:
-            base.update({"class_uid": 0, "category_uid": 0, "type_uid": 0, "activity_id": 0})
-        saida.append(base)
+        saida.append(evento_ocsf(
+            _instante_evento(e), e.get("severity"), e.get("subject"), e.get("fingerprint") or str(e.get("id")),
+            e.get("agent_uuid"), nomes.get(e.get("agent_uuid"), ""), versao, e.get("ts"),
+            {"sys_inspector_type": e.get("type"), "capture_id": e.get("capture_id"),
+             "clock_offset": e.get("clock_offset")},
+            achado=e.get("type") == "finding.raised", tecnica=(e.get("detail") or {}).get("technique") or ""))
     rel.acrescentar_resumo("Eventos exportados", len(saida))
     if getattr(rel, "teto_de_eventos", False):
         # [REV-033] The attachment is what the SIEM imports: the cut is said in it
@@ -1487,7 +1486,7 @@ def case_uco(fontes, filtros, agora=None):
               "uco-core:name": "Sys-Inspector",
               "uco-tool:version": getattr(fontes, "versao", "") or ""}]
     total, por_host, teto = 0, [], False
-    from src.core.custody import conferencia_viva, SIG_VERIFICADA, TEXTO_DA_ASSINATURA
+    from src.core.custody import conferencia_viva_guardada, recebida_em, SIG_VERIFICADA, TEXTO_DA_ASSINATURA
     try:
         from src.core.chaves_agentes import ChavesDosAgentes
         chaves = ChavesDosAgentes(db.db_path)
@@ -1527,15 +1526,16 @@ def case_uco(fontes, filtros, agora=None):
                                                "uco-types:hashValue": resumo}] if resumo else [])}]}
             # Agent signature and RFC 3161 stamp, checked now without network
             # (uco-observable:DigitalSignatureInfoFacet, UCO 1.5.0).
-            viva = conferencia_viva(c, chave, r.get("check")) if c else None
+            viva = conferencia_viva_guardada(c, chave, r.get("check"), recebida_em(r)) if c else None
             if viva:
                 item["uco-core:hasFacet"].append({
                     "@type": "uco-observable:DigitalSignatureInfoFacet",
                     "uco-observable:signatureExists": bool(c.get("signature")),
                     "uco-observable:signatureVerified": viva["assinatura"] == SIG_VERIFICADA,
                     "uco-observable:signatureDescription": (
-                        "rsa-pss-sha256 do agente, chave %s: %s"
-                        % (c.get("agent_key_fingerprint") or "sem impressao",
+                        "%s do agente, chave %s: %s"
+                        % (c.get("signature_algorithm") or "rsa-pss-sha256",
+                           c.get("agent_key_fingerprint") or "sem impressao",
                            TEXTO_DA_ASSINATURA.get(viva["assinatura"], viva["assinatura"])))})
                 carimbo = c.get("timestamp_authority") or {}
                 if carimbo.get("status") == "carimbado":
@@ -1559,6 +1559,15 @@ def case_uco(fontes, filtros, agora=None):
             grafo.extend([item, acao])
             total += 1
         por_host.append([_nome(a), exportadas, data_legivel(quando_min), data_legivel(quando_max)])
+        if teto:
+            # [F-770, F-771] The file goes alone to other tools: it says by itself that it is partial.
+            faltam = len(agentes) - len(por_host)
+            grafo.append({"@id": "kb:export-notice", "@type": "uco-core:Bundle",
+                          "uco-core:description": "Partial export: ceiling of %d captures reached; %d host(s) "
+                          "after the last one listed were not read." % (TETO_CUSTODIA, faltam)})
+            if faltam:
+                rel.avisar("%d host(s) nao foram lidos por causa do teto.", faltam)
+            break
     rel.anexo = {"@context": {"kb": "http://example.org/kb/",
                               "case-investigation": "https://ontology.caseontology.org/case/investigation/",
                               "uco-action": "https://ontology.unifiedcyberontology.org/uco/action/",

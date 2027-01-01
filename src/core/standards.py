@@ -24,6 +24,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.findings import INCOMPLETO  # noqa: E402
 from src.core.i18n import t, traduzir_frase  # noqa: E402
 
 ATENDIDO = "atendido"
@@ -182,7 +183,7 @@ def _medir_carimbo(data):
     registro, conferencia = _custodia(data)
     carimbo = (conferencia or {}).get("carimbo") or {}
     estado = carimbo.get("estado") or ct.C_DESLIGADO
-    detalhe = carimbo.get("detalhe") or ""
+    detalhe = traduzir_frase(carimbo.get("detalhe") or "")
     tsa = ((registro or {}).get("timestamp_authority") or {}).get("url") or ""
     if estado == ct.C_DESLIGADO:
         return NAO_MEDIDO, "carimbo de tempo externo desligado (custody.tsa)"
@@ -213,6 +214,9 @@ def _medir_volatilidade(data):
     if perdidos:
         partes.append(t("%d evento(s) descartado(s) pelo kernel") % perdidos)
         return ATENCAO, "; ".join(partes)
+    if entre.get("cortados"):
+        partes.append(t("%d evento(s) acima da cota por segundo") % entre["cortados"])
+        return ATENCAO, "; ".join(partes)
     # Network is the second most volatile item (RFC 3227, 2.1): without it, the order of
     # volatility was not fully followed (AUD-090).
     if not tem_rede:
@@ -227,12 +231,15 @@ def _medir_coletores(data):
     # [UX-043] Only failure and refusal are a problem; "not run" is an optional
     # collector turned off or lacking what it needed, and becomes attention.
     falhas = [d.get("coletor") for d in desfecho
-              if d.get("situacao") not in ("concluido", "nao executado")]
+              if d.get("situacao") not in ("concluido", "nao executado", INCOMPLETO)]
     if falhas:
-        return PROBLEMA, "coletor(es) sem conclusao: %s" % ", ".join(str(f) for f in falhas)
+        return PROBLEMA, "coletor(es) sem conclusao: %s" % "; ".join(str(f) for f in falhas)
+    parciais = [d.get("coletor") for d in desfecho if d.get("situacao") == INCOMPLETO]
+    if parciais:
+        return ATENCAO, "coletor(es) com leitura incompleta: %s" % "; ".join(str(f) for f in parciais)
     fora = [d.get("coletor") for d in desfecho if d.get("situacao") == "nao executado"]
     if fora:
-        return ATENCAO, "coletor(es) nao executado(s): %s" % ", ".join(str(f) for f in fora)
+        return ATENCAO, "coletor(es) nao executado(s): %s" % "; ".join(str(f) for f in fora)
     return ATENDIDO, "%d coletor(es) concluido(s), cada um com o desfecho registrado" % len(desfecho)
 
 
@@ -243,8 +250,11 @@ def _medir_metodo(data):
         return NAO_MEDIDO, "versao do coletor nao registrada"
     caso = (registro or {}).get("case_id")
     operador = (registro or {}).get("operator")
-    return ATENDIDO, "versao do coletor %s%s%s" % (
-        versao, "; caso %s" % caso if caso else "", "; operador %s" % operador if operador else "")
+    # [F-767] The fact is "version, case and operator": the version alone does not attend it.
+    faltam = [n for n, v in (("caso", caso), ("operador", operador)) if not v]
+    return ATENCAO if faltam else ATENDIDO, "versao do coletor %s%s%s%s" % (
+        versao, "; caso %s" % caso if caso else "", "; operador %s" % operador if operador else "",
+        "; nao registrado: %s" % " e ".join(faltam) if faltam else "")
 
 
 def _medir_alteracao(data):

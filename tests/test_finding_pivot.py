@@ -135,7 +135,7 @@ def test_as_duas_vias_somam_sem_duplicar():
 # ------------------------------------------------------------------------------
 # FROM THE CORRELATION TO THE SCREEN
 # ------------------------------------------------------------------------------
-def test_o_atalho_chega_ao_laudo():
+def test_o_atalho_chega_ao_relatorio():
     """
     End to end: correlating without drawing the button solves nothing, and that stretch of the path is exactly what
     the

@@ -13,7 +13,36 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.i18n import esc, esc_ou
+
 ALTURA_DO_MENU = 34
+
+
+# [F-718 to F-724, F-751 to F-755] What a screen leaves out is always said, in one way only.
+def texto_cortado(texto, limite, dica=True):
+    """Escaped text; when it does not fit, it ends in "..." and the whole of it goes in the tooltip."""
+    texto = str(texto if texto is not None else "")
+    if len(texto) <= limite:
+        return esc(texto)
+    curto = esc(texto[:limite]) + "..."
+    return "<span title='%s'>%s</span>" % (esc(texto[:4000]), curto) if dica else curto
+
+
+def primeiros(itens, limite, separador=", "):
+    """The first items of a list, with how many were left out: "a, b (+3)". Not escaped."""
+    itens = [str(i) for i in itens or []]
+    fora = len(itens) - limite
+    return separador.join(itens[:limite]) + (" (+%d)" % fora if fora > 0 else "")
+
+
+def aviso_de_corte(mostrados, total):
+    """Line that says how many items of the list the screen shows, or "" when it shows them all."""
+    if total <= mostrados:
+        return ""
+    from src.core.i18n import t
+    return ("<p class='aviso-limite' style='color:#ffd166;font-size:12px'>%s</p>"
+            % esc(t("Exibindo %d de %d.") % (mostrados, total)))
+
 
 CSS_VARIAVEIS = (
     ":root{--bg:#121212;--fg:#e0e0e0;--acc:#0078d4;--red:#ff6b6b;--grn:#51cf66;"
@@ -28,7 +57,7 @@ CSS_MENU = (
     ".si-menu{position:sticky;top:0;z-index:60;box-sizing:border-box;"
     "width:100%%;height:%dpx;margin:0;display:flex;flex-wrap:nowrap;"
     "justify-content:flex-start;align-items:center;gap:4px;overflow-x:auto;"
-    "overflow-y:hidden;padding:0 16px;background:#141414;"
+    "overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#444 #141414;padding:0 16px;background:#141414;"
     "border-bottom:1px solid #2a2a2a;font-family:'Segoe UI','Roboto',sans-serif;"
     "font-size:12px;text-align:left}"
     ".si-menu .navlink{flex:0 0 auto;color:#4ec9b0;text-decoration:none;"
@@ -38,10 +67,12 @@ CSS_MENU = (
     ".si-menu .navlink.atual{background:#222;border-color:#4ec9b0}"
     ".si-menu select{background:#1e1e1e;color:#ddd;border:1px solid #444;"
     "border-radius:4px;font-size:11px;padding:1px 4px}"
-    # [AUD-226] Up to 1400px the links are tighter, so the bar fits 1280px
-    # without cutting Conta and PT|EN.
-    "@media (max-width:1400px){.si-menu{gap:2px;padding:0 8px}"
-    ".si-menu .navlink{padding:3px 5px}}" % ALTURA_DO_MENU)
+    # [AUD-226] [F-513] Up to 1700px the links are tighter, so the bar of the administrator (one
+    # more item) fits 1440px, and up to 1400px a little more, so it fits 1280px without cutting PT|EN.
+    "@media print{.si-menu{display:none}}"
+    "@media (max-width:1700px){.si-menu{gap:2px;padding:0 8px}"
+    ".si-menu .navlink{font-size:11px;padding:3px 5px}}"
+    "@media (max-width:1400px){.si-menu{gap:0;padding:0 4px}.si-menu .navlink{padding:3px 2px}}" % ALTURA_DO_MENU)
 
 # Form controls in the dark theme (used in the screen filters).
 CSS_FORMULARIOS = (
@@ -167,18 +198,14 @@ JS_ORDENAVEL = (
     "})();</script>")
 
 
-def celulas_do_host(hostname, ip, uuid, fqdn=None, link=None, esc=None):
+def celulas_do_host(hostname, ip, uuid, fqdn=None, link=None):
     """
     [UX-042] Three machine cells: Host (13px), IP (12px mono) and ID (the
     first 8 characters of the UUID, 11px mono; the full one in the tooltip).
     PARAMETER link: address of the host name, when there is one.
-    PARAMETER esc: escape function (html.escape by default).
     """
-    if esc is None:
-        import html
-        esc = html.escape
     uuid = str(uuid or "")
-    nome = esc(hostname or "agente ainda nao identificado")
+    nome = esc_ou(hostname, "agente ainda nao identificado")
     if link:
         nome = "<a href='%s' style='color:#4ec9b0;text-decoration:none'>%s</a>" % (esc(link), nome)
     return ("<td class='si-host' title='%s'>%s</td><td class='si-ip' data-sort='%s'>%s</td>"

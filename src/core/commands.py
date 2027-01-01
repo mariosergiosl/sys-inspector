@@ -46,7 +46,10 @@ CMD_CADENCE = "cadence"
 # agent checks the profile against the content installed on the host.
 CMD_SCAP = "scap"
 
-ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE, CMD_SCAP)
+# [C-115] A burst of captures of a collection plan. Only the plan task requests it.
+CMD_PLAN = "plan"
+
+ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE, CMD_SCAP, CMD_PLAN)
 
 ST_PENDING = "PENDING"
 ST_SENT = "SENT"
@@ -173,7 +176,8 @@ class CommandQueue(object):
                 "SELECT id FROM agent_commands WHERE agent_uuid = ? "
                 "AND command = ? AND status IN (?, ?) "
                 "ORDER BY id DESC LIMIT 1",
-                (agent_uuid, command, ST_PENDING, ST_SENT)).fetchone()
+                # [C-115] The next burst of a plan waits while the current one runs.
+                (agent_uuid, command, ST_PENDING, ST_PENDING if command == CMD_PLAN else ST_SENT)).fetchone()
             if ativo:
                 raise DuplicateCommand(
                     "ja existe um '%s' aguardando ou em execucao neste agente"
@@ -267,10 +271,11 @@ class CommandQueue(object):
             LOG.error("Clearing every queue failed: %s", exc)
             return 0
 
-    def list_for(self, agent_uuid=None, limit=50, status_in=None):
+    def list_for(self, agent_uuid=None, limit=50, status_in=None, command=None):
         """
         Command history, for the panel to show what was requested.
 
+        command: only this kind of request, chosen in SQL as well (F-715).
         status_in: accepted states. [AUD-153] The filter goes in SQL, before
         LIMIT: filtered afterwards, an old pending request vanished behind 200
         finished ones.
@@ -280,6 +285,9 @@ class CommandQueue(object):
         if agent_uuid:
             condicoes.append("agent_uuid = ?")
             params.append(agent_uuid)
+        if command:
+            condicoes.append("command = ?")
+            params.append(command)
         if status_in:
             condicoes.append("status IN (%s)" % ", ".join("?" for _ in status_in))
             params.extend(status_in)
@@ -293,6 +301,29 @@ class CommandQueue(object):
         except Exception as exc:
             LOG.error("Listing commands failed: %s", exc)
             return []
+
+    def ultimos(self, command=None):
+        """[F-712] {agent: its most recent request (of one kind)}, in a single query for every host."""
+        filtro = "WHERE command = ? " if command else ""
+        try:
+            with closing(self._conn()) as conn:
+                return dict((r["agent_uuid"], dict(r)) for r in conn.execute(
+                    "SELECT * FROM agent_commands WHERE id IN (SELECT MAX(id) FROM agent_commands "
+                    + filtro + "GROUP BY agent_uuid)", (command,) if command else ()))
+        except Exception as exc:
+            LOG.error("Listing the last commands failed: %s", exc)
+            return {}
+
+    def pendentes_por_agente(self):
+        """[F-712, F-779] {agent: requests waiting for it to ask}, in a single query."""
+        try:
+            with closing(self._conn()) as conn:
+                return dict((r[0], r[1]) for r in conn.execute(
+                    "SELECT agent_uuid, COUNT(*) FROM agent_commands WHERE status = ? GROUP BY agent_uuid",
+                    (ST_PENDING,)))
+        except Exception as exc:
+            LOG.error("Counting the pending commands failed: %s", exc)
+            return {}
 
     # --------------------------------------------------------------------------
     # AGENT SIDE (it asks; the server never calls)

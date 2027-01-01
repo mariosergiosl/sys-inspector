@@ -101,7 +101,8 @@ def test_aud_158_journalctl_com_limite_e_bytes_invalidos():
         assert "universal_newlines" not in kw
         return _Saida(linha + b"\n\xff\xfe lixo\n")
     entradas, estado = logs.ler_journald(100, 200, 7, executar=executar)
-    assert vistos[0][vistos[0].index("-n") + 1] == "7"
+    # One more than the limit, to know that others were left out (F-638).
+    assert vistos[0][vistos[0].index("-n") + 1] == "8"
     assert estado["estado"] == "ok" and len(entradas) == 1
 
 
@@ -144,7 +145,7 @@ def test_aud_160_saude_nao_escapa_o_html_da_data():
     inicio = codigo.index("def _serve_saude")
     trecho = codigo[inicio:codigo.index("def ", inicio + 10)]
     assert "_esc(valor)" not in trecho
-    assert "% (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda))" in trecho
+    assert "% (_esc(m.nome), _esc(rot), valor, _rot(m.ajuda))" in trecho
 
 
 # --------------------------------------------------------------------- AUD-161
@@ -296,7 +297,7 @@ def test_aud_165_tar_com_link_e_recusado(tmp_path):
                    [(arquivo_frio.MANIFESTO, b'{"formato": 1, "capturas": []}'),
                     ("capturas/1.json", link, None)])
     with pytest.raises(arquivo_frio.ErroDeArquivo, match="nao e arquivo regular"):
-        arquivo_frio._ler(arquivo)
+        list(arquivo_frio.percorrer(arquivo))
     with pytest.raises(backup.ErroDeBackup, match="nao e arquivo regular"):
         backup.conferir(arquivo)
 
@@ -312,7 +313,7 @@ def test_aud_165_membro_acima_do_teto(tmp_path):
 def test_aud_165_rowcount_da_lapide():
     from src.core import arquivo_frio
     codigo = open(arquivo_frio.__file__, encoding="utf-8").read()
-    assert "viraram += conn.execute(" in codigo and '"viraram_lapide": viraram' in codigo
+    assert "blob)).rowcount:" in codigo and '"viraram_lapide": len(lapides)' in codigo
 
 
 # --------------------------------------------------------------------- AUD-166

@@ -80,7 +80,7 @@ def test_every_detected_signal_can_be_drawn(tags_produzidas, tags_renderizaveis)
     """
     perdidos = tags_produzidas - tags_renderizaveis - TRATADOS_A_PARTE - REDUNDANTES
     assert not perdidos, (
-        "O coletor produz rotulos que o laudo nao desenha: %s. "
+        "O coletor produz rotulos que o relatorio nao desenha: %s. "
         "Ou acrescente a entrada em tag_map, ou declare o tratamento "
         "alternativo de forma explicita." % sorted(perdidos))
 
@@ -262,7 +262,8 @@ def test_bloco_probe_signals_explica_cada_numero_que_mostra():
 
     chaves_de_risco = {chave for _b, chave, _r, _s, _e in risk.SINAIS}
     for _campo, rotulo, _modo, chave_risco in _PROBE_SIGNAL_ROWS:
-        assert chave_risco in chaves_de_risco, rotulo
+        # The rows that only explain another one do not count for the score.
+        assert chave_risco in chaves_de_risco | {"module_param", "refused_call", "refused_exec"}, rotulo
         assert len(_EXPLICACAO_RISCO_POR_CHAVE[chave_risco]) > 40, rotulo
 
 

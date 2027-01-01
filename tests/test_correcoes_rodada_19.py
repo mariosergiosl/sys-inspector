@@ -124,7 +124,7 @@ def test_aud_136_estado_do_ultimo_pedido_aparece():
     # The pt-BR screen carries accents (AUD-221); the comparison is accent-free.
     from src.core.i18n import sem_acento
     corpo = sem_acento(corpo)
-    assert "Ultimo pedido de avaliacao: <b>FAILED</b>" in corpo and "oscap ausente" in corpo
+    assert "Ultimo pedido de avaliacao: <b>FALHOU</b>" in corpo and "oscap ausente" in corpo
 
 
 def test_aud_136_tela_volta_para_o_relatorio_e_sessao_propria_do_oscap():
@@ -305,9 +305,12 @@ def test_aud_140_scap_runs_com_retencao(tmp_path, monkeypatch):
     loja = scap.ScapStore(str(tmp_path / "s.db"))
     bloco = {"situacao": scap.SITUACAO_CONCLUIDO, "perfil": {"id": "stig"}, "regras": [],
              "contagem": {"pass": 1}}
-    for _ in range(5):
-        assert loja.add("ag", 1, dict(bloco))
+    for n in range(5):
+        assert loja.add("ag", n, dict(bloco))
     assert len(loja.rodadas("ag")) == 3
+    # The step of the ingestion may run again: one row per capture.
+    assert loja.add("ag", 4, dict(bloco))
+    assert [r["capture_id"] for r in loja.rodadas("ag")].count(4) == 1
     loja.add("outro", 2, dict(bloco))
     assert len(loja.rodadas("ag")) == 3 and len(loja.rodadas("outro")) == 1
 
@@ -332,7 +335,7 @@ def test_aud_140_rota_da_correcao_com_aridade_e_digitos_ascii():
     from src.controllers import server_controller as srv
     codigo = open(srv.__file__, encoding="utf-8").read()
     assert "if len(partes_sc) != 2 or not id_valido(alvo_sc):" in codigo
-    assert 're.match(r"^[0-9]{1,12}$", rodada)' in codigo
+    assert 'rodada = inteiro_do_texto((args.get("rodada")' in codigo
     assert 'acao="baixou correcao do OpenSCAP")' in codigo
 
 

@@ -119,3 +119,9 @@ def test_aud197_moldes_imutaveis_e_montados_uma_vez():
     for f in fios:
         f.join()
     assert isinstance(vistos[0], tuple) and all(v is vistos[0] for v in vistos)
+
+
+def test_lista_de_palavras_do_host_nao_e_traduzida():
+    """AUD-255: in a "; " list, a single catalogue word is still host data."""
+    from src.core.i18n import _valor_no_idioma
+    assert _valor_no_idioma("Senha; Usuario", "en", 0) == "Senha; Usuario"

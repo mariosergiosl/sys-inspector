@@ -23,18 +23,20 @@ from urllib.parse import quote
 from src.version import __version__
 
 FERRAMENTA = "sys-inspector"
+SEM_NOME = "unknown"        # the row of the capture came without the name of the package
 
 
 def _campo(item, campos, nome, padrao=None):
     try:
-        return item[campos.index(nome)]
+        valor = item[campos.index(nome)]
     except (ValueError, IndexError):
         return padrao
+    return padrao if valor is None else valor
 
 
 def namespace_purl(os_release):
     """purl namespace by distribution: opensuse, suse, debian, ubuntu."""
-    ident = (os_release or {}).get("id", "")
+    ident = (os_release or {}).get("id") or ""
     if ident.startswith("opensuse"):
         return "opensuse"
     if ident.startswith(("sles", "sled", "sle")):
@@ -44,7 +46,7 @@ def namespace_purl(os_release):
 
 def purl(item, campos, gerenciador, os_release):
     """Package purl, according to https://github.com/package-url/purl-spec."""
-    nome = _campo(item, campos, "name", "")
+    nome = _campo(item, campos, "name", SEM_NOME)
     versao = _campo(item, campos, "version", "")
     release = _campo(item, campos, "release", "")
     arch = _campo(item, campos, "arch", "")
@@ -95,7 +97,7 @@ def cyclonedx(bloco, host=None, momento=None, serial=None):
         if ref in vistos:
             continue
         vistos.add(ref)
-        nome = _campo(item, campos, "name", "")
+        nome = _campo(item, campos, "name", SEM_NOME)
         versao = _campo(item, campos, "version", "")
         release = _campo(item, campos, "release", "")
         comp = {"type": "library", "bom-ref": ref, "name": nome,
@@ -174,7 +176,7 @@ def spdx(bloco, host=None, momento=None, namespace=None):
         if ref in vistos:
             continue
         vistos.add(ref)
-        nome = _campo(item, campos, "name", "")
+        nome = _campo(item, campos, "name", SEM_NOME)
         versao = _campo(item, campos, "version", "")
         release = _campo(item, campos, "release", "")
         ident = "SPDXRef-Package-%d-%s" % (n, _spdxid(nome))

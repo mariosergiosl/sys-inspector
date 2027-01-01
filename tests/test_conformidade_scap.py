@@ -9,6 +9,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.i18n import sem_acento
 import os
 import stat
 import sys
@@ -80,7 +81,7 @@ def test_cruzamento_com_a_execucao():
     bloco = _bloco_do_recorte()
     processos = {
         "10": {"cmd": "sshd: root@pts/0", "uid": 0, "context_tags": ["SSH"]},
-        "11": {"cmd": "/usr/sbin/kdump", "uid": 0, "context_tags": []},
+        "11": {"cmd": "/usr/sbin/kdump", "exe_path": "/usr/sbin/kdump", "uid": 0, "context_tags": []},
         "12": {"cmd": "modprobe vfat", "uid": 0, "context_tags": ["KMOD_LOAD"]},
         "13": {"cmd": "/usr/sbin/sshd -D", "uid": 0, "context_tags": []},
     }
@@ -236,7 +237,18 @@ def test_tela_e_relatorio():
                  arf={"sha256": "ab", "tamanho": 3, "guardado_em": None})
     html = render_conformidade(bloco)
     assert "5 regra(s) violada(s), 1 vista(s) em execucao" in html
-    assert "sessao SSH como root (PID 10)" in html and "nao avaliados" in html
+    assert "sessao SSH como root (PID 10)" in html and "nao avaliados" in sem_acento(html)
+    # [F-469] Says who crosses what the remote components check: the server.
+    assert "cruzadas pelo servidor na aba Vulnerabilidades" in sem_acento(html)
+    from src.core import i18n
+    i18n.definir(i18n.EN)
+    try:
+        ingles = render_conformidade(bloco)
+    finally:
+        i18n.definir(i18n.PT)
+    assert ("Remote components of the content not evaluated (the agent does not fetch from the "
+            "network): https://exemplo/oval.bz2. The package fixes they check are crossed by the "
+            "server on the Vulnerabilities tab.") in ingles
     assert "keep_arf = 0" in html
     assert "nao_executado" in render_conformidade({"situacao": "nao_executado",
                                                    "motivo": "oscap ausente"})

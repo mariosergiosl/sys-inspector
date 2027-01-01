@@ -66,7 +66,7 @@ def test_tres_camadas_e_as_ligacoes_pela_tecnica_pid_e_cve():
     # A "check" priority does not enter as a vulnerability with an action.
     assert "CVE-2026-0002" not in html
     assert "CWE-787" in html and "de 1.0 para 1.1" in html
-    assert "Encaminhar: memoria (modulo oculto), objeto kernel" in html
+    assert "Encaminhar: mem\u00f3ria (modulo oculto), objeto kernel" in html
 
 
 def test_subtecnica_liga_a_tecnica_mae():

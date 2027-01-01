@@ -36,11 +36,12 @@ import json
 import time
 import hashlib
 import logging
+import math
 from contextlib import closing
 
-from src.core import sqldb
+from src.core import events_summary, sqldb
 
-from src.core.risk import level as risk_level, summary as risk_summary
+from src.core.risk import level as risk_level, base_summary as risk_summary
 
 LOG = logging.getLogger("Events")
 
@@ -70,9 +71,14 @@ EV_HOST = "host.signal"
 # journald and auditd records of the host, with their instant.
 EV_LOG_JOURNALD = "log.journald"
 EV_LOG_AUDITD = "log.auditd"
+# [C-156] What only the comparison with the previous capture of the same agent
+# shows (a process that ended, a process that changed, a finding that stopped
+# showing), declared as inference: it happened between the two captures, and the
+# detail carries that interval instead of an instant that was not measured.
+EV_INFERRED = "inferred.series"
 TIPOS = (EV_PROCESS_START, EV_PROCESS_END, EV_CONNECTION, EV_FILE_WRITE,
          EV_FILE_DELETE, EV_PERSISTENCE, EV_FINDING, EV_AUTH, EV_CAPTURE,
-         EV_COMMAND, EV_KERNEL, EV_HOST, EV_LOG_JOURNALD, EV_LOG_AUDITD)
+         EV_COMMAND, EV_KERNEL, EV_HOST, EV_LOG_JOURNALD, EV_LOG_AUDITD, EV_INFERRED)
 # auditd anomaly types, and the authentication ones that count when they fail.
 _AUDIT_ANOMALIA = "ANOM_"
 _AUDIT_AUTENTICACAO = ("USER_AUTH", "USER_LOGIN", "USER_ACCT", "USER_ERR")
@@ -95,15 +101,16 @@ def events_from_heartbeat(hb, agent_uuid, clock_offset=0.0, agora=None):
         eventos.append(make_event(
             m.get("quando") or agora, EV_HOST, agent_uuid,
             subject="arquivo vigiado %s: %s" % (m["mudanca"], m["caminho"]),
-            detail={"origem": "alarme de arquivo", "caminho": m["caminho"],
-                    "mudanca": m["mudanca"]},
+            detail=dict({"origem": "alarme de arquivo", "caminho": m["caminho"], "mudanca": m["mudanca"]},
+                        **({"vezes": m["vezes"]} if m.get("vezes") else {})),
             severity="High" if grave else "Medium", clock_offset=clock_offset,
             observed_at=observado))
     for g in hb.get("gatilhos") or []:
         eventos.append(make_event(
             g.get("quando") or agora, EV_HOST, agent_uuid,
             subject="gatilho dos vitais: %s" % g.get("descricao"),
-            detail={"origem": "vitais do host", "regra": g.get("regra")},
+            detail=dict({"origem": "vitais do host", "regra": g.get("regra")},
+                        **({"vezes": g["vezes"]} if g.get("vezes") else {})),
             severity="Medium", clock_offset=clock_offset, observed_at=observado))
     if hb.get("boot") == "reboot_inesperado":
         boot = ((hb.get("vitais") or {}).get("boot")) or agora
@@ -146,8 +153,16 @@ def event_fingerprint(evento):
     moments are DIFFERENT events; it is precisely this repetition in time that
     correlation uses to tell a one-off action from active persistence.
     """
-    base = "|".join([str(evento.get("ts")), evento.get("type", ""),
-                     evento.get("agent_uuid", ""), evento.get("subject", "")])
+    detalhe = evento.get("detail")
+    # [F-578] The start of a process repeats in every capture while it lives. Its identity is the
+    # one of the kernel: an adjusted clock or a restarted agent moves the instant, not the process.
+    quando = (detalhe.get("start_id") if isinstance(detalhe, dict) else None) or str(evento.get("ts"))
+    partes = [quando, evento.get("type", ""), evento.get("agent_uuid", ""), evento.get("subject", "")]
+    if isinstance(detalhe, dict) and not detalhe.get("start_id"):
+        # [F-678] Two processes with the same connection, or one title in two targets, at the same
+        # instant, are two facts. Until 2.0.3 only the first one was kept.
+        partes += [str(detalhe[c]) for c in ("pid", "target") if detalhe.get(c) is not None]
+    base = "|".join(partes)
     return hashlib.sha256(base.encode("utf-8")).hexdigest()[:32]
 
 
@@ -160,9 +175,50 @@ def corrected_ts(evento):
     hosts requires the correction, otherwise 12 seconds of skew invert the relation
     between cause and effect.
     """
+    # The instant already decided when the event was stored, which may be of the reception.
+    if evento.get("corrected_ts") is not None:
+        return float(evento["corrected_ts"])
     # "or 0": ts ou clock_offset None levantava TypeError (AUD-024B).
     return (float(evento.get("ts") or 0)
             - float(evento.get("clock_offset") or 0.0))
+
+
+# Seconds after the reception still accepted as the time of a fact: the precision of a clock
+# that was measured, and never the future.
+FOLGA_DO_RELOGIO = 300
+# Offset taken at the word of the host. A larger one needs a proof: with it, the observation
+# falls near the reception (a machine whose clock went back to 1970 and says so).
+MAIOR_DESVIO = 86400
+
+
+def _instante_na_ordem(evento, agora):
+    """
+    [F-679] (instant that orders the event, offset in use, detail).
+
+    A fact cannot be later than its reception, nor before 1970, and an offset of years does not
+    take it out of the period in which it was received. What is refused is said in the detail,
+    and the event takes the instant the host wrote, when it is possible, or the one of the
+    reception. An old capture delivered late, with a plausible offset, keeps its date.
+    """
+    ts, desvio = float(evento.get("ts") or 0), float(evento.get("clock_offset") or 0.0)
+    observado, detalhe = float(evento.get("observed_at") or ts), evento.get("detail") or {}
+    if abs(desvio) <= MAIOR_DESVIO or abs(observado - desvio - agora) <= MAIOR_DESVIO:
+        if 0 <= ts - desvio <= agora + FOLGA_DO_RELOGIO:
+            return ts - desvio, desvio, detalhe
+    recusado = ts - desvio
+    detalhe = dict(detalhe, clock_refused=recusado if math.isfinite(recusado) else str(recusado))
+    return (ts if 0 < ts <= agora + FOLGA_DO_RELOGIO else agora), 0.0, detalhe
+
+
+# [F-073] Rows per INSERT. One command per event was three trips to PostgreSQL each, and
+# most of the time of storing a capture (measured on 2026-12-22). SQLite accepts 999
+# values per command in the versions of the supported systems: 50 rows of 12 columns fit.
+EVENTOS_POR_COMANDO = 50
+
+
+def _finito(valor, agora):
+    """A number of the host that the database can keep; infinity and NaN give the reception."""
+    return valor if math.isfinite(float(valor or 0)) else agora
 
 
 class EventStore(object):
@@ -197,18 +253,27 @@ class EventStore(object):
                 # order", across one or several hosts. The index follows that shape.
                 # [C-157] Instant the fact was observed.
                 sqldb.adicionar_coluna(conn, "events", "observed_at", "REAL")
+                # [F-679] Clock of the server when the event arrived: the retention counts from it.
+                sqldb.adicionar_coluna(conn, "events", "received_at", "REAL")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_recebido ON events(received_at)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_tempo "
                              "ON events(corrected_ts)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_agente "
                              "ON events(agent_uuid, corrected_ts)")
                 conn.commit()
+                # [F-529] Count by host and 15 minutes, read by the calendar.
+                events_summary.preparar(conn)
+                conn.commit()
         except Exception as exc:
             LOG.error("Event schema failed: %s", exc)
 
     # --------------------------------------------------------------------------
-    def add(self, eventos):
+    def add(self, eventos, exigir=False):
         """
         Stores events, ignoring those that already exist.
+
+        PARAMETER exigir: raises when the database refused the write, for whoever can
+            try again (the ingestion). Without it the failure only goes to the log.
 
         Deduplication by fingerprint allows resending without special
         care: the same capture processed twice does not duplicate the
@@ -217,39 +282,87 @@ class EventStore(object):
         """
         if not eventos:
             return 0
+        linhas, agora = [], time.time()
+        for ev in eventos:
+            try:
+                quando, desvio, detalhe = _instante_na_ordem(ev, agora)
+                linhas.append((event_fingerprint(ev), _finito(ev.get("ts"), agora), quando, ev.get("type"),
+                               ev.get("agent_uuid"), ev.get("subject"), json.dumps(detalhe),
+                               ev.get("severity") or "", desvio,
+                               ev.get("capture_id"), _finito(ev.get("observed_at", ev.get("ts")), agora), agora))
+            except Exception:
+                continue
         gravados = 0
+        novos = []
         try:
             with closing(self._conn()) as conn:
-                for ev in eventos:
-                    try:
-                        cur = conn.execute(
-                            "INSERT INTO events (fingerprint, ts, "
-                            "corrected_ts, type, agent_uuid, subject, detail, "
-                            "severity, clock_offset, capture_id, observed_at) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                            # A form shared by SQLite and PostgreSQL; it was
-                            # INSERT OR IGNORE, which only SQLite knows.
-                            "ON CONFLICT DO NOTHING",
-                            (event_fingerprint(ev), ev.get("ts"),
-                             corrected_ts(ev), ev.get("type"),
-                             ev.get("agent_uuid"), ev.get("subject"),
-                             json.dumps(ev.get("detail") or {}),
-                             ev.get("severity") or "",
-                             ev.get("clock_offset") or 0.0,
-                             ev.get("capture_id"),
-                             ev.get("observed_at", ev.get("ts"))))
-                        # cursor.rowcount, not conn.total_changes: the latter is
-                        # CUMULATIVE for the connection, so after the first insert
-                        # it was always true and also counted the events
-                        # ignored as duplicates. The log had been reporting an
-                        # inflated number from the start.
-                        gravados += 1 if cur.rowcount else 0
-                    except Exception:
+                # [F-529] The write lock comes before the check of what is already
+                # stored: only the new events enter the summary.
+                sqldb.travar_para_escrita(conn, "events")
+                if len(linhas) > EVENTOS_POR_COMANDO and sqldb.motor_da_conexao(conn) == sqldb.MOTOR_SQLITE:
+                    # The fingerprints fall all over their index, and the default 2 MB of
+                    # cache reads the same pages again: with 690 thousand events stored, 38 ms
+                    # per capture against 25 ms with 32 MB (2026-12-22). Released on close.
+                    conn.execute("PRAGMA cache_size=-32000")
+                for n in range(0, len(linhas), EVENTOS_POR_COMANDO):
+                    lote = self._ainda_nao_gravados(conn, linhas[n:n + EVENTOS_POR_COMANDO])
+                    if not lote:
                         continue
+                    try:
+                        gravados += self._inserir(conn, lote)
+                        novos.extend(lote)
+                    except Exception:
+                        # One bad event does not take the others with it: one at a time.
+                        for linha in lote:
+                            try:
+                                gravados += self._inserir(conn, [linha])
+                                novos.append(linha)
+                            except Exception:
+                                continue
+                self._resumir(conn, novos)
                 conn.commit()
         except Exception as exc:
             LOG.error("Storing events failed: %s", exc)
+            if exigir:
+                raise
         return gravados
+
+    @staticmethod
+    def _ainda_nao_gravados(conn, linhas):
+        """The rows whose fingerprint is not in the table, each one once."""
+        por_impressao = {}
+        for linha in linhas:
+            por_impressao.setdefault(linha[0], linha)
+        existentes = set(r[0] for r in conn.execute(
+            "SELECT fingerprint FROM events WHERE fingerprint IN (%s)"
+            % ", ".join("?" * len(por_impressao)), list(por_impressao)))
+        return [linha for fp, linha in por_impressao.items() if fp not in existentes]
+
+    @staticmethod
+    def _resumir(conn, linhas):
+        """[F-529] A failure of the summary does not lose the events: it is marked to be made again."""
+        if not linhas:
+            return
+        try:
+            events_summary.somar(conn, [(ln[2], ln[4], ln[3], ln[5], ln[7]) for ln in linhas])
+        except Exception as exc:
+            LOG.error("Summary of the events failed, to be made again at the next start: %s", exc)
+            events_summary.pedir_de_novo(conn)
+
+    @staticmethod
+    def _inserir(conn, linhas):
+        """One INSERT with all the rows; returns how many were new."""
+        cur = conn.execute(
+            "INSERT INTO events (fingerprint, ts, corrected_ts, type, agent_uuid, subject, detail, "
+            "severity, clock_offset, capture_id, observed_at, received_at) VALUES %s "
+            # A form shared by SQLite and PostgreSQL; it was INSERT OR IGNORE, which only
+            # SQLite knows.
+            "ON CONFLICT DO NOTHING" % ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(linhas)),
+            [valor for linha in linhas for valor in linha])
+        # cursor.rowcount, not conn.total_changes: the latter is CUMULATIVE for the
+        # connection and also counted the events ignored as duplicates. The log had been
+        # reporting an inflated number from the start.
+        return max(cur.rowcount, 0)
 
     def timeline(self, inicio=None, fim=None, agent_uuid=None, limit=500,
                  capture_id=None, agentes=None, tipos=None):
@@ -353,10 +466,67 @@ class EventStore(object):
         except Exception as exc:
             LOG.error("Reading daily rows failed: %s", exc)
 
+    def rows_for_calendar(self, inicio, fim, agent_uuid=None):
+        """
+        [F-529] What the calendar of findings counts, from the summary.
+
+        Same columns as daily_rows, plus "quantos", the number of events of the
+        row. While old events are still being summarized, or for a period that is
+        not made of whole intervals, it returns the events themselves.
+        """
+        try:
+            with closing(self._conn()) as conn:
+                cursor = events_summary.linhas(conn, inicio, fim, agent_uuid)
+                while cursor is not None:
+                    lote = cursor.fetchmany(5000)
+                    if not lote:
+                        return
+                    for r in lote:
+                        yield dict(r)
+        except Exception as exc:
+            LOG.error("Reading the summary of the events failed: %s", exc)
+            return
+        for r in self.daily_rows(inicio, fim, agent_uuid=agent_uuid):
+            yield r
+
+    def fill_summary(self, parar=None, lote=20000, pausa=0.05):
+        """
+        [F-529] Summarizes, in steps, the events stored before the summary existed.
+
+        PARAMETER parar: function that says whether to stop; what is missing
+                         continues at the next start.
+        PARAMETER pausa: seconds between steps, for the ingestion to write.
+        """
+        inicio = time.time()
+        passos = 0
+        try:
+            while not (parar and parar()):
+                with closing(self._conn()) as conn:
+                    situacao = events_summary.preencher(conn, lote)
+                if situacao is None:
+                    break
+                if passos == 0:
+                    LOG.info("[EVENTS] Summarizing the events already stored, up to id %d", situacao[1])
+                passos += 1
+                time.sleep(pausa)
+            else:
+                return False
+        except Exception as exc:
+            LOG.error("Summarizing the stored events failed: %s", exc)
+            return False
+        if passos:
+            LOG.info("[EVENTS] Stored events summarized in %.0f s", time.time() - inicio)
+        return True
+
     def stats(self):
         """How many events, of which type, for the panel."""
         try:
             with closing(self._conn()) as conn:
+                # [F-531] From the summary: counting 9 million events took 21 s, on every
+                # opening of the list of one day.
+                por_tipo = events_summary.por_tipo(conn)
+                if por_tipo is not None:
+                    return {"total": sum(por_tipo.values()), "by_type": por_tipo}
                 total = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
                 por_tipo = dict(
                     (r[0], r[1]) for r in conn.execute(
@@ -412,6 +582,62 @@ def _merece_linha_do_tempo(proc):
     return any(executavel.startswith(d) for d in CAMINHOS_NOTAVEIS)
 
 
+# Ceiling of the server for the records and for the log lines of one capture: what an agent
+# with the default configuration can send (MAX_REGISTROS). The agent may lie, so the server
+# has its own, and says how many were left out.
+MAX_POR_CAPTURA = 5000
+
+
+def _lista(valor):
+    """The dicts of a list that came from the agent."""
+    return [item for item in valor if isinstance(item, dict)] if isinstance(valor, list) else []
+
+
+def _ate_o_teto(itens, prioridade):
+    """(items within the ceiling, in the original order, how many were left out); lower priority goes first."""
+    if len(itens) <= MAX_POR_CAPTURA:
+        return itens, 0
+    ficam = sorted(range(len(itens)), key=lambda i: (prioridade(itens[i]), i))[:MAX_POR_CAPTURA]
+    return [itens[i] for i in sorted(ficam)], len(itens) - MAX_POR_CAPTURA
+
+
+def _registros_ate_o_teto(regs):
+    """[F-584] The same, for the records of the probes: the guarantees per user of the agent apply here too."""
+    if len(regs) <= MAX_POR_CAPTURA:
+        return regs, 0
+    from src.core.vigilancia import OUTROS_USUARIOS, RegistrosComReserva
+    guarda = RegistrosComReserva(MAX_POR_CAPTURA, lambda uid: uid if isinstance(uid, int) else OUTROS_USUARIOS)
+    for reg in regs:
+        guarda.guardar(reg, bool(reg.get("gatilho")), str(reg.get("gatilho") or reg.get("tipo")))
+    return guarda.em_ordem(), guarda.descartados
+
+
+def _processos_ate_o_teto(processos):
+    """
+    [F-686] The processes for the timeline within the ceiling of a capture, with the guarantees
+    per user of the records: a user that starts thousands does not push out those of the others.
+    """
+    if len(processos) <= MAX_POR_CAPTURA:
+        return processos, 0
+    from src.core.vigilancia import OUTROS_USUARIOS, RegistrosComReserva
+    guarda = RegistrosComReserva(MAX_POR_CAPTURA, lambda uid: uid if isinstance(uid, int) else OUTROS_USUARIOS)
+    for proc in processos:
+        guarda.guardar({"uid": proc.get("uid"), "proc": proc}, risk_level(proc.get("anomaly_score")) == "High", "p")
+    return [item["proc"] for item in guarda.em_ordem()], guarda.descartados
+
+
+# Connections of one process that become events.
+MAX_CONEXOES_POR_PROCESSO = 10
+
+
+def _urgencia_do_log(entrada):
+    """auditd first, then journald by its priority (0 emergency, 7 debug)."""
+    if entrada.get("fonte") == "auditd":
+        return -1
+    prioridade = entrada.get("prioridade")
+    return prioridade if isinstance(prioridade, int) else 6
+
+
 def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
     """An entry of the logs_do_host block as a timeline event."""
     # Masks again on the server: an old agent sends the message unmasked.
@@ -434,15 +660,35 @@ def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
             capture_id=capture_id)
     prioridade = int(entrada.get("prioridade") if entrada.get("prioridade") is not None else 6)
     origem = entrada.get("unidade") or entrada.get("ident") or "journald"
+    if str(entrada.get("uid") or 0) != "0":
+        # [F-661] "logger -t sshd" gives any name: who wrote it goes along.
+        quem = ("uid %s, %s" % (entrada["uid"], entrada["programa"]) if entrada.get("programa")
+                else "uid %s" % entrada["uid"])
+        origem = "%s (%s)" % (origem, quem)
     return make_event(
         entrada["ts"], EV_LOG_JOURNALD, agent_uuid,
         subject=("%s%s: %s" % (origem, "[%s]" % entrada["pid"] if entrada.get("pid") else "",
                                mascarar(entrada.get("mensagem") or "")))[:300],
         detail={"fonte": "journald", "prioridade": prioridade,
                 "unidade": entrada.get("unidade"), "ident": entrada.get("ident"),
-                "pid": entrada.get("pid"), "uid": entrada.get("uid")},
+                "pid": entrada.get("pid"), "uid": entrada.get("uid"), "programa": entrada.get("programa")},
         severity="Medium" if prioridade <= 3 else "", clock_offset=clock_offset,
         capture_id=capture_id)
+
+
+def _inicio_do_processo(proc, boot, ts_captura):
+    """
+    (instant of the event, identity of the process) for the timeline.
+
+    Without the start of the kernel the instant is the one at which the process was seen. A
+    capture before 2.1.0 still has the start written as text, to the minute, from the same
+    source: it does not date the event, but keeps one event per process instead of one per
+    capture.
+    """
+    ticks, texto = proc.get("start_ticks"), proc.get("start_ts_abs")
+    marca = "ticks:%s" % ticks if ticks is not None else "text:%s" % texto if texto else ""
+    identidade = "%s|%s|%s" % (boot, proc.get("pid"), marca) if marca else ""
+    return float(proc.get("start_epoch") or proc.get("first_seen") or ts_captura), identidade
 
 
 def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
@@ -453,8 +699,10 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     stored as state. That is why the model can be introduced without touching the
     agent, and why old captures also feed the timeline.
 
-    A process start has its own instant (start_time) and therefore becomes an
-    event with a measured time. A finding has no instant of its own, so it inherits the
+    A process start has its own instant (start_epoch, from the kernel) and therefore
+    becomes an event with a measured time. Without it (a capture before 2.1.0, or a
+    process that ended before it was read) the event stays at the instant the process
+    was seen and says that the start is not known (F-578). A finding has no instant of its own, so it inherits the
     capture one: it is the moment it started being observed, and not when the artifact
     appeared, a distinction the panel must preserve so as not to assert too much.
     """
@@ -463,24 +711,36 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         return eventos
 
     ts_captura = float(payload.get("timestamp") or time.time())
+    from src.core.snapshot_diff import boot_da_captura
+    boot = boot_da_captura(payload)
 
-    for proc in (payload.get("processes") or {}).values():
-        if not isinstance(proc, dict):
-            continue
-        inicio = proc.get("start_time") or 0
-        if not inicio:
-            continue
-        if not _merece_linha_do_tempo(proc):
-            continue
+    def _fora(quantos, texto, detalhe=None):
+        """One event that says how much of the capture is not on the timeline."""
+        if quantos:
+            eventos.append(make_event(
+                ts_captura, EV_CAPTURE, agent_uuid, subject=texto % quantos,
+                detail=dict(detalhe or {}, omitted=quantos), severity="Medium", clock_offset=clock_offset,
+                capture_id=capture_id))
+
+    processos, fora = _processos_ate_o_teto([p for p in (payload.get("processes") or {}).values()
+                                             if isinstance(p, dict) and _merece_linha_do_tempo(p)])
+    _fora(fora, "%d processo(s) fora da linha do tempo, acima do teto do servidor")
+    conexoes_fora = 0
+    for proc in processos:
+        inicio, identidade = _inicio_do_processo(proc, boot, ts_captura)
+        detalhe = {"pid": proc.get("pid"), "ppid": proc.get("ppid"),
+                   "user": proc.get("username"),
+                   "score": proc.get("anomaly_score") or 0,
+                   # The signals in full travel with the event: the timeline
+                   # shows the reason without reopening the capture.
+                   "signals": risk_summary(proc.get("anomaly_score"))}
+        if identidade:
+            detalhe["start_id"] = identidade
+        if not proc.get("start_epoch"):
+            detalhe["start_unknown"] = True
         eventos.append(make_event(
             inicio, EV_PROCESS_START, agent_uuid,
-            subject=(proc.get("cmd") or "")[:300],
-            detail={"pid": proc.get("pid"), "ppid": proc.get("ppid"),
-                    "user": proc.get("username"),
-                    "score": proc.get("anomaly_score") or 0,
-                    # The signals in full travel with the event: the timeline
-                    # shows the reason without reopening the capture.
-                    "signals": risk_summary(proc.get("anomaly_score"))},
+            subject=(proc.get("cmd") or "")[:300], detail=detalhe,
             # Severity comes from the LEVEL of the present signals. The previous cut
             # (score >= 70) read a bit field as a magnitude and marked as
             # High every defunct process (128), while a deleted binary
@@ -492,38 +752,56 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         # connection went in with the process start: that of a service started
         # days before showed days earlier in the timeline (AUD-024B). The exact
         # instant of the connection is not collected; the detail says so.
-        for conexao in (proc.get("connections") or [])[:10]:
+        conexoes_fora += max(0, len(proc.get("connections") or []) - MAX_CONEXOES_POR_PROCESSO)
+        for conexao in (proc.get("connections") or [])[:MAX_CONEXOES_POR_PROCESSO]:
             eventos.append(make_event(
                 ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
                 detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
                         "observed_at_capture": True},
                 clock_offset=clock_offset, capture_id=capture_id))
 
+        # [F-515] Connections already open when the capture began: only for a program in a
+        # writable folder, where they decide the correlation; for the others the same
+        # connection would repeat in the timeline at every capture.
+        if any(p.startswith(tuple(CAMINHOS_NOTAVEIS)) for p in (proc.get("cmd") or "").split()):
+            conexoes_fora += max(0, len(proc.get("established") or []) - MAX_CONEXOES_POR_PROCESSO)
+            for conexao in (proc.get("established") or [])[:MAX_CONEXOES_POR_PROCESSO]:
+                eventos.append(make_event(
+                    ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
+                    detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
+                            "observed_at_capture": True, "already_open": True},
+                    clock_offset=clock_offset, capture_id=capture_id))
+
+    _fora(conexoes_fora, "%d conexao(oes) fora da linha do tempo, alem das 10 primeiras de cada processo")
+
     # [C-155] Records from outside the window: each one with the instant the
     # kernel saw it. What triggered escalation comes out as Medium.
     bloco = payload.get("eventos_entre_capturas") or {}
-    for reg in (bloco.get("registros") or [])[:2000]:
-        if not isinstance(reg, dict) or not reg.get("ts"):
-            continue
+    regs, fora = _registros_ate_o_teto([r for r in _lista(bloco.get("registros")) if r.get("ts")])
+    _fora(fora, "%d registro(s) entre capturas fora da linha do tempo, acima do teto do servidor",
+          {"with_trigger": sum(1 for r in _lista(bloco.get("registros")) if r.get("gatilho"))})
+    for reg in regs:
         eventos.append(make_event(
             reg.get("ts"), EV_KERNEL, agent_uuid,
             subject=("%s: %s %s %s" % (reg.get("descricao") or reg.get("tipo"),
                                        reg.get("comm") or "", reg.get("arquivo") or "",
                                        reg.get("args") or "")).strip()[:300],
             detail={"pid": reg.get("pid"), "ppid": reg.get("ppid"), "uid": reg.get("uid"),
-                    "tipo": reg.get("tipo"), "gatilho": reg.get("gatilho"),
+                    "tipo": reg.get("tipo"), "comm": reg.get("comm"), "gatilho": reg.get("gatilho"),
                     "fora_da_janela": True},
             severity="Medium" if reg.get("gatilho") else "",
             clock_offset=clock_offset, capture_id=capture_id))
 
     # journald and auditd records of the capture interval, each one with its
     # own instant.
-    for entrada in ((payload.get("logs_do_host") or {}).get("entradas") or [])[:2000]:
-        if isinstance(entrada, dict) and entrada.get("ts"):
-            try:
-                eventos.append(_evento_de_log(entrada, agent_uuid, clock_offset, capture_id))
-            except (TypeError, ValueError):
-                continue
+    entradas, fora = _ate_o_teto([e for e in _lista((payload.get("logs_do_host") or {}).get("entradas"))
+                                  if e.get("ts")], _urgencia_do_log)
+    _fora(fora, "%d linha(s) de log do host fora da linha do tempo, acima do teto do servidor")
+    for entrada in entradas:
+        try:
+            eventos.append(_evento_de_log(entrada, agent_uuid, clock_offset, capture_id))
+        except (TypeError, ValueError):
+            continue
 
     for f in (payload.get("findings") or []):
         if not isinstance(f, dict):
@@ -549,17 +827,22 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         # it started being observed. The ordering rule benefits from that.
         if f.get("source") == "persistence":
             meta = (f.get("evidence") or {}).get("meta") or {}
-            quando = meta.get("mtime") or ts_captura
-            try:
-                quando = float(quando)
-            except (TypeError, ValueError):
-                quando = ts_captura      # an unreadable mtime does not bring the capture down
+            datas = {}
+            for nome in ("mtime", "ctime"):
+                try:
+                    datas[nome] = float(meta.get(nome) or 0)
+                except (TypeError, ValueError):
+                    datas[nome] = 0.0    # an unreadable date does not bring the capture down
+            # [F-642] The most recent of the two: the owner of the file sets the date of
+            # modification, and not the one of the inode. A date after the capture is not true.
+            quando = max([d for d in datas.values() if d <= ts_captura + 60] or [0]) or ts_captura
             eventos.append(make_event(
                 quando, EV_PERSISTENCE, agent_uuid,
                 subject=(f.get("target") or f.get("title") or "")[:300],
                 detail={"technique": f.get("technique"),
                         "title": f.get("title"),
-                        "from_mtime": bool(meta.get("mtime"))},
+                        "from_mtime": bool(datas["mtime"]), "mtime": datas["mtime"] or None,
+                        "ctime": datas["ctime"] or None},
                 severity=f.get("severity") or "",
                 clock_offset=clock_offset, capture_id=capture_id))
 
@@ -575,3 +858,147 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     for ev in eventos:
         ev["observed_at"] = ts_captura
     return eventos
+
+
+# ------------------------------------------------------------------------------
+# [C-156] TIMELINE INFERRED FROM THE SERIES OF CAPTURES
+# ------------------------------------------------------------------------------
+# Enough of a process to compare it with the next capture (src/core/snapshot_diff.py).
+_CAMPOS_DA_SERIE = ("pid", "ppid", "cmd", "start_ticks", "exe_path", "uid", "username", "anomaly_score",
+                    "detection_reasons", "start_ts_abs", "duration_str")
+# Ceiling of each kind per capture: a reboot ends every process at once.
+MAX_INFERIDOS = 200
+# Findings waiting for a capture in which their collector finishes, per agent, in memory.
+MAX_PENDENTES = 1000
+
+
+def compactar_para_serie(payload):
+    """Payload with only what diff_snapshots reads; kept in memory between two captures."""
+    if not isinstance(payload, dict):
+        return None
+    processos = {}
+    for chave, proc in (payload.get("processes") or {}).items():
+        if isinstance(proc, dict):
+            processos[chave] = dict((c, proc.get(c)) for c in _CAMPOS_DA_SERIE if proc.get(c) is not None)
+    campos = ("fingerprint", "source", "title", "severity", "target", "technique", "coletor")
+    achados = [dict((c, f.get(c)) for c in campos) for f in (payload.get("findings") or []) if isinstance(f, dict)]
+    desfecho = [d for d in (payload.get("collector_outcome") or []) if isinstance(d, dict)]
+    from src.core.snapshot_diff import boot_da_captura
+    return {"timestamp": payload.get("timestamp"), "boot_id": boot_da_captura(payload),
+            "processes": processos, "findings": achados,
+            "collector_outcome": desfecho}
+
+
+def events_inferred_from_series(anterior, atual, agent_uuid, capture_id=None, clock_offset=0.0,
+                                capture_id_anterior=None):
+    """
+    Events between two consecutive captures of the same agent that only the
+    comparison shows. A process that appeared already has its own event (start
+    instant); here go the process that ended, the one whose command line or
+    executable changed, and the finding that stopped showing (it may have been
+    removed to cover tracks: it is reported as gone, not as fixed). Each event is
+    dated at the later capture and carries the interval in the detail.
+    """
+    from src.core.snapshot_diff import diff_snapshots, texto_do_criterio
+    if not anterior or not atual or not anterior.get("processes") or not atual.get("processes"):
+        return []
+    try:
+        ts_antes = float(anterior.get("timestamp") or 0)
+        ts_depois = float(atual.get("timestamp") or 0)
+    except (TypeError, ValueError):
+        return []
+    if not ts_antes or not ts_depois or ts_antes >= ts_depois:
+        return []
+    diff = diff_snapshots(anterior, atual)
+    base = {"inferencia": "serie", "entre": [ts_antes, ts_depois], "captura_anterior": capture_id_anterior}
+    if diff["identity"]["boot"] or diff["identity"]["pelo_programa"]:
+        base["criterio"] = texto_do_criterio(diff["identity"])
+    eventos = []
+
+    def _ev(o_que, subject, extra, severidade=""):
+        detail = dict(base)
+        detail["o_que"] = o_que
+        detail.update(extra)
+        eventos.append(make_event(ts_depois, EV_INFERRED, agent_uuid, subject=subject, detail=detail,
+                                  severity=severidade, clock_offset=clock_offset, capture_id=capture_id,
+                                  observed_at=ts_depois))
+
+    for proc in diff["processes"]["disappeared"][:MAX_INFERIDOS]:
+        if not proc.get("cmd"):
+            continue
+        _ev("processo encerrado", proc["cmd"][:300],
+            {"pid": proc.get("pid"), "ppid": proc.get("ppid"), "user": proc.get("user"),
+             "score": proc.get("alert_score") or 0})
+    for proc in diff["processes"]["changed"][:MAX_INFERIDOS]:
+        mudou = proc.get("changes") or {}
+        _ev("processo alterado", (proc.get("cmd") or "")[:300],
+            {"pid": proc.get("pid"), "user": proc.get("user"), "mudancas": sorted(mudou),
+             "antes": dict((k, str(v.get("antes"))[:200]) for k, v in mudou.items()),
+             "score": proc.get("alert_score") or 0},
+            severidade="Medium" if ("cmd" in mudou or "exe_path" in mudou) else "")
+    for f in diff["findings"]["gone"][:MAX_INFERIDOS]:
+        _ev("achado deixou de aparecer", (f.get("title") or "")[:300],
+            {"source": f.get("source"), "target": f.get("target"), "technique": f.get("technique"),
+             "severidade_anterior": f.get("severity")})
+    # [F-569] Only what the older capture had: what it could not check was already said.
+    sem_conferir = [f for f in diff["findings"]["unchecked"] if f["nao_conferido"]["em"] == "depois"]
+    # [F-687] What went past the ceiling of each kind, and the findings that no longer fit in memory.
+    fora = (sum(max(0, len(itens) - MAX_INFERIDOS) for itens in (
+        diff["processes"]["disappeared"], diff["processes"]["changed"], diff["findings"]["gone"], sem_conferir))
+        + int(atual.get("pendentes_fora") or 0))
+    if fora:
+        _ev("diferencas fora da linha do tempo", "%d diferenca(s) entre as duas capturas fora da linha do tempo, "
+            "acima do teto do servidor; a comparacao das duas mostra todas" % fora, {"omitted": fora}, "Medium")
+    for f in sem_conferir[:MAX_INFERIDOS]:
+        _ev("achado nao conferido", (f.get("title") or "")[:300],
+            {"source": f.get("source"), "target": f.get("target"), "technique": f.get("technique"),
+             "severidade_anterior": f.get("severity"), "nao_conferido": f["nao_conferido"]})
+    return eventos
+
+
+class SerieDeCapturas(object):
+    """
+    Last capture of each agent, compacted, for the inferred events of the next one.
+
+    carregar_anterior(agent_uuid, snap_id) returns (id, payload) of the capture
+    before snap_id, or None; it is used only when the memory does not have it
+    (server restart, first capture of the agent since the start).
+    """
+
+    def __init__(self, carregar_anterior=None, max_agentes=5000):
+        import threading
+        self._carregar = carregar_anterior
+        self._ultima = {}
+        self._max = max_agentes
+        self._trava = threading.Lock()
+
+    def eventos(self, agent_uuid, snap_id, payload, clock_offset=0.0):
+        atual = compactar_para_serie(payload)
+        if atual is None or not atual.get("processes"):
+            return []
+        with self._trava:
+            guardada = self._ultima.get(agent_uuid)
+        if guardada is None or guardada[0] >= snap_id:
+            guardada = None
+            if self._carregar is not None:
+                try:
+                    lida = self._carregar(agent_uuid, snap_id)
+                except Exception:
+                    lida = None
+                if lida and lida[1]:
+                    guardada = (lida[0], compactar_para_serie(lida[1]))
+        if guardada:
+            from src.core.snapshot_diff import achados_pendentes
+            pendentes = achados_pendentes(guardada[1], atual)
+            atual["achados_pendentes"] = pendentes[:MAX_PENDENTES]
+            atual["pendentes_fora"] = len(pendentes) - len(atual["achados_pendentes"])
+        with self._trava:
+            if len(self._ultima) >= self._max and agent_uuid not in self._ultima:
+                self._ultima.pop(next(iter(self._ultima)))
+            # A capture handled again never takes the place of a newer one.
+            if (self._ultima.get(agent_uuid) or (0,))[0] <= snap_id:
+                self._ultima[agent_uuid] = (snap_id, atual)
+        if not guardada:
+            return []
+        return events_inferred_from_series(guardada[1], atual, agent_uuid, snap_id, clock_offset,
+                                           capture_id_anterior=guardada[0])

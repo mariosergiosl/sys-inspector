@@ -103,7 +103,7 @@ def detection_capabilities():
 
     # cgroup v2 changes how containers and resource limits are identified.
     try:
-        with open("/proc/mounts", "r") as fh:
+        with open("/proc/mounts", "r", errors="replace", newline="\n") as fh:
             caps["cgroup_v2"] = any(l.split()[2] == "cgroup2"
                                     for l in fh if len(l.split()) > 2)
     except Exception:

@@ -37,7 +37,7 @@ def test_debvercmp_como_o_dpkg(a, b, esperado):
     ({"id": "debian", "version_id": "13"}, "debian-13"),
     ({"id": "ubuntu", "version_id": "24.04"}, "ubuntu-24.04"),
     ({"id": "opensuse-leap", "version_id": "15.6"}, "opensuse.leap.15.6"),
-    ({"id": "fedora", "version_id": "41"}, None),
+    ({"id": "fedora", "version_id": "41"}, "fedora-41"),
 ])
 def test_produto_oval_por_distribuicao(os_release, produto):
     assert vulndb.produto_oval(os_release) == produto

@@ -59,6 +59,20 @@ ARTEFATOS = (
     ("atomic_t1140_decodifica", "", "base64 decodificado para o shell", ""),
     ("atomic_t1552_004_chave", "", "chave privada falsa lida por programa alheio",
      "T1552.004"),
+    # [F-539] The techniques the agent detects on a process, each one with a step that
+    # touches only what the scenario itself creates.
+    ("atomic_t1003_008_senhas", "", "arquivo de senhas falso lido por programa alheio", "T1003.008"),
+    ("atomic_t1036_nome_de_thread", "", "programa com nome de thread do kernel", "T1036"),
+    ("atomic_t1055_memoria", "", "pagina de memoria gravavel e executavel", "T1055"),
+    ("atomic_t1068_namespace", "NS_CHANGE", "socket de pacotes em namespace de usuario proprio", "T1068"),
+    ("atomic_t1222_002_imutavel", "", "arquivo imutavel em pasta temporaria", "T1222.002"),
+    ("atomic_t1548_capacidade", "", "processo sem root com capacidade de rede", "T1548"),
+    ("atomic_t1555_chaveiro", "", "chaveiro falso lido por programa alheio", "T1555"),
+    ("atomic_t1555_003_navegador", "", "senhas falsas de navegador lidas por programa alheio", "T1555.003"),
+    ("atomic_t1574_006_preload", "", "LD_PRELOAD no ambiente de um processo", "T1574.006"),
+    ("atomic_t1611_conteiner", "NS_CHANGE", "processo com cara de conteiner que monta e troca de namespace",
+     "T1611"),
+    ("atomic_t1620_so_na_memoria", "", "programa executado so da memoria", "T1620"),
 )
 
 # Modules that depend on an external tool. With the tool missing, the scenario
@@ -109,13 +123,14 @@ def _descendentes(pid, arvore):
     for p, dados in (arvore or {}).items():
         if isinstance(dados, dict) and dados.get("ppid") is not None:
             filhos.setdefault(str(dados.get("ppid")), []).append(str(p))
-    saida, fila = [], [str(pid)]
-    while fila and len(saida) < 256:
-        for f in filhos.get(fila.pop(0), []):
-            if f not in saida:
+    # [F-792] No ceiling: the tree is finite and each process is visited once.
+    saida, vistos = [str(pid)], {str(pid)}
+    for atual in saida:
+        for f in filhos.get(atual, []):
+            if f not in vistos:
+                vistos.add(f)
                 saida.append(f)
-                fila.append(f)
-    return saida
+    return saida[1:]
 
 
 def _tecnica_vista(tecnica, pid, nome, achados, arvore=None):
@@ -270,10 +285,14 @@ def format_report(conferencia):
 
     s = conferencia["summary"]
     linhas.append("")
-    linhas.append("%d detectados, %d pulados por falta de ferramenta, "
+    # [F-793] Not running in the window is not a missing tool, and nothing seen proves nothing.
+    sem_ferramenta = sum(1 for r in conferencia["results"] if r["state"] == NAO_GERADO and r["tool_missing"])
+    linhas.append("%d detectados, %d pulados por falta de ferramenta, %d fora da janela da captura, "
                   "%d NAO VISTOS, %d sem o sinal esperado (de %d)"
-                  % (s["ok"], s["skipped"], s["missed"], s["unlabelled"],
+                  % (s["ok"], sem_ferramenta, s["skipped"] - sem_ferramenta, s["missed"], s["unlabelled"],
                      s["total"]))
-    if not conferencia["failures"]:
+    if not s["ok"]:
+        linhas.append("Nada foi detectado nesta captura: ela nao afere o termometro.")
+    elif not conferencia["failures"]:
         linhas.append("Termometro aferido: nada que o host tem passou batido.")
     return "\n".join(linhas)

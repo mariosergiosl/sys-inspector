@@ -109,7 +109,7 @@ def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
 
     def fila():
         stats = controller.queue.stats()
-        for estado in ("pending", "done", "failed"):
+        for estado in ("pending", "done", "failed", "exhausted", "exhausted_stored"):
             saida.append(Metrica("ingest_queue", "gauge", "Fila de ingestao por estado.",
                                  int(stats.get(estado, 0)), {"state": estado}))
     if getattr(controller, "queue", None) is not None:
@@ -117,7 +117,7 @@ def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
 
     def comandos():
         frota = db.get_agents() or []
-        total = sum(controller.commands.pending_count(a.get("uuid")) for a in frota)
+        total = sum(controller.commands.pendentes_por_agente().get(a.get("uuid"), 0) for a in frota)
         saida.append(Metrica("commands_pending", "gauge",
                              "Pedidos na fila de comandos aguardando o agente.", total))
     if getattr(controller, "commands", None) is not None:
@@ -139,6 +139,22 @@ def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
                              shutil.disk_usage(os.path.dirname(caminho)).free,
                              {"path": os.path.dirname(caminho)}))
     medir("disco", disco)
+
+    def saidas():
+        fila = getattr(controller, "saidas", None)
+        if fila is None or not fila.ligada:
+            return
+        for s in fila.situacao():
+            rotulo = {"destination": s["name"], "type": s["type"]}
+            for nome, campo, texto in (
+                    ("export_findings_sent_total", "sent", "Achados entregues ao destino."),
+                    ("export_errors_total", "errors", "Tentativas de entrega que falharam."),
+                    ("export_findings_dropped_total", "dropped", "Achados que passaram do prazo sem entrega."),
+                    ("export_findings_refused_total", "refused", "Achados que o destino recusou.")):
+                saida.append(Metrica(nome, "counter", texto, int(s[campo] or 0), rotulo))
+            saida.append(Metrica("export_queue", "gauge", "Capturas a espera de envio ao destino.",
+                                 int(s["waiting"]), rotulo))
+    medir("saidas", saidas)
 
     siem = getattr(controller, "siem", None)
     if siem is not None and getattr(siem, "enabled", False):

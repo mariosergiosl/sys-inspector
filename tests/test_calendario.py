@@ -178,7 +178,8 @@ def test_o_calendario_esta_na_navegacao_e_valida_o_host():
     with io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"),
                  encoding="utf-8") as fh:
         fonte = fh.read()
-    assert '("&#128197;", "/calendario", "Capturas / Coletas")' in fonte
+    # [F-253] (D-070) The two calendars became one item with two tabs.
+    assert '("&#128197;", "/calendario", "Calendario")' in fonte
     comum = fonte.split("def _params_calendario(")[1].split("\n    def ")[0]
     assert "id_valido(agente)" in comum
     assert "_RE_DIA.match" in comum and "_RE_MES.match" in comum

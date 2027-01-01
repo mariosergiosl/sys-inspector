@@ -63,7 +63,7 @@ MAX_TRIPWIRES = 64
 
 def _ler(caminho):
     try:
-        with open(caminho, "r") as arq:
+        with open(caminho, "r", errors="replace") as arq:
             return arq.read()
     except Exception:
         return None
@@ -163,12 +163,13 @@ def contar_sessoes(caminho_utmp):
 # SAUDE DO AGENTE (C-108)
 # ------------------------------------------------------------------------------
 def saude_do_agente(pendentes=None, banco=None, ultima_captura=None,
-                    falhas=None, agora=None, raiz="/"):
+                    falhas=None, agora=None, raiz="/", perdidas=None, atraso=None):
     """State of the agent itself: a descriptor leak would show here."""
     agora = time.time() if agora is None else agora
     s = {"fila_pendente": pendentes, "banco_mb": None,
          "idade_ultima_captura": None, "rss_kb": None, "descritores": None,
-         "falhas_de_entrega": falhas}
+         "falhas_de_entrega": falhas, "capturas_perdidas": perdidas,
+         "atraso_da_entrega": atraso}
     if banco:
         try:
             s["banco_mb"] = round(os.path.getsize(banco) / 1048576.0, 1)
@@ -209,10 +210,11 @@ class Tripwires(object):
 
     def _estado(self, caminho):
         try:
+            # [F-653] The date of the content can be put back; the one of the inode cannot.
             st = os.lstat(_na_raiz(self.raiz, caminho))
         except OSError:
             return None
-        return [int(st.st_mtime), int(st.st_size), int(st.st_ino), int(st.st_mode)]
+        return [int(st.st_mtime), int(st.st_size), int(st.st_ino), int(st.st_mode), int(st.st_ctime)]
 
     def medir(self):
         """
@@ -381,6 +383,8 @@ AJUSTES_DA_ESCALADA = {
     "recipe": ("escolha", ("agora", "rajada"), None),
     "load_per_cpu": ("float", 0.5, 64.0),
     "disk_percent": ("int", 50, 100),
+    # [F-528] D-071: exemption of the systemd children in root_sem_trocador.
+    "systemd_exemption": ("escolha", ("pid1", "name", "none"), None),
 }
 
 
@@ -438,6 +442,7 @@ def efetivos(global_cfg, por_agente):
     g.setdefault("recipe", "agora")
     g.setdefault("load_per_cpu", CARGA_POR_CPU_PADRAO)
     g.setdefault("disk_percent", DISCO_PERCENTUAL_PADRAO)
+    g.setdefault("systemd_exemption", "pid1")
     p = validar_ajustes(por_agente)
     saida = {}
     for chave in AJUSTES_DA_ESCALADA:
@@ -512,7 +517,8 @@ def sanear_vitais(bruto):
 
 def sanear_saude(bruto):
     return _dict_de_numeros(bruto, ("fila_pendente", "banco_mb", "idade_ultima_captura",
-                                    "rss_kb", "descritores", "falhas_de_entrega"))
+                                    "rss_kb", "descritores", "falhas_de_entrega",
+                                    "capturas_perdidas", "atraso_da_entrega"))
 
 
 def sanear_rede(bruto):
@@ -531,7 +537,7 @@ def sanear_alarmes(lista, base=False):
     saida = []
     if not isinstance(lista, list):
         return saida
-    for item in lista[:MAX_TRIPWIRES]:
+    for item in lista[:MAX_TRIPWIRES * len(MUDANCAS)]:
         if not isinstance(item, dict):
             continue
         caminho = _texto(item.get("caminho"), 256)
@@ -541,8 +547,8 @@ def sanear_alarmes(lista, base=False):
             saida.append({"caminho": caminho, "existe": bool(item.get("existe"))})
         elif item.get("mudanca") in MUDANCAS:
             quando = _num(item.get("quando"))
-            saida.append({"caminho": caminho, "mudanca": item["mudanca"],
-                          "quando": quando})
+            saida.append(dict({"caminho": caminho, "mudanca": item["mudanca"], "quando": quando},
+                              **_repeticoes(item, "vezes")))
     return saida
 
 
@@ -554,10 +560,19 @@ def sanear_sugestoes(lista):
         if not isinstance(s, dict):
             continue
         g = s.get("gatilho") if isinstance(s.get("gatilho"), dict) else s
-        saida.append({"quando": _num(s.get("quando")),
-                      "regra": _texto(g.get("regra"), 40) or "",
-                      "descricao": _texto(g.get("descricao"), 200) or ""})
+        saida.append(dict({"quando": _num(s.get("quando")),
+                           "regra": _texto(g.get("regra"), 40) or "",
+                           "descricao": _texto(g.get("descricao"), 200) or ""},
+                          **dict(_repeticoes(s, "vezes"), **_repeticoes(s, "quantos"))))
+        if "quantos" in saida[-1]:
+            saida[-1]["ultima"] = _num(s.get("ultima"))
     return saida
+
+
+def _repeticoes(item, campo):
+    """{campo: n} when the line stands for more than one, else {}."""
+    vezes = _num(item.get(campo))
+    return {campo: int(min(vezes, 10 ** 9))} if vezes and vezes >= 2 else {}
 
 
 def sanear_heartbeat(bruto):
@@ -582,7 +597,9 @@ def sanear_heartbeat(bruto):
               "receita": esc.get("receita") if esc.get("receita") in RECEITAS_VALIDAS else None,
               "intervalo_minimo": _num(esc.get("intervalo_minimo"), True),
               "max_cadeia": _num(esc.get("max_cadeia"), True),
-              "duracao": _num(esc.get("duracao"), True)}}
+              "duracao": _num(esc.get("duracao"), True),
+              "isencao_systemd": esc.get("isencao_systemd")
+              if esc.get("isencao_systemd") in AJUSTES_DA_ESCALADA["systemd_exemption"][1] else None}}
     if "alarmes_base" in bruto:
         hb["alarmes_base"] = sanear_alarmes(bruto.get("alarmes_base"), base=True)
     return hb

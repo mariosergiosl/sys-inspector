@@ -20,6 +20,7 @@
 
 import os
 
+from src.core.linhas_de_texto import campos_da_conta, linhas_de_contas
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
                                SEV_INFO, SRC_HEURISTIC, CONF_CONFIRMED)
 
@@ -56,7 +57,7 @@ MAX_BASE_DE_CONTAS = 16 * 1024 * 1024
 def _le(caminho, limite=65536):
     """Text of a file, or None when it cannot be read."""
     try:
-        with open(caminho, "r", errors="replace") as fh:
+        with open(caminho, "r", errors="replace", newline="\n") as fh:
             return fh.read(limite)
     except (IOError, OSError):
         return None
@@ -84,11 +85,9 @@ def _le_base_de_contas(caminho):
 def ler_passwd(texto):
     """Accounts from /etc/passwd: list of dicts nome, uid, home, shell."""
     contas = []
-    for linha in (texto or "").splitlines():
-        if not linha or linha.startswith("#"):
-            continue
-        c = linha.split(":")
-        if len(c) < 7:
+    for linha in linhas_de_contas(texto):
+        c = campos_da_conta(linha)
+        if c is None:
             continue
         try:
             uid = int(c[2])
@@ -109,7 +108,7 @@ def estados_do_shadow(texto):
     "locked" (starts with ! or *) or "set".
     """
     estados = {}
-    for linha in (texto or "").splitlines():
+    for linha in linhas_de_contas(texto):
         c = linha.split(":")
         if len(c) < 2 or not c[0]:
             continue
@@ -164,7 +163,7 @@ def analisar_contas(contas, estados, truncado=False):
                          "are not locked. Some packages ship them like this; an "
                          "account that should only run a service can also be "
                          "used to log in." % UID_MINIMO_DE_PESSOA),
-            evidence={"accounts": sistema_com_shell[:50]},
+            evidence={"accounts": sistema_com_shell[:50], "count": len(sistema_com_shell)},
             technique="T1078.003"))
 
     vazias = sorted(set(
@@ -197,12 +196,27 @@ def analisar_contas(contas, estados, truncado=False):
     return achados
 
 
-def collect_accounts(raiz=""):
-    """Reads passwd and shadow (optional root, for tests) and returns the findings."""
+MOTIVO_BASE_CORTADA = "%s lido so ate %s bytes"
+
+
+def collect_accounts(nao_lidas=None, limites=None, raiz=""):
+    """
+    Reads passwd and shadow (optional root, for tests) and returns the findings.
+
+    PARAMETER nao_lidas, limites: lists for the outcome (desfecho_da_leitura): a file that
+    could not be read, and one above the ceiling (F-571).
+    """
+    nao_lidas = [] if nao_lidas is None else nao_lidas
+    limites = [] if limites is None else limites
     passwd, corte_p = _le_base_de_contas(os.path.join(raiz or "/", "etc/passwd"))
     if passwd is None:
+        nao_lidas.append("/etc/passwd")
         return []
     shadow, corte_s = _le_base_de_contas(os.path.join(raiz or "/", "etc/shadow"))
+    if shadow is None:
+        nao_lidas.append("/etc/shadow")
+    limites.extend((MOTIVO_BASE_CORTADA, [nome, MAX_BASE_DE_CONTAS])
+                   for nome, corte in (("/etc/passwd", corte_p), ("/etc/shadow", corte_s)) if corte)
     return analisar_contas(ler_passwd(passwd),
                            estados_do_shadow(shadow) if shadow is not None
                            else None, truncado=corte_p or corte_s)
@@ -234,7 +248,7 @@ def ler_postura(raiz_proc="/proc", raiz_sys="/sys"):
     postura["lsm"] = ([m for m in lsm.strip().split(",") if m]
                       if lsm is not None else None)
     cmdline = _le(os.path.join(raiz_proc, "cmdline"))
-    postura["cmdline"] = cmdline.strip()[:1000] if cmdline else None
+    postura["cmdline"] = cmdline.strip() if cmdline else None
     return postura
 
 

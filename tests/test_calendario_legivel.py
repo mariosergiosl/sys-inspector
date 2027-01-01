@@ -18,7 +18,7 @@ import datetime
 import io
 import os
 
-from src.core import calendario
+from src.core import calendario, i18n
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = datetime.datetime(2026, 10, 9, 17, 16, 3).timestamp()
@@ -70,7 +70,7 @@ def test_o_grupo_mostra_a_variacao_do_baixo():
 def test_marcas_dizem_o_que_mudou_e_qual_e_o_padrao():
     html = calendario.render_lista_do_dia(DIA, _dia_09(), lambda t: t,
                                           lambda u, i: "/r")
-    assert "Critico 2&rarr;3" in html and "Alto 2&rarr;4" in html
+    assert "Critico 2&rarr;3" in i18n.sem_acento(html) and "Alto 2&rarr;4" in html
     # [F-275] The text says how many captures formed the pattern, and no longer "in the previous 24h": the window now
     # has a
     # cap on captures.
@@ -119,7 +119,9 @@ def test_links_da_lista_sao_botoes():
 def test_barra_do_relatorio_tem_botoes_com_estilo_proprio():
     """The navlink class does not exist on the report page: the buttons came out underlined."""
     fonte = _fonte("src/controllers/server_controller.py")
-    assert 'style=\\"%s;margin-left:12px\\">&#128337; Linha do tempo' in fonte
+    # [F-253] (D-070) The calendar and events buttons of the host get the bar style.
+    bloco = fonte.split("def calendario_e_eventos_da_hora(")[1].split("\ndef ")[0]
+    assert "style='%s;margin-left:12px'>&#128197;" in bloco
     assert "_ESTILO_BOTAO_BARRA" in fonte
     assert 'class=\\"navlink\\" href=\\"/timeline?agent' not in fonte
 
@@ -133,7 +135,7 @@ def test_dia_de_um_host_nao_vai_para_a_lista_geral():
     corpo = _fonte("src/controllers/server_controller.py").split(
         "def _serve_timeline(")[1].split("\n    def ")[0]
     assert 'params = [("dia", dia_txt)]' in corpo
-    assert 'params = [("capture", captura_txt)]' in corpo
+    assert 'params = [("capture", captura_id)]' in corpo
     assert ">ver tudo</a>" not in corpo
     assert "todos os hosts</a>" in corpo and "todos os tipos</a>" in corpo
 

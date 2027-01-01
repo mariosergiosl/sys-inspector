@@ -86,23 +86,42 @@ TABELAS = (
     ("vuln_index", "id"),
     # Public signing key of each agent (custody verification).
     ("agent_signing_keys", "agent_uuid"),
+    ("agent_signing_keys_replaced", "id"),
+    # [F-506] Refused agent keys.
+    ("agent_signing_keys_refused", "id"),
+    # [C-049] Reference machine of each agent.
+    ("reference_machines", "agent_uuid"),
+    # [F-513] Changes made on the Settings screen.
+    ("panel_settings", "id"),
+    # [F-534] Collection plans, queue of the export destinations and TAXII collection.
+    ("collection_plans", "id"),
+    ("collection_bursts", "plan_id, agent_uuid, slot"),
+    ("export_events", "id"),
+    ("export_seen", "agent_uuid, fingerprint"),
+    ("export_cursor", "destination"),
+    ("taxii_objects", "id"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "heartbeats", "evidence_access", "scap_runs",
                  "evidence_access_conferencia", "painel_usuarios",
                  "agent_certificates", "agent_enrollment_tokens", "painel_tokens_api",
-                 "vuln_index")
+                 "vuln_index", "agent_signing_keys_replaced", "agent_signing_keys_refused",
+                 "panel_settings", "collection_plans", "export_events", "taxii_objects")
 # Text key: the ORDER BY order differs between engines (database collation on
 # PostgreSQL, binary on SQLite), so these tables are sorted in Python. They
-# are the small ones (one row per agent); the large ones have an integer key
-# and are read in batches already sorted by the database.
+# are the small ones (one row per agent, plan burst or finding); the large ones have
+# an integer key and are read in batches already sorted by the database.
 CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings",
-                  "agent_labels", "archive_files", "agent_signing_keys")
+                  "agent_labels", "archive_files", "agent_signing_keys", "reference_machines",
+                  "collection_bursts", "export_seen", "export_cursor")
 LOTE = 500
 # [AUD-146] Sessions and login attempts are not copied, but in the
 # destination they are deleted too with --substituir: an old session must not
 # be valid for the user with the same id that the copy writes.
 SEM_COPIA = ("painel_sessoes", "painel_tentativas")
+# [F-529] [F-530] Made from the events and the captures. Not copied and no reason to
+# refuse a destination: they are emptied, and the server fills them when it starts.
+DERIVADAS = ("events_summary", "events_summary_state", "capture_instants")
 
 SAIDA_OK = 0
 SAIDA_DIFERENCA = 1
@@ -144,6 +163,16 @@ def criar_esquema(destino, pasta_estado):
     IndiceDeVulnerabilidades(destino)
     from src.core.chaves_agentes import ChavesDosAgentes
     ChavesDosAgentes(destino)
+    # [F-534] No destination and no command queue: only the schema. The export queue
+    # creates its tables by itself only when there is a destination.
+    from src.core.config_painel import ConfigDoPainel
+    ConfigDoPainel(destino, {})
+    from src.core.fila_de_saida import FilaDeSaida
+    from src.core.plano_coleta import PlanosDeColeta
+    from src.core.taxii import Colecao
+    FilaDeSaida(destino, {})._criar_tabelas()
+    PlanosDeColeta(destino, None)
+    Colecao({"name": "taxii", "type": "taxii"}).abrir_banco(destino)
 
 
 def copia_consistente(origem, pasta):
@@ -176,6 +205,18 @@ def contar(conn, tabela):
     return conn.execute("SELECT COUNT(*) FROM %s" % tabela).fetchone()[0]
 
 
+def maiores_ids(conn):
+    """
+    [F-534] Largest id ever used in each table of the SQLite source, by table.
+
+    The rows with the largest ids may be gone: the export queue is emptied after the
+    delivery, and its cursors keep the last id sent. A lower id would never be sent.
+    """
+    if "sqlite_sequence" not in {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}:
+        return {}
+    return {r[0]: r[1] or 0 for r in conn.execute("SELECT name, seq FROM sqlite_sequence")}
+
+
 def resumo(conn, tabela, colunas, chave):
     """
     SHA-256 of all rows, in key order, and the count.
@@ -195,10 +236,10 @@ def resumo(conn, tabela, colunas, chave):
         h.update(b"\n")
 
     if tabela in CHAVE_DE_TEXTO:
-        pos = colunas.index(chave)
+        posicoes = [colunas.index(c) for c in chave.split(", ")]
         linhas = [list(l) for lote in sqldb.ler_em_lotes(
             conn, "SELECT %s FROM %s" % (lista, tabela), (), LOTE) for l in lote]
-        linhas.sort(key=lambda l: (l[pos] is None, l[pos]))
+        linhas.sort(key=lambda l: [(l[p] is None, l[p]) for p in posicoes])
         for linha in linhas:
             soma(linha)
         return len(linhas), h.hexdigest()
@@ -232,7 +273,7 @@ def copiar(origem, destino, substituir=False, saida=print):
         try:
             presentes_o = sqldb.tabelas(orig)
             presentes_d = sqldb.tabelas(dest)
-            conhecidas = {t for t, _ in TABELAS} | set(SEM_COPIA)
+            conhecidas = {t for t, _ in TABELAS} | set(SEM_COPIA) | set(DERIVADAS)
             for sobra in sorted(presentes_o - conhecidas):
                 saida("[AVISO] tabela %s da origem nao e do sys-inspector; "
                       "nao copiada" % sobra)
@@ -272,6 +313,10 @@ def copiar(origem, destino, substituir=False, saida=print):
                 dest.commit()
 
             criar_esquema(destino, pasta)
+            for t in DERIVADAS:
+                dest.execute("DELETE FROM %s" % t)
+            dest.commit()
+            usados = maiores_ids(orig)
             for tabela, chave in plano:
                 cols_o = sqldb.colunas(orig, tabela)
                 cols_d = sqldb.colunas(dest, tabela)
@@ -293,7 +338,7 @@ def copiar(origem, destino, substituir=False, saida=print):
                     copiadas += len(lote)
                 dest.commit()
                 if tabela in COM_SEQUENCIA:
-                    sqldb.acertar_sequencia(dest, tabela)
+                    sqldb.acertar_sequencia(dest, tabela, minimo=usados.get(tabela, 0))
                 saida("--- %s: %d linha(s) copiada(s)" % (tabela, copiadas))
 
             saida("--- Conferencia")

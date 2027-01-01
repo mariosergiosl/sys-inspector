@@ -141,9 +141,10 @@ def test_hosts_columns_fit_1280():
     assert sum(larguras) <= 1249
 
 
-def test_menu_is_tighter_up_to_1400():
+def test_menu_is_tighter_on_narrow_screens():
     from src.exporters.estilo_comum import CSS_MENU
-    assert "@media (max-width:1400px){.si-menu{gap:2px;padding:0 8px}" in CSS_MENU
+    assert "@media (max-width:1700px){.si-menu{gap:2px;padding:0 8px}" in CSS_MENU
+    assert "@media (max-width:1400px){.si-menu{gap:0;padding:0 4px}.si-menu .navlink{padding:3px 2px}}" in CSS_MENU
 
 
 @pytest.mark.parametrize("arquivo", [

@@ -165,6 +165,9 @@ def test_purga_do_agente_registra_quando(tmp_path):
 class _BancoQueFalha(object):
     """insert_snapshot the way it actually fails: logs and returns None."""
 
+    def captura_guardada(self, *a):
+        return None
+
     def insert_snapshot(self, *a, **k):
         return None
 
@@ -185,6 +188,38 @@ def test_gravacao_que_falha_deixa_a_entrada_como_falha_com_o_payload(tmp_path):
     conn.close()
     assert status == ST_FAILED
     assert '"bundle"' in payload
+
+
+def test_servidor_parado_entre_gravar_e_concluir_nao_repete_a_captura(tmp_path):
+    """FAILS on 2.0.3: the entry came back and the same capture was stored twice, a break in the chain."""
+    from src.core.ingest import IngestQueue, process_batch
+    db = _banco(tmp_path)
+    fila = IngestQueue(str(tmp_path / "q.db"))
+    concluir = fila.mark_done
+    ganchos = []
+
+    def rodada(gancho=None):
+        fila.enqueue("agente", {"bundle": {"x": 1}, "custody": {"digest": "dz", "previous_digest": "0"}})
+        fila.mark_done = lambda _id: None      # the process ends before this point
+        process_batch(fila, db, on_stored=gancho)
+        fila.mark_done = concluir
+        sqlite3.connect(str(tmp_path / "q.db")).close()
+        process_batch(fila, db, on_stored=lambda i, a, p: ganchos.append(i))
+
+    def linhas():
+        return [r for r in db.get_custody_rows("agente") if r["custody"]["digest"] == "dz"]
+
+    rodada()
+    assert len(linhas()) == 1
+    assert ganchos == [linhas()[0]["id"]]      # the work after the write is completed
+    assert fila.stats()["pending"] == 0
+    # Already checked: nothing runs again. Another agent with the same digest is another capture.
+    db.set_custody_check(linhas()[0]["id"], {"conteudo": "ok", "elo": "ok"})
+    rodada()
+    assert len(linhas()) == 1 and len(ganchos) == 1
+    fila.enqueue("outro", {"bundle": {"x": 1}, "custody": {"digest": "dz"}})
+    assert process_batch(fila, db) == 1
+    assert len(db.get_custody_rows("outro")) == 1
 
 
 def test_gravacao_que_funciona_continua_concluindo(tmp_path):
@@ -317,6 +352,36 @@ def test_a_unit_do_systemd_chama_um_modo_que_existe():
     modo = re.search(r"^ExecStart=\S+\s+--mode\s+(\S+)", unit, re.M).group(1)
     escolhas = re.search(r"--mode\", choices=\[([^\]]*)\]", main).group(1)
     assert "'%s'" % modo in escolhas
+
+
+def test_limite_de_arquivos_abertos_do_agente():
+    """
+    FAILS on 30e8df0: the default of 1,024 stayed. In BCC each channel has a file per processor, over about 300
+    of the engine, and Linux goes up to 8,192 processors.
+    """
+    def le(*partes):
+        with io.open(os.path.join(RAIZ, *partes), encoding="utf-8") as arq:
+            return arq.read()
+    canais = len(re.findall(r"^BPF_PERF_OUTPUT\(", le("src", "probes", "base_trace.c"), re.M))
+    precisa = 512 + canais * 8192
+    assert canais >= 7
+    assert int(re.search(r"^LimitNOFILE=(\d+)$", le("systemd", "sys-inspector.service"), re.M).group(1)) >= precisa
+    pedido = re.search(r"--ulimit nofile=(\d+):(\d+)", le("containers", "agent", "run-agent.sh"))
+    assert min(int(x) for x in pedido.groups()) >= precisa
+
+
+def test_quem_liga_o_motor_no_teste_o_solta():
+    """stop() keeps the engine, because the agent has only one; tests that load several ran out of open files."""
+    pasta = os.path.join(RAIZ, "tests")
+    faltam = []
+    for nome in sorted(os.listdir(pasta)):
+        if nome.startswith("test_") and nome.endswith(".py"):
+            with io.open(os.path.join(pasta, nome), encoding="utf-8") as arq:
+                texto = arq.read()
+            ligados = len(re.findall(r'SysInspectorEngine\(.*"probe_engine": nome', texto))
+            if ligados and texto.count("m.stop()") != texto.count("m.cleanup()"):
+                faltam.append(nome)
+    assert not faltam
 
 
 def test_o_processo_trata_sigterm_e_nao_mascara_a_saida():

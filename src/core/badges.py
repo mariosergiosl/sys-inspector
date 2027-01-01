@@ -61,10 +61,9 @@ TAG_MAP = {
             "log de autenticacao do host, nao no badge isolado."),
     "SUDO": ("🛡️", "t-sudo", "Running via Sudo",
              "Rodando via sudo. Rotina de elevacao administrativa por si "
-             "so; o insumo forense fica no PAR sudo+mudanca de credencial "
-             "(badge CRED_CHANGE): sudo sem troca de uid registrada, ou "
-             "troca de uid sem sudo/su na arvore de ancestrais, e o padrao "
-             "que pede atencao (regra AM-001-L1, ainda nao implementada)."),
+             "so; o que pede atencao e a troca de uid sem sudo, su ou PAM "
+             "entre os processos pais, que tem achado proprio (processo "
+             "root sem mediador)."),
     "MINER": ("⛏️", "t-miner", "Crypto Mining Signature", _sig("gpu_miner")),
     "UNSAFE": ("☢️", "t-unsafe", "Unsafe Path (/tmp, /dev/shm)",
                _sig("unsafe_exec") + " Cobre tambem biblioteca carregada de "
@@ -137,7 +136,7 @@ TAG_MAP = {
                    _sig("pivot_root")),
     # [C-170] Icons built with chr(): the new code stays US-ASCII.
     "TIME_CHANGE": (chr(0x23F1) + chr(0xFE0F), "t-timechange",
-                    "Alterou data de arquivo (utimensat)", _sig("time_change")),
+                    "Alterou data de arquivo (utimensat/utimes)", _sig("time_change")),
     "FILE_TRUNCATED": (chr(0x2702) + chr(0xFE0F), "t-truncate",
                        "Zerou ou cortou arquivo (truncate)", _sig("file_truncated")),
     "SPECIAL_FILE": (chr(0x1F529), "t-specialfile",
@@ -149,6 +148,8 @@ TAG_MAP = {
                   "Ligou bit setuid ou setgid (chmod)", _sig("setid_bit")),
     "KERNEL_PRIMITIVE": (chr(0x1F9F0), "t-kprim",
                          "Criou io_uring ou userfaultfd", _sig("kernel_primitive")),
+    "NS_CHILD": (chr(0x1F95A), "t-nschild",
+                 "Criou processo em namespace novo (clone)", _sig("ns_child")),
 }
 
 # Badges drawn by their own path in _render_badges (they do not come from a

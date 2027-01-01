@@ -101,7 +101,7 @@ def test_cada_captura_leva_aos_eventos_dela():
     html = calendario.render_lista_do_dia(
         DIA, itens, lambda t: t, lambda u, i: "/r",
         link_eventos=lambda u, i: "/timeline?agent=%s&capture=%s" % (u, i))
-    assert "/timeline?agent=g&capture=7" in html
+    assert "/timeline?agent=g&amp;capture=7" in html
 
 
 # ------------------------------------------------------------------------------
@@ -186,9 +186,11 @@ def test_a_linha_do_tempo_abre_no_calendario_sem_recorte():
 
 def test_os_dois_botoes_dentro_de_cada_host():
     fonte = _fonte("src/controllers/server_controller.py")
-    assert 'href=\\"/timeline?agent=%s\\"' in fonte
-    assert 'href=\\"/calendario?agent=%s\\"' in fonte
-    assert "Linha do tempo" in fonte and "Capturas / \"" in fonte
+    # [F-253] (D-070) Inside the host: its calendar (two tabs) and the events of the hour.
+    bloco = fonte.split("def calendario_e_eventos_da_hora(")[1].split("\ndef ")[0]
+    assert "href='/calendario?agent=%s&amp;dia=%s'" in bloco
+    assert "href='/timeline?agent=%s&amp;dia=%s&amp;hora=%d'" in bloco
+    assert "calendario_e_eventos_da_hora(agent_uuid, escolhido, _ESTILO_BOTAO_BARRA" in fonte
 
 
 # ------------------------------------------------------------------------------

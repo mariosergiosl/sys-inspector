@@ -16,7 +16,6 @@
 # import os
 import re
 import datetime
-import html as html_lib
 from urllib.parse import quote as urlquote
 from src.exporters.web_assets import (HTML_TEMPLATE, CSS_BASE, JS_BLOCK,
                                       _JS_COLUNAS_CORE,
@@ -27,11 +26,17 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                CONF_CONFIRMED,
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
 from src.core import marca
+from src.exporters.estilo_comum import primeiros, texto_cortado
 from src.core import risk
-from src.core.i18n import t, lang_html, traduzir_frase
-from src.core.textos_do_agente import achados_no_idioma, no_idioma
+from src.core.i18n import esc as _esc, esc_ou as _esc_ou, esc_rotulo as _rot
+from src.core.scap import pids_do_cruzamento
+from src.core.entrada_do_agente import numero_finito
+from src.core.i18n import t, lang_html, frase_com_dado, traduzir_frase
+from src.core.textos_ilegiveis import CAMINHO as CAMINHO_ILEGIVEL
+from src.core.textos_do_agente import (PEDIDO_DE_EXECUCAO, achados_no_idioma, alvo_da_sonda, descricao_do_modulo,
+                                       motivo_do_coletor, no_idioma)
 from src.core import badges as badges_reg
-from src.core.attack import describe, technique_url, used_techniques
+from src.core.attack import describe, technique_url, tecnica_valida, used_techniques
 
 
 # ------------------------------------------------------------------------------
@@ -40,7 +45,7 @@ from src.core.attack import describe, technique_url, used_techniques
 def format_bytes(size):
     """Converts bytes to human readable string."""
     if size < 1024:
-        return "0"
+        return "%dB" % size if size > 0 else "0"
     for unit in ['K', 'M', 'G', 'T']:
         size /= 1024
         if size < 1024:
@@ -93,19 +98,33 @@ def _format_security_context(ctx):
     ctx_bruto = ctx
     ctx = _esc(ctx)
 
+    # [F-508] The labels pass through the catalogue: until 2026-12-23 they were fixed in English
+    # and showed in English on the Portuguese report.
     if not ctx_bruto or ctx_bruto == "N/A" or ctx_bruto == "unconfined":
-        tooltip = "Process is running without mandatory access control enforcement."
-        return f"<span style='color:#a0a0a0; cursor:help' title='{tooltip}'>[None] No SELinux Context / No AppArmor Confinement</span> <span style='font-size:0.9em;color:#949494'>({ctx if ctx else 'Empty'})</span>"
+        tooltip = _esc(t("O processo roda sem controle de acesso obrigatorio (MAC) aplicado."))
+        rotulo = _esc(t("[Nenhum] Sem contexto SELinux / sem confinamento AppArmor"))
+        return (f"<span style='color:#a0a0a0; cursor:help' title='{tooltip}'>{rotulo}</span> "
+                f"<span style='font-size:0.9em;color:#949494'>({ctx if ctx else _esc(t('vazio'))})</span>")
 
     if ":" in ctx and len(ctx.split(":")) >= 3:
-        tooltip = "SELinux Context:\nUser : Role : Type : Level"
+        tooltip = _esc(t("Contexto SELinux:\nUsuario : Papel : Tipo : Nivel"))
         return f"<span style='color:var(--acc-txt);cursor:help' title='{tooltip}'>[SELinux]</span> {ctx}"
 
     if "/" in ctx or "(" in ctx:
-        tooltip = "AppArmor Profile:\nName (Mode)"
+        tooltip = _esc(t("Perfil AppArmor:\nNome (Modo)"))
         return f"<span style='color:var(--pur);cursor:help' title='{tooltip}'>[AppArmor]</span> {ctx}"
 
-    return f"<span style='color:#ccc'>[Custom/Other]</span> {ctx}"
+    return f"<span style='color:#ccc'>{_esc(t('[Outro]'))}</span> {ctx}"
+
+
+def dados_dos_discos(mount_map):
+    """{mount point: [text, HCTL]}: what the page writes next to each file."""
+    discos = {}
+    for ponto, info in (mount_map or {}).items():
+        meta = [rotulo + str(info[campo]) for rotulo, campo in
+                (("FS:", "fstype"), ("DEV:/dev/", "name"), ("UUID:", "uuid")) if info.get(campo)]
+        discos[ponto] = [" ".join(meta), str(info.get("hctl") or "")]
+    return discos
 
 
 def build_disk_string(path, mount_map, is_container=False):
@@ -129,13 +148,10 @@ def build_disk_string(path, mount_map, is_container=False):
         info = mount_map['/']
 
     if info:
-        meta = []
-        # [SEC-002] lsblk fields of the analyzed host, escaped.
-        if info.get('fstype'): meta.append(f"FS:{_esc(info['fstype'])}")
-        if info.get('name'): meta.append(f"DEV:/dev/{_esc(info['name'])}")
-        if info.get('uuid'): meta.append(f"UUID:{_esc(info['uuid'])}")
-        if info.get('hctl'): meta.append(f"<span class='hctl-tag'>HCTL:{_esc(info['hctl'])}</span>")
-        return f"<span class='disk-str'>({' '.join(meta)})</span>"
+        # [F-426] The disk data goes out once per report (window.SI_DISCOS) and each
+        # file carries only the mount point; repeated, it was 10% of the report.
+        # [SEC-002] Mount point of the analyzed host, escaped.
+        return f"<i class='disk-str' data-dk='{_esc(best_match)}'></i>"
 
     if path.startswith(("/dev/shm", "/run", "/var/run", "/tmp")):
         return "<span class='disk-str'>(FS:tmpfs/Memory)</span>"
@@ -210,7 +226,10 @@ def _get_anomaly_reasons(node):
                 reasons.append("IMPACT: Sync mode causes direct I/O latency on target processes.")
 
     from src.collectors.process_tree import unsafe_path_in_cmdline
-    unsafe = unsafe_path_in_cmdline(node.cmd)
+    # Without the mark there is no text: the collection already took it out of the
+    # installation scripts of the package manager (F-485).
+    unsafe = ("UNSAFE" in (getattr(node, "context_tags", None) or [])
+              and unsafe_path_in_cmdline(node.cmd))
     if unsafe and not any("unsafe path" in r for r in reasons):
         reasons.append(f"LOCATION: Executed from temporary directory: {unsafe}")
 
@@ -315,19 +334,11 @@ def _process_cgroups_block(raw_cgroups):
 # ------------------------------------------------------------------------------
 # HTML SAFETY
 # ------------------------------------------------------------------------------
-def _esc(value):
-    """
-    Escapes a value for safe insertion into the report (text or attribute).
-
-    Needed because the captured content is controlled by whoever is on the analyzed
-    host: command line, file paths and libraries may contain
-    quotes, '<' or '&'. Without escaping, a quote in a cmdline closes the attribute
-    title="..." and the rest of the text leaks into the page; a process named
-    with markup could also inject HTML into the report read by the analyst.
-
-    ALWAYS apply to the data, never to HTML built by the renderer itself.
-    """
-    return html_lib.escape("" if value is None else str(value), quote=True)
+# _esc (src/core/i18n.py) escapes a value for text or attribute. The captured content is
+# controlled by whoever is on the analyzed host: without it, a quote in a command line closes
+# the attribute title="..." and a process named with markup injects HTML into the report the
+# analyst reads. ALWAYS apply it to the data, never to HTML built by the renderer itself. The
+# value stays as it came in both languages; text of the product goes through esc_rotulo.
 
 
 # ------------------------------------------------------------------------------
@@ -361,6 +372,17 @@ def _severity_label(score):
 # ------------------------------------------------------------------------------
 # COMPONENT RENDERERS
 # ------------------------------------------------------------------------------
+DADO_NA_DICA = 200
+
+
+def _dado_na_dica(valor):
+    """Value of the host inside a tooltip: escaped, with a limit, and the cut is written."""
+    texto = str(valor if valor is not None else "")
+    if len(texto) <= DADO_NA_DICA:
+        return _esc(texto)
+    return _esc(texto[:DADO_NA_DICA]) + _rot(t("... (cortado: %d de %d caracteres)") % (DADO_NA_DICA, len(texto)))
+
+
 def _render_badges(node, tree=None):
     badges = []
     # Single registry (src/core/badges.py): the top filter bar is born from the
@@ -405,15 +427,18 @@ def _render_badges(node, tree=None):
             # understand what that icon means (finding,
             # 2026-08-18).
             tooltip += "\n\n" + traduzir_frase(significado)
+            dica = _rot(tooltip)
             if tag == "ZOMBIE" and tree:
                 parent_node = tree.get(node.ppid)
                 if parent_node:
-                    tooltip += f"\nWaiting for Parent PID: {node.ppid}\nParent Cmd: {parent_node.cmd}\nParent User: {parent_node.username}"
+                    # [F-856] What the host wrote goes through _esc and has a limit: the children of a
+                    # parent with a long command line repeat it, one tooltip each.
+                    dica += "\n" + "\n".join((_rot(t("Espera o processo pai: PID %s") % node.ppid),
+                                              _rot(t("Comando do pai: %s")) % _dado_na_dica(parent_node.cmd),
+                                              _rot(t("Usuario do pai: %s")) % _dado_na_dica(parent_node.username)))
                 else:
-                    tooltip += f"\nParent PID {node.ppid} not found in tree."
-            # The parent process cmdline goes here; without escaping, a quote in it
-            # closes the attribute title="..." and the rest of the text leaks into the page.
-            badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{_esc(tooltip)}">{icon}<span class="visually-hidden">{tag}</span></span>')
+                    dica += "\n" + _rot(t("O processo pai (PID %s) nao esta na arvore.") % node.ppid)
+            badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{dica}">{icon}<span class="visually-hidden">{tag}</span></span>')
             seen.add(tag)
 
     # [F-243] The network badge count has to ADD UP on the screen.
@@ -439,15 +464,14 @@ def _render_badges(node, tree=None):
         desc_d = max(0, tree_drops - proprios_d)
         desc_r = max(0, tree_retrans - proprios_r)
         tooltip = (
-            f"Network Issues: {net_issues} = {tree_drops} drops + "
-            f"{tree_retrans} retransmits.\n"
-            f"O numero cobre este processo E todos os descendentes dele.\n"
-            f"Deste processo: {proprios_d} drops, {proprios_r} retransmits.\n"
-            f"Dos descendentes: {desc_d} drops, {desc_r} retransmits.\n"
-            f"Por isso o badge do pai pode ser maior que a soma visivel dos "
-            f"filhos que estao expandidos: os que ainda nao foram abertos "
-            f"tambem entram na conta.")
-        badges.append(f'<span class="tag t-err" data-filter="NET ERR" title="{_esc(tooltip)}">❌ {format_number(net_issues)}<span class="visually-hidden">NET ERR</span></span>')
+            "\n".join((
+                t("Falhas de rede: %d = %d drops + %d retransmits.") % (net_issues, tree_drops, tree_retrans),
+                t("O numero cobre este processo E todos os descendentes dele."),
+                t("Deste processo: %d drops, %d retransmits.") % (proprios_d, proprios_r),
+                t("Dos descendentes: %d drops, %d retransmits.") % (desc_d, desc_r),
+                t("Por isso o badge do pai pode ser maior que a soma visivel dos filhos que estao "
+                  "expandidos: os que ainda nao foram abertos tambem entram na conta."))))
+        badges.append(f'<span class="tag t-err" data-filter="NET ERR" title="{_rot(tooltip)}">❌ {format_number(net_issues)}<span class="visually-hidden">NET ERR</span></span>')
 
     score_to_show = getattr(node, 'tree_max_score', node.anomaly_score)
     severity = _severity_label(score_to_show)
@@ -497,7 +521,7 @@ def _render_badges(node, tree=None):
         if resto > 0:
             visiveis += " +%d" % resto
         tooltip += "\n" + t("Campo de bits: %d") % score_to_show
-        badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_esc(tooltip)}">⚠️ {severity} <span class="t-sinais">{_esc(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
+        badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_rot(tooltip)}">⚠️ {severity} <span class="t-sinais">{_rot(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
     elif risk.unknown_bits(score_to_show):
         # [F-397, AUD-070] Only bits this version cannot name: the level comes out
         # empty and the process stayed without any badge, as if there were nothing. The
@@ -509,7 +533,7 @@ def _render_badges(node, tree=None):
         badges.append('<b class="tag t-warn" data-filter="WARN" title="%s">&#9888; '
                       '<span class="t-sinais">sinal nao reconhecido</span>'
                       '<span class="visually-hidden">WARN sinal nao reconhecido score %d</span></b>'
-                      % (_esc(tooltip), score_to_show))
+                      % (_rot(tooltip), score_to_show))
 
     # EDR-WAIT is already emitted by the context_tags loop above (it is in
     # tag_map), so the previous dedicated block here produced a duplicate badge.
@@ -566,6 +590,7 @@ def _render_ancestry(node, tree):
         if parent is None or parent.pid == current.pid:
             break
         current = parent
+    acima = (tree.get(getattr(chain[-1], "ppid", 0)) if len(chain) == 32 and hasattr(tree, "get") else None)
 
     # [D-020] A single-element chain is an answer too: it means
     # this process has no captured ancestor in this window.
@@ -575,13 +600,15 @@ def _render_ancestry(node, tree):
 
     chain.reverse()
     parts = []
+    if acima is not None and acima.pid not in seen:
+        parts.append("<span title='%s'>...</span> &rarr; " % _esc(t("Ha outros processos acima deste na cadeia.")))
     for depth, item in enumerate(chain):
         is_self = (item.pid == node.pid)
         style = ("color:var(--acc-txt); font-weight:bold"
                  if is_self else "color:#bbb")
         arrow = "" if depth == 0 else "<span style='color:#949494'> &rarr; </span>"
         parts.append(f"{arrow}<span style='{style}' title='PID {item.pid}'>"
-                     f"{_esc(item.cmd[:60])} <span style='color:#949494'>[{item.pid}]</span></span>")
+                     f"{texto_cortado(item.cmd, 60)} <span style='color:#949494'>[{item.pid}]</span></span>")
 
     return ("<div class='det-blk'><span class='det-title'>Process Ancestry</span>"
             "<div class='list-box' style='line-height:1.8'>" + "".join(parts) + "</div></div>")
@@ -596,12 +623,12 @@ def _botao_de_ir(rotulo, funcao, dica, atributo="", valor=""):
     dado = (" data-%s='%s'" % (atributo, _esc(valor))) if atributo else ""
     chamada = ("%s(this.dataset.%s)" % (funcao, atributo)) if atributo else funcao
     return ("<span class='fnd-ir'%s onclick=\"%s; event.stopPropagation();\" "
-            "title='%s'>&#9654; %s</span>" % (dado, chamada, _esc(dica), _esc(rotulo)))
+            "title='%s'>&#9654; %s</span>" % (dado, chamada, _rot(dica), _rot(rotulo)))
 
 
 def _botao_sem_destino(rotulo, motivo):
     """A destination with no link for this finding: shown dimmed, with the reason (D-020)."""
-    return "<span class='fnd-ir-off' title='%s'>%s</span>" % (_esc(motivo), _esc(rotulo))
+    return "<span class='fnd-ir-off' title='%s'>%s</span>" % (_rot(motivo), _rot(rotulo))
 
 
 def _navegacao_do_achado(pids, tecnica):
@@ -688,7 +715,10 @@ def _render_exe_provenance(node):
 # today: every field that shows here already has a matching badge and signal).
 _PROBE_SIGNAL_ROWS = (
     ("cred_changes", "Credential Changes", "list", "cred_change"),
-    ("kernel_module_loads", "Kernel Modules Loaded", "count_with_args:module_args", "kmod_load"),
+    ("kernel_module_loads", "Kernel Modules Loaded", "count_with_args:modules_loaded", "kmod_load"),
+    ("module_args", "Module Load Parameters", "list", "module_param"),
+    ("refused_calls", "Calls Refused by the Kernel (attempt)", "list", "refused_call"),
+    ("refused_execs", "Programs Asked For and Not Executed (attempt)", "list", "refused_exec"),
     ("listening", "Listening", "list", "new_listener"),
     ("accepted", "Accepted Connections", "list", "accepted_conn"),
     ("mem_access", "Memory Access", "list", "mem_access"),
@@ -697,13 +727,14 @@ _PROBE_SIGNAL_ROWS = (
     ("bpf_calls", "BPF Calls", "count", "bpf_use"),
     ("files_deleted", "Files Deleted", "count_with_args:deleted_names", "file_deleted"),
     ("files_renamed", "Files Renamed", "count_with_args:renamed_names", "file_renamed"),
-    ("time_changes", "File Times Changed (utimensat)", "list", "time_change"),
+    ("time_changes", "File Times Changed (utimensat/utimes)", "list", "time_change"),
     ("truncations", "Files Truncated", "list", "file_truncated"),
     ("special_files", "Special Files Created (mknod)", "list", "special_file"),
     ("execveat_calls", "Executed by Descriptor (execveat)", "list", "execveat"),
     ("setid_changes", "Setuid/Setgid Bit Set (chmod)", "list", "setid_bit"),
     ("kernel_primitives", "io_uring / userfaultfd", "list", "kernel_primitive"),
     ("ns_changes", "Namespace Changes", "count", "ns_change"),
+    ("ns_children", "Processes Created in a New Namespace (clone)", "list", "ns_child"),
     ("kexec_calls", "Kexec Calls", "count", "kexec_load"),
     ("dns_queries", "DNS Queries", "list", "dns_query"),
     # [2026-08-19] SNI right below DNS on purpose: they are the same
@@ -718,6 +749,38 @@ _PROBE_SIGNAL_ROWS = (
 _EXPLICACAO_RISCO_POR_CHAVE = {
     chave: explicacao for _bit, chave, _rotulo, _sev, explicacao in risk.SINAIS
 }
+# Rows that explain another one and add nothing to the score of the process.
+_EXPLICACAO_RISCO_POR_CHAVE.update({
+    "module_param": "Parametros da carga: o texto entregue ao kernel no pedido de carga de um modulo. O pedido pode "
+                    "ter sido recusado; os modulos aceitos ficam em Kernel Modules Loaded.",
+    "refused_call": "Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o "
+                    "kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve "
+                    "carga.",
+    "refused_exec": "Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo "
+                    "inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. "
+                    "A procura de um comando nas pastas do PATH nao entra aqui.",
+})
+
+
+# [F-850] Class of the event behind each list, which says what the agent wrote in it. The lists that
+# are not here hold a sentence of the agent; the ones with None, only names that the host chose.
+_CLASSE_DA_LISTA = {
+    "listening": "L", "accepted": "A", "time_changes": "H", "truncations": "J", "special_files": "V",
+    "setid_changes": "F", "ns_children": "C", "mount_ops": "T", "pivot_roots": "T", "kernel_primitives": "I",
+    "memfd_names": "G", "deleted_names": None, "renamed_names": None, "modules_loaded": None, "module_args": "M",
+    "execveat_calls": PEDIDO_DE_EXECUCAO, "refused_execs": PEDIDO_DE_EXECUCAO,
+}
+
+
+def _nomes_na_tela(valores, lista=""):
+    """The first names of a list of the probes; how many more the capture has is said."""
+    def no_idioma(valor):
+        if lista in _CLASSE_DA_LISTA:
+            return alvo_da_sonda(_CLASSE_DA_LISTA[lista], valor)
+        return frase_com_dado(valor, lista=False)
+    texto = ", ".join(_esc(no_idioma(v)) for v in list(valores)[:MAX_NOMES_NA_TELA])
+    resto = len(valores) - MAX_NOMES_NA_TELA
+    return texto + (", " + _esc(t("e mais %d na captura") % resto) if resto > 0 else "")
 
 
 def _render_probe_signals(node):
@@ -751,15 +814,15 @@ def _render_probe_signals(node):
         if not tem_chave:
             estado = "ausente"
             texto = ("<span style='color:%s' title=\"%s\">%s</span>"
-                     % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
+                     % (ESTADO_AUSENTE[1], _rot(ESTADO_AUSENTE[2]),
                         ESTADO_AUSENTE[0]))
         elif not valor:
             estado = "vazio"
             texto = ("<span style='color:%s' title=\"%s\">%s</span>"
-                     % (ESTADO_VAZIO[1], _esc(ESTADO_VAZIO[2]),
+                     % (ESTADO_VAZIO[1], _rot(ESTADO_VAZIO[2]),
                         ESTADO_VAZIO[0]))
         elif modo == "list":
-            texto = ", ".join(_esc(v) for v in valor)
+            texto = _nomes_na_tela(valor, campo)
         elif modo == "count":
             texto = str(valor)
         else:  # "count_with_args:<campo_da_lista>"
@@ -767,7 +830,7 @@ def _render_probe_signals(node):
             args = getattr(node, campo_args, None)
             texto = str(valor)
             if args:
-                texto += " - " + ", ".join(_esc(a) for a in args)
+                texto += " - " + _nomes_na_tela(args, campo_args)
         significado = _EXPLICACAO_RISCO_POR_CHAVE.get(chave_risco, "")
         # [2026-08-18, request] The icon of the SAME badge that showed
         # in the tree goes next to the label here: "which information is related
@@ -796,7 +859,7 @@ def _render_probe_signals(node):
     calados = [r for r in rows if r[4] != "disparou"]
     body = "".join(
         f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val'>{val}"
-        f"<div class='probe-sig'>{_esc(sig)}</div></td></tr>"
+        f"<div class='probe-sig'>{_rot(sig)}</div></td></tr>"
         for icone, lbl, val, sig, _e, _k in disparados)
     if not disparados:
         body = ("<tr><td colspan='2' class='ctx-val' style='color:#888'>"
@@ -835,11 +898,63 @@ def _render_probe_signals(node):
             f"<table class='ctx-tbl'>{body}</table>{resto}</div>")
 
 
+def _texto_do_md5(node):
+    """[F-583] The MD5, or why it was not calculated, with the size of the file."""
+    motivo = getattr(node, "md5_motivo", None) or {}
+    tamanho = format_bytes(numero_finito(motivo.get("tamanho")) or 0)
+    if motivo.get("motivo") == "arquivo":
+        return t("Nao calculado: arquivo de %s, acima do limite de %s por arquivo.") % (
+            tamanho, format_bytes(numero_finito(motivo.get("limite")) or 0))
+    if motivo.get("motivo") == "captura":
+        return t("Nao calculado: arquivo de %s; o limite de leitura desta captura para este usuario ja tinha sido "
+                 "usado. Se o programa continuar em execucao, a proxima captura tenta de novo.") % tamanho
+    if motivo.get("motivo") == "mudou":
+        return t("Nao calculado: o arquivo (%s) mudou durante a leitura.") % tamanho
+    if motivo.get("motivo") == "montagem":
+        return t("Nao calculado: a montagem remota %s nao respondeu.") % motivo.get("montagem")
+    if motivo.get("motivo") == "espera":
+        return t("Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada "
+                 "(montagem %s).") % motivo.get("montagem")
+    return node.md5
+
+
+_NOME_DA_LISTA = {"open_files": "Active Files", "libs": "Loaded Libraries", "connections": "Active Connections",
+                  "network_drops_details": "Blocked Packets", "module_args": "Module Load Parameters", "modules_loaded": "Kernel Modules Loaded",
+                  "refused_calls": "Calls Refused by the Kernel (attempt)",
+                  "refused_execs": "Programs Asked For and Not Executed (attempt)",
+                  "memfd_names": "Memfd Created", "deleted_names": "Files Deleted",
+                  "renamed_names": "Files Renamed"}
+
+
+def _cortes_do_processo(node):
+    """[F-587] Rows saying what of this process the capture did not keep, and why."""
+    linhas = []
+    corte = getattr(node, "cmd_cut", None) or {}
+    if corte and not corte.get("tamanho"):          # [F-895]
+        linhas.append(t("linha de comando: %s caracteres; o resto nao foi lido, acima do limite por usuario") % len(node.cmd))
+    elif corte:
+        linhas.append(t("linha de comando: %s de %s caracteres; SHA-256 do texto inteiro: %s") % (
+            len(node.cmd), corte.get("tamanho"), corte.get("sha256")))
+    if getattr(node, "args_unread", False):         # [F-889]
+        linhas.append(t("argumentos: [?] esta no lugar do que nao pode ser lido da memoria do processo"))
+    nomes = dict((campo, rotulo) for campo, rotulo, _m, _c in _PROBE_SIGNAL_ROWS)
+    nomes.update(_NOME_DA_LISTA)
+    cortes = getattr(node, "cut_counts", None) or {}
+    for campo in sorted(cortes):
+        linhas.append(t("%s: %s registros nao guardados, acima do limite") % (
+            t(nomes.get(campo, campo)), cortes[campo]))
+    if not linhas:
+        return ""
+    return ("<tr><td class='ctx-lbl'>%s:</td><td class='ctx-val' style='color:var(--yel)'>%s</td></tr>"
+            % (_esc(t("Cortado na captura")), "<br>".join(_esc(x) for x in linhas)))
+
+
 def _get_details_html(node, mounts, tree=None):
     """Builds the hidden detail row content."""
     html = "<div class='det-grid'><div><table class='ctx-tbl'>"
     html += f"<tr><td class='ctx-lbl'>Full Command:</td><td class='ctx-val'>{_esc(node.cmd)}</td></tr>"
-    html += f"<tr><td class='ctx-lbl'>MD5:</td><td class='ctx-val'>{_esc(node.md5)}</td></tr>"
+    html += f"<tr><td class='ctx-lbl'>MD5:</td><td class='ctx-val'>{_esc(_texto_do_md5(node))}</td></tr>"
+    html += _cortes_do_processo(node)
     # [REV-002] Fields the server rejected because the capture carried another type.
     invalidos = getattr(node, "invalid_fields", None)
     if invalidos:
@@ -872,7 +987,7 @@ def _get_details_html(node, mounts, tree=None):
     exit_style = "color:var(--red); font-weight:bold" if getattr(node, "exited", False) and node.exit_code != 0 else ""
     exit_val = (f"Exited (code {node.exit_code})" if getattr(node, "exited", False)
                 else "Running")
-    html += f"<tr><td class='ctx-lbl'>Exit Status:</td><td class='ctx-val' style='{exit_style}'>{_esc(exit_val)}</td></tr>"
+    html += f"<tr><td class='ctx-lbl'>Exit Status:</td><td class='ctx-val' style='{exit_style}'>{_rot(exit_val)}</td></tr>"
 
     role_val = "Standard Process"
     role_style = ""
@@ -883,7 +998,7 @@ def _get_details_html(node, mounts, tree=None):
     role_tooltip = "Standard: Normal application.\nInspector: Security tool monitoring other processes via Fanotify."
     html += f"<tr><td class='ctx-lbl' style='{role_style}' title='{role_tooltip}'>Process Role <span style='cursor:help;font-size:10px;border:1px solid #555;border-radius:50%;width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center'>?</span>:</td><td class='ctx-val' style='{role_style}'>{role_val}</td></tr>"
 
-    c_id = _esc(node.container_id or 'Host')
+    c_id = _esc_ou(node.container_id, 'Host')
     html += f"<tr><td class='ctx-lbl'>Container:</td><td class='ctx-val'>{c_id}</td></tr>"
 
     if hasattr(node, 'cgroups') and node.cgroups:
@@ -941,12 +1056,21 @@ def _get_details_html(node, mounts, tree=None):
              f"</span></div>")
 
     # Active Connections Label
+    abertas = getattr(node, "established", None) or []
     html += "<div style='font-size:10px; font-weight:bold; color:#a0a0a0; margin-bottom:2px; text-transform:uppercase'>Active Connections:</div>"
     if node.connections:
         for c in node.connections:
             html += f"<div class='mono' style='color:#bbb; font-size:11px'>{_esc(c)}</div>"
-    else:
+    elif not abertas:
         html += "<div class='d-na' style='margin-left:10px'>No active connections</div>"
+    if abertas:
+        total = getattr(node, "established_total", 0) or 0
+        html += ("<div style='font-size:10px; font-weight:bold; color:#a0a0a0; margin:4px 0 2px 0; "
+                 "text-transform:uppercase'>%s%s</div>" % (
+                     _esc(t("Abertas antes da captura")),
+                     " (%s)" % _esc(t("%d de %d") % (len(abertas), total)) if total > len(abertas) else ""))
+        for c in abertas:
+            html += f"<div class='mono' style='color:#bbb; font-size:11px'>{_esc(c)}</div>"
 
     # Blocked Packets (Limited to 50 items)
     if hasattr(node, 'network_drops_details') and node.network_drops_details:
@@ -992,13 +1116,13 @@ def _get_details_html(node, mounts, tree=None):
         for r in reasons:
             icone = _icone_do_motivo(r)
             prefixo = f"{icone} " if icone else ""
-            html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}{_esc(r)}</div>"
+            html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}<span>{_rot(r)}</span></div>"
             # [F-425] What the reason means, below it, in the same form
             # as the explanation of the probe signals.
             explicacao = _explicacao_do_motivo(r)
             if explicacao:
                 html += (f"<div class='probe-sig' style='margin-left:22px'>"
-                         f"{_esc(explicacao)}</div>")
+                         f"{_rot(explicacao)}</div>")
         html += "</div>"
     else:
         html += _bloco_vazio("Security Forensics",
@@ -1020,7 +1144,7 @@ def _get_details_html(node, mounts, tree=None):
             if is_suspicious_lib(lib):
                 icone_unsafe = badges_reg.TAG_MAP["UNSAFE"][0]
                 safe_lib = (f"<span style='color:var(--red);font-weight:bold'>{_esc(lib)} "
-                            f"<span class='tag t-unsafe'>{icone_unsafe} [UNSAFE]</span></span>")
+                            f"<span class='tag t-unsafe'>{icone_unsafe} UNSAFE</span></span>")
             elif lib.startswith(_DIRS_LIB_SISTEMA):
                 ls_sistema.append(f"<div>{safe_lib} {dstr}</div>")
                 continue
@@ -1043,9 +1167,9 @@ def _get_details_html(node, mounts, tree=None):
         ls_sem_nome = []
         is_cont = (node.container_id is not None)
         for f in sorted(node.open_files):
-            if str(f).startswith(_PREFIXOS_SEM_NOME):
+            if str(f).startswith(_PREFIXOS_SEM_NOME) or f == CAMINHO_ILEGIVEL:
                 ls_sem_nome.append("<div style='font-family:monospace; "
-                                   "font-size:11px'>%s</div>" % _esc(f))
+                                   "font-size:11px'>%s</div>" % _esc(alvo_da_sonda("O", f)))
                 continue
             dstr = build_disk_string(f, mounts, is_cont)
             meta = ""
@@ -1102,7 +1226,7 @@ def _campo(rotulo, dados, chave, formata=None, estilo="", nota=""):
     PARAMETER formata: optional function to present the value.
     PARAMETER nota: field explanation, shown in the label tooltip.
     """
-    dica_rotulo = (" title='%s'" % _esc(nota)) if nota else ""
+    dica_rotulo = (" title='%s'" % _rot(nota)) if nota else ""
     presente = isinstance(dados, dict) and chave in dados
     valor = (dados or {}).get(chave)
 
@@ -1114,12 +1238,12 @@ def _campo(rotulo, dados, chave, formata=None, estilo="", nota=""):
         texto = _esc(formata(valor) if formata else valor)
         return ("<div class='kv'><span class='kv-k'%s>%s</span>"
                 "<span class='kv-v' style='%s'>%s</span></div>"
-                % (dica_rotulo, _esc(rotulo), estilo, texto))
+                % (dica_rotulo, _rot(rotulo), estilo, texto))
 
     return ("<div class='kv'><span class='kv-k'%s>%s</span>"
             "<span class='kv-v' title='%s' style='color:%s;font-style:italic;"
             "font-size:11px'>%s</span></div>"
-            % (dica_rotulo, _esc(rotulo), _esc(dica), cor, texto))
+            % (dica_rotulo, _rot(rotulo), _rot(dica), cor, texto))
 
 
 def render_os_block(os_data, hw_data, agent_uuid=None):
@@ -1182,7 +1306,7 @@ def render_net_block(net_data):
         err_details = ", ".join([f"{_esc(k)}:{_esc(v)}" for k, v in errors.items()])
         phy_alert = f"<div class='phys-alert'>⚠️ HARDWARE NETWORK DROPS DETECTED: {err_details} (Check Cables/SFP)</div>"
 
-    html = f"{phy_alert}<div class='kv-list'>"
+    html = f"{phy_alert}<div class='net-box'><div class='kv-list'>"
 
     # D-020 applied to topology: a host with fewer interfaces than another does not
     # mean incomplete collection. Comparing two reports, the interface difference
@@ -1193,7 +1317,7 @@ def render_net_block(net_data):
         html += ("<div class='kv'><span class='kv-k'>Interfaces</span>"
                  "<span class='kv-v' title='%s' style='color:%s;"
                  "font-style:italic;font-size:11px'>%s</span></div>"
-                 % (_esc(ESTADO_AUSENTE[2]), ESTADO_AUSENTE[1],
+                 % (_rot(ESTADO_AUSENTE[2]), ESTADO_AUSENTE[1],
                     ESTADO_AUSENTE[0]))
     elif not interfaces:
         html += ("<div class='kv'><span class='kv-k'>Interfaces</span>"
@@ -1203,44 +1327,84 @@ def render_net_block(net_data):
                  "nenhuma alem de loopback</span></div>")
     else:
         for iface in interfaces:
-            # Other addresses (IPv6, secondary) in the title and as a count, so
-            # the row does not grow; an old capture does not carry "addresses".
-            outros = [e for e in (iface.get('addresses') or [])
-                      if e != iface.get('ip')]
-            extra = (" <span style='color:#888;font-size:11px' title='%s'>"
-                     "+%d</span>" % (_esc(", ".join(outros)), len(outros))
-                     if outros else "")
+            # [F-504] Every address on the screen, one per line. Until 2026-12-23 the
+            # others were a "+N" with the text only in the tooltip. An old capture does
+            # not carry "addresses" and shows the one it has.
+            enderecos = [iface.get('ip')] if iface.get('ip') else []
+            enderecos += [e for e in (iface.get('addresses') or []) if e not in enderecos]
             html += ("<div class='kv'><span class='kv-k'>%s</span>"
-                     "<span class='kv-v'>%s%s</span></div>"
+                     "<span class='kv-v'>%s</span></div>"
                      % (_esc(iface.get('name')),
-                        _esc(iface.get('ip')) or
+                        "<br>".join(_esc(e) for e in enderecos) or
                         "<span style='color:#949494;font-style:italic'>sem "
-                        "endereco</span>", extra))
+                        "endereco</span>"))
 
     gw = net_data.get('gateway') or ""
     dns = ", ".join(net_data.get('dns') or [])
     vazio = ("<span style='color:#949494;font-style:italic' title='%s'>%s</span>"
-             % (_esc(ESTADO_VAZIO[2]), ESTADO_VAZIO[0]))
+             % (_rot(ESTADO_VAZIO[2]), ESTADO_VAZIO[0]))
     html += ("<div class='net-gw-dns'><div><b>GW:</b> %s</div>"
              "<div><b>DNS:</b> %s</div></div>"
              % (_esc(gw) if gw else vazio, _esc(dns) if dns else vazio))
     html += render_rotas_arp(net_data)
-    html += "</div>"
+    html += "</div></div>"
     return html
 
 
-def _contagem_ou_estado(lista):
-    """Number of items, or the D-020 state when the source was not read."""
+def _contagem_ou_estado(lista, total=None):
+    """
+    Number of items, or the D-020 state when the source was not read.
+
+    PARAMETER total: how many there were on the host, when the list was cut.
+    """
     if lista is None:
         return ("<span style='color:%s;font-style:italic' title='%s'>%s</span>"
-                % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
+                % (ESTADO_AUSENTE[1], _rot(ESTADO_AUSENTE[2]),
                    ESTADO_AUSENTE[0]))
-    return "%d" % len(lista)
+    return _esc(t("%d de %d") % (len(lista), total)) if isinstance(total, int) else "%d" % len(lista)
+
+
+def _prefixo_da_mascara(mascara):
+    """255.255.255.0 -> /24; empty when the mask was not captured."""
+    try:
+        return "/%d" % sum(bin(int(parte)).count("1") for parte in mascara.split("."))
+    except (AttributeError, ValueError):
+        return ""
+
+
+def _linhas_de_rotas(rotas):
+    """One line per route: destination, next hop (or direct) and interface."""
+    linhas = []
+    for r in rotas or []:
+        if not r.get("destination"):
+            continue
+        salto = r.get("gateway") or r.get("next_hop")
+        caminho = "via %s" % salto if salto and salto not in ("0.0.0.0", "::") else t("direta")
+        if r["destination"] == "::/0" and r.get("iface") == "lo":
+            # The null entry of the kernel: it is there when there is NO default route.
+            caminho = t("sem rota (entrada nula do kernel)")
+        metrica = " %s %s" % (t("metrica"), r["metric"]) if r.get("metric") else ""
+        linhas.append("%s%s %s dev %s%s" % (r["destination"], _prefixo_da_mascara(r.get("mask")), caminho,
+                                            r.get("iface") or "?", metrica))
+    return linhas
+
+
+def _linhas_de_vizinhos(vizinhos):
+    """One line per ARP neighbor: address, MAC and interface."""
+    return ["%s %s dev %s%s" % (v["ip"], v.get("mac") or "?", v.get("iface") or "?",
+                                "" if v.get("complete", True) else " (%s)" % t("sem resposta"))
+            for v in vizinhos or [] if v.get("ip")]
+
+
+def _bloco_de_linhas(linhas):
+    return ("<div class='net-linhas'>%s</div>" % "".join("<div>%s</div>" % _esc(x) for x in linhas)
+            if linhas else "")
 
 
 def render_rotas_arp(net_data):
     """
-    Row of routes, ARP neighbors and promiscuous mode (RFC 3227, AUD-037).
+    Routes, ARP neighbors and promiscuous mode (RFC 3227, AUD-037), each one listed
+    [F-504] and not only counted.
 
     A capture older than this collection does not carry the keys and does not get the row: the
     absence there is of version, not of data.
@@ -1250,11 +1414,16 @@ def render_rotas_arp(net_data):
         return ""
     titulo = ("Rotas e vizinhos lidos de /proc/net/route, /proc/net/ipv6_route "
               "e /proc/net/arp no instante da captura.")
+    totais = net_data.get("network_totals")
+    totais = totais if isinstance(totais, dict) else {}
     html = ("<div class='net-gw-dns' title='%s'><div><b>Rotas:</b> %s IPv4, "
-            "%s IPv6</div><div><b>ARP:</b> %s vizinho(s)</div></div>"
-            % (_esc(titulo), _contagem_ou_estado(net_data.get("routes")),
-               _contagem_ou_estado(net_data.get("routes6")),
-               _contagem_ou_estado(net_data.get("arp"))))
+            "%s IPv6</div>%s<div><b>ARP:</b> %s vizinho(s)</div>%s</div>"
+            % (_rot(titulo), _contagem_ou_estado(net_data.get("routes"), totais.get("routes")),
+               _contagem_ou_estado(net_data.get("routes6"), totais.get("routes6")),
+               _bloco_de_linhas(_linhas_de_rotas(net_data.get("routes"))
+                                + _linhas_de_rotas(net_data.get("routes6"))),
+               _contagem_ou_estado(net_data.get("arp"), totais.get("arp")),
+               _bloco_de_linhas(_linhas_de_vizinhos(net_data.get("arp")))))
     promisc = net_data.get("promiscuous")
     virtuais = net_data.get("promiscuous_virtual")
     if virtuais:
@@ -1271,7 +1440,20 @@ def render_rotas_arp(net_data):
     return html
 
 
-def render_disk_block(storage_data):
+def _tempo_do_disco(nome, tempos):
+    """[C-212] Average response time of the disk in the window, or "" when it was not used."""
+    for m in tempos or []:
+        if isinstance(m, dict) and nome in (m.get("disco"), m.get("nome")):
+            partes = [t(rotulo) % (m[ms], m.get(n) or 0) for rotulo, ms, n in (
+                ("leitura %s ms (%s)", "ms_leitura", "leituras"),
+                ("gravacao %s ms (%s)", "ms_gravacao", "gravacoes")) if m.get(ms) is not None]
+            return "<span class='disk-meta' title='%s'>%s</span>" % (
+                _esc(t("Tempo medio de resposta durante a captura e numero de operacoes")),
+                _esc(", ".join(partes)))
+    return ""
+
+
+def render_disk_block(storage_data, tempos=None):
     html = ""
     roots = storage_data.get('roots', [])
 
@@ -1290,7 +1472,7 @@ def render_disk_block(storage_data):
                 size = _esc(child.get('size', ''))
                 model = _esc(child.get('model', 'HARDDISK'))
                 hctl = f"<span class='hctl-tag'>HCTL: {_esc(child.get('hctl'))}</span>" if child.get('hctl') else ""
-                block += f"<div class='disk-root'><div class='disk-header'><span id='db-{safe_name}' class='disk-icon' onclick='toggleDisk(\"{safe_name}\")'>+</span><span>{name} ({size})</span><span style='font-weight:normal;color:#aaa'>{model}</span>{hctl}</div>"
+                block += f"<div class='disk-root'><div class='disk-header'><span id='db-{safe_name}' class='disk-icon' onclick='toggleDisk(\"{safe_name}\")'>+</span><span>{name} ({size})</span><span style='font-weight:normal;color:#aaa'>{model}</span>{hctl}{_tempo_do_disco(name_bruto, tempos)}</div>"
                 block += f"<div id='dd-{safe_name}' class='disk-details'>"
                 if child.get('children'): block += render_disk_recursive(child['children'], level + 1)
                 block += "</div></div>"
@@ -1300,7 +1482,7 @@ def render_disk_block(storage_data):
                 mount = f"MNT:{_esc(child.get('mountpoint'))}" if child.get('mountpoint') else ""
                 uuid = f"UUID:{_esc(child.get('uuid'))}" if child.get('uuid') else ""
                 prefix = "&lfloor; " if level > 1 else ""
-                block += f"<div class='disk-part' style='padding-left:{padding}px'>{prefix}<b>{name}</b> ({fstype}) <span class='disk-meta'>{mount} Size:{size} {uuid}</span></div>"
+                block += f"<div class='disk-part' style='padding-left:{padding}px'>{prefix}<b>{name}</b> ({fstype}) <span class='disk-meta'>{mount} Size:{size} {uuid}</span>{_tempo_do_disco(name_bruto, tempos)}</div>"
                 if child.get('children'): block += render_disk_recursive(child['children'], level + 1)
         return block
     html = render_disk_recursive(roots)
@@ -1352,19 +1534,32 @@ def _tem_sinal(node):
                 or getattr(node, "tree_tcp_retrans", 0))
 
 
-def render_process_rows(tree, mounts, so_com_sinal=False):
+_DICA_LONGA = re.compile(r""" title=(['"])([^'"<>]{60,})\1""")
+
+
+def _dicas_uma_vez(html, dicas):
+    """
+    [F-426] Long hints of the process detail: each different text goes once to
+    dicas and the element carries only its position (data-dica). Measured on
+    2026-12-22: one sentence repeated 3,850 times in a report of 175 processes.
+    """
+    return _DICA_LONGA.sub(
+        lambda m: " data-dica='%d'" % dicas.setdefault(m.group(2), len(dicas)), html)
+
+
+def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
     """
     Tree rows. With so_com_sinal, the detail of the processes WITHOUT a signal comes out
     as a notice (F-236): the report goes past 10 MB, and most of it is detail of
     routine processes. Affects only the screen; the download is always complete.
     """
-    rows_html = ""
+    linhas = []
     all_pids = set(tree.nodes.keys())
 
     roots = [n for pid, n in tree.nodes.items() if n.ppid not in all_pids]
     roots.sort(key=lambda x: x.pid)
 
-    if not roots:
+    if not tree.nodes:
         return "<tr><td colspan='11' style='text-align:center; padding:20px; color:#a0a0a0'>No process data captured. Check permissions or BPF status.</td></tr>"
 
     system_root = None
@@ -1381,14 +1576,20 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
     if kernel_root: render_roots.append(kernel_root)
     if not system_root: render_roots.extend(orphans)
 
-    def walk(node, level, is_adopted=False):
-        nonlocal rows_html
+    # Children of each process, found once: looking for them in the whole tree for each
+    # row takes the square of the number of processes.
+    filhos = {}
+    for n in tree.nodes.values():
+        filhos.setdefault(int(n.ppid), []).append(n)
+    adotados = set(id(n) for n in orphans)
 
+    def linha(node, level, is_adopted=False):
+        """Writes the rows of one process; returns its children, in order."""
         # [REV-001] PID and PPID go into attributes and onclick handlers without
         # escaping: they must be integers here, whatever the capture carried.
         node.pid = int(node.pid)
         node.ppid = int(node.ppid)
-        children = [n for pid, n in tree.nodes.items() if n.ppid == node.pid]
+        children = list(filhos.get(node.pid, ()))
 
         if node.pid == 1 and system_root:
             children.extend(orphans)
@@ -1451,7 +1652,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
         # all ancestors up to the target process.
         data_attrs = f'data-pid="{node.pid}" data-ppid="{node.ppid}" data-prio="{-nice_val}" data-cpu="{node.cpu_usage_pct}" data-mem="{node.rss}" data-io="{total_io}" data-net="{own_net_total}"'
 
-        rows_html += f"""<tr class="{row_cls}" {data_attrs} onclick="toggleDet({node.pid})">
+        linhas.append(f"""<tr class="{row_cls}" {data_attrs} onclick="toggleDet({node.pid})">
             <td style="{cmd_style}">{indent}{expander} {_esc(node.cmd)}</td>
             <td style="{pid_style}">{node.pid}</td>
             <td>{_esc(getattr(node, 'duration_str', 'N/A'))}</td>
@@ -1464,31 +1665,93 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
             <td>{net_tx}</td>
             <td>{net_rx}</td>
             <td>{alerts_html}</td>
-        </tr>"""
+        </tr>""")
 
         if so_com_sinal and not _tem_sinal(node):
             det_content = detalhe_sob_demanda(node.pid)
         else:
             det_content = _get_details_html(node, mounts, tree)
+            if dicas is not None:
+                det_content = _dicas_uma_vez(det_content, dicas)
         # [UX-016] Close the detail without scrolling back to the process row.
         fechar = (f"<span class='btn-fechar-det' role='button' tabindex='0' "
                   f"onclick='toggleDet({node.pid})' "
-                  f"title='Fechar o detalhe do PID {node.pid}'>Fechar detalhe &#10005;</span>")
-        rows_html += f"""<tr id="d-{node.pid}" class="det-row"><td colspan="12" class="det-cell">{fechar}{det_content}</td></tr>"""
+                  f"title='{t('Fechar o detalhe do PID %d') % node.pid}'>{t('Fechar detalhe')} &#10005;</span>")
+        linhas.append(f"""<tr id="d-{node.pid}" class="det-row"><td colspan="12" class="det-cell">{fechar}{det_content}</td></tr>""")
+        return children
 
-        for child in children:
-            child_is_adopted = (node.pid == 1) and (child in orphans)
-            walk(child, level + 1, is_adopted=child_is_adopted)
+    # A list instead of recursion: programs that each start the next one make a chain
+    # longer than the recursion limit of Python, and the whole report was lost.
+    vistos = set()
+    a_escrever = [(root, 0, False) for root in reversed(render_roots)]
+    # [F-744] Processes whose parents form a circle are under no root: they go last, as roots.
+    em_circulo = iter(sorted(tree.nodes.values(), key=lambda x: x.pid))
+    while True:
+        while a_escrever:
+            node, level, is_adopted = a_escrever.pop()
+            if id(node) in vistos:
+                continue
+            vistos.add(id(node))
+            a_escrever.extend((child, level + 1, node.pid == 1 and id(child) in adotados)
+                              for child in reversed(linha(node, level, is_adopted)))
+        fora = next((n for n in em_circulo if id(n) not in vistos), None)
+        if fora is None:
+            break
+        a_escrever.append((fora, 0, False))
 
-    for root in render_roots:
-        walk(root, 0, is_adopted=False)
-
-    return rows_html
+    return "".join(linhas)
 
 
 # ------------------------------------------------------------------------------
 # ENTRY POINTS
 # ------------------------------------------------------------------------------
+# What each capability of process_security.CAPS_ALTAS allows, from capabilities(7).
+_SIGNIFICADO_DAS_CAPS = {
+    "CAP_DAC_OVERRIDE": "ignora as permissoes de leitura, gravacao e execucao dos arquivos",
+    "CAP_DAC_READ_SEARCH": "le qualquer arquivo e percorre qualquer pasta, sem olhar as permissoes",
+    "CAP_SETUID": "troca de usuario, inclusive para root",
+    "CAP_NET_ADMIN": "altera interfaces de rede, rotas e firewall",
+    "CAP_NET_RAW": "abre sockets brutos: le e forja pacotes de rede",
+    "CAP_SYS_MODULE": "carrega e remove modulos do kernel",
+    "CAP_SYS_PTRACE": "le e altera a memoria de outros processos",
+    "CAP_SYS_ADMIN": "administracao ampla do sistema (montagens, namespaces e outras); quase equivale a root",
+    "CAP_BPF": "carrega programas eBPF no kernel",
+}
+_SIGNIFICADO_DO_NNP = {
+    0: "desligado: um programa executado por este processo pode ganhar privilegio, por setuid por exemplo",
+    1: "ligado: nenhum programa executado por este processo ganha privilegio",
+}
+_SIGNIFICADO_DO_SECCOMP = {
+    0: "sem filtro de chamadas de sistema",
+    1: "modo estrito: so read, write, exit e sigreturn",
+    2: "com filtro de chamadas de sistema",
+}
+
+
+def _significado_do_capeff(cap_eff):
+    """What the mask of effective capabilities says as a whole, or None when it was not read."""
+    try:
+        bits = int(cap_eff, 16)
+    except (TypeError, ValueError):
+        return None
+    if not bits:
+        return "mascara das capabilities efetivas: nenhuma ativa"
+    # Every bit up to the last one of the kernel (37 or more, from 3.16 on): root without restriction.
+    if bits >= (1 << 38) - 1 and not bits & (bits + 1):
+        return "mascara das capabilities efetivas: todas ativas, o normal de um processo de root sem restricao"
+    return "mascara das capabilities efetivas: parte delas ativa"
+
+
+def _significado_do_privilegio(seg):
+    """One line for each item shown in the row, with what it means, inside the block itself."""
+    itens = [(cap, _SIGNIFICADO_DAS_CAPS.get(cap)) for cap in seg.get("caps_altas") or []]
+    itens += [("CapEff", _significado_do_capeff(seg.get("cap_eff"))),
+              ("NoNewPrivs %s" % seg.get("no_new_privs"), _SIGNIFICADO_DO_NNP.get(seg.get("no_new_privs"))),
+              ("Seccomp %s" % seg.get("seccomp"), _SIGNIFICADO_DO_SECCOMP.get(seg.get("seccomp")))]
+    return "<div class='cap-sig' style='font-size:11px;color:#a0a0a0'>%s</div>" % "".join(
+        "<div><b>%s</b>: <span>%s</span></div>" % (_rot(nome), _esc(t(texto))) for nome, texto in itens if texto)
+
+
 def render_privilegio_e_ambiente(node):
     """
     Rows of effective privilege and risky environment in the process detail.
@@ -1512,6 +1775,7 @@ def render_privilegio_e_ambiente(node):
                   "NoNewPrivs %s, Seccomp %s</span>"
                   % (_esc(seg.get("cap_eff")), _esc(seg.get("no_new_privs")),
                      _esc(seg.get("seccomp"))))
+        valor += _significado_do_privilegio(seg)
     linhas += ("<tr><td class='ctx-lbl' title='Capabilities de alto impacto que o processo "
                "tem efetivas (CapEff), como CAP_SYS_ADMIN, CAP_SYS_PTRACE e CAP_NET_ADMIN, "
                "que dao poder de root parcial. NoNewPrivs 1 impede ganhar privilegio por "
@@ -1586,6 +1850,9 @@ def _report_help(titulo, corpo_html, largura=340):
 _EVIDENCE_HELP = {
     "reference": "O alvo efetivo que o mecanismo dispara: o que de fato roda.",
     "content": "A linha literal encontrada no arquivo: a prova crua.",
+    "content_total": "Tamanho do texto analisado, em caracteres; o trecho mostrado e o comeco dele.",
+    "matched_line": "A linha do achado, com o numero dela, quando ela vem depois do trecho mostrado.",
+    "rule_count": "Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.",
     "meta": "Metadados do arquivo (dono, permissao, datas mtime/ctime/atime): "
             "permite datar o artefato e ver quem podia escrever.",
     "provenance": "Veio de pacote? verificado? Separa o que pertence ao sistema "
@@ -1625,9 +1892,9 @@ def _confidence_badge(confidence):
                 "deste achado'>confianca nao informada</span>")
     cor, tip = _CONFIDENCE_STYLE[confidence]
     return ("<span class='fnd-conf' style='border-color:%s;color:%s' "
-            "title='Confianca (%s): %s'>%s</span>"
-            % (cor, cor, _esc(confidence_label(confidence)), _esc(tip),
-               _esc(confidence_label(confidence))))
+            "title='%s'>%s</span>"
+            % (cor, cor, _esc(t("Confianca (%s): %s") % (t(confidence_label(confidence)), t(tip))),
+               _rot(confidence_label(confidence))))
 
 
 def _custody_line(custody):
@@ -1683,11 +1950,11 @@ def _custody_line(custody):
                       % _esc(str(dados.get("copy_sha256", ""))[:16]))
     if dados.get("copy_error"):
         partes.append("<span style='color:var(--red)'>a copia falhou: %s</span>"
-                      % _esc(str(dados["copy_error"])))
+                      % _rot(str(dados["copy_error"])))
 
     if dados.get("acquired") is False and dados.get("reason"):
         partes.append("<span style='color:#999'>nao adquirido: %s</span>"
-                      % _esc(str(dados["reason"])))
+                      % _rot(str(dados["reason"])))
 
     aviso = ("" if nivel != CUSTODY_NONE or partes else
              ": nada do artefato foi retido para pericia")
@@ -1699,8 +1966,8 @@ def _custody_line(custody):
             "metadado e um recorte pequeno, o suficiente para identificar e "
             "direcionar. A massa que PROVA e trabalho de analise aprofundada, "
             "fora do host.'>"
-            "<b>Custodia:</b> %s%s%s</div>"
-            % (_esc(custody_label(custody)), aviso, detalhe))
+            "<b>Custodia:</b> %s%s</div>"
+            % (_rot(custody_label(custody) + aviso), detalhe))
 
 
 def _referral_block(referral):
@@ -1729,9 +1996,9 @@ def _referral_block(referral):
         "<tr><td class='fnd-ref-k'>Por que este achado a motiva</td><td>%s</td></tr>"
         "<tr><td class='fnd-ref-k'>Objeto</td><td><code>%s</code></td></tr>"
         "</table></div>"
-        % (_esc(referral.get("analysis", "")),
-           _esc(referral.get("reason", "")),
-           _esc(referral.get("object", ""))))
+        % (_rot(referral.get("analysis", "")),
+           _rot(referral.get("reason", "")),
+           _esc(frase_com_dado(referral.get("object", "")))))
 
 
 def _texto_evidencia(valor):
@@ -1756,15 +2023,15 @@ def _evidence_key_html(key):
     ajuda = _EVIDENCE_HELP.get(key)
     if ajuda:
         return ("<span class='fnd-ev-k' style='cursor:help' title='%s'>%s</span>"
-                % (_esc(ajuda), _esc(key)))
-    return "<span class='fnd-ev-k'>%s</span>" % _esc(key)
+                % (_rot(ajuda), _rot(key)))
+    return "<span class='fnd-ev-k'>%s</span>" % _rot(key)
 
 
 # [F-242] Target of a finding that points to a process: "pid:1234". It mirrors
 # _ALVO_PID of src/collectors/manager.py on purpose: there it serves the
 # correlation, here it serves drawing the report, and the report needs to draw the
 # shortcut even when the correlation did not run.
-_ALVO_PID_LAUDO = re.compile(r'^pid:(\d+)$')
+_ALVO_PID_RELATORIO = re.compile(r'^pid:(\d+)\Z')
 
 
 def _pid_nomeado_pelo_achado(finding):
@@ -1782,7 +2049,7 @@ def _pid_nomeado_pelo_achado(finding):
     PARAMETER finding: dict from Finding.to_dict.
     """
     alvo = str(finding.get("target") or "")
-    encontrado = _ALVO_PID_LAUDO.match(alvo)
+    encontrado = _ALVO_PID_RELATORIO.match(alvo)
     if encontrado:
         return int(encontrado.group(1))
     pid = (finding.get("evidence") or {}).get("pid")
@@ -1829,10 +2096,10 @@ def _tabela_evidencia(valor):
                 colunas.append(chave)
     if not colunas or len(colunas) > 8:
         return None
-    cab = "".join("<th>%s</th>" % _esc(c) for c in colunas)
+    cab = "".join("<th>%s</th>" % _rot(c) for c in colunas)
     linhas = []
     for item in valor[:200]:
-        cels = "".join("<td>%s</td>" % _esc(_texto_evidencia(item.get(c, "")))
+        cels = "".join("<td>%s</td>" % (_rot if c == "meaning" else _esc)(_texto_evidencia(item.get(c, "")))
                        for c in colunas)
         linhas.append("<tr>%s</tr>" % cels)
     resto = ""
@@ -1876,7 +2143,10 @@ def _impacto_da_acao(finding):
         return ""
     alvo = str(finding.get("target") or "")
     categoria = str(finding.get("category") or "")
-    if _ALVO_PID_LAUDO.match(alvo) or categoria in ("memory", "hidden", "process"):
+    if categoria == "performance":
+        # A slow disk or a held process is not evidence to preserve.
+        return ""
+    if _ALVO_PID_RELATORIO.match(alvo) or categoria in ("memory", "hidden", "process"):
         tipo = "processo"
     elif alvo.startswith("kmod:") or categoria == "rootkit":
         tipo = "kmod"
@@ -1892,6 +2162,12 @@ def _impacto_da_acao(finding):
         if chave == tipo:
             return texto
     return ""
+
+
+AVISO_DE_AQUISICAO = (
+    "Antes de isolar o host, encerrar esses processos ou reiniciar, faca a aquisicao da memoria deles: o que esta "
+    "so em memoria se perde com o processo. Em programas com compilacao em tempo de execucao (navegadores, Java, "
+    "Node.js) a regiao gravavel e executavel pode ser normal; confira o processo de cada item.")
 
 
 def render_apontamento_aquisicao(findings):
@@ -1913,7 +2189,7 @@ def render_apontamento_aquisicao(findings):
         pids = _pids_do_achado(f)
         ev = f.get("evidence") or {}
         regioes = []
-        for r in (ev.get("regions") or [])[:3]:
+        for r in ev.get("regions") or []:
             if isinstance(r, dict) and r.get("start"):
                 regioes.append("%s-%s" % (r.get("start"), r.get("end", "?")))
         motivos.append((pids, f.get("title", ""), regioes))
@@ -1923,29 +2199,24 @@ def render_apontamento_aquisicao(findings):
     todos_pids = set()
     for pids, titulo, regioes in motivos:
         todos_pids.update(pids)
-        alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else "processo sem PID no achado"
-        reg = (" | regiao: " + ", ".join(regioes)) if regioes else ""
-        itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(titulo), _esc(reg)))
+        alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else t("processo sem PID no achado")
+        reg = (" | %s: %s" % (t("regiao"), primeiros(regioes, 3))) if regioes else ""
+        itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(traduzir_frase(titulo)), _esc(reg)))
     # [UX-037] Collapsible block: with more than 3 reasons it is born collapsed, so as
     # not to push the findings off the screen. The summary says what to do and
     # why, without depending on opening the list.
     n_proc = len(todos_pids)
-    return ("<details class='aquisicao-aviso'%s><summary><b>Copiar a memoria antes de "
-            "conter</b>: %s com sinal de codigo em memoria (regiao gravavel e executavel, "
-            "binario trocado em execucao, biblioteca fora de local confiavel ou processo "
-            "oculto) (%d %s)</summary>"
-            "<p style='margin:6px 0'>Antes de isolar o host, encerrar esses processos ou "
-            "reiniciar, faca a aquisicao da memoria deles: o que esta so em memoria se perde "
-            "com o processo. Em programas com compilacao em tempo de execucao (navegadores, "
-            "Java, Node.js) a regiao gravavel e executavel pode ser normal; confira o "
-            "processo de cada item.</p><ul>%s</ul></details>"
-            % ("" if len(itens) > 3 else " open",
-               ("%d processo" % n_proc if n_proc == 1 else "%d processos" % n_proc)
-               if n_proc else "achados", len(itens),
-               "motivo" if len(itens) == 1 else "motivos", "".join(itens)))
+    quantos = (t("%d processo" if n_proc == 1 else "%d processos") % n_proc) if n_proc else t("achados")
+    return ("<details class='aquisicao-aviso'%s><summary><b>%s</b>: %s (%s)</summary>"
+            "<p style='margin:6px 0'>%s</p><ul>%s</ul></details>"
+            % ("" if len(itens) > 3 else " open", _esc(t("Copiar a memoria antes de conter")),
+               _esc(t("%s com sinal de codigo em memoria (regiao gravavel e executavel, binario trocado em "
+                      "execucao, biblioteca fora de local confiavel ou processo oculto)") % quantos),
+               _esc(t("%d motivo" if len(itens) == 1 else "%d motivos") % len(itens)),
+               _esc(t(AVISO_DE_AQUISICAO)), "".join(itens)))
 
 
-def render_findings_panel(findings):
+def render_findings_panel(findings, desfecho=None):
     """
     Builds the Findings tab: summary by severity and the ranked list of findings.
 
@@ -1954,6 +2225,11 @@ def render_findings_panel(findings):
     severe it is, WHO found it (source) and the raw evidence that supports the
     conclusion, so the analyst can redo the reasoning.
     """
+    if not findings and (not desfecho or any((d or {}).get("situacao") != "concluido" for d in desfecho)):
+        # [F-758] Empty with a collector that did not finish, or without the record of them, proves nothing.
+        return ("<div class='fnd-empty'>Nenhum achado foi produzido nesta captura, e ela nao "
+                "comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de "
+                "leitura.</div>")
     if not findings:
         return ("<div class='fnd-empty'>Nenhum achado foi produzido nesta "
                 "captura. Ausencia aqui e uma leitura, nao uma falha: os "
@@ -1972,7 +2248,7 @@ def render_findings_panel(findings):
         chips.append(
             f"<span class='{cls}' data-sev='{_esc(sev)}' data-qty='{qty}' onclick=\"filterFindings(this.dataset.sev)\" "
             f"style='border-color:{SEVERITY_COLORS.get(sev, '#888')}'>"
-            f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_esc(sev)}</span>")
+            f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_rot(sev)}</span>")
 
     # "?" help of the tab, in the same pattern as the other screens. It includes the
     # severity legend WITH THE ACTION expected from the operator (request: the
@@ -2020,7 +2296,7 @@ def render_findings_panel(findings):
     legenda = ("<div class='vuln-cab'><b>%d achado(s)</b>: %d apontam processo, %d citam "
                "tecnica ATT&amp;CK (%d tecnica(s) distinta(s)); fonte(s): %s.</div>"
                % (len(findings), com_proc, com_tec, len(tecnicas),
-                  _esc(", ".join(fontes)))) + legenda
+                  _rot(", ".join(fontes)))) + legenda
 
     head = (rotulo_prio + "<div style='display:flex;align-items:center;justify-content:"
             "space-between'><div class='fnd-summary'>" + "".join(chips) +
@@ -2048,12 +2324,14 @@ def render_findings_panel(findings):
             info = describe(technique)
             if info:
                 name, tactic, _desc = info
-                tip = f"{technique} - {name}\nTatica: {tactic}\nClique para ver na aba ATT&CK."
+                tip = "%s - %s\n%s: %s\n%s" % (technique, name, t("Tatica"), tactic,
+                                               t("Clique para ver na aba ATT&CK."))
             else:
-                tip = f"{technique} (tecnica MITRE ATT&CK). Clique para ver na aba ATT&CK."
+                tip = "%s (%s). %s" % (technique, t("tecnica MITRE ATT&CK"),
+                                       t("Clique para ver na aba ATT&CK."))
             # Clickable: pivots to the ATT&CK tab on the technique, without opening/closing the
             # finding (stopPropagation). It is the requested strong coupling.
-            tech_html = (f"<span class='fnd-tech' title='{_esc(tip)}' "
+            tech_html = (f"<span class='fnd-tech' title='{_rot(tip)}' "
                          f"data-tid='{_esc(technique)}' "
                          f"onclick=\"pivotToAttack(this.dataset.tid); event.stopPropagation();\">"
                          f"{_esc(technique)}</span>")
@@ -2094,6 +2372,8 @@ def render_findings_panel(findings):
                 ev_rows.append(f"<div class='fnd-ev-row'>{_evidence_key_html(key)}"
                                f"{tabela}</div>")
                 continue
+            if key == "modulos_com_a_marca" and isinstance(value, (list, tuple)):
+                value = [descricao_do_modulo(v) for v in value]
             text = _texto_evidencia(value)
             if len(text) > 2000:
                 text = text[:2000] + " ... [truncated]"
@@ -2110,19 +2390,19 @@ def render_findings_panel(findings):
             ev_rows.append(
                 f"<div class='fnd-ev-row'>"
                 f"{_evidence_key_html('modulos_com_a_marca')}"
-                f"<pre class='fnd-ev-v' style='color:{cor}' title='{_esc(dica)}'>"
+                f"<pre class='fnd-ev-v' style='color:{cor}' title='{_rot(dica)}'>"
                 f"{rotulo}: captura feita por versao anterior do agente, que "
                 f"nao registrava quais modulos levavam a marca</pre></div>")
         ev_html = ("".join(ev_rows) if ev_rows
                    else "<div class='d-na'>Sem evidencia bruta anexada.</div>")
 
         rec = f.get("recommendation") or ""
-        rec_html = (f"<div class='fnd-rec'><b>Acao recomendada:</b> {_esc(rec)}</div>"
+        rec_html = (f"<div class='fnd-rec'><b>Acao recomendada:</b> {_rot(rec)}</div>"
                     if rec else "")
         impacto = _impacto_da_acao(f)
         if impacto:
             rec_html += (f"<div class='fnd-impacto'><b>Antes de agir, o que a "
-                         f"acao destroi:</b> {_esc(impacto)}</div>")
+                         f"acao destroi:</b> {_rot(impacto)}</div>")
 
         refs = f.get("references") or []
         refs_html = (f"<div class='fnd-refs'><b>Referencias:</b> {_esc(', '.join(str(r) for r in refs))}</div>"
@@ -2140,20 +2420,20 @@ def render_findings_panel(findings):
         referral_html = _referral_block(f.get("referral"))
 
         items.append(f"""
-        <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}" data-pids="{_esc(','.join(str(p) for p in related))}">
+        <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}" data-fp="{_esc(f.get('fingerprint') or '')}" data-pids="{_esc(','.join(str(p) for p in related))}">
             <div class="fnd-head" onclick="toggleFinding({idx})">
-                <span class="fnd-sev" style="background:{color}">{_esc(sev)}</span>
+                <span class="fnd-sev" style="background:{color}">{_rot(sev)}</span>
                 {alvo_html}
-                <span class="fnd-title">{_esc(f.get('title', ''))}</span>
+                <span class="fnd-title">{_rot(f.get('title', ''))}</span>
                 {conf_html}
                 {tech_html}
                 {pivot_html}
-                <span class="fnd-src" title="Qual coletor produziu este achado (ebpf, persistence, integrity, heuristic...)">{_esc(f.get('source', ''))}</span>
+                <span class="fnd-src" title="Qual coletor produziu este achado (ebpf, persistence, integrity, heuristic...)">{_rot(f.get('source', ''))}</span>
             </div>
 
             {_navegacao_do_achado(related, technique)}
             <div class="fnd-det" id="fnd-{idx}">
-                <div class="fnd-desc">{_esc(f.get('description', ''))}</div>
+                <div class="fnd-desc">{_rot(f.get('description', ''))}</div>
                 {rec_html}
                 {custody_html}
                 {referral_html}
@@ -2180,20 +2460,23 @@ _COR_GRAVIDADE = {"critical": "#ff4d4d", "important": "#ff8c42", "moderate": "#f
 # It stays empty in the downloaded file (the piece does not point to the server); the server
 # screen replaces the marker with the link.
 MARCA_LINK_PACOTES = "<span class='si-link-pacotes'></span>"
+# [F-512] Where the panel puts the bars of the capture: below the title of each page.
+MARCA_BARRAS_DA_CAPTURA = "<!-- barras-da-captura -->"
+ANCORA_EXECUTIVO = "<div class='ex-situacao' role='status'>"
 
 
 def _pilula(texto, fundo, dica=""):
     """Colored pill with dark text; the color only reinforces the text, which stays."""
     return ("<span class='pilula' style='background:%s'%s>%s</span>"
-            % (fundo, (" title='%s'" % _esc(dica)) if dica else "", _esc(texto)))
+            % (fundo, (" title='%s'" % _rot(dica)) if dica else "", _rot(texto)))
 
 
 _TEXTO_PRIORIDADE = {
     "imediata": "em uso e com exploracao registrada (KEV) ou provavel (EPSS)",
     "alta": "em uso com CVSS alto, ou com exploracao registrada no KEV",
-    "planejar": "correcao publicada; sem uso observado ou sem sinal de exploracao",
-    "conferir": "versao menor que a corrigida, mas o pacote foi assinado por outra "
-                "chave e o OVAL do produto nao o avalia",
+    "planejar": "demais casos: sem uso observado ou sem sinal de exploracao",
+    "conferir": "pacote com o mesmo nome e versao de um vulneravel, assinado por outra "
+                "chave, que a fonte do produto nao avalia",
 }
 
 
@@ -2205,9 +2488,9 @@ def pids_escutando(process_tree):
 
 def _fonte_vuln(entrada):
     if not entrada:
-        return "nao obtida"
-    return ("%s; conteudo de %s; obtido %s; SHA-256 %s" % (
-        _esc(entrada.get("origem")), _esc(entrada.get("conteudo_de")),
+        return t("nao obtida")
+    return (t("%s; conteudo de %s; obtido %s; SHA-256 %s") % (
+        _esc(traduzir_frase(entrada.get("origem"))), _esc(entrada.get("conteudo_de")),
         _esc(datetime.datetime.fromtimestamp(entrada.get("obtido_em") or 0)
              .strftime("%Y-%m-%d %H:%M")), _esc((entrada.get("sha256") or "")[:16])))
 
@@ -2228,7 +2511,7 @@ _ACAO_PRIORIDADE = {
 def _pilula_prioridade(prio):
     """Priority badge with the screen label and the action in the tooltip."""
     dica = "%s. %s: %s" % (t(_ACAO_PRIORIDADE.get(prio, "")), t("Criterio"),
-                           _TEXTO_PRIORIDADE.get(prio, ""))
+                           t(_TEXTO_PRIORIDADE.get(prio, "")))
     return _pilula(t(_ROTULO_PRIORIDADE.get(prio, prio)), _COR_PRIORIDADE.get(prio, "#a0a0a0"), dica)
 
 
@@ -2238,6 +2521,42 @@ def _resumo_das_acoes():
             % "".join("<div>%s <span>%s</span></div>"
                       % (_pilula_prioridade(p), _esc(t(_ACAO_PRIORIDADE[p])))
                       for p in ("imediata", "alta", "planejar", "conferir")))
+
+
+# [F-468, F-476] Rows of vulnerabilities with no fix published and outside the KEV shown in
+# each table. Ubuntu, Debian and Red Hat list thousands of them: measured on 2026-12-22, a
+# host with 503 packages had 7,918, and the page went to 15.6 MB.
+MAX_SEM_CORRECAO = 1000
+
+
+def _cortar_sem_correcao(linhas):
+    """(rows to show, how many were left out): the ones with a fix or in the KEV always show."""
+    mostrar, sem = [], 0
+    for l in linhas:
+        if (not l.get("kev") and l.get("prioridade") not in ("imediata", "alta")
+                and not any(p.get("corrigido_em") for p in l.get("pacotes") or [])):
+            sem += 1
+            if sem > MAX_SEM_CORRECAO:
+                continue
+        mostrar.append(l)
+    return mostrar, max(0, sem - MAX_SEM_CORRECAO)
+
+
+def _pacotes_da_linha(pacotes):
+    """Packages of the row, the ones with the same installed and fixed versions together."""
+    grupos = {}
+    ordem = []
+    for p in pacotes:
+        chave = (p["instalado"], p["corrigido_em"])
+        if chave not in grupos:
+            grupos[chave] = []
+            ordem.append(chave)
+        if p["nome"] not in grupos[chave]:
+            grupos[chave].append(p["nome"])
+    return "<br>".join(
+        "%s <span style='color:#a0a0a0'>%s &rarr; %s</span>" % (
+            _esc(", ".join(grupos[c])), _esc(c[0]), _esc(c[1] or t("sem versao corrigida")))
+        for c in ordem)
 
 
 def _linha_vuln(linha, escutando):
@@ -2263,46 +2582,40 @@ def _linha_vuln(linha, escutando):
     vetor = linha.get("cvss4_vetor") or linha.get("cvss3_vetor") or ""
     epss = linha.get("epss")
     kev = linha.get("kev")
-    pacotes = "<br>".join(
-        "%s <span style='color:#a0a0a0'>%s &rarr; %s</span>" % (
-            _esc(p["nome"]), _esc(p["instalado"]), _esc(p["corrigido_em"]))
-        for p in linha.get("pacotes") or [])
+    pacotes = _pacotes_da_linha(linha.get("pacotes") or [])
     marcas = []
     if exe:
-        marcas.append("executa o binario")
+        marcas.append(t("executa o binario"))
     if apagado:
-        marcas.append("usa copia apagada")
+        marcas.append(t("usa copia apagada"))
     if rede:
-        marcas.append("escuta na rede" + ((" (%s)" % _esc(", ".join(enderecos[:3])))
-                                          if enderecos else ""))
+        marcas.append(t("escuta na rede") + (" (%s)" % _esc(primeiros(enderecos, 3)) if enderecos else ""))
     if n_proc:
-        uso_txt = "%s%d processo(s)%s" % ("" if lista_inteira else "pelo menos ", n_proc,
-                                          (": " + ", ".join(marcas)) if marcas else "")
+        uso_txt = ((t("%d processo(s)") if lista_inteira else t("pelo menos %d processo(s)")) % n_proc
+                   + ((": " + ", ".join(marcas)) if marcas else ""))
         # [AUD-097] Without a cited PID, the button would lead nowhere.
         if pids:
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
-                        "this.dataset.pids); event.stopPropagation();\" title='Leva ao processo "
-                        "na arvore (PID %s)'>&#9654; Ver processo</span>"
+                        "this.dataset.pids); event.stopPropagation();\" title='%s'>&#9654; Ver processo</span>"
                         % (_esc(",".join(str(p) for p in pids)),
-                           _esc(", ".join(str(p) for p in pids[:5]))))
+                           _esc(t("Leva ao processo na arvore (PID %s)") % primeiros(pids, 5))))
             # [F-428] Back to the findings of these processes.
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"filterFindingsByPids("
-                        "this.dataset.pids); event.stopPropagation();\" title='Mostra os achados "
-                        "destes processos'>&#9664; Ver achados</span>"
-                        % _esc(",".join(str(p) for p in pids)))
+                        "this.dataset.pids); event.stopPropagation();\" title='%s'>&#9664; Ver achados</span>"
+                        % (_esc(",".join(str(p) for p in pids)), _esc(t("Mostra os achados destes processos"))))
     else:
-        uso_txt = "<span style='color:#a0a0a0'>sem uso observado</span>"
+        uso_txt = "<span style='color:#a0a0a0'>%s</span>" % _esc(t("sem uso observado"))
     prio = linha.get("prioridade") or "planejar"
     url = "https://www.suse.com/security/cve/%s/" % cve
-    kev_txt = ("<span style='color:#ff4d4d'>sim, desde %s%s</span>%s" % (
-        _esc(kev.get("dateAdded")),
+    kev_txt = ("<span style='color:#ff4d4d'>%s %s%s</span>%s" % (
+        _esc(t("sim, desde")), _esc(kev.get("dateAdded")),
         "; ransomware" if (kev.get("ransomware") or "").lower() == "known" else "",
         ("<br><span style='color:#a0a0a0'>%s</span>" % _esc(", ".join(kev.get("cwes") or [])))
         if kev.get("cwes") else "")
         if kev else "<span style='color:#a0a0a0'>nao</span>")
-    epss_txt = ("%.3f <span style='color:#a0a0a0'>(percentil %.2f)</span>"
-                % (epss, linha.get("epss_percentil") or 0) if epss is not None
-                else "<span style='color:#a0a0a0'>sem dado</span>")
+    epss_txt = ("%.3f <span style='color:#a0a0a0'>(%s %.2f)</span>"
+                % (epss, t("percentil"), linha.get("epss_percentil") or 0) if epss is not None
+                else "<span style='color:#a0a0a0'>%s</span>" % t("sem dado"))
     # [UX-023] data-cve: the packages page points to the row through #cve=.
     return ("<tr class='vuln-linha' data-cve='%s' data-kev='%d' data-uso='%d' data-rede='%d' "
             "data-pids='%s'>"
@@ -2313,19 +2626,26 @@ def _linha_vuln(linha, escutando):
                _esc(",".join(str(p) for p in pids)),
                _pilula_prioridade(prio),
                _esc(url), _esc(cve),
-               _pilula(linha.get("gravidade") or "sem dado",
+               _pilula(linha.get("gravidade") or t("sem dado"),
                        _COR_GRAVIDADE.get((linha.get("gravidade") or "").lower(), "#a0a0a0")),
                _esc(vetor), ("%.1f <span style='color:#a0a0a0'>(v%s)</span>" % (nota, versao_cvss))
-               if nota is not None else "<span style='color:#a0a0a0'>sem dado</span>",
+               if nota is not None else "<span style='color:#a0a0a0'>%s</span>" % t("sem dado"),
                epss_txt, kev_txt, pacotes, uso_txt))
 
 
 def _tabela_vuln(linhas, escutando):
-    return ("<table class='fnd-ev-tab vuln-tab'><thead><tr><th>Prioridade</th><th>CVE</th>"
-            "<th>Gravidade</th><th>CVSS</th><th>EPSS</th><th>KEV</th>"
-            "<th>Pacote (instalado &rarr; corrigido)</th><th>Uso nesta captura</th></tr>"
-            "</thead><tbody>%s</tbody></table>"
-            % "".join(_linha_vuln(l, escutando) for l in linhas))
+    linhas, fora = _cortar_sem_correcao(linhas)
+    aviso = ""
+    if fora:
+        aviso = "<div class='fnd-empty'>%s</div>" % _esc(t(
+            "Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista "
+            "completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao "
+            "em CSV.") % fora)
+    return ("<table class='fnd-ev-tab vuln-tab'><thead><tr><th>%s</th><th>CVE</th>"
+            "<th>%s</th><th>CVSS</th><th>EPSS</th><th>KEV</th><th>%s</th><th>%s</th></tr>"
+            "</thead><tbody>%s</tbody></table>%s"
+            % (t("Prioridade"), t("Gravidade"), t("Pacote (instalado &rarr; corrigido)"), t("Uso nesta captura"),
+               "".join(_linha_vuln(l, escutando) for l in linhas), aviso))
 
 
 def render_vulnerabilidades(resultado, process_tree=None):
@@ -2336,12 +2656,13 @@ def render_vulnerabilidades(resultado, process_tree=None):
     (D-020).
     """
     if not resultado:
-        return ("<div class='fnd-empty'>Vulnerabilidades nao avaliadas nesta geracao do "
-                "relatorio (sem dado de vulnerabilidade disponivel aqui).</div>", None)
+        return ("<div class='fnd-empty'>%s</div>" % t(
+            "Vulnerabilidades nao avaliadas nesta geracao do relatorio (sem dado de vulnerabilidade "
+            "disponivel aqui)."), None)
     if resultado.get("situacao") != "avaliado":
         apagadas = _copias_apagadas(resultado.get("copias_apagadas"))
-        return ("<div class='fnd-empty'>Vulnerabilidades nao avaliadas: %s.</div>%s"
-                % (_esc(traduzir_frase(resultado.get("situacao") or "motivo nao informado")),
+        return ("<div class='fnd-empty'>%s: %s.</div>%s"
+                % (t("Vulnerabilidades nao avaliadas"), _esc(traduzir_frase(resultado.get("situacao") or "motivo nao informado")),
                    apagadas), None)
     escutando = pids_escutando(process_tree)
     linhas = resultado.get("linhas") or []
@@ -2349,39 +2670,47 @@ def render_vulnerabilidades(resultado, process_tree=None):
     conferir = [l for l in linhas if l.get("categoria") != "vulneravel"]
     contagem = dict((p, sum(1 for l in vulneraveis if l.get("prioridade") == p))
                     for p in ("imediata", "alta", "planejar"))
-    cab = ("<div class='vuln-cab'><b>%d vulnerabilidade(s)</b> com correcao publicada "
-           "no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. "
-           "%d definicao(oes) nao avaliada(s). %s</div>"
-           % (len(vulneraveis), _esc(resultado.get("produto")), contagem["imediata"],
-              contagem["alta"], contagem["planejar"], resultado.get("nao_avaliadas") or 0,
-              MARCA_LINK_PACOTES))
-    fontes = ("<details class='det-recolhido'><summary>Fontes e criterio</summary>"
+    # [F-468, F-476] Ubuntu, Debian and Red Hat also list what has no fix yet; the
+    # updateinfo of Fedora and Amazon Linux lists only what was already fixed, and the
+    # empty list there does not mean "no vulnerability".
+    sem_correcao = sum(1 for l in vulneraveis if not any(p.get("corrigido_em") for p in l.get("pacotes") or []))
+    produto = str(resultado.get("produto") or "")
+    aviso = ""
+    if produto.startswith(("fedora-", "amzn-")):
+        aviso = " " + _esc(t("Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada "
+                             "nao aparece aqui."))
+    cab = ("<div class='vuln-cab'>%s%s %s</div>"
+           % (t("<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a "
+                "planejar. Sem correcao publicada: %d. Definicoes nao avaliadas: %d.")
+              % (len(vulneraveis), _esc(produto), contagem["imediata"], contagem["alta"], contagem["planejar"],
+                 sem_correcao, resultado.get("nao_avaliadas") or 0), aviso, MARCA_LINK_PACOTES))
+    fontes = ("<details class='det-recolhido'><summary>%s</summary>"
               "<div class='list-box'><div>OVAL: %s</div><div>EPSS: %s</div><div>KEV: %s</div>"
-              "<div style='margin-top:4px'>Prioridade (regra da ferramenta): imediata = %s; "
-              "alta = %s; planejar = %s; conferir = %s.</div>"
+              "<div style='margin-top:4px'>%s</div>"
               "<div style='margin-top:4px;color:#a0a0a0'>%s</div></div></details>"
-              % (_fonte_vuln(resultado.get("fonte_oval")), _fonte_vuln(resultado.get("fonte_epss")),
-                 _fonte_vuln(resultado.get("fonte_kev")), _TEXTO_PRIORIDADE["imediata"],
-                 _TEXTO_PRIORIDADE["alta"], _TEXTO_PRIORIDADE["planejar"],
-                 _TEXTO_PRIORIDADE["conferir"],
-                 _esc(" | ".join(e.get("atribuicao", "") for e in (
+              % (t("Fontes e criterio"), _fonte_vuln(resultado.get("fonte_oval")),
+                 _fonte_vuln(resultado.get("fonte_epss")), _fonte_vuln(resultado.get("fonte_kev")),
+                 t("Prioridade (regra da ferramenta): imediata = %s; alta = %s; planejar = %s; conferir = %s.")
+                 % tuple(t(_TEXTO_PRIORIDADE[p]) for p in ("imediata", "alta", "planejar", "conferir")),
+                 _rot(" | ".join(e.get("atribuicao", "") for e in (
                      resultado.get("fonte_oval"), resultado.get("fonte_epss"),
                      resultado.get("fonte_kev")) if e))))
-    filtros = ("<div class='vuln-filtros'>Mostrar so: "
+    filtros = ("<div class='vuln-filtros'>%s "
                "<label><input type='checkbox' data-vuln-filtro='kev' "
-               "onchange='filtraVulnerabilidades()'> no KEV</label> "
+               "onchange='filtraVulnerabilidades()'> %s</label> "
                "<label><input type='checkbox' data-vuln-filtro='uso' "
-               "onchange='filtraVulnerabilidades()'> em uso</label> "
+               "onchange='filtraVulnerabilidades()'> %s</label> "
                "<label><input type='checkbox' data-vuln-filtro='rede' "
-               "onchange='filtraVulnerabilidades()'> escutando na rede</label></div>")
+               "onchange='filtraVulnerabilidades()'> %s</label></div>"
+               % (t("Mostrar so:"), t("no KEV"), t("em uso"), t("escutando na rede")))
     corpo = (_tabela_vuln(vulneraveis, escutando) if vulneraveis else
-             "<div class='fnd-empty'>Nenhuma definicao do OVAL deu verdadeira para os "
-             "pacotes desta captura.</div>")
+             "<div class='fnd-empty'>%s</div>" % _esc(t(
+                 "Nenhuma vulnerabilidade da fonte atinge os pacotes desta captura.")))
     extra = ""
     if conferir:
-        extra = ("<details class='det-recolhido'><summary>A conferir: versao menor que a "
-                 "corrigida, pacote assinado por outra chave (%d)</summary>%s</details>"
-                 % (len(conferir), _tabela_vuln(conferir, escutando)))
+        extra = ("<details class='det-recolhido'><summary>%s</summary>%s</details>"
+                 % (_esc(t("A conferir: pacote vulneravel assinado por outra chave (%d)") % len(conferir)),
+                    _tabela_vuln(conferir, escutando)))
     return (cab + _resumo_das_acoes() + fontes + filtros + corpo + extra
             + _copias_apagadas(resultado.get("copias_apagadas")), len(vulneraveis))
 
@@ -2392,16 +2721,19 @@ def _copias_apagadas(lista):
         return ""
     # [AUD-097] Button only with a cited PID.
     itens = "".join(
-        "<div>%s: %d processo(s)%s</div>"
-        % (_esc(c.get("pacote")), c.get("n") or 0,
+        "<div>%s: %s%s</div>"
+        % (_esc(c.get("pacote")), t("%d processo(s)") % (c.get("n") or 0),
            (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
             "this.dataset.pids); event.stopPropagation();\">&#9654; Ver processo</span>"
             % _esc(",".join(str(p) for p in c.get("pids"))))
            if c.get("pids") else "")
         for c in lista)
-    return ("<details class='det-recolhido'><summary>Processos que ainda usam a copia "
-            "apagada de um arquivo do pacote, a versao antiga em memoria (%d)</summary>"
-            "<div class='list-box'>%s</div></details>" % (len(lista), itens))
+    return ("<details class='det-recolhido'><summary>%s</summary><div class='list-box'>%s</div></details>"
+            % (t("Processos que ainda usam a copia apagada de um arquivo do pacote, a versao antiga em memoria (%d)")
+               % len(lista), itens))
+
+
+_NOME_CURTO_DA_BASE = {"d3fend": "D3FEND", "nist": "NIST SP 800-53", "cis": "CIS"}
 
 
 def _contagem_de_controles(tid, controles):
@@ -2412,18 +2744,18 @@ def _contagem_de_controles(tid, controles):
     linhas = (controles or {}).get("tecnicas") if isinstance(controles, dict) else None
     linha = next((l for l in (linhas or []) if l.get("tecnica") == tid), None)
     if linha is None:
-        return ("<div class='atk-ctl'>Controles e resposta: nao avaliados nesta captura."
-                "</div>")
+        return ("<div class='atk-ctl'>%s</div>"
+                % t("Controles e resposta: nao avaliados nesta captura."))
     partes = []
     for chave, rotulo in (("d3fend", "defesa(s) D3FEND"), ("nist", "controle(s) do NIST SP 800-53"),
                           ("cis", "salvaguarda(s) CIS")):
         itens = linha.get(chave)
         if itens is None:
-            partes.append("%s: %s" % (rotulo.split("(s) ", 1)[1] if "(s) " in rotulo else rotulo,
-                                      linha.get(chave + "_estado") or "nao avaliado"))
+            partes.append("%s: %s" % (_NOME_CURTO_DA_BASE[chave],
+                                      t(linha.get(chave + "_estado") or "nao avaliado")))
         else:
-            partes.append("%d %s" % (len(set(i[0] for i in itens)), rotulo))
-    return "<div class='atk-ctl'>Controles e resposta: %s.</div>" % _esc("; ".join(partes))
+            partes.append("%d %s" % (len(set(i[0] for i in itens)), t(rotulo)))
+    return "<div class='atk-ctl'>%s %s.</div>" % (t("Controles e resposta:"), _rot("; ".join(partes)))
 
 
 def render_attack_panel(findings, controles=None):
@@ -2446,7 +2778,7 @@ def render_attack_panel(findings, controles=None):
     pior_sev = {}
     for f in findings or []:
         tech = f.get("technique")
-        if tech:
+        if tecnica_valida(tech):
             counts[tech] = counts.get(tech, 0) + 1
             lista = pids_por_tec.setdefault(tech, [])
             for p in _pids_do_achado(f):
@@ -2486,8 +2818,8 @@ def render_attack_panel(findings, controles=None):
         else:
             name, tactic, desc = ("Tecnica desconhecida", "-",
                                   "Este identificador ainda nao esta no catalogo "
-                                  "local desta versao. O codigo e valido; o que "
-                                  "falta e a legenda.")
+                                  "local desta versao. O formato e o do ATT&CK; "
+                                  "a existencia dele nao foi conferida.")
         # Highlighted tactic badge, colored for a quick reading of the stage.
         taticas_selos = ""
         for tac in [x.strip() for x in (tactic or "").split(",") if x.strip()]:
@@ -2529,12 +2861,12 @@ def render_attack_panel(findings, controles=None):
             <div class="atk-head">
                 <span class="atk-id">{_esc(tid)}</span>
                 <a class="atk-link atk-link-inline" href="{_esc(url)}" target="_blank" rel="noopener noreferrer" title="Referencia no MITRE: {_esc(url)}">MITRE &#8599;</a>
-                <span class="atk-name">{_esc(name)}</span>
+                <span class="atk-name">{_rot(name)}</span>
                 <span class="atk-qty" title="Quantos achados citam esta tecnica">{qty}x</span>
                 {back}
             </div>
-            <div class="atk-tactic">Tatica(s): {taticas_selos or _esc(tactic)}</div>
-            <div class="atk-desc">{_esc(desc)}</div>
+            <div class="atk-tactic">Tatica(s): {taticas_selos or _rot(tactic)}</div>
+            <div class="atk-desc">{_rot(desc)}</div>
             {_contagem_de_controles(tid, controles)}
         </div>""")
 
@@ -2583,7 +2915,7 @@ def render_attack_panel(findings, controles=None):
                 "<span class='atk-cel' data-tid='%s' onclick=\"pivotToAttack(this.dataset.tid)\" "
                 "style='border-left-color:%s' title='%s'>%s</span>"
                 % (_esc(tid), SEVERITY_COLORS.get(pior_sev.get(tid), "#444"),
-                   _esc((describe(tid) or ("",))[0]), _esc(tid))
+                   _rot((describe(tid) or ("",))[0]), _esc(tid))
                 for tid in por_tatica[t]))
         for t in colunas))
     com_proc = sum(1 for tid in ids if pids_por_tec.get(tid))
@@ -2592,8 +2924,8 @@ def render_attack_panel(findings, controles=None):
     resumo = ("<div class='vuln-cab'><b>%d tecnica(s)</b> em %d tatica(s): %d ligada(s) a "
               "processo, %s.</div>"
               % (len(ids), len(colunas), com_proc,
-                 ("%d com controle ou resposta publicada" % com_ctl) if linhas_ctl
-                 else "controles nao avaliados nesta captura"))
+                 (t("%d com controle ou resposta publicada") % com_ctl) if linhas_ctl
+                 else t("controles nao avaliados nesta captura")))
     fonte = ("<details class='det-recolhido'><summary>Fonte do catalogo</summary>"
              "<div class='list-box'>Nome e tatica nos termos oficiais do MITRE ATT&amp;CK for "
              "Enterprise; descricao curta em portugues, escrita para este relatorio a partir "
@@ -2642,7 +2974,7 @@ def linha_desvio_relogio(inventory):
     return ("<br><span style='color:#ffd166' title='Horario pelo relogio do "
             "host. Ultimo desvio medido pelo servidor.'>&#9201; relogio do host "
             "%s %s (%+.1f s)</span>"
-            % (sentido, _esc(format_duracao_curta(abs(off))), off))
+            % (sentido, _rot(format_duracao_curta(abs(off))), off))
 
 
 def format_duracao_curta(segundos):
@@ -2682,6 +3014,7 @@ def render_custodia_da_captura(dados):
                 "custodia).</div>")
     problemas = chk.get("problemas") or []
     evento = reg.get("agent_key_event")
+    from src.core.chaves_agentes import TEXTO_DA_GUARDA
     alerta = bool(problemas) or evento == "created"
     # Without a check at write time there is nothing to call "no problem": green
     # only when there was a check and it found nothing (D-020, AUD-057).
@@ -2692,14 +3025,16 @@ def render_custodia_da_captura(dados):
         ("elo com a anterior", "<code>%s</code>"
          % _esc((reg.get("previous_digest") or "")[:64])),
         ("impressao da chave do agente", "<code>%s</code>"
-         % _esc(reg.get("agent_key_fingerprint") or "sem impressao")),
-        ("evento de identidade", _esc(evento or "nao registrado")),
+         % _esc_ou(reg.get("agent_key_fingerprint"), "sem impressao")),
+        ("evento de identidade", _rot(evento or "nao registrado")),
+        ("onde a chave fica, informado pelo agente",
+         _rot(TEXTO_DA_GUARDA.get(reg.get("agent_key_store") or "", "nao informado"))),
     ]
     if chk:
-        linhas += [("conferido na gravacao: conteudo", _esc(chk.get("conteudo"))),
-                   ("conferido na gravacao: elo", _esc(chk.get("elo"))),
-                   ("conferido na gravacao: chave", _esc(chk.get("chave"))),
-                   ("assinatura", _esc(chk.get("assinatura")))]
+        linhas += [("conferido na gravacao: conteudo", _rot(chk.get("conteudo"))),
+                   ("conferido na gravacao: elo", _rot(chk.get("elo"))),
+                   ("conferido na gravacao: chave", _rot(chk.get("chave"))),
+                   ("assinatura", _rot(chk.get("assinatura")))]
     else:
         linhas.append(("conferencia na gravacao", "nao conferida (captura "
                        "anterior a conferencia)"))
@@ -2708,10 +3043,14 @@ def render_custodia_da_captura(dados):
     aviso = ""
     if problemas:
         aviso = ("<div style='color:#ff4d4d'>Problemas: %s</div>"
-                 % _esc("; ".join(problemas)))
+                 % _rot("; ".join(problemas)))
     elif evento == "created":
         aviso = ("<div style='color:#ffd166'>Chave do agente CRIADA nesta "
                  "captura: inicio de identidade nova.</div>")
+    elif evento == "changed":
+        aviso = ("<div style='color:#6bcB77'>Chave do agente TROCADA nesta captura, com a "
+                 "troca assinada pela chave anterior: <code>%s</code></div>"
+                 % _esc_ou((reg.get("agent_key_change") or {}).get("from"), "sem impressao"))
     return ("<details style='border-left:3px solid %s;padding:4px 10px;"
             "margin:6px 0;font-size:12px'%s><summary>Custodia desta captura: "
             "%s</summary>%s<table style='font-size:11px'>%s</table></details>"
@@ -2724,6 +3063,31 @@ def render_custodia_da_captura(dados):
                aviso, corpo))
 
 
+_ACHADO_NOVO = "achado novo na captura de escalada: %s"
+
+
+def _gatilho_no_idioma(gatilho):
+    """[F-514] What fired the escalation, in the language of the screen, with the title of the finding."""
+    texto = str((gatilho or {}).get("descricao") or "?")
+    prefixo = _ACHADO_NOVO[:-2]
+    if texto.startswith(prefixo):
+        return t(_ACHADO_NOVO) % traduzir_frase(texto[len(prefixo):])
+    return traduzir_frase(texto)
+
+
+def _gatilhos_da_escalada(esc):
+    """[F-585] Every rule the capture answered, each one with its process."""
+    outros = esc.get("outros_gatilhos")
+    frases = []
+    for gat in [esc.get("gatilho") or {}] + (outros if isinstance(outros, list) else []):
+        if not isinstance(gat, dict):
+            continue
+        reg = gat.get("registro") or {}
+        frases.append(_gatilho_no_idioma(gat) + (" (PID %s, %s %s)" % (
+            reg.get("pid"), reg.get("comm") or "", reg.get("arquivo") or "") if reg else ""))
+    return primeiros(frases, 11, "; ")
+
+
 def render_escalada(esc):
     """
     [F-241] Band of a capture fired by a trigger: which rule, which event,
@@ -2731,21 +3095,14 @@ def render_escalada(esc):
     """
     if not isinstance(esc, dict) or not esc:
         return ""
-    gat = esc.get("gatilho") or {}
-    reg = gat.get("registro") or {}
-    alvo = ""
-    if reg:
-        alvo = " (PID %s, %s %s)" % (reg.get("pid"), reg.get("comm") or "",
-                                     reg.get("arquivo") or "")
-    teto = (" Teto da cadeia atingido: o achado novo desta captura nao disparou "
-            "outra." if esc.get("teto_atingido") else "")
+    teto = (" " + t("Teto da cadeia atingido: o achado novo desta captura nao disparou outra.")
+            if esc.get("teto_atingido") else "")
     return ("<div class='aviso-escalada' style='border-left:4px solid #ff8c42;"
-            "padding:6px 10px;margin:6px 0;font-size:12px'><b>Captura de "
-            "escalada %s de %s</b>, %ss, disparada por: %s%s. Achados novos "
-            "nesta captura: %s.%s</div>"
-            % (_esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
-               _esc(esc.get("duracao", "?")), _esc(gat.get("descricao") or "?"),
-               _esc(alvo), _esc(esc.get("achados_novos", "?")), _esc(teto)))
+            "padding:6px 10px;margin:6px 0;font-size:12px'><b>%s</b>, %s%s</div>"
+            % (_esc(t("Captura de escalada %s de %s") % (esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))),
+               _esc(t("%s s, disparada por: %s%s. Achados novos nesta captura: %s.") % (
+                   esc.get("duracao", "?"), _gatilhos_da_escalada(esc), "",
+                   esc.get("achados_novos", "?"))), _rot(teto)))
 
 
 def _contador_de_findings(acima_de_info, so_info):
@@ -2757,10 +3114,12 @@ def _contador_de_findings(acima_de_info, so_info):
         return ""
     dica = t("%d achado(s) acima de Info; %d registro(s) Info nao entram nesta contagem") % (
         acima_de_info, so_info)
-    return "<span class='tab-count' title='%s'>%d</span>" % (_esc(dica), acima_de_info)
+    return "<span class='tab-count' title='%s'>%d</span>" % (_rot(dica), acima_de_info)
 
 
 MAX_REGISTROS_NA_TELA = 200
+MAX_NOMES_NA_TELA = 200
+MAX_DESCARTES_NA_TELA = 10
 
 
 def _celula_pid_fora_da_janela(pid, pids_da_arvore):
@@ -2782,6 +3141,109 @@ def _celula_pid_fora_da_janela(pid, pids_da_arvore):
                _esc(t("PID %s (encerrado)") % pid)))
 
 
+def _descartados_por(linhas):
+    """[F-584] ": rule, UID n: how many", largest first; the rest is summed."""
+    linhas = [d for d in linhas if isinstance(d, dict)] if isinstance(linhas, list) else []
+    if not linhas:
+        return ""
+    from src.core.vigilancia import NOME_DO_TIPO, OUTROS_USUARIOS, REGRAS
+
+    def frase(linha):
+        nome = REGRAS.get(linha.get("regra")) or NOME_DO_TIPO.get(linha.get("tipo")) or "?"
+        uid = linha.get("uid")
+        dono = (t("outros usuarios") if uid == OUTROS_USUARIOS else
+                t("usuario nao identificado") if uid is None else "UID %s" % uid)
+        return "%s, %s: %d" % (traduzir_frase(nome), dono, numero_finito(linha.get("quantos")) or 0)
+    resto = sum(int(numero_finito(d.get("quantos")) or 0) for d in linhas[MAX_DESCARTES_NA_TELA:])
+    return " (%s%s)" % ("; ".join(frase(d) for d in linhas[:MAX_DESCARTES_NA_TELA]),
+                        "; " + t("outros: %d") % resto if resto else "")
+
+
+def _medidas_por_usuario(linhas):
+    """[F-872] " (UID n: how many; ...)", largest first; the rest is summed."""
+    linhas = [d for d in linhas if isinstance(d, dict)] if isinstance(linhas, list) else []
+    quantos = [int(numero_finito(d.get("quantos")) or 0) for d in linhas]
+    partes = ["%s: %d" % (t("usuario nao identificado") if d.get("uid") is None else "UID %s" % d["uid"], n)
+              for d, n in zip(linhas, quantos)][:MAX_DESCARTES_NA_TELA]
+    if len(linhas) > len(partes):
+        partes.append(t("outros: %d") % sum(quantos[MAX_DESCARTES_NA_TELA:]))
+    return " (%s)" % "; ".join(partes) if partes else ""
+
+
+NOME_DO_CANAL = {"events": "eventos", "events_raros": "eventos raros", "args_events": "pedidos de execucao",
+                 "events_de_root": "execucoes de root", "args_de_root": "pedidos de execucao de root",
+                 "dns_events": "DNS", "tls_events": "TLS"}
+
+
+def _perdas_das_sondas(bloco, perdidos):
+    """
+    [C-026, F-695, F-702] What was seen by the probes and did not reach the agent: the channel
+    that was full, and the events of a user above the quota per second.
+    """
+    bloco = bloco if isinstance(bloco, dict) else {}
+    texto = ""
+    if int(numero_finito(perdidos) or 0) > 0:
+        texto = t("%d evento(s) descartado(s) pelo kernel por buffer cheio") % int(numero_finito(perdidos))
+        canais = [(NOME_DO_CANAL.get(c, "?"), int(numero_finito(n) or 0))
+                  for c, n in sorted((bloco.get("perdidos_por_canal") or {}).items())]
+        if canais:
+            texto += " (%s)" % "; ".join("%s: %d" % (t(c), n) for c, n in canais)
+        texto += ". "
+    if int(numero_finito(bloco.get("cortados")) or 0) > 0:
+        from src.core.vigilancia import NOME_DA_CLASSE, COTA_NO_FUNDO
+        linhas = [c for c in bloco.get("cortados_por_usuario") or [] if isinstance(c, dict)]
+        partes = ["%s, %s: %d" % (t(NOME_DA_CLASSE.get(c.get("tipo")) or "?"),
+                                  t("todo o host") if c.get("uid") is None
+                                  else t("espacos de nomes alem de 8 niveis") if c["uid"] == COTA_NO_FUNDO
+                                  else "UID %s" % c["uid"],
+                                  int(numero_finito(c.get("quantos")) or 0)) for c in linhas[:MAX_DESCARTES_NA_TELA]]
+        resto = int(bloco["cortados"]) - sum(int(numero_finito(c.get("quantos")) or 0)
+                                             for c in linhas[:MAX_DESCARTES_NA_TELA])
+        if resto > 0:
+            partes.append(t("outros: %d") % resto)
+        texto += t("%d evento(s) acima da cota por segundo, contados e nao listados") % int(bloco["cortados"])
+        texto += " (%s). " % "; ".join(partes)
+    medidas = [(nome, int(numero_finito(n) or 0)) for nome, n in sorted((bloco.get("medidas_perdidas") or {}).items())]
+    if sum(n for _nome, n in medidas) > 0:
+        texto += t("%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)") % sum(n for _n, n in medidas)
+        texto += " (%s). " % "; ".join("%s: %d" % (t("mapa cheio") if nome == "mapas" else nome, n) for nome, n in medidas)
+    puladas = bloco.get("passagens_puladas")
+    puladas = sorted(((int(numero_finito(n) or 0), str(nome)) for nome, n in puladas.items()),
+                     reverse=True) if isinstance(puladas, dict) else []
+    total = sum(n for n, _nome in puladas)
+    if total > 0:
+        texto += t("%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa "
+                   "na mesma CPU: o que passou ali nesse instante nao consta") % total
+        texto += " (%s). " % "; ".join(["%s: %d" % (nome, n) for n, nome in puladas[:MAX_DESCARTES_NA_TELA]]
+                                       + ([t("outros: %d") % sum(n for n, _x in puladas[MAX_DESCARTES_NA_TELA:])]
+                                          if len(puladas) > MAX_DESCARTES_NA_TELA else []))
+    if bloco.get("retornos_no_limite"):
+        texto += t("Funcoes com o limite de chamadas simultaneas do kernel: %s") % ", ".join(
+            str(f) for f in bloco["retornos_no_limite"][:10]) + "."
+    nota = (" " + _rot(t("Este kernel nao conta as passagens por sondas que ele pula: nao se sabe se houve alguma."))
+            if numero_finito(bloco.get("puladas_sem_contagem")) else "")
+    return (" <b style='color:#ff8c42'>%s</b>" % _rot(texto.strip()) if texto else "") + nota
+
+
+def _notas_das_execucoes(bloco):
+    """[F-878] What is not known of the executions, in every mode of the probes."""
+    notas = []
+    for campo, texto in (
+            ("argumentos_perdidos", "argumentos de %d execucao(oes) sem o registro correspondente, descartados"),
+            ("execucoes_sem_argumentos",
+             "%d execucao(oes) sem os argumentos, que nao chegaram ao agente"),
+            ("linhas_em_parte", "%d linha(s) de comando examinada(s) so em parte entre as capturas, "
+                                "acima do limite por usuario"),
+            ("execucoes_recusadas", "%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, "
+                                    "contados e nao listados"),
+            ("execucoes_sem_resposta", "%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: "
+                                       "nao se sabe se foram executados")):
+        quantos = int(numero_finito(bloco.get(campo)) or 0)
+        if quantos:
+            notas.append(t(texto) % quantos)
+    return notas
+
+
 def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     """
     [F-241, C-155] What the probes saw outside the window since the previous
@@ -2792,13 +3254,7 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
               so the PID of each event becomes a link (UX-043); None keeps the
               bare number.
     """
-    perda = ""
-    try:
-        if int(perdidos or 0) > 0:
-            perda = (" <b style='color:#ff8c42'>%d evento(s) descartado(s) pelo "
-                     "kernel por buffer cheio.</b>" % int(perdidos))
-    except (TypeError, ValueError):
-        perda = ""
+    perda = _perdas_das_sondas(bloco, perdidos)
     if not isinstance(bloco, dict):
         return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Fora da "
                 "janela de captura: nao observado (agente sem a vigilancia entre "
@@ -2806,29 +3262,48 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     if bloco.get("modo") == "captura":
         return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Modo das "
                 "sondas: so na captura. Entre a captura anterior e esta, nada foi "
-                "observado.%s</div>" % perda)
+                "observado.%s%s</div>" % (perda, "".join(" %s." % _rot(n) for n in _notas_das_execucoes(bloco))))
     regs = [r for r in (bloco.get("registros") or []) if isinstance(r, dict)]
     gatilhos = sum(1 for r in regs if r.get("gatilho"))
     linhas = "".join(
         "<tr%s><td class='col-quando'>%s</td><td>%s</td><td class='col-pid'>%s</td>"
         "<td>%s</td><td>%s</td></tr>"
         % (" style='color:#ff8c42'" if r.get("gatilho") else "",
-           _esc(_fmt_epoch(r.get("ts"))), _esc(r.get("descricao") or r.get("tipo")),
+           _esc(_fmt_epoch(r.get("ts"))), _esc(traduzir_frase(r.get("descricao")) or r.get("tipo")),
            _celula_pid_fora_da_janela(r.get("pid"), pids_da_arvore), _esc(r.get("comm") or ""),
-           _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()))
+           _esc(("%s %s" % (alvo_da_sonda(r.get("tipo"), r.get("arquivo")), r.get("args") or "")).strip()
+                + (" (%s)" % r["executavel"] if r.get("executavel") else "")
+                + (" [%s]" % r["procedencia"] if r.get("procedencia") else "")
+                + ((" %s" % (r.get("programa") or "")).rstrip() + " (UID %s -> %s, EUID %s)" % (
+                    r.get("uid"), r.get("uid_novo"), r.get("euid_novo")) if r.get("euid_novo") is not None else "")))
         for r in sorted(regs, key=lambda r: (not r.get("gatilho"), r.get("ts") or 0)
                         )[:MAX_REGISTROS_NA_TELA])
     resto = len(regs) - MAX_REGISTROS_NA_TELA
     descartados = int(bloco.get("descartados") or 0)
     notas = []
     if resto > 0:
-        notas.append("%d registro(s) alem dos %d exibidos" % (resto, MAX_REGISTROS_NA_TELA))
+        notas.append(t("%d registro(s) alem dos %d exibidos") % (resto, MAX_REGISTROS_NA_TELA))
     if descartados:
-        notas.append("%d registro(s) acima do teto do agente, contados e nao "
-                     "guardados" % descartados)
+        notas.append(t("%d registro(s) acima do teto do agente, contados e nao guardados") % descartados
+                     + _descartados_por(bloco.get("descartados_por")))
     somados = bloco.get("somados_por_processo") or {}
     if somados:
-        notas.append("I/O e arquivos de %d processo(s) somados" % len(somados))
+        notas.append(t("I/O e arquivos de %d processo(s) somados") % len(somados))
+        fora = sum(int(numero_finito(p.get("arquivos_fora")) or 0) for p in somados.values() if isinstance(p, dict))
+        if fora:
+            notas.append(t("%d abertura(s) de arquivo acima do limite por processo, contadas e nao listadas") % fora)
+    if int(numero_finito(bloco.get("somados_descartados")) or 0):
+        notas.append(t("%d medida(s) de processos acima do limite de processos somados, nao guardadas")
+                     % int(numero_finito(bloco["somados_descartados"]))
+                     + _medidas_por_usuario(bloco.get("somados_descartados_por")))
+    for parada in (bloco.get("interrupcoes") if isinstance(bloco.get("interrupcoes"), list) else [])[:3]:
+        if isinstance(parada, list) and len(parada) == 2:
+            notas.append(t("agente parado de %s a %s: nada foi observado nesse periodo")
+                         % (_fmt_epoch(numero_finito(parada[0])), _fmt_epoch(numero_finito(parada[1]))))
+    notas.extend(_notas_das_execucoes(bloco))
+    if bloco.get("temporarios_do_servidor"):
+        notas.append(t("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, "
+                       "contados e nao listados") % int(bloco["temporarios_do_servidor"]))
     tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Quando</th><th>Evento</th>"
               "<th>PID</th><th>Processo</th><th>Alvo</th></tr></thead><tbody>%s"
               "</tbody></table>" % linhas) if linhas else ""
@@ -2839,11 +3314,47 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
             "font-size:12px'%s><summary>Fora da janela (modo %s): %d evento(s) de "
             "seguranca, %d com gatilho, de %s a %s.%s</summary>%s%s</details>"
             % ("#ff8c42" if gatilhos else "#4ec9b0", " open" if gatilhos else "",
-               _esc(bloco.get("modo") or "?"), len(regs), gatilhos,
+               _rot(bloco.get("modo") or "?"), len(regs), gatilhos,
                _esc(_fmt_epoch(bloco.get("desde"))), _esc(_fmt_epoch(bloco.get("ate"))),
                perda, tabela,
                ("<div style='color:#a0a0a0;font-size:11px'>%s.</div>"
-                % _esc("; ".join(notas))) if notas else ""))
+                % _rot("; ".join(notas))) if notas else ""))
+
+
+def render_reconciliacao(resumo):
+    """
+    [C-155] One line with the check of the capture against the kernel records:
+    how many processes started in the interval were checked and how many had no
+    record. Without the summary (old agent), nothing is shown.
+    """
+    if not isinstance(resumo, dict) or resumo.get("situacao") not in ("conferido", "com_perda"):
+        return ""
+    faltam = int(resumo.get("total_sem_registro") or 0)
+    texto = t("Conferencia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, "
+              "%d sem registro de execucao.") % (int(resumo.get("avaliados") or 0), faltam)
+    if resumo.get("situacao") == "com_perda":
+        texto += " " + t("O kernel descartou eventos no intervalo; a conferencia nao conclui.")
+    uids = resumo.get("usuarios_sem_conclusao")
+    if isinstance(uids, list) and uids:
+        texto += " " + t("O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.") % (
+            ", ".join(t("outros usuarios") if u == -1 else "UID %s" % u for u in uids[:20]))
+    return ("<div style='color:%s;font-size:11px;margin:4px 0'>%s</div>"
+            % ("#ff8c42" if faltam else "#a0a0a0", _rot(texto)))
+
+
+def render_dados_recusados(recusados):
+    """
+    [F-745] Names of the data of this capture that came in another type and were left out.
+    Without it, a missing value would read as nothing found.
+    """
+    if not isinstance(recusados, dict) or not recusados.get("total"):
+        return ""
+    nomes = [str(n) for n in recusados.get("fields") or []]
+    return ("<div class='blk-recusados' style='border-left:3px solid #ffd166;padding:4px 10px;margin:6px 0;"
+            "font-size:12px'>%s <code>%s</code></div>"
+            % (_esc(t("%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. "
+                      "A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:")
+                    % recusados["total"]), _esc(", ".join(nomes))))
 
 
 def render_desfecho_coletores(desfecho):
@@ -2864,18 +3375,14 @@ def render_desfecho_coletores(desfecho):
         # [UX-028] Collapsed, with the one-line summary: it only opens if asked.
         return ("<details class='blk-coletores' style='color:#a0a0a0;font-size:11px;"
                 "margin:4px 0'><summary>%s, nenhuma falha.</summary><div>%s</div></details>"
-                % (_esc(texto), _esc(", ".join(d.get("coletor", "?") for d in ok))))
+                % (_rot(texto), _rot(", ".join(d.get("coletor", "?") for d in ok))))
     itens = "".join(
-        "<li>%s: %s%s</li>" % (_esc(d.get("coletor", "?")),
-                               _esc(d.get("situacao", "?")),
-                               (" (%s)" % _esc(no_idioma(d, "motivo")))
-                               if d.get("motivo") else "")
-        for d in ruins)
+        "<li>%s</li>" % _rot(motivo_do_coletor(d)) for d in ruins)
     return ("<div style='border-left:3px solid #ffd166;padding:4px 10px;"
             "margin:6px 0;font-size:12px'>%s; <b>%d nao concluido(s)</b>: a "
             "ausencia de achado deles NAO significa nada encontrado.<ul "
             "style='margin:4px 0'>%s</ul></div>"
-            % (_esc(texto), len(ruins), itens))
+            % (_rot(texto), len(ruins), itens))
 
 
 NOME_DO_MOTOR = {"core": "CO-RE (libbpf)", "bcc": "BCC"}
@@ -2891,11 +3398,11 @@ def render_mecanismos(deteccao):
                 "Mecanismos de deteccao nao registrados nesta captura.</div>")
     modulos = ", ".join("%s %s%s" % (m.get("nome"), m.get("versao"),
                                      "" if m.get("situacao") == "concluido"
-                                     else " (%s)" % m.get("situacao"))
+                                     else " (%s)" % traduzir_frase(m.get("situacao") or ""))
                         for m in deteccao.get("modulos") or [])
     return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Mecanismos de "
             "deteccao: <b style='color:#ddd'>%s</b>%s</div>"
-            % (_esc(deteccao["versao"]), (" (" + _esc(modulos) + ")") if modulos else ""))
+            % (_esc(deteccao["versao"]), (" (" + _rot(modulos) + ")") if modulos else ""))
 
 
 def render_conformidade(bloco):
@@ -2910,7 +3417,7 @@ def render_conformidade(bloco):
     estilo = "border-left:4px solid %s;padding:8px 12px;background:#1b1b1b;margin:10px 0"
     if bloco.get("situacao") != "concluido":
         return ("<div style='%s'><b>Conformidade (OpenSCAP):</b> %s. %s</div>"
-                % (estilo % "#ffd166", _esc(bloco.get("situacao", "")),
+                % (estilo % "#ffd166", _rot(bloco.get("situacao", "")),
                    _esc(no_idioma(bloco, "motivo"))))
     perfil = bloco.get("perfil") or {}
     contagem = ", ".join("%s %s" % (k, v) for k, v in sorted(
@@ -2920,16 +3427,19 @@ def render_conformidade(bloco):
               % (_esc(perfil.get("id")), _esc(perfil.get("titulo")),
                  _esc(((bloco.get("datastream") or {}).get("caminho") or "").split("/")[-1]),
                  _esc(bloco.get("oscap_versao", "")), _esc(bloco.get("duracao_s")),
-                 _esc(contagem or "nenhuma regra"))]
+                 _rot(contagem or "nenhuma regra"))]
     if not bloco.get("plataforma_aplicavel", True):
         partes.append("<br><span style='color:#ffd166'>Nenhuma regra se aplica a este "
                       "host: o conteudo e de outra plataforma (a conferencia de CPE do "
                       "OpenSCAP marcou todas como notapplicable).</span>")
     remotos = bloco.get("componentes_remotos_pulados") or []
     if remotos:
-        partes.append("<br><span style='color:#ffd166'>Componentes remotos do conteudo "
-                      "nao avaliados (o agente nao busca na rede): %s</span>"
-                      % _esc(", ".join(remotos)))
+        # [F-469] The package fixes those components check are crossed by the server,
+        # on the Vulnerabilities tab; the sentence says so instead of leaving a gap.
+        partes.append("<br><span style='color:#ffd166'>%s</span>" % _esc(t(
+            "Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. "
+            "As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba "
+            "Vulnerabilidades.") % ", ".join(remotos)))
     arf = bloco.get("arf") or {}
     if arf:
         partes.append("<br><span style='color:#a0a0a0'>ARF: SHA-256 <code>%s</code>, %s "
@@ -2944,17 +3454,17 @@ def render_conformidade(bloco):
         partes.append("<br>Scripts de correcao gerados pelo OpenSCAP (%s), para baixar "
                       "na tela de conformidade do host; a ferramenta nao os executa."
                       % _esc(", ".join(correcoes)))
-    cruz = bloco.get("cruzamentos") or []
+    cruz = [c for c in bloco.get("cruzamentos") or [] if c.get("regra")]
     falhas = [r for r in bloco.get("regras") or [] if r.get("resultado") in ("fail", "error")]
     ordem = {"high": 0, "medium": 1, "low": 2}
     falhas.sort(key=lambda r: (ordem.get(r.get("severidade"), 3), r.get("id", "")))
-    vistas = dict((c["regra"], c) for c in cruz)
+    vistas = dict((c["regra"], c) for c in cruz)      # one without the rule says nothing here
     linhas = "".join(
         "<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (_esc(r.get("id")), _esc(r.get("titulo")), _esc(r.get("severidade")),
-           _esc(r.get("resultado")),
-           _esc("%s (PID %s)" % (vistas[r["id"]]["observado"], ", ".join(
-               str(p) for p in vistas[r["id"]]["pids"]))) if r.get("id") in vistas else "")
+        % (_esc(r.get("id")), _esc(r.get("titulo")), _rot(r.get("severidade")),
+           _rot(r.get("resultado")),
+           _esc("%s (PID %s)" % (vistas[r["id"]].get("observado"),
+                                 pids_do_cruzamento(vistas[r["id"]]))) if r.get("id") in vistas else "")
         for r in falhas)
     tabela = ("<details%s><summary>%d regra(s) violada(s), %d vista(s) em execucao nesta "
               "captura</summary><table class='ctx-tbl'><tr><th>Regra</th><th>Titulo</th>"
@@ -2966,12 +3476,12 @@ def render_conformidade(bloco):
     if oval:
         oval_html = ("<div>OVAL (%s): %s</div>" % (
             _esc(oval.get("arquivo") or ""),
-            _esc(oval.get("motivo") or "%s definicao(oes) verdadeira(s)"
+            _rot(oval.get("motivo") or "%s definicao(oes) verdadeira(s)"
                  % oval.get("total_verdadeiras", 0))))
     # [UX-028] Collapsed like the other blocks, with the summary in the title; it opens
     # by itself when there is a violated rule seen running.
     resumo = ("Conformidade (OpenSCAP): perfil %s, %s"
-              % (_esc((perfil or {}).get("id")), _esc(contagem or "nenhuma regra")))
+              % (_esc((perfil or {}).get("id")), _rot(contagem or "nenhuma regra")))
     return ("<details class='blk-conformidade'%s style='%s'><summary>%s</summary>%s%s%s"
             "</details>"
             % (" open" if cruz else "", estilo % ("#ff4d4d" if cruz else "#4ec9b0"), resumo,
@@ -2990,12 +3500,12 @@ def render_motor_das_sondas(motor, comparacao=None):
     nome = NOME_DO_MOTOR.get(motor.get("motor"), motor.get("motor") or "nenhum")
     linha = ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Motor das sondas: "
              "<b style='color:#ddd'>%s</b> (%s)</div>"
-             % (_esc(nome), _esc(motor.get("motivo") or "")))
+             % (_rot(nome), _esc(traduzir_frase(motor.get("motivo") or ""))))
     if not isinstance(comparacao, dict) or not comparacao.get("por_tipo"):
         return linha
     linhas = "".join(
         "<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (_esc(t), _esc(v.get("principal")), _esc(v.get("secundario")))
+        % (_esc(t), _rot(v.get("principal")), _rot(v.get("secundario")))
         for t, v in sorted(comparacao["por_tipo"].items()))
     dif = comparacao.get("diferencas") or []
     resumo = ("as contagens batem em todos os tipos" if not dif else
@@ -3004,8 +3514,8 @@ def render_motor_das_sondas(motor, comparacao=None):
         "<details style='font-size:11px;color:#a0a0a0;margin:4px 0'><summary>"
         "Comparacao dos motores nesta janela: %s</summary><table class='ctx-tbl'>"
         "<tr><th>tipo</th><th>%s</th><th>%s</th></tr>%s</table></details>"
-        % (_esc(resumo), _esc(NOME_DO_MOTOR.get(comparacao.get("principal"), "principal")),
-           _esc(NOME_DO_MOTOR.get(comparacao.get("secundario"), "secundario")), linhas))
+        % (_rot(resumo), _rot(NOME_DO_MOTOR.get(comparacao.get("principal"), "principal")),
+           _rot(NOME_DO_MOTOR.get(comparacao.get("secundario"), "secundario")), linhas))
 
 
 # [F-233, D-034] Name of the test scenario script. It is the ONLY thing of the
@@ -3031,7 +3541,7 @@ def aviso_cenario_em_execucao(process_tree):
             "feita com o cenario de teste (%s) em execucao, PID %s. Os achados "
             "podem misturar artefatos plantados pelo teste com o que mais "
             "acontecia no host; o relatorio nao separa uns dos outros.</div>"
-            % (NOME_DO_CENARIO, ", ".join(str(p) for p in pids[:5])))
+            % (NOME_DO_CENARIO, primeiros(pids, 5)))
 
 
 def aviso_cenario_encerrado(janela):
@@ -3045,11 +3555,11 @@ def aviso_cenario_encerrado(janela):
 
     def _f(ts):
         return _dt.datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
-    return ("<div class='aviso-cenario' role='note'>&#9888; O cenario de teste (%s) "
-            "terminou ha %ss: o agente o viu de %s a %s (%s). Artefatos que ele "
-            "deixou ainda podem aparecer nesta captura.</div>"
-            % (NOME_DO_CENARIO, _esc(janela.get("encerrado_ha")), _f(janela["visto_de"]),
-               _f(janela["visto_ate"]), _esc(janela.get("origem") or "origem nao informada")))
+    return "<div class='aviso-cenario' role='note'>&#9888; %s</div>" % _esc(
+        t("O cenario de teste (%s) terminou ha %s s: o agente o viu de %s a %s (%s). Artefatos que ele "
+          "deixou ainda podem aparecer nesta captura.")
+        % (NOME_DO_CENARIO, janela.get("encerrado_ha"), _f(janela["visto_de"]),
+           _f(janela["visto_ate"]), t(janela.get("origem") or "origem nao informada")))
 
 
 def resumo_do_inventario(inventory):
@@ -3085,15 +3595,16 @@ def generate_report(inventory, process_tree, output_file, version,
     # [F-480] A finding with a template (title and description) in the request language; the
     # received inventory does not change.
     if isinstance(inventory, dict) and inventory.get('findings'):
-        inventory = dict(inventory, findings=achados_no_idioma(inventory['findings']))
+        inventory = dict(inventory, findings=achados_no_idioma(inventory.get('findings') or []))
     try:
-        os_c = render_os_block(inventory['os'], inventory['hw'],
+        os_c = render_os_block(inventory.get('os') or {}, inventory.get('hw') or {},
                                inventory.get('agent_uuid'))
-        net_c = render_net_block(inventory['net'])
-        disk_c = render_disk_block(inventory['storage'])
-        mounts = inventory['storage'].get('mounts', {})
+        net_c = render_net_block(inventory.get('net') or {})
+        disk_c = render_disk_block(inventory.get('storage') or {}, inventory.get('disk_times'))
+        mounts = (inventory.get('storage') or {}).get('mounts') or {}
+        dicas = {}
         rows = render_process_rows(process_tree, mounts,
-                                   so_com_sinal=detalhe_so_com_sinal)
+                                   so_com_sinal=detalhe_so_com_sinal, dicas=dicas)
 
         # Normalized findings captured together with the tree (persistence today,
         # other sources as they are implemented).
@@ -3106,15 +3617,17 @@ def generate_report(inventory, process_tree, output_file, version,
             + render_eventos_entre_capturas(inventory.get('eventos_entre_capturas'),
                                             inventory.get('eventos_perdidos'),
                                             set(str(p) for p in getattr(process_tree, 'nodes', {}) or {}))
+            + render_reconciliacao(inventory.get('reconciliacao'))
             + render_custodia_da_captura(inventory.get('custody_capture'))
             + render_aferimento(aferir(inventory.get('chaos_check'),
                                        inventory.get('processes'), findings))
             + render_desfecho_coletores(inventory.get('collector_outcome'))
+            + render_dados_recusados(inventory.get('invalid_in_capture'))
             + render_motor_das_sondas(inventory.get('probe_engine'),
                                       inventory.get('probe_engine_comparison'))
             + render_mecanismos(inventory.get('detections'))
             + render_conformidade(inventory.get('scap'))
-            + render_findings_panel(findings))
+            + render_findings_panel(findings, inventory.get('collector_outcome')))
         # Count of findings that require attention, shown on the tab itself.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)
         findings_badge = _contador_de_findings(actionable, len(findings) - actionable)
@@ -3138,9 +3651,9 @@ def generate_report(inventory, process_tree, output_file, version,
             # panel. When there is no configured domain, the short name
             # remains the right answer.
             # [SEC-002] Name and time come from the analyzed host: escaped.
-            HOSTNAME=_esc(inventory['os'].get('fqdn')
-                          or inventory['os']['hostname']),
-            TIMESTAMP=(_esc(inventory['generated'])
+            HOSTNAME=_esc((inventory.get('os') or {}).get('fqdn')
+                          or (inventory.get('os') or {}).get('hostname') or '?'),
+            TIMESTAMP=(_esc(inventory.get('generated') or '?')
                        + linha_desvio_relogio(inventory)),
             CSS_BLOCK=CSS_BASE,
             # [F-219] The column drag core goes in HERE, inside the
@@ -3174,7 +3687,7 @@ def generate_report(inventory, process_tree, output_file, version,
         html = _com_aba_de_vulnerabilidades(html, inventory, process_tree)
         html = _com_aba_de_coleta(html, inventory)
         html = _com_aba_de_controles(html, inventory)
-        html = _com_dicionario_de_sinais(html)
+        html = _com_dicionario_de_sinais(html, mounts, dicas)
         # Labels through the language catalogue; collection data stays as it came.
         from src.core.i18n import traduzir_html
         html = traduzir_html(html)
@@ -3234,6 +3747,20 @@ def _rotulo_aba_coleta(problemas, avisos):
     return "(%s)" % ", ".join(partes) if partes else ""
 
 
+def _link_da_cadeia(agent_uuid):
+    """
+    [F-511] Link to the custody chain of the host, shown only when the report is served by
+    the panel: a downloaded file has nowhere to go.
+    """
+    if not agent_uuid:
+        return ""
+    return ("<div><a class='fnd-pivot cadeia-painel' style='display:none' href='/custodia/%s'>%s</a></div>"
+            "<script>(function(){if(/^https?:$/.test(location.protocol)){"
+            "var a=document.querySelectorAll('.cadeia-painel');"
+            "for(var i=0;i<a.length;i++){a[i].style.display='';}}})();</script>"
+            % (_esc(urlquote(str(agent_uuid), safe="")), _esc(t("Abrir a cadeia de custodia deste host"))))
+
+
 def render_coleta_e_custodia(data):
     """
     Each collection and custody requirement (standards.REQUISITOS_DE_COLETA)
@@ -3245,17 +3772,19 @@ def render_coleta_e_custodia(data):
     problemas = sum(1 for l in linhas if l["estado"] == standards.PROBLEMA)
     avisos = sum(1 for l in linhas if l["estado"] == standards.ATENCAO)
     corpo = []
+    cadeia = _link_da_cadeia(data.get("agent_uuid"))
     for l in linhas:
         refs = "".join(
             "<div class='probe-sig' style='font-style:normal'>"
             "<a href='%s' target='_blank' rel='noopener noreferrer'>%s</a>, %s: "
             "<em>%s</em></div>" % (_esc(r["url"]), _esc(r["nome"]), _esc(t(r["local"])),
-                                   _esc(r["trecho"]))
+                                   _rot(r["trecho"]))
             for r in l["refs"])
         corpo.append(
             "<tr><td>%s</td><td class='col-estado'>%s</td>"
             "<td>%s</td><td>%s</td></tr>"
-            % (_esc(l["fato"]), _pilula_coleta(l["estado"]), _esc(l["detalhe"]), refs))
+            % (_rot(l["fato"]) + (cadeia if l["id"] == "integridade" else ""),
+               _pilula_coleta(l["estado"]), _rot(l["detalhe"]), refs))
     fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(traduzir_frase(n["titulo"])),
                                                  _esc(traduzir_frase(n["base"])))
                      for n in standards.NORMAS.values())
@@ -3307,7 +3836,7 @@ _TEXTO_DO_ESTADO = {"nao avaliado": "nao avaliado: base nao guardada no servidor
 def _lista_ou_estado(itens, estado, formato, mae=False):
     """Formatted items, or the state sentence when there is no link (D-020)."""
     if not itens:
-        return "<span class='probe-sig'>%s</span>" % _esc(
+        return "<span class='probe-sig'>%s</span>" % _rot(
             _TEXTO_DO_ESTADO.get(estado, estado or "nao avaliado"))
     # [F-430] One item per line: the run-on list with ";" could not be read.
     texto = "".join("<div class='ctl-item'>%s</div>" % formato(i) for i in itens)
@@ -3335,7 +3864,7 @@ def _bloco_operacional(taticas, tid):
             if texto != tatica:
                 texto = "%s (%s)" % (texto, tatica)
             linhas.append("<div class='ctl-op-linha'><b>%s</b>: %s</div>"
-                          % (_esc(texto), _esc(", ".join(nomes))))
+                          % (_rot(texto), _esc(", ".join(nomes))))
     outras = sorted(set("%s (%s)" % (v[0], tatica) for tatica, defs in taticas.items()
                         if tatica not in grupos for v in defs.values() if v[0]))
     if outras:
@@ -3374,13 +3903,13 @@ def _bloco_da_tecnica(linha, subcategorias):
         sentido = dict(TATICAS_D3FEND)
         resposta = "".join(
             "<div class='ctl-tatica'><b>%s</b> <span class='probe-sig'>%s</span></div>%s" % (
-                _esc(t), _esc(sentido.get(t, "")), "".join(
-                    "<div class='ctl-item'>%s %s <span class='probe-sig'>(pelo artefato %s)</span>"
-                    "</div>" % (_esc(d), _esc(v[0]), _esc(", ".join(v[1]) or "-"))
+                _rot(tatica), _rot(sentido.get(tatica, "")), "".join(
+                    "<div class='ctl-item'>%s %s <span class='probe-sig'>%s</span>"
+                    "</div>" % (_rot(d), _rot(v[0]), _esc(t("(pelo artefato %s)") % (", ".join(v[1]) or "-")))
                     for d, v in sorted(defs.items())))
-            for t, defs in sorted(taticas.items(),
-                                  key=lambda kv: (ordem.index(kv[0]) if kv[0] in ordem else 99,
-                                                  kv[0])))
+            for tatica, defs in sorted(taticas.items(),
+                                       key=lambda kv: (ordem.index(kv[0]) if kv[0] in ordem else 99,
+                                                       kv[0])))
         if linha.get("d3fend_pela_mae"):
             resposta += "<div class='probe-sig'>(pela tecnica-mae)</div>"
     else:
@@ -3404,7 +3933,7 @@ def _bloco_da_tecnica(linha, subcategorias):
     elif not csf:
         via_csf = "<span class='probe-sig'>nenhuma subcategoria ligada aos controles</span>"
     else:
-        subs = "".join("<div>%s %s</div>" % (_esc(s), _esc(((subcategorias or {}).get(s)
+        subs = "".join("<div>%s %s</div>" % (_esc(s), _rot(((subcategorias or {}).get(s)
                                                             or {}).get("texto") or ""))
                        for s in csf)
         via_csf = ("<details class='det-recolhido'><summary>%d subcategoria(s) do CSF 2.0, "
@@ -3490,22 +4019,22 @@ def render_controles(resultado, agent_uuid=None):
         e = (resultado.get("fontes") or {}).get(tipo)
         if e:
             fontes.append("<div><b>%s</b>: conteudo de %s, %s, SHA-256 %s. %s</div>" % (
-                _esc(_NOME_DA_BASE[tipo]), _esc(e.get("conteudo_de") or "-"),
-                _esc(e.get("origem") or ""), _esc((e.get("sha256") or "")[:16]),
-                _esc(e.get("atribuicao") or "")))
+                _rot(_NOME_DA_BASE[tipo]), _esc(e.get("conteudo_de") or "-"),
+                _rot(e.get("origem") or ""), _esc((e.get("sha256") or "")[:16]),
+                _rot(e.get("atribuicao") or "")))
         else:
             fontes.append("<div><b>%s</b>: nao guardada no servidor "
-                          "(--controles-baixar).</div>" % _esc(_NOME_DA_BASE[tipo]))
+                          "(--controles-baixar).</div>" % _rot(_NOME_DA_BASE[tipo]))
     lgpd = resultado.get("lgpd") or controls.referencia_lgpd()
     itens_lgpd = "".join("<div>%s: <em>%s</em>%s</div>" % (
-        _esc(i["local"]), _esc(i["trecho"]), "" if i["literal"] else " (resumo)")
+        _esc(i["local"]), _rot(i["trecho"]), "" if i["literal"] else " (resumo)")
         for i in lgpd["itens"])
     cab = ("<div class='vuln-cab'>Para cada tecnica ATT&amp;CK desta captura: a resposta "
            "(MITRE D3FEND), os controles que a mitigam (NIST SP 800-53 e CIS Controls, pelos "
            "mapeamentos do Center for Threat-Informed Defense) e, pelos controles do 800-53, "
            "as subcategorias do NIST CSF 2.0 e os itens da ISO/IEC 27001:2022 e do PCI DSS que "
            "o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz "
-           "que o host o atende. Situacao: %s.</div>" % _esc(situacao))
+           "que o host o atende. Situacao: %s.</div>" % _esc(traduzir_frase(situacao)))
     if tecnicas:
         # [UX-021] Open or collapse all cards at once.
         botoes = ("<div class='fnd-nav ctl-todos'><span class='fnd-pivot' "
@@ -3515,16 +4044,16 @@ def render_controles(resultado, agent_uuid=None):
                   "Recolher todas</span></div>")
         tabela = "%s<div class='controles-tab'>%s</div>" % (botoes, corpo)
     else:
-        tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
+        tabela = "<div class='fnd-empty'>%s</div>" % _rot(situacao or "sem tecnica")
     # [F-444] LGPD and sources are explanation: at the top, collapsed; the cards
     # of the techniques (content) come after.
     html = (_como_usar_controles(agent_uuid) + cab
-            + "<details class='det-recolhido'><summary>LGPD (Lei 13.709/2018): referencia da "
-              "ferramenta, %s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
+            + "<details class='det-recolhido'><summary>%s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
               "mapeamento publicado da LGPD a partir do ATT&amp;CK; estes artigos sao a "
               "referencia da propria ferramenta, nao do legislador. Texto em <a href='%s' "
               "target='_blank' rel='noopener noreferrer'>planalto.gov.br</a>.</div>%s</div>"
-              "</details>" % (_esc(lgpd["aplica_se"]), _esc(lgpd["url"]), itens_lgpd)
+              "</details>" % (_rot("LGPD (Lei 13.709/2018): referencia da ferramenta, %s" % lgpd["aplica_se"]),
+                              _esc(lgpd["url"]), itens_lgpd)
             + "<details class='det-recolhido'><summary>Fontes e atribuicao (%d)</summary>"
               "<div class='list-box'>%s</div></details>" % (len(fontes), "".join(fontes))
             + tabela)
@@ -3532,17 +4061,25 @@ def render_controles(resultado, agent_uuid=None):
     return html, (len(tecnicas) if avaliado else None)
 
 
-def _com_dicionario_de_sinais(html):
+def _com_dicionario_de_sinais(html, mounts=None, dicas=None):
     """
-    [F-426] Explanation of each probe signal, once per report, so the
-    page fills the rows of signals without firing (data-sig).
+    [F-426] Explanation of each probe signal and data of each disk, once per
+    report, so the page fills the rows of signals without firing (data-sig) and
+    the files of each process (data-dk).
     """
     import json as _json
     # [AUD-215] The dictionary goes as data (JSON), out of reach of the page
     # translator: the explanation comes out here in the request language.
     dados = _json.dumps(dict((k, traduzir_frase(v)) for k, v in _EXPLICACAO_RISCO_POR_CHAVE.items()),
                         ensure_ascii=True, sort_keys=True).replace("</", "<\\/")
-    bloco = "<script>window.SI_SINAIS = %s;</script>\n" % dados
+    discos = _json.dumps(dados_dos_discos(mounts), ensure_ascii=True,
+                         sort_keys=True).replace("<", "\\u003c")
+    bloco = ("<script>window.SI_SINAIS = %s;\nwindow.SI_DISCOS = %s;</script>\n"
+             % (dados, discos))
+    # The hints stay as HTML, so the page translator reaches them.
+    dicas = dicas or {}
+    bloco += ("<div id='si-dicas' hidden>%s</div>\n"
+              % "".join("<i title='%s'></i>" % d for d in sorted(dicas, key=dicas.get)))
     # The LAST occurrence: the report JavaScript has "</body>" inside
     # a string (printStorage), and inserting at the first one broke the whole script.
     corte = html.rfind("</body>")
@@ -3570,7 +4107,7 @@ def _com_aba_de_controles(html, inventory):
 def generate_table_fragment(inventory, process_tree):
     """Generates ONLY the <tbody> rows (For Live Mode AJAX)."""
     try:
-        mounts = inventory['storage'].get('mounts', {})
+        mounts = (inventory.get('storage') or {}).get('mounts') or {}
         return render_process_rows(process_tree, mounts)
     except Exception:
         return ""
@@ -3639,7 +4176,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
     contagem = "".join(
         "<span class='ex-sev' style='border-color:%s'><b style='color:%s'>%d</b> %s</span>"
         % (SEVERITY_COLORS.get(s, "#999"), SEVERITY_COLORS.get(s, "#999"),
-           sum(1 for f in findings if f.get("severity") == s), _esc(s))
+           sum(1 for f in findings if f.get("severity") == s), _rot(s))
         for s in ("Critical", "High", "Medium", "Low"))
 
     acionaveis = sorted(
@@ -3651,11 +4188,11 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         linhas += (
             "<tr><td><span class='ex-tag' style='background:%s'>%s</span></td>"
             "<td>%s</td><td>%s%s</td></tr>"
-            % (SEVERITY_COLORS.get(f.get("severity"), "#999"), _esc(f.get("severity")),
-               _esc(f.get("title") or ""),
-               _esc(f.get("recommendation") or t("sem recomendacao registrada no achado")),
+            % (SEVERITY_COLORS.get(f.get("severity"), "#999"), _rot(f.get("severity")),
+               _rot(f.get("title") or ""),
+               _rot(f.get("recommendation") or t("sem recomendacao registrada no achado")),
                ("<div class='ex-impacto'><b>%s:</b> %s</div>"
-                % (_esc(t("O que a acao destroi")), _esc(impacto))) if impacto else ""))
+                % (_esc(t("O que a acao destroi")), _rot(impacto))) if impacto else ""))
     resto = len(acionaveis) - MAX_ACHADOS_EXECUTIVO
     if resto > 0:
         linhas += ("<tr><td colspan='3' class='ex-nota'>%s</td></tr>"
@@ -3677,7 +4214,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
     cor_cust, texto_cust = _custodia_executiva(inventory.get("custody_capture"))
 
     desfecho = inventory.get("collector_outcome")
-    if desfecho is None:
+    if not desfecho:
         medido = "<p>%s</p>" % _esc(t("Desfecho dos coletores nao registrado nesta captura."))
     else:
         ruins = [d for d in desfecho if d.get("situacao") != "concluido"]
@@ -3688,8 +4225,8 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
                       % (len(ruins), _esc(t("coletor(es) nao concluiram; a ausencia "
                                             "de achado deles nao significa nada "
                                             "encontrado:")),
-                         "".join("<li>%s: %s</li>" % (_esc(d.get("coletor", "?")),
-                                                      _esc(d.get("situacao", "?")))
+                         "".join("<li>%s: %s</li>" % (_esc(traduzir_frase(d.get("coletor", "?"))),
+                                                      _esc(traduzir_frase(d.get("situacao", "?"))))
                                  for d in ruins)))
 
     if isinstance(inventory.get("escalation"), dict) and inventory["escalation"]:
@@ -3697,7 +4234,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         frase_esc = ("<p class='ex-alerta'>%s %s/%s: %s</p>"
                      % (_esc(t("Captura disparada por escalada")),
                         _esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
-                        _esc((esc.get("gatilho") or {}).get("descricao") or "?")))
+                        _rot(_gatilhos_da_escalada(esc))))
     else:
         frase_esc = ""
     cenario = frase_esc
@@ -3716,7 +4253,9 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         "<!DOCTYPE html><html lang='%s'><head><meta charset='UTF-8'>"
         "<title>Sys-Inspector | %s | %s</title><style>"
         "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;"
-        "margin:0;padding:24px;max-width:960px}"
+        "margin:0;padding:24px}"
+        # The reading width is that of the text; the menu of the server uses the whole window.
+        "body>*{max-width:960px}body>.si-menu{max-width:none;width:auto;margin:-24px -24px 16px}"
         "h1{font-weight:300;margin:0 0 4px}h2{font-weight:400;font-size:16px;"
         "margin:22px 0 8px;color:#4ec9b0}"
         ".ex-meta{color:#a0a0a0;font-size:12px}"

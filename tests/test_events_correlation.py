@@ -116,7 +116,7 @@ def test_events_are_derived_without_collecting_anything_new():
     """
     payload = {"timestamp": 5000,
                "processes": {"1": {"pid": 1, "cmd": "/tmp/x",
-                                   "start_time": 4990, "anomaly_score": 90,
+                                   "start_epoch": 4990, "anomaly_score": 90,
                                    "connections": ["10.0.0.1:4444"]}},
                "findings": [{"title": "achado", "severity": "High"}]}
 
@@ -137,7 +137,7 @@ def test_a_process_keeps_its_own_instant():
     """
     payload = {"timestamp": 5000,
                "processes": {"1": {"pid": 1, "cmd": "/tmp/x",
-                                   "start_time": 4990}}}
+                                   "start_epoch": 4990}}}
     inicio = [e for e in events_from_capture(payload, "a")
               if e["type"] == EV_PROCESS_START][0]
     assert inicio["ts"] == 4990
@@ -206,7 +206,7 @@ def test_persistence_event_enables_the_temporal_rule():
     """
     payload = {"timestamp": 1004,
                "processes": {"1": {"pid": 1, "cmd": "/tmp/shell",
-                                   "start_time": 1000, "anomaly_score": 90}},
+                                   "start_epoch": 1000, "anomaly_score": 90}},
                "findings": [
                    {"title": "cron", "severity": "Critical",
                     "source": "persistence", "target": "/etc/cron.d/evil",
@@ -421,8 +421,11 @@ def test_events_are_derived_at_ingestion():
     import os
     fonte = io.open(os.path.join("src", "controllers", "server_controller.py"),
                     encoding="utf-8").read()
-    assert "_registrar_eventos" in fonte
-    assert "on_stored=_registrar_eventos" in fonte
+    assert "depois = DepoisDeGravar(self)" in fonte
+    assert "on_stored=depois" in fonte
+    fonte = io.open(os.path.join("src", "controllers", "depois_de_gravar.py"),
+                    encoding="utf-8").read()
+    assert '("events", self.registrar_eventos)' in fonte and "events_from_capture(dados," in fonte
 
 
 def test_the_hook_runs_before_the_entry_is_closed():
@@ -436,7 +439,8 @@ def test_the_hook_runs_before_the_entry_is_closed():
     fonte = io.open(os.path.join("src", "core", "ingest.py"),
                     encoding="utf-8").read()
     bloco = fonte.split("def process_batch")[1]
-    assert bloco.index("on_stored(") < bloco.index('queue.mark_done')
+    # rindex: a loss declared twice is closed earlier, and stores nothing.
+    assert bloco.index("_depois_de_gravar(") < bloco.rindex('queue.mark_done')
 
 
 def test_a_failing_hook_does_not_lose_the_capture():
@@ -597,7 +601,7 @@ def test_a_banal_system_process_stays_out_of_the_timeline():
     """
     payload = {"timestamp": 5000,
                "processes": {"1": {"pid": 1, "cmd": "/usr/bin/sleep 1",
-                                   "start_time": 4990, "anomaly_score": 0}}}
+                                   "start_epoch": 4990, "anomaly_score": 0}}}
     inicios = [e for e in events_from_capture(payload, "a")
                if e["type"] == EV_PROCESS_START]
     assert inicios == []

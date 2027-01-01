@@ -1,6 +1,6 @@
 # Installation, Configuration, and Operations Guide
 
-> Complete guide to deployment, role-based configuration, key and certificate provisioning (TLS, mTLS, and agent signing), RFC 3161 timestamping, external database updates, backup, cold archiving, and ongoing maintenance of Sys-Inspector `v2.0.3`.
+> Complete guide to deployment, role-based configuration, key and certificate provisioning (TLS, mTLS, and agent signing), RFC 3161 timestamping, external database updates, backup, cold archiving, and ongoing maintenance of Sys-Inspector `v2.1.0`.
 
 **Language / Idioma:** English | [Português](../pt-BR/manual-instalacao-configuracao.md)
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.4` |
-| Date | 2026-12-18 |
-| Status | Published (`v2.0.3`) |
+| Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
+| Document version | `2.8` |
+| Date | 2026-12-31 |
+| Status | Published (`v2.1.0`) |
 
 ## Revision History
 
@@ -22,6 +22,10 @@
 | 2.2 | 2026-12-15 | Mario Luz | SLES 15 SP7 installs from its own `15.7` OBS repository. |
 | 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets with the test of each, container images and release files updated; agent enrollment with the server container (`SI_TLS_SAN`, `--bundle-out`) in section 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.5 | 2026-12-23 | Mario Luz | Section 5.4, Settings screen; RFC 3161 timestamp step by step, with FreeTSA and DigiCert walkthroughs, and correction: the TSA address may also be `http`; refusal of an agent key. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.6 | 2026-12-24 | Mario Luz | Section 8.1: period of the Timeline events. |
+| 2.7 | 2026-12-29 | Mario Luz | Section 4.3: mTLS recommended, renewal, revocation and agent CA. Section 8: restore refuses a database in use, and the cold archive reaches the disk before the database changes. |
+| 2.8 | 2026-12-31 | Mario Luz | Section 3: indexes made at the first start of the server after the upgrade. |
 
 ## Related Documents
 
@@ -92,7 +96,7 @@ All RPM and DEB packages published on the **openSUSE Build Service (OBS)** are s
 | `Fedora_45` | Fedora 45 | dnf | x86_64 | package install; agent on VM |
 | `AmazonLinux_2023` | Amazon Linux 2023 | dnf | x86_64 | package install; agent on VM |
 
-"Package install" means the packages of the repository installed in a container of the distribution with the commands below (agent and server on the zypper repositories, agent on the others), with `sys-inspector --version` run after it; the RPM signature was checked against the project key, and on Debian and Ubuntu apt checked the repository signature (2026-12-18, packages 2.0.3). "On VM" rows are the runs of the [Test Matrix](test-matrix.md).
+"Package install" means the packages of the repository installed in a container of the distribution with the commands below (agent and server on the zypper repositories, agent on the others), with `sys-inspector --version` run after it; the RPM signature was checked against the project key, and on Debian and Ubuntu apt checked the repository signature (2026-12-18, packages 2.1.0). "On VM" rows are the runs of the [Test Matrix](test-matrix.md).
 
 ### 2.1 SUSE / openSUSE (zypper)
 
@@ -173,8 +177,8 @@ Each release publishes the server and agent images on **GHCR** and **Docker Hub*
 
 | Image | GHCR | Docker Hub |
 | --- | --- | --- |
-| Server | `ghcr.io/mariosergiosl/sys-inspector-server:2.0.3` | `docker.io/mariosergiosl/sys-inspector-server:2.0.3` |
-| Agent | `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3` | `docker.io/mariosergiosl/sys-inspector-agent:2.0.3` |
+| Server | `ghcr.io/mariosergiosl/sys-inspector-server:2.1.0` | `docker.io/mariosergiosl/sys-inspector-server:2.1.0` |
+| Agent | `ghcr.io/mariosergiosl/sys-inspector-agent:2.1.0` | `docker.io/mariosergiosl/sys-inspector-agent:2.1.0` |
 
 Both images are built from `containers/server/Containerfile` and `containers/agent/Containerfile` (base `opensuse/leap:15.6`) and can be built locally from the repository instead of pulled. They run with **`podman`** or **`docker`**.
 
@@ -187,8 +191,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))" > segredo/pg_passw
 chmod 0644 segredo/pg_password.txt
 
 # Published image:
-podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.0.3
-podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.0.3 sys-inspector-server
+podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.1.0
+podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.1.0 sys-inspector-server
 podman compose up -d
 
 # Or local build from the repository:
@@ -211,7 +215,7 @@ podman cp "$C":/var/lib/sys-inspector/agent-bundle.tar.gz /root/agent-bundle.tar
 
 ```bash
 # Published image:
-containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3 -b /root/agent-bundle.tar.gz
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.1.0 -b /root/agent-bundle.tar.gz
 
 # Or local build from the repository root, then run with the default image name:
 podman build -f containers/agent/Containerfile -t sys-inspector-agent .
@@ -226,14 +230,22 @@ For testing or environments running Python `3.6+`:
 pip install sys-inspector
 ```
 
+`pip` installs only the program: no configuration file and no systemd unit reach `/etc`. Download `conf/config.yaml`
+from the tag of the installed version and give it with `--config`. For a permanent agent or server, use the packages
+of sections 2.1 to 2.4.
+
+```bash
+sys-inspector --config /root/sys-inspector/config.yaml --mode daemon --once
+```
+
 Each **GitHub Release** carries these files:
 
 | File | Content |
 | --- | --- |
-| `sys_inspector-2.0.3.tar.gz` | Source distribution, the same file published on PyPI |
-| `sys_inspector-2.0.3-py3-none-any.whl` | Python wheel, the same file published on PyPI |
-| `sys-inspector-2.0.3-sbom.cdx.json` | CycloneDX SBOM produced by the security workflow of the release tag |
-| `sys-inspector-2.0.3-manuals-en.zip`, `sys-inspector-2.0.3-manuals-pt-BR.zip` | The manuals in PDF |
+| `sys_inspector-2.1.0.tar.gz` | Source distribution, the same file published on PyPI |
+| `sys_inspector-2.1.0-py3-none-any.whl` | Python wheel, the same file published on PyPI |
+| `sys-inspector-2.1.0-sbom.cdx.json` | CycloneDX SBOM produced by the security workflow of the release tag |
+| `sys-inspector-2.1.0-manuals-en.zip`, `sys-inspector-2.1.0-manuals-pt-BR.zip` | The manuals in PDF |
 | `sys-inspector-release-signing-key.asc` | Public key that signs `SHA256SUMS` |
 | `SHA256SUMS`, `SHA256SUMS.asc` | SHA-256 of every file above and its detached GPG signature |
 
@@ -301,6 +313,8 @@ sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml 
 On air-gapped servers without internet access, disable the timer (`sudo systemctl disable --now sys-inspector-feeds.timer`) and import files offline as detailed in [Infrastructure, Requirements and Sizing](infrastructure-requirements-and-sizing.md).
 
 > **Upgrading from `v1.4.1`:** in `v2.0.0`, agent and server use separate configuration files and databases (`/etc/sys-inspector/config-agent.yaml` with `agent.db` and `/etc/sys-inspector/config-server.yaml` with `server.db`). When upgrading from `1.4.1`, the previous `/etc/sys-inspector/config.yaml` is preserved by the package manager (`.rpmsave` or `.dpkg-old`); copy your customized settings into the corresponding role file.
+
+> **First start of the server after the upgrade to `v2.1.0`:** the server makes the missing indexes of the database in the background. On a SQLite database of 22 GB, with 116 thousand captures, this took 3 minutes and 28 seconds, close to 10 seconds for each GB. Meanwhile the database takes no writes. The login to the panel, and a page opened after 30 seconds without use, write the session: they may take up to 30 seconds and end in an error; log in again when the indexes are ready. A capture the agent cannot deliver stays stored on the agent and goes in the next attempt. Restarting the server halfway loses no data; it goes on from the index that is missing. Another command that writes to the same database at that time may end with `database is locked`; run it again later.
 
 ---
 
@@ -394,31 +408,59 @@ To integrate a corporate identity provider (**Keycloak**, **Dex**, or **Microsof
 
 ### 4.3 Mutual Agent Authentication (mTLS)
 
+Recommended whenever the monitored hosts do not trust each other. The token is the same on every agent and the server cannot tie the `agent_uuid` to who sends it: whoever reads the token on one host can deliver captures and take commands under the name of another. With mTLS, the server checks the `agent_uuid` against the certificate of each agent.
+
 To migrate from a shared token to per-agent client certificates (`90` days validity, automatic renewal `30` days before expiration):
 
 1. On the server, set `server.agent_auth_mode: hibrido` (during migration) and `server.agent_port` (a dedicated port distinct from `network.bind_port`, so browsers are not prompted for client certificates).
 2. Issue a one-time enrollment token from `/admin/certificados` and place it on the agent at `daemon.enroll_token_file` (`0600`). Binding the token to the agent UUID is recommended: an unbound token is accepted for any new UUID while it is valid, and an agent that already has an active certificate is only re-enrolled with a token bound to its own UUID.
 3. Once all agents have enrolled their certificates (`SAN URI urn:sys-inspector:agent:<uuid>`), switch `server.agent_auth_mode` to `mtls`.
 
+**Renewal:** the transition window of the previous certificate (`server.agent_cert_transition_hours`, `24` hours) starts at the first use of the new one. If the renewal answer is lost, the agent keeps the previous certificate and asks again. A refused renewal appears in the agent log as `Certificate renewal refused by the server`.
+
+**Token during the migration:** in `hibrido`, a host without a certificate still gets in with the shared token. Once it has a valid certificate, the server refuses the token in its name (`HTTP 403`, `certificate_required`), so whoever has the token does not speak for a host already migrated. A host reinstalled, or that lost its certificate, says so in the agent log and keeps its captures in the queue: revoke the old certificate, or issue an enrollment token bound to its UUID.
+
+**Revocation:** revoking a certificate in `/admin/certificados` also revokes the other certificates of the same agent that are still within validity, and the screen shows how many.
+
+**Agent CA:** if only one of the files `agent_ca_cert.pem` and `agent_ca_key.pem` exists, the server does not start and says which one is missing. Restore it from the backup: another CA would invalidate the certificates of every agent.
+
 ---
 
 ## 5. Agent Signing Key Management and RFC 3161 Timestamping
 
-### 5.1 `rsa-pss-sha256` Signature Verification (`src/core/chaves_agentes.py`)
+### 5.1 Agent Signature Verification (`src/core/chaves_agentes.py`)
 
-The server maintains agent signing public keys in the `agent_signing_keys` table (rejecting RSA keys smaller than `2048` bits or PEM files larger than `16 KiB`). On the first capture without prior registration, the server accepts the key via trust on first use (`tofu`), requiring proof of possession (a valid signature produced by the submitted key and matching fingerprint in the record). If an agent presents a divergent key, it **never replaces the existing key**: the capture is flagged as `key_mismatch` pending administrative review.
+The server maintains agent signing public keys in the `agent_signing_keys` table (rejecting RSA keys smaller than `2048` bits or PEM files larger than `16 KiB`). `init-agent` creates the agent key and enrolls the public one on the server before the first capture (`provisionamento`), with proof of possession, and shows the UUID and the fingerprint to compare with `--list-agent-keys`. If the server does not answer at that moment, or is older than `2.1.0`, the key goes with the first capture: without prior registration, the server accepts the key via trust on first use (`tofu`), requiring proof of possession (a valid signature produced by the submitted key and matching fingerprint in the record). If an agent presents a divergent key, it does not replace the existing key: the capture is flagged as `key_mismatch` pending administrative review. The only exception is a change signed by the registered key itself, described in section 5.3.
 
 The table below lists the CLI commands for managing agent signing keys on the server.
 
 | CLI command | Purpose |
 | --- | --- |
-| `sudo sys-inspector --mode server --register-agent-key <UUID> <path.pem>` | Pre-registers the agent's RSA public key (avoids TOFU). |
-| `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `tofu`, `troca aprovada`), and pending key changes. |
+| `sudo sys-inspector --mode server --register-agent-key <UUID> <path.pem>` | Pre-registers the agent's public key (RSA or P-256) (avoids TOFU). |
+| `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`, `troca assinada pela chave anterior`), and pending key changes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Formally approves a pending key after confirming a legitimate change on the host. |
+| `sudo sys-inspector --mode server --refuse-agent-key <UUID>` | Refuses the pending key. It does not ask for approval again, and its captures stay marked. |
+| `sudo sys-inspector --new-agent-key --config /etc/sys-inspector/config-agent.yaml` | On the agent: creates another signing key (section 5.3). |
+
+The same is done on the dashboard, in the **Custody** menu: one row per agent, with the **Approve** and **Refuse** buttons. To register later a key that had been refused, `--register-agent-key` asks for `--force`.
 
 ### 5.2 External RFC 3161 Timestamping (`src/core/carimbo_tempo.py`)
 
-Disabled by default (`custody.tsa.enabled: false`) so isolated environments have no external network dependency. To enable:
+Disabled by default (`custody.tsa.enabled: false`) so isolated environments have no external network dependency. The timestamp proves, through an outside authority, that the capture already existed at that moment. Only the SHA-256 digest leaves the server, never the content.
+
+A TSA is a service that signs the date and time, usually from another organization. Sys-inspector requests and verifies the timestamp, but does not include a TSA nor give support for its service.
+
+For continuous use, the organization should contract a TSA or run its own. The walkthroughs with FreeTSA and DigiCert, at the end of this section, are for testing: they are third-party services, which may change, limit or stop access without notice.
+
+Step by step for any TSA:
+
+1. Choose the TSA (internal or public) and note its address.
+2. Download the CA certificate of that TSA and check its fingerprint against the one it publishes, by another path (`openssl x509 -in tsa-ca.pem -noout -fingerprint -sha256`). This certificate is what allows checking whether the answer was signed by the TSA; a swapped certificate would make a false signature look good.
+3. Copy the file to `/etc/sys-inspector/tsa-ca.pem`, on the server.
+4. Turn it on in the **Settings** menu, section **RFC 3161 timestamp**: tick the option, give the address, choose the certificate in the list, click **Check**, type the password and click **Apply**. No restart is needed.
+5. Check on the next capture: **Custody** menu, host name, timestamp column. Earlier captures stay without a timestamp.
+
+The timestamp belongs to the server: once on, it applies to all hosts. To turn it on in the file instead of on the screen, edit `/etc/sys-inspector/config-server.yaml` and restart the service:
 
 ```yaml
 custody:
@@ -429,7 +471,133 @@ custody:
     timeout: 15
 ```
 
-The server requests timestamps asynchronously through its own queue over TLS `1.2+` without redirects, strictly validates the `nonce` and `TSTInfo` in the response, writes the token with mode `0600`, and exposes its status on `/custodia`, on the **Collection and Custody** tab, in the custody certificate, and in **CASE/UCO** exports (`DigitalSignatureInfoFacet`). Independent offline verification of the token and TSA signature is performed with `openssl ts -verify`.
+The server requests timestamps asynchronously through its own queue, without following redirects, strictly validates the `nonce` and `TSTInfo` in the response, writes the token with mode `0600`, and exposes its status on `/custodia`, on the **Collection and Custody** tab, in the custody certificate, and in **CASE/UCO** exports (`DigitalSignatureInfoFacet`). Independent offline verification of the token and TSA signature is performed with `openssl ts -verify`.
+
+With an `https` address, the request uses TLS `1.2+`. An `http` address, common in public TSAs, is accepted too: it carries only the digest, and the answer is still checked by the TSA signature.
+
+#### Walkthrough with FreeTSA
+
+A public service that needs no registration. Its usage policy accepts commercial use and one request per second from each IP address, and does not guarantee availability. Each capture makes one request: 40 hosts that capture every 40 seconds already reach the limit.
+
+1. On the server, download the certificate of the authority and show its fingerprint:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/freetsa
+   sudo curl -sS -o /etc/sys-inspector/freetsa/cacert.pem https://freetsa.org/files/cacert.pem
+   openssl x509 -in /etc/sys-inspector/freetsa/cacert.pem -noout -fingerprint -sha256
+   ```
+
+2. Compare the result with the fingerprint of "FreeTSA Root CA" in the [FreeTSA usage policy](https://freetsa.org/freetsa.html). On 2026-12-23 it was `A6:37:9E:7C:EC:C0:5F:AA:3C:BF:07:60:13:D7:45:E3:27:BB:BA:A3:8C:0B:9A:F2:24:69:D4:70:1D:18:AA:BC`. If it differs, do not use the file.
+3. Make a test request before turning it on:
+
+   ```bash
+   cd "$(mktemp -d)" && date > test.txt
+   openssl ts -query -data test.txt -sha256 -cert -out test.tsq
+   curl -sS -H "Content-Type: application/timestamp-query" --data-binary @test.tsq -o test.tsr https://freetsa.org/tsr
+   openssl ts -verify -data test.txt -in test.tsr -CAfile /etc/sys-inspector/freetsa/cacert.pem
+   ```
+
+   The expected result is `Verification: OK`.
+4. In the **Settings** menu, section **RFC 3161 timestamp**, tick the option, enter `https://freetsa.org/tsr`, choose `freetsa/cacert.pem` in the list, click **Check**, type the password and click **Apply**.
+
+#### Walkthrough with DigiCert
+
+A public service of a commercial certificate authority, with no registration. The [service page](https://knowledge.digicert.com/general-information/rfc3161-compliant-time-stamp-authority-server) presents it for file signing and states no request limit: ask DigiCert before using it with many hosts.
+
+1. On the server, copy the certificate of the authority, DigiCert Trusted Root G4. On openSUSE and SLES it already comes with the system:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/digicert
+   sudo cp -L /etc/ssl/certs/DigiCert_Trusted_Root_G4.pem /etc/sys-inspector/digicert/
+   ```
+
+   On other distributions, if the file is not at that path, download `DigiCertTrustedRootG4` from the service page, in PEM format.
+2. Make the test request of the previous walkthrough with `http://timestamp.digicert.com` in `curl` and `/etc/sys-inspector/digicert/DigiCert_Trusted_Root_G4.pem` in `-CAfile`.
+3. In the **Settings** menu, enter `http://timestamp.digicert.com` and choose `digicert/DigiCert_Trusted_Root_G4.pem` in the list. The address is `http`: the request carries only the digest, and the signature of the answer is verified with that certificate.
+
+DigiCert replaces the certificate that signs the timestamps at least every 15 months. This needs no change here, because the server verifies through the authority.
+
+#### If the capture has no timestamp
+
+| What appears | What to check |
+| --- | --- |
+| Signature not verified | No certificate was chosen on the screen. |
+| Invalid timestamp | The certificate is from another TSA, or it is the one of the TSA itself instead of its authority. |
+| Connection error or time out | The test request above, made on this server, shows whether the firewall or the service is refusing. |
+| `TSA recusou o pedido (PKIStatus 2)` (the TSA refused the request) | The TSA answered that it would not make the timestamp. It may be its request limit or a failure of the service itself. |
+| Pending, long after the capture | The server was restarted with the request in the queue, or the queue, of 1,000 requests, was full. |
+
+The reason is kept in the custody record of the capture and in the service journal (`journalctl -u sys-inspector-server | grep TSA`).
+
+#### What happens when the TSA refuses or does not answer
+
+- **The capture is neither lost nor changed.** It was stored before the request, and the digest, the chain link and the agent signature still verify.
+- **It stays without a timestamp for good.** The server makes one request per capture and does not repeat it: a timestamp obtained later would carry the time of the new request, not of the collection.
+- **The next captures are not affected.** Each one makes its own request.
+- **The next timestamped capture of the same host is also proof.** Its record contains the digest of the previous one. Its timestamp therefore shows that the capture without one already existed at that time, as long as the chain between the two is intact. The proven date is the one of the later timestamp.
+
+The server sends the requests one after another, without waiting between them, so it may go over the limit of a public TSA when many captures arrive together: several hosts at the same moment, a short interval between captures, or an agent that comes back and delivers what it accumulated. A refusal may happen even within the limit: in a test with FreeTSA, about 670 requests had two, one at two requests per second and the other with three seconds between them.
+
+If every capture needs a timestamp, without failures, use a contracted TSA or your own, with a request limit and availability agreed for the number of hosts and the interval between captures. Sys-inspector neither controls nor guarantees the TSA service.
+
+For court or an audit, confirm first that the chosen TSA is accepted there. The value of the proof depends on who runs the service.
+
+### 5.3 Signing key in the TPM 2.0 of the host (`src/core/chave_tpm.py`)
+
+By default, the key that signs the captures is a file readable only by `root`. Whoever copies that file can sign from another machine. With `security.agent_key_store: "tpm"`, the key (P-256, `ecdsa-p256-sha256`) is created inside the TPM 2.0 of the host and cannot be copied: the `agent_tpm_key.*` files in the state folder only work on the TPM that created them.
+
+To turn it on:
+
+1. Update the server before the agents. A server older than `2.1.0` does not verify this signature.
+2. On the host, install the TPM tools: `tpm2.0-tools` on SUSE, `tpm2-tools` on the other distributions. The device `/dev/tpmrm0` must exist.
+3. In `/etc/sys-inspector/config-agent.yaml`, section `security`, add `agent_key_store: "tpm"` and restart the agent.
+
+What happens to the key:
+
+- **Change from file to TPM:** the old key signs the authorization of the new one. The server accepts the change by itself, shows it on the custody screen and keeps verifying the old captures with the old key. The files of the old key stay on the host with the `.replaced-` suffix, can be deleted and never become valid again.
+- **Change from a key that is already in the TPM:** even when signed, it waits for the approval on the custody screen of the host or `--approve-agent-key` on the server, because `root` on the host can ask the TPM to sign a change to a key that can be copied.
+- **No TPM, no tools, or the TPM refusing the key:** the agent does not start (exit code `78`) and gives the reason in the journal. It never goes back to the file key by itself.
+- **TPM cleared or board replaced:** the key is lost. Create another one with `--new-agent-key` and approve it on the server.
+- **Virtual machine cloned together with its virtual TPM:** the copy has the same key. Run `--new-agent-key` on it.
+- **Firmware update:** the key does not depend on the boot measurements (PCR), so it remains valid.
+
+Limits:
+
+- `root` on the host can still ask the TPM for signatures while on it. What the TPM prevents is taking the key away.
+- The place of the key is stated by the agent. The server has no independent proof that it is in a TPM.
+- The agent container image does not include the TPM tools: there, use the file key.
+- Each signature takes about 1 second, one per capture.
+
+### 5.4 Settings Screen
+
+**Settings** menu, administrator only. It changes four subjects without restarting the service: RFC 3161 timestamp, retention, export destinations and alerts.
+
+How it works:
+
+- **The server file is not changed.** What changes on the screen stays in the database and prevails over it, also after a restart and on the other servers of the same database. The backup includes it. **Go back to the server file** undoes the whole section.
+- **Two steps.** **Check** shows the value of today, the new one and the effect, without changing anything. **Apply** asks for the password again, and for the second factor when the account uses one. An account that signs in through OIDC has no password here: a local administrator applies.
+- **Record.** Each changed option becomes a row in the access record, with who, when, the previous and the new value.
+- **A failure does not take the server down.** If the new part does not start, the previous one stays and the change is undone.
+- **A shorter retention waits 24 hours.** Before applying, the screen shows how many captures would lose their content. Until then the change can be cancelled. Undoing it later does not bring back what was already erased.
+
+Limits, and what to do on the server:
+
+- **A secret is never typed or shown.** On the server, in the folder of the server certificate (`/etc/sys-inspector`), create a file whose name starts with `export-`, readable only by the service user, and choose it on the screen. A file already used with one address is not sent to another.
+- **Only `https` for web destinations**, and never the machine itself or a link-local address.
+- **Login, OIDC, port, TLS certificate, agent credential, database, keys and folders** are read-only, with the reason and the way to change them in the file.
+- **Download sanitized copy** delivers the configuration in force in YAML, without credentials or paths. There is no YAML upload on the screen.
+
+In the server file, `settings_screen` restricts the screen or turns it off. With `enabled: false`, what had been changed on it is ignored:
+
+```yaml
+settings_screen:
+  enabled: true
+  allowed_hosts:
+    - "siem.example.org"
+    - "*.internal.example.org"
+```
+
+With `allowed_hosts` empty, any address allowed by the rules above is accepted.
 
 ---
 
@@ -468,7 +636,9 @@ The server automatically reloads the indexes when the manifest `sha256` changes,
 
 ### 8.1 Capture Retention
 
-The default policy in `config.yaml` (`retention.mode: security`) preserves the chain of custody by replacing expired payloads with a tombstone (`TOMBSTONE`): `full` (`90` days, `10 GiB`, `500`/agent, `auto: false`), `chaos` (`30` days, `2 GiB`, `100`/agent, `auto: false`), and `idle` (`7` days, `auto: true`). Adjustments made in the `/retencao` screen override the file.
+The default policy in `config.yaml` (`retention.mode: security`) preserves the chain of custody by replacing expired payloads with a tombstone (`TOMBSTONE`): `full` (`90` days, `10 GiB`, `500`/agent, `auto: false`), `chaos` (`30` days, `2 GiB`, `100`/agent, `auto: false`), and `idle` (`7` days, `auto: true`). The automatic cleanup of each type, turned on or off on the `/retencao` screen, and the limits changed in **Settings** (section 5.4) override the file.
+
+**Timeline events.** Events older than `retention.events_max_age_days` (365 days by default) leave by themselves. The period is changed in **Settings** or in the file; `0` keeps them all and `forensic` mode deletes none. **Before upgrading a server with events older than 365 days that have to stay**, write the period you want in the file: the cleanup begins minutes after the first start of `v2.1.0` and cannot be undone.
 
 ### 8.2 Backup and Restore (`src/core/backup.py`)
 
@@ -489,9 +659,11 @@ sudo systemctl stop sys-inspector-server
 sudo sys-inspector --mode server --restore /var/backups/sys-inspector/sys-inspector-backup-*.tar.gz --force
 ```
 
+The restore refuses a database in use, by the server or by another process. Before the database of the copy takes its place, it checks the integrity and the number of captures, and keeps the previous database with its `-wal`, `-shm` and `-journal` files, all with the same suffix `.antes-restauracao-<date>`. The kept database opens with everything it had.
+
 ### 8.3 Cold Archiving (`src/core/arquivo_frio.py`)
 
-Moves encrypted payloads of older captures out of the active database into a `.tar.gz` archive (`0600`), retaining the tombstone in the database with the complete custody record and `archive_sha256`:
+Moves encrypted payloads of older captures out of the active database into a `.tar.gz` archive (`0600`), retaining the tombstone in the database with the complete custody record and `archive_sha256`. The database only changes after the archive is read back, checked and written to the disk (`fsync` of the file and of the folder). One capture at a time is in memory:
 
 ```bash
 # Archive captures older than 90 days
@@ -539,6 +711,7 @@ The table below summarizes the primary sections of the configuration (`/etc/sys-
 | `storage.type`, `storage.sqlite_path`, `storage.postgresql_dsn` | Server | Storage engine (`sqlite` or `postgresql`), SQLite file path, or the PostgreSQL 16 connection string. |
 | `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Server | External RFC 3161 timestamping (disabled by default), TSA URL, and CA bundle for `openssl ts -verify`. |
 | `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Server | `forensic` mode (no automatic deletion) or `security` mode (with `TOMBSTONE` records). |
+| `settings_screen.enabled`, `settings_screen.allowed_hosts` | Server | Turns the Settings screen on (`true` by default) and limits the addresses it accepts (section 5.4). |
 | `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agent | Local YARA rules directory delivered via configuration management and targeted acquisition switch (disabled by default). |
 
 ---

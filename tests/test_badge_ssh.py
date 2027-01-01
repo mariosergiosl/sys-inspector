@@ -77,12 +77,12 @@ def test_nenhuma_copia_da_regra_antiga_sobrou():
         arvore = fh.read()
     with io.open(os.path.join(RAIZ, "src/exporters/html_report.py"),
                  encoding="utf-8") as fh:
-        laudo = fh.read()
+        relatorio = fh.read()
     assert '"ssh" in cmd_lower' not in arvore
     assert arvore.count("_eh_sessao_ssh(") >= 3, (
         'the definition and both tree builds must use the single rule')
-    assert '"sshd" in node.cmd' not in laudo
-    assert '"SSH" in (getattr(node, "context_tags"' in laudo, (
+    assert '"sshd" in node.cmd' not in relatorio
+    assert '"SSH" in (getattr(node, "context_tags"' in relatorio, (
         'the detail no longer reads the badge decision')
 
 
@@ -92,5 +92,6 @@ def test_detalhe_concorda_com_o_badge():
     tree = pt.ProcessTree()
     sessao = tree.add_or_update(5151, 1, "ssh -q root@host", 0, 120)
     assert "SSH" in sessao.context_tags
-    html = _get_details_html(sessao, [], tree)
+    # The mount map is a dict: with [] the test failed whenever PID 5151 existed on the host with libraries open.
+    html = _get_details_html(sessao, {}, tree)
     assert "SSH:Yes" in html

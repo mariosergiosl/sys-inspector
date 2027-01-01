@@ -35,7 +35,7 @@
 %endif
 
 Name:           sys-inspector
-Version:        2.0.3
+Version:        2.1.0
 Release:        1%{?dist}
 Summary:        System inspector and forensic tool using eBPF (Multi-Agent/Web)
 
@@ -143,6 +143,12 @@ Requires:       python3-bcc
 Requires:       kernel-devel
 %endif
 Requires:       binutils
+# Only for security.agent_key_store: tpm (signing key inside the TPM 2.0).
+%if 0%{?suse_version}
+Suggests:       tpm2.0-tools
+%else
+Suggests:       tpm2-tools
+%endif
 # The test scenario (chaos_maker.sh) ships with the agent: running it at least
 # once per host measures what the collection sees. It replaces the former
 # scenarios subpackage.
@@ -170,6 +176,8 @@ Summary:        Sys-Inspector central server (hosts, ingestion, reports)
 BuildArch:      noarch
 Requires:       %{name} = %{version}-%{release}
 Requires:       python3-Werkzeug
+# [F-476] Opens the .zst files of the Fedora and RHEL 10 advisories.
+Recommends:     zstd
 Suggests:       python3-psycopg2
 
 %description server
@@ -235,22 +243,17 @@ mkdir -p %{buildroot}/var/log/sys-inspector/reports
 # opened the same database, and the agent released by id captures received
 # from other hosts.
 sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
-    %{buildroot}/etc/sys-inspector/config.yaml > %{buildroot}/etc/sys-inspector/config-agent.yaml
+    conf/config.yaml > %{buildroot}/etc/sys-inspector/config-agent.yaml
 %if 0%{?suse_version}
 sed -e 's|^  mode: "daemon"|  mode: "server"|' \
     -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/server.db"|' \
-    %{buildroot}/etc/sys-inspector/config.yaml > %{buildroot}/etc/sys-inspector/config-server.yaml
+    conf/config.yaml > %{buildroot}/etc/sys-inspector/config-server.yaml
 %endif
-rm -f %{buildroot}/etc/sys-inspector/config.yaml
-# SUSE Policy: Move systemd unit file from /etc to /usr/lib
+# Units of the agent role and of the server role (F-315, server subpackage),
+# from the sources: setup.py no longer declares files under /etc.
 mkdir -p %{buildroot}%{_unitdir}
-if [ -f %{buildroot}/etc/systemd/system/sys-inspector.service ]; then
-    mv %{buildroot}/etc/systemd/system/sys-inspector.service %{buildroot}%{_unitdir}/
-fi
-# Unit of the server role (F-315), in the server subpackage.
-if [ -f %{buildroot}/etc/systemd/system/sys-inspector-server.service ]; then
-    mv %{buildroot}/etc/systemd/system/sys-inspector-server.service %{buildroot}%{_unitdir}/
-fi
+install -m 0644 systemd/sys-inspector.service %{buildroot}%{_unitdir}/
+install -m 0644 systemd/sys-inspector-server.service %{buildroot}%{_unitdir}/
 # CO-RE object in the agent subpackage (backend_core.py also looks for it here).
 mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
 %if %{with_core}
@@ -268,8 +271,8 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %endif
 %if 0%{?suse_version}
-# Weekly update of the server databases, shipped DISABLED: enabling it makes
-# the server reach the internet once a week (systemctl enable --now).
+# Daily update of the server databases. On in a new installation of the server:
+# it makes the server reach the internet once a day (systemctl disable --now).
 install -m 0644 systemd/sys-inspector-feeds.service %{buildroot}%{_unitdir}/
 install -m 0644 systemd/sys-inspector-feeds.timer %{buildroot}%{_unitdir}/
 %endif
@@ -396,6 +399,13 @@ done
 %endif
 
 %changelog
+* Fri Jan 01 2027 Mario Luz <mario.mssl@gmail.com> - 2.1.0-1
+- Added: custody, settings, exports and collection plan screens, outputs
+  with a queue, TAXII 2.1, reference machine, inferred timeline, new
+  detection rules and vulnerability feeds, optional TPM agent key.
+- Fixed: probe, detection, delivery and screen defects listed in the
+  CHANGELOG.
+
 * Fri Dec 18 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.3-1
 - Fixed: option checks of the server container entrypoint (value and port
   range), usage of the agent container entrypoint, folder and partial file

@@ -18,6 +18,7 @@
 
 import json
 import time
+from collections import OrderedDict
 
 from src.core import mtls
 
@@ -63,8 +64,33 @@ def autorizado_pelo_certificado(h, controller):
     return True
 
 
-_RECUSAS = {}
+def token_de_quem_tem_certificado(h, controller, agent_uuid):
+    """
+    True when the request came with the shared token in the name of an agent that has a
+    valid certificate: until 2026-12-29 the hybrid mode accepted it, and whoever had the
+    token could speak for an agent already migrated.
+    """
+    if getattr(h, "agente_do_certificado", None) or getattr(controller, "modo_dos_agentes", "token") == "token":
+        return False
+    certificados = getattr(controller, "certificados", None)
+    if certificados is None or not certificados.tem_valido(agent_uuid):
+        return False
+    controller.logger.warning("[MTLS] Shared token refused for %s: the agent has a valid certificate. If the host "
+                              "lost it, revoke it or issue a registration token bound to this uuid", agent_uuid)
+    if _registrar_recusa("token " + agent_uuid):
+        controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "", "token do agente",
+                                     agent_uuid, None, tipo="administracao", resultado="recusado",
+                                     detalhe="token compartilhado; o agente tem certificado valido")
+    return True
+
+
+_RECUSAS = OrderedDict()        # {address: instant}, oldest first
 JANELA_DAS_RECUSAS = 600
+MAX_RECUSAS = 5000
+
+# [F-683] The agent asks for the renewal at most every 10 minutes. Each answer issues a
+# certificate and writes a row that stays, so whoever holds one cannot ask without end.
+RENOVACOES_POR_HORA = 8
 
 
 def _registrar_recusa(endereco, agora=None):
@@ -74,10 +100,14 @@ def _registrar_recusa(endereco, agora=None):
     written stays forever. The server log keeps all of them.
     """
     agora = time.time() if agora is None else agora
-    if len(_RECUSAS) > 5000:
-        _RECUSAS.clear()
-    if agora - _RECUSAS.get(endereco, 0) < JANELA_DAS_RECUSAS:
+    # [F-689] Only what is past the window leaves, then the oldest one. The whole list used to
+    # be emptied, and every address went back to the record.
+    while _RECUSAS and agora - next(iter(_RECUSAS.values())) >= JANELA_DAS_RECUSAS:
+        _RECUSAS.popitem(last=False)
+    if endereco in _RECUSAS:
         return False
+    while len(_RECUSAS) >= MAX_RECUSAS:
+        _RECUSAS.popitem(last=False)
     _RECUSAS[endereco] = agora
     return True
 
@@ -95,14 +125,14 @@ def _corpo(h):
         return None
 
 
-def _emitir(controller, csr, agent_uuid, trocando):
+def _emitir(controller, csr, agent_uuid):
     with open(controller.ca_dos_agentes[0], "rb") as arq:
         ca_pem = arq.read()
     with open(controller.ca_dos_agentes[1], "rb") as arq:
         chave = arq.read()
     pem, meta = mtls.assinar_pedido(csr, ca_pem, chave, agent_uuid,
                                     dias=controller.validade_do_certificado)
-    controller.certificados.registrar(meta, trocando=trocando)
+    controller.certificados.registrar(meta)
     return pem, meta
 
 
@@ -134,10 +164,11 @@ def registrar_agente(h, controller):
             controller.logger.warning("[MTLS] Enrollment refused for %s: the agent already has "
                                       "an active certificate and the token is not bound to it",
                                       agent_uuid)
-            controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "",
-                                         "registro de agente", agent_uuid, None,
-                                         tipo="administracao", resultado="recusado",
-                                         detalhe="agente ja registrado; token sem vinculo ao uuid")
+            if _registrar_recusa("registrado " + h.client_address[0]):
+                controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "",
+                                             "registro de agente", agent_uuid, None,
+                                             tipo="administracao", resultado="recusado",
+                                             detalhe="agente ja registrado; token sem vinculo ao uuid")
             h._reply({"status": "agent_already_enrolled"}, status=409)
             return
         controller.logger.warning("[MTLS] Enrollment refused for %s", agent_uuid)
@@ -149,7 +180,7 @@ def registrar_agente(h, controller):
         h._reply({"status": "unauthorized"}, status=401)
         return
     try:
-        pem, meta = _emitir(controller, dados["csr_pem"], agent_uuid, trocando=True)
+        pem, meta = _emitir(controller, dados["csr_pem"], agent_uuid)
     except Exception as exc:
         h._reply({"status": "bad_csr", "detail": str(exc)[:200]}, status=400)
         return
@@ -169,14 +200,19 @@ def renovar_certificado(h, controller):
         return
     ident = mtls.identidade(_peer_der(h))
     if controller.certificados.situacao(ident["serial"]) != mtls.ATIVO:
-        # [AUD-149] An already renewed certificate is only valid in the transition window; it does not
-        # ask for another renewal.
+        # [AUD-149] A certificate whose replacement was already used is only valid in the
+        # transition window; it does not ask for another renewal.
         h._reply({"status": "certificate_not_active"}, status=409)
+        return
+    if controller.certificados.emitidos_desde(h.agente_do_certificado, time.time() - 3600) >= RENOVACOES_POR_HORA:
+        controller.logger.warning("[MTLS] Renewal refused for %s: %d certificates issued in the last hour",
+                                  h.agente_do_certificado, RENOVACOES_POR_HORA)
+        h._reply({"status": "too_many_renewals"}, status=429)
         return
     dados = _corpo(h) or {}
     try:
-        pem, meta = _emitir(controller, dados.get("csr_pem") or "", h.agente_do_certificado,
-                            trocando=True)
+        controller.certificados.encerrar_pendentes(ident["serial"], time.time() - 3600)
+        pem, meta = _emitir(controller, dados.get("csr_pem") or "", h.agente_do_certificado)
     except Exception as exc:
         h._reply({"status": "bad_csr", "detail": str(exc)[:200]}, status=400)
         return

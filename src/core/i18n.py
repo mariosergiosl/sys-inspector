@@ -25,7 +25,10 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
+import functools
 import html as _html
+import itertools
 import re
 import threading
 import unicodedata
@@ -104,7 +107,7 @@ def t(texto, idioma=None):
     idioma = idioma or atual()
     if idioma == EN:
         return INGLES.get(texto, texto)
-    return PORTUGUES.get(texto, texto)
+    return _com_acentos(PORTUGUES.get(texto, texto)) if texto in INGLES or texto in PORTUGUES else texto
 
 
 # Pieces of the HTML: markup, comment and the text between them.
@@ -145,14 +148,17 @@ def _molde_de(chave):
     return (tuple(partes), tuple(_VALOR.findall(chave))), tuple(p for p in partes if p.strip())
 
 
-def _casar_molde(molde, texto):
+def _casar_molde(molde, texto, original=None):
     """
     [AUD-223] Values of the text by the template, or None. Linear search (str.find,
     piece by piece, no backtracking): the regex with several lazy groups
     cost O(N^4) on a long text that almost matched (2.19 s with 1175
     characters). Each value is the piece up to the first occurrence of the next
     fixed piece; the last fixed piece anchors at the end of the text.
+    [F-514] `texto` may be `original` without accents: the values come from `original`, or the
+    data of the host would lose the accents it has.
     """
+    fonte = original if original is not None and all(len(sem_acento(c)) == 1 for c in original) else texto
     partes, tipos = molde
     if not texto.startswith(partes[0]):
         return None
@@ -172,16 +178,181 @@ def _casar_molde(molde, texto):
             return None
         if "\n" in valor:
             return None
-        valores.append(valor)
+        valores.append(fonte[pos:corte])
         pos = corte + len(partes[i + 1])
     if pos > len(texto) or (tipos and corte != fim):
         return None
     return tuple(valores)
 
 
+# [F-845] Mark of host data: the first and the last character as numeric references with one and
+# with two leading zeros. The browser shows the same text, and escaped host data cannot forge it,
+# because its "&" is escaped.
+_DADO = re.compile(r"&#0[1-9]\d*;.*?&#00[1-9]\d*;", re.S)
+_NO_LUGAR_DO_DADO = re.compile("\ue000(\\d+)\ue001")
+# Longer texts are looked up every time, so that the memory of the answers has a limit.
+_LEMBRADO_ATE = 200
+# [F-848] First letters that separate the templates in _por_pontas.
+_LETRAS_DA_PONTA = 4
+# [F-848] Limits of a list joined by "; ": pieces of one item and size of the whole list. The
+# template with most "; " has 4, and the kernel taint list, the longest one, has under 5,000.
+_PEDACOS_POR_ITEM = 12
+_LISTA_TETO = 8000
+
+
+_PONTAS = {}
+
+
+def _por_pontas(nome, moldes):
+    """
+    Templates by their first letters: {first letters: ((start, end, fixed pieces, template, key),
+    ...)}, in the order of `moldes`. The ones that start with a value, or with fewer letters, are in
+    every list, and alone under "".
+    """
+    if nome not in _PONTAS:
+        soltos, pontas = [], {}
+        for ordem, (padrao, fixos, chave) in enumerate(moldes()):
+            inicio = padrao[0][0]
+            item = (ordem, (inicio, padrao[0][-1], fixos, padrao, chave))
+            (pontas.setdefault(inicio[:_LETRAS_DA_PONTA], []) if len(inicio) >= _LETRAS_DA_PONTA
+             else soltos).append(item)
+        _PONTAS[nome] = dict((letras, tuple(m for _o, m in sorted(lista + soltos, key=lambda x: x[0])))
+                             for letras, lista in list(pontas.items()) + [("", [])])
+    return _PONTAS[nome]
+
+
+def _que_casam(nome, moldes, texto):
+    """
+    [F-848] Templates that may match the text, most specific first. Going through all of them for
+    each text let a user of the host, who writes names and command lines, hold the report.
+    """
+    pontas = _por_pontas(nome, moldes)
+    for inicio, fim, fixos, padrao, chave in pontas.get(texto[:_LETRAS_DA_PONTA]) or pontas[""]:
+        if texto.startswith(inicio) and texto.endswith(fim) and all(x in texto for x in fixos):
+            yield padrao, chave
+
+
+def _chave_muda(chave, texto, idioma):
+    """True when `texto`, which is the key with or without accents, is written otherwise in this language."""
+    if chave in ROTULOS_EM_INGLES:
+        return idioma == PT and ROTULOS_EM_INGLES[chave] != texto
+    if chave in INGLES or chave in PORTUGUES or chave in _usos_dos_requisitos():
+        return t(chave, idioma) != texto
+    return idioma == PT and chave in FRASES_EM_INGLES
+
+
+def _preenchido(chave, valores):
+    """The template with these values, or None when it does not take them."""
+    try:
+        return _VALOR.sub("%s", chave) % valores
+    except (TypeError, ValueError):
+        return None
+
+
+def _pode_ser_traduzido(texto, idioma, fundo=0):
+    """
+    [F-848] False only when the catalogue cannot change this text on a screen in this language; in
+    doubt, True, which costs a mark that nobody sees. Any user of the host writes command lines, so
+    the cost cannot depend on the content: long text, a long list and text with other spacing are
+    not looked up, and the rest is compared with the keys and with the two ends of the templates.
+    """
+    if len(texto) > _MOLDE_TETO or fundo > 2 or " ".join(texto.split()) != texto:
+        return True
+    if len(texto) > _LEMBRADO_ATE and "; " in texto:
+        return True
+    simples = sem_acento(texto)
+    if " ".join(simples.split()) != simples or " This " in simples:
+        return True
+    pares = [(texto, texto), (simples, texto)]
+    partes = _separa_moldura(texto)
+    if partes and (partes[0] or partes[2]):
+        pares += [(partes[1], partes[1]), (sem_acento(partes[1]), partes[1])]
+    for c, original in collections.OrderedDict.fromkeys(pares):
+        if c.startswith(_TITULOS_DE_CREDENCIAL) or c in _TITULOS_DA_FUGA:
+            return True
+        # A value inside a sentence is not a key: it stays as it came (_valor_no_idioma).
+        if (not fundo or " " in c) and _chave_muda(c, original, idioma):
+            return True
+        if idioma == PT and any(_casar_molde(p, c) is not None for p, _c in _que_casam("en", _moldes_em_ingles, c)):
+            return True
+        for padrao, chave in _que_casam("pt", _moldes, c):
+            valores = _casar_molde(padrao, c, original)
+            if valores is None:
+                continue
+            if _preenchido(t(chave, idioma), valores) != original:
+                return True
+            if any(" " in v and _pode_ser_traduzido(v, idioma, fundo + 1) for v in valores):
+                return True
+    # A list changes only when its first item is a sentence of the catalogue.
+    itens = texto.split("; ", _PEDACOS_POR_ITEM)
+    return any(_pode_ser_traduzido("; ".join(itens[:n]), idioma, fundo + 1)
+               for n in range(1, min(len(itens), _PEDACOS_POR_ITEM + 1)))
+
+
+_pode_ser_traduzido_lembrado = functools.lru_cache(maxsize=20000)(_pode_ser_traduzido)
+
+
+def esc(valor):
+    """
+    Value escaped for HTML (text or attribute) that stays as it is on the screen. An account
+    called "seguranca" is not a label: what the catalogue could change is marked and traduzir_html
+    does not touch it. For text of the product, use esc_rotulo.
+    """
+    texto = "" if valor is None else str(valor)
+    seguro = _html.escape(texto, quote=True)
+    miolo = texto.strip()
+    if len(miolo) < 2 or not _LETRA_ASCII.search(miolo):
+        return seguro
+    procura = _pode_ser_traduzido_lembrado if len(texto) <= _LEMBRADO_ATE else _pode_ser_traduzido
+    if not procura(texto, atual()):
+        return seguro
+    marcado = "&#0%d;%s&#00%d;" % (ord(miolo[0]), _html.escape(miolo[1:-1], quote=True), ord(miolo[-1]))
+    inicio = texto.index(miolo)
+    return texto[:inicio] + marcado + texto[inicio + len(miolo):]
+
+
+def esc_rotulo(texto):
+    """Text of the product (label, state, reason) in the language of the request, escaped for HTML."""
+    texto = "" if texto is None else str(texto)
+    novo = _troca(_html.escape(texto.strip(), quote=False), atual())
+    return _html.escape(texto if novo is None else _html.unescape(novo), quote=True)
+
+
+def esc_ou(valor, rotulo):
+    """The value of the host, as esc() does, or the text of the product when there is none."""
+    return esc(valor) if valor else esc_rotulo(rotulo)
+
+
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
 # sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
+    "Espera o processo pai: PID %s",
+    "Comando do pai: %s",
+    "... (cortado: %d de %d caracteres)",
+    "Usuario do pai: %s",
+    "O processo pai (PID %s) nao esta na arvore.",
+    "Falhas de rede: %d = %d drops + %d retransmits.",
+    'serie %s',
+    'sem rota (entrada nula do kernel)',
+    'inverter',
+    'criado por',
+    'direta',
+    'metrica',
+    'sem resposta',
+    'antes:',
+    'depois:',
+    'executavel',
+    'dono (UID)',
+    'processo pai',
+    'linha de comando',
+    '%d processo(s)',
+    "(%d dia(s))",
+    "Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.",
+    "%s de %d",
+    " e ",
+    "no dia %s, das %02dh",
+    "Cadeia %s: %s.",
+    " em <b>%s</b>",
     "em %s",
     "ha %s",
     "%s em %s",
@@ -193,6 +364,7 @@ SO_POR_T = frozenset([
     "%s (ha %s)",
     "desde %s",
     "%s falhou",
+    "modo %s",
 ])
 
 # [AUD-215] Minimum fixed letters of a template. With fewer, it matches unrelated
@@ -200,9 +372,14 @@ SO_POR_T = frozenset([
 _MOLDE_LETRAS = 5
 
 
+# Templates below the letter floor whose fixed text cannot appear in an unrelated sentence.
+_MOLDES_CURTOS = frozenset(["sha256 %s"])
+
+
 def molde_aceito(chave):
     """True when the key with %s/%d has at least _MOLDE_LETRAS fixed letters."""
-    return len(re.sub(r"[^A-Za-z]", "", _VALOR.sub("", chave))) >= _MOLDE_LETRAS
+    return (chave in _MOLDES_CURTOS
+            or len(re.sub(r"[^A-Za-z]", "", _VALOR.sub("", chave))) >= _MOLDE_LETRAS)
 
 
 def _moldes():
@@ -237,7 +414,59 @@ def _moldes():
 _LETRA_ASCII = re.compile(r"[A-Za-z]")
 
 
-def _pelo_molde(texto, idioma):
+_USOS = None
+
+
+def _usos_dos_requisitos():
+    """[F-514] What each required package is for: product text inside the "how to fix" sentence."""
+    global _USOS
+    if _USOS is None:
+        from src.core.pacotes_requisitos import REQUISITOS
+        _USOS = frozenset(uso for uso, _pacotes in REQUISITOS.values() if " " in uso)
+    return _USOS
+
+
+def _valor_no_idioma(valor, idioma, fundo, lista=True):
+    """
+    [F-486] Template value that is itself a whole product sentence (it matches a
+    template, such as a kernel taint flag with its explanation), in the language.
+    A value equal to a single catalogue key is host data (a user called "Senha")
+    and stays as it came. A list joined by "; " changes only when every item is a
+    whole catalogue sentence or matches a template.
+    """
+    if not isinstance(valor, str) or fundo > 2 or not valor.strip():
+        return valor
+    if sem_acento(valor) in _usos_dos_requisitos():
+        return t(sem_acento(valor), idioma)
+    novo = _pelo_molde(valor, idioma, fundo + 1, None, lista)
+    if novo is None and sem_acento(valor) != valor:
+        novo = _pelo_molde(sem_acento(valor), idioma, fundo + 1, valor, lista)
+    if novo is not None:
+        return novo
+    if lista and "; " in valor and len(valor) <= _LISTA_TETO:
+        # An item may itself hold "; " (a taint flag explanation does): pieces are
+        # joined until the run matches a template, and any leftover keeps it all.
+        trocadas, juntando = [], []
+        for parte in valor.split("; "):
+            juntando.append(parte)
+            item = "; ".join(juntando)
+            # Inside a list a whole catalogue sentence is product text; a single word
+            # ("Senha; Usuario") is still host data (AUD-255).
+            if item in INGLES and " " in item.strip():
+                novo = t(item, idioma)
+            else:
+                novo = _pelo_molde(item, idioma, fundo + 1)
+            if novo is not None:
+                trocadas.append(novo)
+                juntando = []
+            elif len(juntando) == _PEDACOS_POR_ITEM:
+                return valor
+        if trocadas and not juntando:
+            return "; ".join(trocadas)
+    return valor
+
+
+def _pelo_molde(texto, idioma, fundo=0, original=None, lista=True):
     """Text translated by the template that matches, or None."""
     # [REV-040] A template matches the whole node, fixed text included, and every
     # accepted template has at least _MOLDE_LETRAS fixed letters: a node with fewer
@@ -246,18 +475,15 @@ def _pelo_molde(texto, idioma):
     if len(_LETRA_ASCII.findall(texto)) < _MOLDE_LETRAS:
         return None
     longo = len(texto) > _MOLDE_TETO
-    for padrao, fixos, chave in _moldes():
+    for padrao, chave in _que_casam("pt", _moldes, texto):
         # [AUD-215] The ceiling applies to a template with %s; with only %d matching is linear.
         if longo and "%s" in chave:
             continue
-        # [AUD-195] The regex only runs when all fixed pieces are in the text.
-        if not all(f in texto for f in fixos):
-            continue
-        valores = _casar_molde(padrao, texto)
+        valores = _casar_molde(padrao, texto, original)
         if valores is not None:
             destino = _VALOR.sub("%s", t(chave, idioma))
             try:
-                return destino % valores
+                return destino % tuple(_valor_no_idioma(v, idioma, fundo, lista) for v in valores)
             except (TypeError, ValueError):
                 return None
     return None
@@ -265,20 +491,162 @@ def _pelo_molde(texto, idioma):
 
 def sem_acento(texto):
     """Text without accent marks (the catalogue key is US-ASCII)."""
-    return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c))
+    # [F-856] Letter by letter only where there is something besides ASCII: a command line has 32 KiB.
+    return _FORA_DO_ASCII.sub(_sem_as_marcas, texto)
+
+
+_FORA_DO_ASCII = re.compile(r"[^\x00-\x7f]+")
+
+
+def _sem_as_marcas(m):
+    return "".join(c for c in unicodedata.normalize("NFKD", m.group(0)) if not unicodedata.combining(c))
 
 
 # [AUD-215] Frame of the label: symbols and punctuation before (icon, ": ", "- ")
 # and colon or semicolon after. The core is what goes to the catalogue.
-# [AUD-218] No space in the first class: with \s in it and in the following \s*, a
-# long text of spaces that does not match took quadratic time (1 s for 8000).
-_MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U | re.S)
+# [F-564] Cut from both ends, in linear time. One expression for the three parts took
+# cubic time on a long run of spaces, and any user of the host writes a command line.
+_ANTES_DO_ROTULO = re.compile(r"[^\w\s(\[\"']*\s*", re.U)
+_FIM_DO_ROTULO = ":;" + chr(0xb7) + "("
+
+
+def _separa_moldura(texto):
+    """(before, label, after) of the text, or None when no label starts after the symbols."""
+    inicio = _ANTES_DO_ROTULO.match(texto).end()
+    if inicio == len(texto) or not (texto[inicio].isalnum() or texto[inicio] == "_"):
+        return None
+    rotulo = texto.rstrip()
+    if rotulo[-1] in _FIM_DO_ROTULO:
+        rotulo = rotulo[:-1].rstrip()
+    return texto[:inicio], rotulo[inicio:], texto[len(rotulo):]
 
 
 # [AUD-228] Labels written in English in the source (command states, tabs of the
 # capture report, severities). Not catalogue keys, which are Portuguese text:
 # on the Portuguese screen they show in Portuguese, on the English one as they are.
 ROTULOS_EM_INGLES = {
+    # [F-532] Header and button of the process table.
+    'CLEAR': 'LIMPAR',
+    'UNSAFE': 'INSEGURO',
+    'PROCESS ROLE: Security Inspector. Holds FANOTIFY handle.':
+        'PAPEL DO PROCESSO: inspetor de seguran\xe7a. Tem um descritor do fanotify aberto.',
+    'IMPACT: Sync mode causes direct I/O latency on target processes.':
+        'IMPACTO: o modo s\xedncrono atrasa a E/S dos processos inspecionados.',
+    'INTEGRITY: Binary file has been deleted from disk while running':
+        'INTEGRIDADE: o execut\xe1vel foi apagado do disco com o processo em execu\xe7\xe3o',
+    'Credential Changes': 'Trocas de credencial',
+    'Kernel Modules Loaded': 'M\xf3dulos de kernel carregados',
+    'Module Load Parameters': 'Par\xe2metros de carga de m\xf3dulo',
+    'Calls Refused by the Kernel (attempt)': 'Chamadas recusadas pelo kernel (tentativa)',
+    'Programs Asked For and Not Executed (attempt)': 'Programas pedidos e n\xe3o executados (tentativa)',
+    'Listening': 'Em escuta',
+    'Accepted Connections': 'Conex\xf5es aceitas',
+    'Memory Access': 'Acesso \xe0 mem\xf3ria de outro processo',
+    'Memfd Created': 'Arquivos s\xf3 em mem\xf3ria (memfd)',
+    'Exec Mem Grants (mprotect)': 'Mem\xf3ria tornada execut\xe1vel (mprotect)',
+    'BPF Calls': 'Chamadas bpf()',
+    'Files Deleted': 'Arquivos apagados',
+    'Files Renamed': 'Arquivos renomeados',
+    'File Times Changed (utimensat/utimes)': 'Datas de arquivo alteradas (utimensat/utimes)',
+    'Files Truncated': 'Arquivos zerados ou cortados',
+    'Special Files Created (mknod)': 'Arquivos especiais criados (mknod)',
+    'Executed by Descriptor (execveat)': 'Executado por descritor (execveat)',
+    'Setuid/Setgid Bit Set (chmod)': 'Bit setuid ou setgid ligado (chmod)',
+    'Namespace Changes': 'Trocas de namespace',
+    'Processes Created in a New Namespace (clone)': 'Processos criados em namespace novo (clone)',
+    'Kexec Calls': 'Chamadas kexec',
+    'DNS Queries': 'Consultas DNS',
+    'Mount Operations': 'Montagens',
+    'Pivot Root': 'Troca de raiz (pivot_root)',
+    'Probe Signals': 'Sinais das sondas',
+    'Modified (mtime)': 'Modificado (mtime)',
+    'Changed (ctime)': 'Alterado (ctime)',
+    'Accessed (atime)': 'Acessado (atime)',
+    'Standard Process': 'Processo comum',
+    'Security Inspector (EDR/AV)': 'Inspetor de seguran\xe7a (EDR/AV)',
+    'Running': 'Em execu\xe7\xe3o',
+    'BLOCKED PACKETS SUMMARY': 'PACOTES BLOQUEADOS',
+    'Drops': 'Descartes',
+    'Kernel Limits (v1/v2)': 'Limites do kernel (v1/v2)',
+    'Restart the agent (queued)': 'Reiniciar o agente (entra na fila)',
+    'Standard: Normal application.\nInspector: Security tool monitoring other processes via Fanotify.':
+        'Comum: aplica\xe7\xe3o normal.\nInspetor: ferramenta de seguran\xe7a que acompanha outros processos pelo fanotify.',
+    'Active SSH Connection': 'Sess\xe3o SSH ativa',
+    'Running via Sudo': 'Executado via sudo',
+    'Crypto Mining Signature': 'Assinatura de minera\xe7\xe3o de criptomoeda',
+    'Unsafe Path (/tmp, /dev/shm)': 'Caminho inseguro (/tmp, /dev/shm)',
+    'Security Inspectors - EDR/AV': 'Inspetores de seguran\xe7a (EDR/AV)',
+    'Process Frozen by EDR/AV (Wchan Wait)': 'Processo parado \xe0 espera do EDR/AV (wchan)',
+    'Accessing GPU Resources': 'Uso da GPU',
+    'Containerized Process': 'Processo em cont\xeainer',
+    'Zombie Process': 'Processo zumbi',
+    'Immutable File Attribute': 'Arquivo com atributo imut\xe1vel',
+    'restarting': 'reiniciando',
+    'Important': 'Importante',
+    'Moderate': 'Moderada',
+    # Answer of an agent older than the request.
+    'unknown command': 'comando desconhecido por este agente',
+    # [F-532] Labels of the report written in English in the source.
+    'System': 'Sistema',
+    'Storage Topology': 'Topologia de armazenamento',
+    'Network Topology': 'Topologia de rede',
+    'Print': 'Imprimir',
+    'Other names': 'Outros nomes',
+    'Agent UUID': 'UUID do agente',
+    'OS': 'Sistema operacional',
+    'Uptime': 'Tempo ligado',
+    'Memory': 'Mem\xf3ria',
+    'Active Connections': 'Conex\xf5es ativas',
+    'Active Files': 'Arquivos em uso',
+    'Anomaly Score Rules': 'Regras do anomaly score',
+    'Disk Latency': 'Lat\xeancia de disco',
+    'Executable Provenance': 'Proced\xeancia do execut\xe1vel',
+    'Exit Status': 'C\xf3digo de sa\xedda',
+    'Full Command': 'Comando completo',
+    'Invalid in capture': 'Inv\xe1lido na captura',
+    'Life Time': 'Tempo de vida',
+    'Loaded Libraries': 'Bibliotecas carregadas',
+    'Memory Usage': 'Uso de mem\xf3ria',
+    'N/A (No libs captured)': 'N/A (nenhuma biblioteca capturada)',
+    'Network Errors': 'Erros de rede',
+    'Network Resilience': 'Resili\xeancia de rede',
+    'New Process': 'Processo novo',
+    'New Processes': 'Processos novos',
+    'No active connections': 'Nenhuma conex\xe3o ativa',
+    'No file activity': 'Nenhuma atividade de arquivo',
+    'No process data captured. Check permissions or BPF status.':
+        'Nenhum dado de processo capturado. Confira as permiss\xf5es ou o estado do BPF.',
+    'Process Ancestry': 'Ascend\xeancia do processo',
+    'Process Role': 'Papel do processo',
+    'Reset Tree View': 'Restaurar a \xe1rvore',
+    'Resource Limits': 'Limites de recursos',
+    'Risky env': 'Vari\xe1veis de risco',
+    'Save PDF': 'Salvar em PDF',
+    'Security Forensics': 'Seguran\xe7a e evid\xeancias',
+    'Security': 'Seguran\xe7a',
+    'Session I/O': 'E/S na sess\xe3o',
+    'Session Network': 'Rede na sess\xe3o',
+    'Started ON': 'Iniciado em',
+    'Top CPU Usage': 'Maior uso de CPU',
+    'Top Disk I/O': 'Maior E/S de disco',
+    'Top Memory (RSS)': 'Maior uso de mem\xf3ria (RSS)',
+    'Top Network Activity': 'Maior atividade de rede',
+    'Top Priority (Nice)': 'Maior prioridade (Nice)',
+    'User/UID': 'Usu\xe1rio/UID',
+    'Current Disk I/O (Bytes/sec) - Hot Activity': 'E/S de disco atual (bytes por segundo)',
+    'Total Disk I/O during Session (Accumulated in Tree)': 'E/S de disco total na sess\xe3o (acumulada na \xe1rvore)',
+    'Network Receive: Current Delta / Total Session': 'Rede recebida: varia\xe7\xe3o atual / total da sess\xe3o',
+    'Network Transmit: Current Delta / Total Session': 'Rede enviada: varia\xe7\xe3o atual / total da sess\xe3o',
+    'Disk \u0394': 'Disco \u0394',
+    'Disk \u03a3': 'Disco \u03a3',
+    'I/O Hot': 'E/S atual',
+    'I/O Hist': 'E/S total',
+    'Net TX': 'Rede TX',
+    'Net RX': 'Rede RX',
+    'Command Tree': '\xc1rvore de comandos',
+    'Duration': 'Dura\xe7\xe3o',
+    'User': 'Usu\xe1rio',
+    'Alerts': 'Alertas',
     "DONE": "CONCLU\u00cdDO",
     "FAILED": "FALHOU",
     "PENDING": "PENDENTE",
@@ -304,6 +672,53 @@ ROTULOS_EM_INGLES = {
 # they are. With %s/%d they are templates; the values go in as they came, except the
 # reasons of MOTIVOS_EM_INGLES, which are fixed labels of the agent and not host data.
 FRASES_EM_INGLES = {
+    # [F-532] Values of the detail of a process, of the compliance history and of the custody.
+    'Executed from unsafe path: %s': 'Executado de caminho inseguro: %s',
+    'LOCATION: Executed from temporary directory: %s': 'LOCAL: executado de diret\xf3rio tempor\xe1rio: %s',
+    'Executable deleted from disk while running: %s':
+        'Execut\xe1vel apagado do disco com o processo em execu\xe7\xe3o: %s',
+    'Fileless execution from memory: %s': 'Execu\xe7\xe3o a partir da mem\xf3ria, sem arquivo em disco: %s',
+    'GPU Hardware Access: %s': 'Acesso \xe0 GPU: %s',
+    'GPU Library Loaded: %s': 'Biblioteca de GPU carregada: %s',
+    'Unsafe Library Path: %s': 'Biblioteca carregada de caminho inseguro: %s',
+    'Heuristic Name Match: %s': 'Nome suspeito pela heur\xedstica: %s',
+    'Latency: Waiting for %s': 'Lat\xeancia: \xe0 espera de %s',
+    'Process is ZOMBIE/DEFUNCT. Parent: %s': 'Processo zumbi (defunct). Processo pai: %s',
+    'Filesystem Anomaly: %s': 'Anomalia no sistema de arquivos: %s',
+    'INSPECTION TYPE: %s (Flags: %s)': 'TIPO DE INSPE\xc7\xc3O: %s (op\xe7\xf5es: %s)',
+    '... and %d more unique blocked targets.': '... e mais %d destinos bloqueados.',
+    'Exited (code %d)': 'Encerrado (c\xf3digo %d)',
+    'Total: %sms | Avg: %sms | Ops: %d': 'Total: %sms | M\xe9dia: %sms | Opera\xe7\xf5es: %d',
+    'Sudo:Yes / SSH:Yes': 'Sudo: sim / SSH: sim',
+    'Sudo:Yes / SSH:No': 'Sudo: sim / SSH: n\xe3o',
+    'Sudo:No / SSH:Yes': 'Sudo: n\xe3o / SSH: sim',
+    'Sudo:No / SSH:No': 'Sudo: n\xe3o / SSH: n\xe3o',
+    '%d pass': '%d aprovadas',
+    '%d fail': '%d violadas',
+    'record %d: agent key changed without a creation event':
+        'registro %d: chave do agente trocada sem evento de cria\xe7\xe3o',
+    'Filter processes (PID, User, Disk, Alert)...':
+        'Filtrar processos (PID, usu\xe1rio, disco, alerta)...',
+    'record %d does not link to the previous capture (expected previous_digest %s, found %s)':
+        'registro %d n\xe3o se liga \xe0 captura anterior (previous_digest esperado %s, encontrado %s)',
+    'record %d has no digest':
+        'registro %d sem digest',
+    "This file belongs to package %s but no longer matches what the package installed (%s), which indicates "
+    "tampering.":
+        "Este arquivo pertence ao pacote %s, mas n\u00e3o confere mais com o que o pacote instalou (%s), o que "
+        "indica adultera\u00e7\u00e3o.",
+    "This artifact belongs to the installed package %s, but its integrity against the package could not be "
+    "verified on this host.":
+        "Este artefato pertence ao pacote instalado %s, mas n\u00e3o foi poss\u00edvel conferir neste host se ele "
+        "continua igual ao do pacote.",
+    "This artifact belongs to the installed package %s and matches what the package shipped, so it is expected "
+    "system software.":
+        "Este artefato pertence ao pacote instalado %s e confere com o que o pacote trouxe, portanto \u00e9 "
+        "programa esperado do sistema.",
+    "This artifact does not belong to any installed package, so it was placed on the system outside package "
+    "management.":
+        "Este artefato n\u00e3o pertence a nenhum pacote instalado, portanto foi colocado no sistema fora do "
+        "gerenciador de pacotes.",
     "Verify each listed library against the owning package; an unpackaged library here indicates compromise.":
         "Conferir cada biblioteca listada contra o pacote dono; uma biblioteca sem pacote aqui indica "
         "comprometimento.",
@@ -490,20 +905,297 @@ FRASES_EM_INGLES = {
         "O execut\u00e1vel deste processo tem o mesmo conte\u00fado (SHA-256) de um utilit\u00e1rio do "
         "sistema, mas outro nome e outro diret\u00f3rio. Renomear uma ferramenta do sistema esconde o que "
         "est\u00e1 rodando de listas e regras que olham o nome.",
+    "The average response time of this disk in the capture is at least five times the median of the "
+    "other disks of the same kind. A program that spreads its data over all of them, such as a "
+    "database, waits for the slowest one.":
+        "O tempo m\u00e9dio de resposta deste disco na captura \u00e9 pelo menos cinco vezes a mediana "
+        "dos outros discos do mesmo tipo. Um programa que espalha os dados por todos eles, como um banco "
+        "de dados, espera pelo mais lento.",
+    "Give the WWID and the LUN of this disk to whoever looks after the storage and ask for the state "
+    "of its parity group and disks. On the host, check the multipath paths and the kernel messages of "
+    "the disk.":
+        "Passar o WWID e a LUN deste disco a quem cuida do storage e pedir o estado do grupo de paridade "
+        "e dos discos dele. No host, conferir os caminhos do multipath e as mensagens do kernel sobre o "
+        "disco.",
+    "A program that inspects the files opened by the others was making them wait: the kernel holds "
+    "each one until the answer comes. A service in this state answers late or times out, with no "
+    "error of its own.":
+        "Um programa que inspeciona os arquivos abertos pelos outros estava fazendo com que eles "
+        "esperassem: o kernel segura cada um at\u00e9 a resposta chegar. Um servi\u00e7o nesse estado "
+        "responde tarde ou estoura o tempo, sem erro pr\u00f3prio.",
+    "Compare the service with the inspection suspended for a short, authorized test. If the wait "
+    "disappears, ask the vendor for an exclusion of the folders and programs of the service, or for "
+    "the non-blocking mode.":
+        "Comparar o servi\u00e7o com a inspe\u00e7\u00e3o suspensa num teste curto e autorizado. Se a "
+        "espera sumir, pedir ao fornecedor a exclus\u00e3o das pastas e dos programas do servi\u00e7o, ou "
+        "o modo que n\u00e3o bloqueia.",
+    "This process shows the name of a kernel thread, but it has an executable, which kernel threads "
+    "do not have. The name was chosen to go unnoticed in the process list.":
+        "Este processo mostra o nome de uma thread do kernel, mas tem um execut\u00e1vel, o que as "
+        "threads do kernel n\u00e3o t\u00eam. O nome foi escolhido para passar despercebido na lista de "
+        "processos.",
+    "Find who started it and when, and preserve the executable and the memory before ending the "
+    "process.":
+        "Descobrir quem o iniciou e quando, e preservar o execut\u00e1vel e a mem\u00f3ria antes de "
+        "encerrar o processo.",
+    "The executable of this process is an anonymous memory file: there is nothing on disk to examine, "
+    "and what is running is lost when the process ends.":
+        "O execut\u00e1vel deste processo \u00e9 um arquivo an\u00f4nimo na mem\u00f3ria: n\u00e3o "
+        "h\u00e1 nada em disco para examinar, e o que est\u00e1 rodando se perde quando o processo "
+        "termina.",
+    "Copy the program from /proc/<pid>/exe before ending the process: it is the only copy. Then look "
+    "for whoever loaded it, starting with the parent process.":
+        "Copiar o programa de /proc/<pid>/exe antes de encerrar o processo: \u00e9 a \u00fanica "
+        "c\u00f3pia. Depois, procurar quem o carregou, come\u00e7ando pelo processo pai.",
+    "The memory of this program grew between captures and fell each time a new process took its "
+    "place. That is the shape of memory that is never released and is only recovered by a restart, "
+    "planned or not.":
+        "A mem\u00f3ria deste programa cresceu entre as capturas e caiu cada vez que um processo novo "
+        "tomou o lugar dele. \u00c9 a forma de mem\u00f3ria que nunca \u00e9 liberada e s\u00f3 volta com "
+        "um rein\u00edcio, planejado ou n\u00e3o.",
+    "Compare the times of the restarts with the scheduled ones and with the log of the program: a "
+    "restart nobody planned may come from the program itself. Ask the developer for the memory "
+    "analysis of the component that grows.":
+        "Comparar os hor\u00e1rios dos rein\u00edcios com os agendados e com o log do programa: um "
+        "rein\u00edcio que ningu\u00e9m planejou pode vir do pr\u00f3prio programa. Pedir ao "
+        "desenvolvedor a an\u00e1lise de mem\u00f3ria do componente que cresce.",
+    "The memory of this program grew in almost every capture of the observed period. A cache being "
+    "filled grows and stops; memory that is never released does not stop.":
+        "A mem\u00f3ria deste programa cresceu em quase todas as capturas do per\u00edodo observado. Um "
+        "cache que est\u00e1 enchendo cresce e para; mem\u00f3ria que nunca \u00e9 liberada n\u00e3o "
+        "para.",
+    "Follow the next captures: if the growth does not stop, ask the developer for the memory analysis "
+    "before the host runs out of memory.":
+        "Acompanhar as pr\u00f3ximas capturas: se o crescimento n\u00e3o parar, pedir ao desenvolvedor a "
+        "an\u00e1lise de mem\u00f3ria antes que o host fique sem mem\u00f3ria.",
     "An operator YARA rule matched the executable of a running process.":
         "Uma regra YARA do operador casou com o execut\u00e1vel de um processo em execu\u00e7\u00e3o.",
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because the file is no longer on the disk.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque o arquivo n\xe3o est\xe1 mais no disco.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host and the file is no longer on the disk.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host e o arquivo n\xe3o est\xe1 mais no disco.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. The command line reached the capture cut, before the name of the script: this is the first file the interpreter opened after it started, besides its own, and it may be data that the program read.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. A linha de comando chegou cortada \xe0 captura, antes do nome do script: este \xe9 o primeiro arquivo que o interpretador abriu depois de come\xe7ar, fora os dele mesmo, e pode ser um dado lido pelo programa.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. The command line reached the capture cut in the middle of the path of the script: the rest of it comes from the file that the interpreter opened with that beginning.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. A linha de comando chegou cortada \xe0 captura no meio do caminho do script: o resto dele vem do arquivo que o interpretador abriu com esse come\xe7o.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host. The command line reached the capture cut, before the name of the script: this is the first file the interpreter opened after it started, besides its own, and it may be data that the program read.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host. A linha de comando chegou cortada \xe0 captura, antes do nome do script: este \xe9 o primeiro arquivo que o interpretador abriu depois de come\xe7ar, fora os dele mesmo, e pode ser um dado lido pelo programa.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host. The command line reached the capture cut in the middle of the path of the script: the rest of it comes from the file that the interpreter opened with that beginning.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host. A linha de comando chegou cortada \xe0 captura no meio do caminho do script: o resto dele vem do arquivo que o interpretador abriu com esse come\xe7o.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because the file is no longer on the disk. The command line reached the capture cut in the middle of the path of the script: the rest of it comes from the file that the interpreter opened with that beginning.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque o arquivo n\xe3o est\xe1 mais no disco. A linha de comando chegou cortada \xe0 captura no meio do caminho do script: o resto dele vem do arquivo que o interpretador abriu com esse come\xe7o.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host and the file is no longer on the disk. The command line reached the capture cut in the middle of the path of the script: the rest of it comes from the file that the interpreter opened with that beginning.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host e o arquivo n\xe3o est\xe1 mais no disco. A linha de comando chegou cortada \xe0 captura no meio do caminho do script: o resto dele vem do arquivo que o interpretador abriu com esse come\xe7o.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. The process ended before its current folder was read: the relative path was completed with the folder of its parent, where the file exists.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. O processo terminou antes que a pasta atual dele fosse lida: o caminho relativo foi completado com a pasta do processo pai, onde o arquivo existe.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host. The process ended before its current folder was read: the relative path was completed with the folder of its parent, where the file exists.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host. O processo terminou antes que a pasta atual dele fosse lida: o caminho relativo foi completado com a pasta do processo pai, onde o arquivo existe.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because the file is no longer on the disk. The process ended before its current folder was read: the relative path was completed with the folder of its parent, where the file exists.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque o arquivo n\xe3o est\xe1 mais no disco. O processo terminou antes que a pasta atual dele fosse lida: o caminho relativo foi completado com a pasta do processo pai, onde o arquivo existe.',
+    'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium. High because it has outgoing connections off the host and the file is no longer on the disk. The process ended before its current folder was read: the relative path was completed with the folder of its parent, where the file exists.':
+        'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host e o arquivo n\xe3o est\xe1 mais no disco. O processo terminou antes que a pasta atual dele fosse lida: o caminho relativo foi completado com a pasta do processo pai, onde o arquivo existe.',
+    'Keep a copy of the program (from /proc/<pid>/exe when the file is gone), then find who wrote it to the folder and what it connects to.':
+        'Guarde uma c\xf3pia do programa (de /proc/<pid>/exe quando o arquivo sumiu) e depois descubra quem o gravou na pasta e para onde ele se conecta.',
+    "This process runs as root but carries the loginuid of a common user, and between it and that user's login there is no sudo, su, pkexec or other setuid program of a package. A local privilege escalation, through a kernel bug or a strange setuid file, leaves exactly this. The rule does not see an attack that starts in a service with no login user, nor one that runs after a legitimate sudo.":
+        'Este processo roda como root, mas leva o loginuid de um usu\xe1rio comum, e entre ele e o login desse usu\xe1rio n\xe3o h\xe1 sudo, su, pkexec nem outro programa setuid de pacote. Uma escalada local de privil\xe9gio, por falha do kernel ou por um arquivo setuid estranho, deixa exatamente isso. A regra n\xe3o v\xea um ataque que come\xe7a num servi\xe7o sem usu\xe1rio de login, nem um que roda depois de um sudo leg\xedtimo.',
+    'This process runs as root with the loginuid of a common user, and its original parent is gone (it was adopted by systemd). The orphan of a legitimate sudo looks the same as the orphan of an escalation, so this is information: check the session of that user in the authentication log.':
+        'Este processo roda como root com o loginuid de um usu\xe1rio comum, e o pai original sumiu (foi adotado pelo systemd). O \xf3rf\xe3o de um sudo leg\xedtimo \xe9 igual ao \xf3rf\xe3o de uma escalada, por isso isto \xe9 informa\xe7\xe3o: confira a sess\xe3o desse usu\xe1rio no log de autentica\xe7\xe3o.',
+    'Compare the session of the user in the authentication log (sudo, su, polkit) with the start time of the process, and look at how the parent chain reached root.':
+        'Compare a sess\xe3o do usu\xe1rio no log de autentica\xe7\xe3o (sudo, su, polkit) com a hora de in\xedcio do processo e veja como a cadeia de pais chegou a root.',
+    'A process of this container keeps the same capability bounding set as PID 1 of the host and runs with Seccomp off, which is what the runtime gives a container started with --privileged. From it, root inside the container reaches the host devices, loads kernel modules and mounts the host file system. Kubernetes components and monitoring agents may run this way on purpose.':
+        'Um processo deste cont\xeainer mant\xe9m o mesmo conjunto limite de capabilities do PID 1 do host e roda com o Seccomp desligado, que \xe9 o que o runtime d\xe1 a um cont\xeainer iniciado com --privileged. A partir dele, o root de dentro do cont\xeainer alcan\xe7a os dispositivos do host, carrega m\xf3dulos de kernel e monta o sistema de arquivos do host. Componentes de Kubernetes e agentes de monitora\xe7\xe3o podem rodar assim de prop\xf3sito.',
+    'The Sys-Inspector agent itself runs in this container with full host privilege (same capability bounding set as PID 1 and Seccomp off). It is shown so the operator sees it; it is expected when the agent was deployed as a privileged container.':
+        'O pr\xf3prio agente do Sys-Inspector roda neste cont\xeainer com privil\xe9gio total do host (mesmo conjunto limite de capabilities do PID 1 e Seccomp desligado). Ele aparece para o operador ver; \xe9 esperado quando o agente foi implantado como cont\xeainer privilegiado.',
+    'A process of this container has part of the host privilege: a high capability that runtimes leave out by default (CAP_SYS_ADMIN, CAP_SYS_MODULE, CAP_SYS_PTRACE or CAP_BPF) in its bounding set, or Seccomp off. It is not the full --privileged mode, so this is information.':
+        'Um processo deste cont\xeainer tem parte do privil\xe9gio do host: uma capability alta que os runtimes deixam de fora por padr\xe3o (CAP_SYS_ADMIN, CAP_SYS_MODULE, CAP_SYS_PTRACE ou CAP_BPF) no conjunto limite, ou o Seccomp desligado. N\xe3o \xe9 o modo --privileged completo, por isso \xe9 informa\xe7\xe3o.',
+    'Confirm in the runtime (podman inspect or docker inspect with the container id) the image, who started it and why it needs this privilege; without a reason, start it again without --privileged.':
+        'Confirme no runtime (podman inspect ou docker inspect com o id do cont\xeainer) a imagem, quem o iniciou e por que ele precisa desse privil\xe9gio; sem motivo, inicie-o de novo sem --privileged.',
+    'These processes are alive in this capture and started between the previous capture and this window, but the probes kept no execution record for them, and the kernel declared no lost events. The probes did not see the launch: they were detached at that moment, or the program was started in a way that avoided them.':
+        'Estes processos est\xe3o vivos nesta captura e come\xe7aram entre a captura anterior e esta janela, mas as sondas n\xe3o guardaram registro de execu\xe7\xe3o para eles, e o kernel n\xe3o declarou eventos perdidos. As sondas n\xe3o viram o in\xedcio: estavam desligadas naquele momento, ou o programa foi iniciado de um modo que as evitou.',
+    'These processes started between the previous capture and this window with no execution record, but the kernel dropped events in the same interval, so the missing record may be one of them. The check cannot conclude.':
+        'Estes processos come\xe7aram entre a captura anterior e esta janela sem registro de execu\xe7\xe3o, mas o kernel descartou eventos no mesmo intervalo, ent\xe3o o registro que falta pode ser um deles. A confer\xeancia n\xe3o conclui.',
+    'These processes started between the previous capture and this window with no execution record, but the kernel or the agent left events out in the same interval, so the missing record may be one of them. The check cannot conclude.':
+        'Estes processos come\xe7aram entre a captura anterior e esta janela sem registro de execu\xe7\xe3o, mas o kernel ou o agente deixou eventos de fora no mesmo intervalo, ent\xe3o o registro que falta pode ser um deles. A confer\xeancia n\xe3o conclui.',
+    'This user made more calls in one second than the probes record for one user. Common use does not reach these numbers: the calls that were cut have no detail in the capture, and a burst like this one hides the calls that come before an exploit.':
+        'Este usu\xe1rio fez mais chamadas em um segundo do que as sondas registram de um usu\xe1rio. O uso comum n\xe3o chega a esses n\xfameros: as chamadas cortadas n\xe3o t\xeam detalhe na captura, e uma rajada assim esconde as chamadas que antecedem uma explora\xe7\xe3o.',
+    'This user made more calls in one second than the probes record for one user. A shell loop, a debugger or a DNS resolver reaches these numbers. The calls that were cut have no detail in the capture.':
+        'Este usu\xe1rio fez mais chamadas em um segundo do que as sondas registram de um usu\xe1rio. Um la\xe7o de shell, um depurador ou um resolvedor de DNS chega a esses n\xfameros. As chamadas cortadas n\xe3o t\xeam detalhe na captura.',
+    'A process of root repeated these calls more often than the probes record in one second. A tool that reads the maps of the BPF programs reaches these numbers. The calls that were cut have no detail in the capture.':
+        'Um processo de root repetiu estas chamadas mais vezes do que as sondas registram em um segundo. Uma ferramenta que l\xea os mapas dos programas BPF chega a esses n\xfameros. As chamadas cortadas n\xe3o t\xeam detalhe na captura.',
+    'Identify the process of this user that repeats the calls (processes of the capture, system log of the same minute) and look at what else the user did in the interval.':
+        'Identificar o processo deste usu\xe1rio que repete as chamadas (processos da captura, log do sistema do mesmo minuto) e ver o que mais o usu\xe1rio fez no intervalo.',
+    'Compare the start of each process with the agent log (restarts, probes detached) and with the system log of the same minute; a process with no explanation goes to memory acquisition.':
+        'Compare o in\xedcio de cada processo com o log do agente (rein\xedcios, sondas desligadas) e com o log do sistema no mesmo minuto; processo sem explica\xe7\xe3o vai para aquisi\xe7\xe3o de mem\xf3ria.',
+    'This file carries the setuid or setgid bit and belongs to no installed package. Whoever runs it gets the identity of its owner or group, so a setuid copy of a shell or of an interpreter outside the packages is a ready way back to root. Software installed by hand (in /opt, for example) may need it; then it is known to the administrator.':
+        'Este arquivo tem o bit setuid ou setgid e n\xe3o pertence a nenhum pacote instalado. Quem o executa ganha a identidade do dono ou do grupo dele, ent\xe3o uma c\xf3pia setuid de um shell ou de um interpretador fora dos pacotes \xe9 um caminho pronto de volta ao root. Software instalado \xe0 m\xe3o (em /opt, por exemplo) pode precisar dele; ent\xe3o o administrador o conhece.',
+    'Confirm who installed the file and why it needs the bit (ls -l, the file hash, the package manager); without a reason, remove the bit with chmod u-s,g-s.':
+        'Confirme quem instalou o arquivo e por que ele precisa do bit (ls -l, o hash do arquivo, o gerenciador de pacotes); sem motivo, retire o bit com chmod u-s,g-s.',
+    "This process runs in a user namespace other than the host's and holds a raw packet socket (AF_PACKET). A common user can create a user namespace, become root inside it and open such a socket; that is the usual first step of privilege escalations through the packet socket code of the kernel. Rootless containers that capture traffic do the same, and then the container is known.":
+        'Este processo roda num namespace de usu\xe1rio diferente do host e tem um socket de pacotes bruto (AF_PACKET). Um usu\xe1rio comum pode criar um namespace de usu\xe1rio, virar root dentro dele e abrir esse socket; \xe9 o primeiro passo comum das escaladas de privil\xe9gio pelo c\xf3digo de sockets de pacote do kernel. Cont\xeaineres sem root que capturam tr\xe1fego fazem o mesmo, e ent\xe3o o cont\xeainer \xe9 conhecido.',
+    'Identify who started the process and the namespace (the user, the parent, the container), and compare the kernel with the fixes for the packet socket flaws; without a reason, end the process. Setting user.max_user_namespaces to 0 blocks the sequence where common users do not need namespaces.':
+        'Identifique quem iniciou o processo e o namespace (o usu\xe1rio, o pai, o cont\xeainer) e compare o kernel com as corre\xe7\xf5es das falhas de socket de pacote; sem motivo, encerre o processo. Ajustar user.max_user_namespaces para 0 bloqueia a sequ\xeancia onde usu\xe1rios comuns n\xe3o precisam de namespaces.',
+    # [F-509] Titles of the detection modules. The stored title is part of the finding
+    # fingerprint (Finding.fingerprint), so it stays in English and only the screen changes.
+    'Attempt to open a credential file by %s: %s':
+        'Tentativa de abrir arquivo de credencial por %s: %s',
+    'A program that does not own this kind of credential asked to open it during the capture window, and has no permission to read the file. The credential was not read; the attempt says what the program was looking for.':
+        'Um programa que n\xe3o \xe9 dono deste tipo de credencial pediu para abri-la durante a janela de captura, e n\xe3o tem permiss\xe3o de leitura no arquivo. A credencial n\xe3o foi lida; a tentativa diz o que o programa procurava.',
+    'Find who started the program and what else it tried to read.':
+        'Descubra quem iniciou o programa e o que mais ele tentou ler.',
+    'Attempt to set the setuid or setgid bit by %s':
+        'Tentativa de ligar o bit setuid ou setgid por %s',
+    'A process asked to turn on the setuid or setgid bit of a file that is not its own, without the power to do it: the kernel refuses. The mode of the file did not change; the attempt says what the process was after.':
+        'Um processo pediu para ligar o bit setuid ou setgid de um arquivo que n\xe3o \xe9 dele, sem poder para isso: o kernel recusa. O modo do arquivo n\xe3o mudou; a tentativa diz o que o processo queria.',
+    'Find who started the process and what else it tried.':
+        'Descubra quem iniciou o processo e o que mais ele tentou.',
+    'SSH keys that the previous capture did not read in %s':
+        'Chaves SSH que a captura anterior n\xe3o leu em %s',
+    'The previous capture did not read this file to its end, because it was above the limit of size or of lines. These keys may have been there already or may be new: there is no way to tell, so compare them with the ones the account should have.':
+        'A captura anterior n\xe3o leu este arquivo at\xe9 o fim, porque ele estava acima do limite de tamanho ou de linhas. Estas chaves podem j\xe1 estar l\xe1 ou ser novas: n\xe3o h\xe1 como dizer, ent\xe3o compare-as com as que a conta deve ter.',
+    'Attempt to open a credential file with no permission to read it (PID %s)':
+        'Tentativa de abrir arquivo de credencial sem permiss\xe3o de leitura (PID %s)',
+    'A systemd unit of this account runs a program from a world-writable directory whenever the account logs in.':
+        'Uma unidade do systemd desta conta executa um programa de uma pasta em que todos gravam sempre que a conta faz login.',
+    'The package manager did not answer, so it is not known whether this artifact belongs to a package.':
+        'O gerenciador de pacotes n\xe3o respondeu; por isso n\xe3o se sabe se este artefato pertence a um pacote.',
+    'Compliance findings left out of the list: %d':
+        'Achados de conformidade fora da lista: %d',
+    'The evaluation violated more rules than the %d that become findings. %d of the others were seen in execution. All of them are in the compliance section of the report.':
+        'A avalia\xe7\xe3o teve mais regras violadas do que as %d que viram achado. %d das outras foram vistas em execu\xe7\xe3o. Todas est\xe3o na se\xe7\xe3o de conformidade do relat\xf3rio.',
+    'Open the compliance section of the report, or the compliance screen of the host.':
+        'Abrir a se\xe7\xe3o de conformidade do relat\xf3rio, ou a tela de conformidade do host.',
+    'Setuid or setgid bit set by %s':
+        'Bit setuid ou setgid aplicado por %s',
+    'Account and SSH key baseline recorded':
+        'Linha de base de contas e chaves SSH registrada',
+    'Account created since the previous capture: %s':
+        'Conta criada desde a captura anterior: %s',
+    'Account turned into UID 0 since the previous capture: %s':
+        'Conta transformada em UID 0 desde a captura anterior: %s',
+    'SSH key added to %s':
+        'Chave SSH acrescentada a %s',
+    'Privileged container of the Sys-Inspector agent':
+        'Cont\xeainer privilegiado do agente do Sys-Inspector',
+    'Privileged container (full host privilege)':
+        'Cont\xeainer privilegiado (privil\xe9gio total do host)',
+    'Container with part of the host privilege':
+        'Cont\xeainer com parte do privil\xe9gio do host',
+    'Credential file opened by %s: %s':
+        'Arquivo de credencial aberto por %s: %s',
+    'Possible container escape: %s':
+        'Poss\xedvel fuga de cont\xeainer: %s',
+    'AF_PACKET socket inside its own user namespace: pid %s (%s)':
+        'Socket AF_PACKET dentro de um namespace de usu\xe1rio pr\xf3prio: pid %s (%s)',
+    'Program running from a temporary folder: %s':
+        'Programa executando de uma pasta tempor\xe1ria: %s',
+    '%d executable(s) never seen on this host before':
+        '%d execut\xe1vel(is) nunca visto(s) antes neste host',
+    'Programs that the login service ran as root before the session of the user':
+        'Programas que o servi\xe7o de login executou como root antes da sess\xe3o do usu\xe1rio',
+    'The login service, still as root, ran these programs while it opened the session of a common user: the messages of /etc/update-motd.d or a script of PAM do it. All of them were born as root during the capture, with no change of user up to the service.':
+        'O servi\xe7o de login, ainda como root, executou estes programas enquanto abria a sess\xe3o de um usu\xe1rio comum: as mensagens de /etc/update-motd.d ou um script do PAM fazem isso. Todos nasceram como root durante a captura, sem troca de usu\xe1rio at\xe9 o servi\xe7o.',
+    'Root process in a user session with no sudo, su or other mediator':
+        'Processo root numa sess\xe3o de usu\xe1rio sem sudo, su ou outro mediador',
+    'Root process of a user session whose original parent is gone':
+        'Processo root de uma sess\xe3o de usu\xe1rio cujo pai original n\xe3o existe mais',
+    '%s file whose package could not be checked: %s':
+        'Arquivo %s sem confirma\u00e7\u00e3o do pacote: %s',
+    'This file carries the setuid or setgid bit, and the package manager of the host did not answer in two '
+    'captures, so it is not known whether a package owns it. Whoever runs it gets the identity of its owner or '
+    'group: ask the package manager by hand, and find out why it does not answer.':
+        'Este arquivo tem o bit setuid ou setgid, e o gerenciador de pacotes do host n\u00e3o respondeu em '
+        'duas capturas: n\u00e3o se sabe se ele pertence a um pacote. Quem o executa recebe a identidade do dono '
+        'ou do grupo dele: pergunte ao gerenciador de pacotes \u00e0 m\u00e3o e descubra por que n\u00e3o responde.',
+    'This file carries the setuid or setgid bit, and the package manager of the host did not answer in two '
+    'captures, so it is not known whether a package owns it. Whoever runs it gets the identity of its owner or '
+    'group: ask the package manager by hand, and find out why it does not answer.'
+    ' The last scan did not reach this file: the scan that last saw it was on %s.':
+        'Este arquivo tem o bit setuid ou setgid, e o gerenciador de pacotes do host n\u00e3o respondeu em '
+        'duas capturas: n\u00e3o se sabe se ele pertence a um pacote. Quem o executa recebe a identidade do dono '
+        'ou do grupo dele: pergunte ao gerenciador de pacotes \u00e0 m\u00e3o e descubra por que n\u00e3o responde.'
+        ' A \xfaltima varredura n\xe3o chegou a este arquivo: a que o viu por \xfaltimo foi em %s.',
+    'This file carries the setuid or setgid bit and belongs to no installed package. Whoever runs it gets the identity of its owner or group, so a setuid copy of a shell or of an interpreter outside the packages is a ready way back to root. Software installed by hand (in /opt, for example) may need it; then it is known to the administrator.'
+    ' The last scan did not reach this file: the scan that last saw it was on %s.':
+        'Este arquivo tem o bit setuid ou setgid e n\xe3o pertence a nenhum pacote instalado. Quem o executa ganha a identidade do dono ou do grupo dele, ent\xe3o uma c\xf3pia setuid de um shell ou de um interpretador fora dos pacotes \xe9 um caminho pronto de volta ao root. Software instalado \xe0 m\xe3o (em /opt, por exemplo) pode precisar dele; ent\xe3o o administrador o conhece.'
+        ' A \xfaltima varredura n\xe3o chegou a este arquivo: a que o viu por \xfaltimo foi em %s.',
+    '%s file outside any package: %s':
+        'Arquivo %s fora de qualquer pacote: %s',
+    'Reverse shell: %s with standard input and output on a socket':
+        'Shell reverso: %s com entrada e sa\xedda padr\xe3o num socket',
+    'YARA rule %s matched %s':
+        'A regra YARA %s casou com %s',
+    "Disk slower than the others of its kind: %s":
+        "Disco mais lento que os outros do mesmo tipo: %s",
+    "Processes held by the inspection of %s":
+        "Processos parados pela inspe\u00e7\u00e3o de %s",
+    "Program disguised as the kernel thread %s":
+        "Programa disfar\u00e7ado de thread do kernel: %s",
+    "Program running only from memory: %s":
+        "Programa rodando s\u00f3 da mem\u00f3ria: %s",
+    "Memory grows until the program is restarted: %s":
+        "Mem\u00f3ria cresce at\u00e9 o programa ser reiniciado: %s",
+    "Memory of the program keeps growing: %s":
+        "Mem\u00f3ria do programa n\u00e3o para de crescer: %s",
+    'System utility %s running renamed as %s':
+        'Utilit\xe1rio do sistema %s executando renomeado como %s',
+    # [F-509] Titles of the findings of the collectors, stored in English.
+    'Local accounts inventoried':
+        'Contas locais inventariadas',
+    'Kernel hardening posture':
+        'Prote\xe7\xf5es do kernel',
+    'Additional account with UID 0':
+        'Conta adicional com UID 0',
+    'System accounts with an interactive shell':
+        'Contas de sistema com shell interativo',
+    'Accounts with an empty password':
+        'Contas com senha vazia',
+    'Address space layout randomization disabled':
+        'Aleatoriza\xe7\xe3o do espa\xe7o de endere\xe7os (ASLR) desligada',
+    'Process became root without sudo, su or another known program (PID %s)':
+        'Processo virou root sem sudo, su nem outro programa conhecido (PID %s)',
+    'The kernel recorded this process going from a common user to root, and the program that did it is not one of the setuid programs of the system (sudo, su, pkexec and the others). An exploited service, a kernel bug or a setuid file left behind does this. A setuid program installed in another folder, such as /opt, and a sudo that runs inside a container look the same: check who installed it.':
+        'O kernel registrou este processo passando de usu\xe1rio comum a root, e o programa que fez a troca n\xe3o \xe9 um dos programas setuid do sistema (sudo, su, pkexec e os demais). Um servi\xe7o explorado, uma falha do kernel ou um arquivo setuid deixado para tr\xe1s fazem isso. Um programa setuid instalado em outra pasta, como /opt, e um sudo executado dentro de um cont\xeainer t\xeam a mesma apar\xeancia: confira quem o instalou.',
+    'Non-root process holds high-impact capabilities (PID %s)':
+        'Processo sem root com capabilities de alto impacto (PID %s)',
+    'Credential file opened by an unexpected program (PID %s)':
+        'Arquivo de credencial aberto por um programa inesperado (PID %s)',
+    'Library injection variable in process environment (PID %s)':
+        'Vari\xe1vel de inje\xe7\xe3o de biblioteca no ambiente do processo (PID %s)',
+    'Processes started between captures with no kernel record':
+        'Processos iniciados entre capturas sem registro do kernel',
+    'Calls of a user above the quota of the probes':
+        'Chamadas de um usu\xe1rio acima da cota das sondas',
+    'Repeated calls of a user above the quota of the probes, within reach of common use':
+        'Chamadas repetidas de um usu\xe1rio acima da cota das sondas, ao alcance do uso comum',
+    'Processes started between captures not reconcilable (kernel dropped events)':
+        'Processos iniciados entre capturas sem como conciliar (o kernel descartou eventos)',
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
 MOTIVOS_EM_INGLES = {
     "world-writable": "grav\u00e1vel por qualquer usu\u00e1rio",
     "hidden name": "nome oculto",
+    "null character in the text": "caractere nulo no texto",
     "modified in the last 24h": "modificado nas \u00faltimas 24h",
+    "changed in the last 24h with an older modification date":
+        "mudado nas \u00faltimas 24h, com data de modifica\u00e7\u00e3o mais antiga",
 }
 
 
 def _no_catalogo(chave, idioma):
     """Translation of the key (direct, without accents or by template), or None."""
+    # [F-856] Twice the ceiling of a template covers a description plus the sentence of the package.
+    if len(chave) > 2 * _MOLDE_TETO:
+        return None
+    return (_busca_lembrada if len(chave) <= _LEMBRADO_ATE else _busca_no_catalogo)(chave, idioma)
+
+
+def _busca_no_catalogo(chave, idioma):
+    """The search of _no_catalogo, which goes through every template when there is no key."""
     # [AUD-215] Text broken over several lines in the source arrives with breaks and
     # indentation: whitespace is normalized before the lookup.
     if chave in ROTULOS_EM_INGLES:
@@ -512,11 +1204,19 @@ def _no_catalogo(chave, idioma):
     junto = " ".join(chave.split())
     if junto != chave:
         candidatas += [junto, sem_acento(junto)]
+    # [F-769] The same text twice went through every template twice.
+    candidatas = list(collections.OrderedDict.fromkeys(candidatas))
     for candidata in candidatas:
         if candidata in INGLES or candidata in PORTUGUES:
             return t(candidata, idioma)
+    if junto in _TITULOS_DA_FUGA:
+        return _TITULOS_DA_FUGA[junto][0 if idioma == PT else 1]
+    novo = _com_frase_do_pacote(junto, idioma) or _com_tipo_de_credencial(junto, idioma)
+    if novo is not None:
+        return novo
     for candidata in candidatas:
-        novo = _pelo_molde(candidata, idioma)
+        novo = _pelo_molde(candidata, idioma, 0, next((o for o in (chave, junto) if len(o) == len(candidata)
+                                                       and sem_acento(o) == candidata), None))
         if novo is not None and novo != candidata:
             return novo
     for candidata in candidatas:
@@ -526,6 +1226,66 @@ def _no_catalogo(chave, idioma):
     return None
 
 
+# The same label is asked for when the piece is written and again when the page is translated.
+_busca_lembrada = functools.lru_cache(maxsize=20000)(_busca_no_catalogo)
+
+
+# [F-514] The persistence collector appends to the description a sentence about the package of
+# the file. The two together are not a key: each one is translated on its own.
+_FRASE_DO_PACOTE = re.compile(r"^(.+?[.!?)]) (This (?:artifact (?:belongs|does not belong)|file belongs) .+)$", re.S)
+
+
+def _com_frase_do_pacote(texto, idioma):
+    """Description plus the sentence about the package, in Portuguese, or None."""
+    if idioma != PT or " This " not in texto:
+        return None
+    m = _FRASE_DO_PACOTE.match(texto)
+    if not m:
+        return None
+    antes, pacote = _no_catalogo(m.group(1), idioma), _frase_em_ingles(m.group(2), idioma)
+    if antes is None or pacote is None:
+        return None
+    return antes + " " + pacote
+
+
+# The title of the credential detection is English and ends with the kind of credential, which is
+# a catalogue key in Portuguese.
+_TITULOS_DE_CREDENCIAL = ("Credential file opened by ", "Attempt to open a credential file by ")
+
+
+def _com_tipo_de_credencial(texto, idioma):
+    """Title of the credential detection with both parts in the language, or None."""
+    if not texto.startswith(_TITULOS_DE_CREDENCIAL):
+        return None
+    inicio, separador, tipo = texto.rpartition(": ")
+    if not separador or tipo not in INGLES:
+        return None
+    if idioma == EN:
+        return inicio + separador + INGLES[tipo]
+    return _frase_em_ingles(texto, idioma)
+
+
+# [F-855] The title of the container escape is English and brings the names of the signals seen,
+# which are Portuguese: with the general template they would stay as they came, like host data.
+_SINAIS_DA_FUGA = (("modulo de kernel", "kernel module"), ("montagem", "mount"),
+                   ("troca de namespace", "namespace change"), ("troca de raiz", "root change"))
+
+
+def _titulos_da_fuga():
+    """Every title the detection can write: title -> (Portuguese, English)."""
+    molde = "Possible container escape: %s"
+    titulos = {}
+    for quantos in range(1, len(_SINAIS_DA_FUGA) + 1):
+        for sinais in itertools.combinations(_SINAIS_DA_FUGA, quantos):
+            nomes = ", ".join(n for n, _i in sinais)
+            titulos[molde % nomes] = (FRASES_EM_INGLES[molde] % nomes.replace("modulo", "m\u00f3dulo"),
+                                      molde % ", ".join(i for _n, i in sinais))
+    return titulos
+
+
+_TITULOS_DA_FUGA = _titulos_da_fuga()
+
+
 _MOLDES_EM_INGLES = None
 
 
@@ -533,8 +1293,8 @@ def _moldes_em_ingles():
     """[REV-043] Templates of FRASES_EM_INGLES (keys with %s/%d), most specific first."""
     global _MOLDES_EM_INGLES
     if _MOLDES_EM_INGLES is None:
-        lista = [(_molde_de(chave), chave) for chave in FRASES_EM_INGLES if _VALOR.search(chave)]
-        lista.sort(key=lambda m: -sum(len(f) for f in m[0][1]))
+        lista = [_molde_de(chave) + (chave,) for chave in FRASES_EM_INGLES if _VALOR.search(chave)]
+        lista.sort(key=lambda m: -sum(len(f) for f in m[1]))
         _MOLDES_EM_INGLES = tuple(lista)
     return _MOLDES_EM_INGLES
 
@@ -555,18 +1315,19 @@ def _frase_em_ingles(texto, idioma):
     if idioma != PT:
         return None
     if texto in FRASES_EM_INGLES:
-        return FRASES_EM_INGLES[texto]
-    for (padrao, fixos), chave in _moldes_em_ingles():
-        if not all(f in texto for f in fixos):
-            continue
+        return _com_acentos(FRASES_EM_INGLES[texto])
+    if len(texto) > _MOLDE_TETO:
+        return None
+    for padrao, chave in _que_casam("en", _moldes_em_ingles, texto):
         valores = _casar_molde(padrao, texto)
         if valores is not None:
-            destino = _VALOR.sub("%s", FRASES_EM_INGLES[chave])
+            destino = _VALOR.sub("%s", _com_acentos(FRASES_EM_INGLES[chave]))
             try:
                 # Only the value right after "flagged by: " is a reasons list; the
                 # others (user, path, count) are host data and stay as they came.
                 return destino % tuple(
-                    _motivos_no_idioma(str(v)) if padrao[0][i].lower().endswith("flagged by: ") else str(v)
+                    _motivos_no_idioma(str(v)) if padrao[0][i].lower().endswith("flagged by: ")
+                    else t(str(v), idioma) if i and chave.startswith(_TITULOS_DE_CREDENCIAL) else str(v)
                     for i, v in enumerate(valores))
             except (TypeError, ValueError):
                 return None
@@ -579,17 +1340,26 @@ def _emoldurado(chave, idioma):
     ": descricao", "Custodia:"): they stay as they came, and only the label changes.
     Plain text in the language, or None.
     """
-    m = _MOLDURA.match(chave)
-    if not m or not (m.group(1) or m.group(3)):
+    partes = _separa_moldura(chave)
+    if not partes or not (partes[0] or partes[2]):
         return None
-    miolo = _no_catalogo(m.group(2), idioma)
+    miolo = _no_catalogo(partes[1], idioma)
     if miolo is None:
         return None
-    return m.group(1) + miolo + m.group(3)
+    return partes[0] + miolo + partes[2]
 
 
 def _troca(texto, idioma):
     """Catalogue text in the language, or None if the text is neither a key nor matches a template."""
+    if "&#0" in texto:
+        dados = _DADO.findall(texto)
+        if dados:
+            # With the sign of the placeholder already in the text, the node stays as it came.
+            if texto == dados[0] or "\ue000" in texto:
+                return None
+            ordem = iter(range(len(dados)))
+            novo = _troca(_DADO.sub(lambda m: "\ue000%d\ue001" % next(ordem), texto), idioma)
+            return None if novo is None else _NO_LUGAR_DO_DADO.sub(lambda m: dados[int(m.group(1))], novo)
     chave = _html.unescape(texto)
     novo = _no_catalogo(chave, idioma)
     if novo is None:
@@ -736,18 +1506,427 @@ _ACENTOS_RE = re.compile(r"(?<![\w./-])(" + "|".join(sorted(_ACENTOS, key=len, r
                          + r")(?![\w/-]|\.\w)", re.I)
 
 
+# [F-514] Words whose only spelling has an accent, for the catalogue: whole sentences written by the
+# product, where a word is never host data. Words with two spellings (e, esta, da, publica) are not
+# here: each sentence with one of them has its own entry in PORTUGUES.
+_ACENTOS_DO_CATALOGO = dict(_ACENTOS, **{
+    "saude": "sa\u00fade",
+    "invalido": "inv\u00e1lido",
+    "invalidos": "inv\u00e1lidos",
+    "invalida": "inv\u00e1lida",
+    "exportacao": "exporta\u00e7\u00e3o",
+    "exportacoes": "exporta\u00e7\u00f5es",
+    "metricas": "m\u00e9tricas",
+    "metrica": "m\u00e9trica",
+    "sugestoes": "sugest\u00f5es",
+    "remocoes": "remo\u00e7\u00f5es",
+    "aceitavel": "aceit\u00e1vel",
+    "acessorio": "acess\u00f3rio",
+    "adicao": "adi\u00e7\u00e3o",
+    "administracao": "administra\u00e7\u00e3o",
+    "adocao": "ado\u00e7\u00e3o",
+    "adulteracao": "adultera\u00e7\u00e3o",
+    "adversarios": "advers\u00e1rios",
+    "advertencia": "advert\u00eancia",
+    "advertencias": "advert\u00eancias",
+    "alcancavel": "alcan\u00e7\u00e1vel",
+    "aleatoria": "aleat\u00f3ria",
+    "aleatorio": "aleat\u00f3rio",
+    "aleatorizacao": "aleatoriza\u00e7\u00e3o",
+    "alem": "al\u00e9m",
+    "alguem": "algu\u00e9m",
+    "alteracao": "altera\u00e7\u00e3o",
+    "alteracoes": "altera\u00e7\u00f5es",
+    "ameaca": "amea\u00e7a",
+    "ameacas": "amea\u00e7as",
+    "anomalo": "an\u00f4malo",
+    "anonima": "an\u00f4nima",
+    "anonimos": "an\u00f4nimos",
+    "aplicacao": "aplica\u00e7\u00e3o",
+    "apos": "ap\u00f3s",
+    "aquisicao": "aquisi\u00e7\u00e3o",
+    "area": "\u00e1rea",
+    "areas": "\u00e1reas",
+    "artificio": "artif\u00edcio",
+    "arvore": "\u00e1rvore",
+    "arvores": "\u00e1rvores",
+    "atencao": "aten\u00e7\u00e3o",
+    "atraves": "atrav\u00e9s",
+    "atualizacao": "atualiza\u00e7\u00e3o",
+    "auditavel": "audit\u00e1vel",
+    "ausencia": "aus\u00eancia",
+    "autenticacao": "autentica\u00e7\u00e3o",
+    "automatica": "autom\u00e1tica",
+    "automaticas": "autom\u00e1ticas",
+    "automatico": "autom\u00e1tico",
+    "automaticos": "autom\u00e1ticos",
+    "basica": "b\u00e1sica",
+    "basico": "b\u00e1sico",
+    "beneficio": "benef\u00edcio",
+    "binario": "bin\u00e1rio",
+    "binarios": "bin\u00e1rios",
+    "cabecalho": "cabe\u00e7alho",
+    "cabecalhos": "cabe\u00e7alhos",
+    "cadencia": "cad\u00eancia",
+    "calendario": "calend\u00e1rio",
+    "cartao": "cart\u00e3o",
+    "cartoes": "cart\u00f5es",
+    "cientifico": "cient\u00edfico",
+    "classica": "cl\u00e1ssica",
+    "classicas": "cl\u00e1ssicas",
+    "classico": "cl\u00e1ssico",
+    "codigo": "c\u00f3digo",
+    "codigos": "c\u00f3digos",
+    "coincidencia": "coincid\u00eancia",
+    "comeco": "come\u00e7o",
+    "comparavel": "compar\u00e1vel",
+    "compativel": "compat\u00edvel",
+    "composicao": "composi\u00e7\u00e3o",
+    "computacao": "computa\u00e7\u00e3o",
+    "comunicacao": "comunica\u00e7\u00e3o",
+    "concluido": "conclu\u00eddo",
+    "conclusao": "conclus\u00e3o",
+    "condicao": "condi\u00e7\u00e3o",
+    "condicoes": "condi\u00e7\u00f5es",
+    "conexao": "conex\u00e3o",
+    "conexoes": "conex\u00f5es",
+    "confianca": "confian\u00e7a",
+    "confiavel": "confi\u00e1vel",
+    "configuracao": "configura\u00e7\u00e3o",
+    "confirmacao": "confirma\u00e7\u00e3o",
+    "consistencia": "consist\u00eancia",
+    "construcao": "constru\u00e7\u00e3o",
+    "contem": "cont\u00e9m",
+    "contrario": "contr\u00e1rio",
+    "copias": "c\u00f3pias",
+    "correcao": "corre\u00e7\u00e3o",
+    "correcoes": "corre\u00e7\u00f5es",
+    "correlacao": "correla\u00e7\u00e3o",
+    "criterio": "crit\u00e9rio",
+    "criterios": "crit\u00e9rios",
+    "criticas": "cr\u00edticas",
+    "critico": "cr\u00edtico",
+    "criticos": "cr\u00edticos",
+    "curriculo": "curr\u00edculo",
+    "decisao": "decis\u00e3o",
+    "declaracao": "declara\u00e7\u00e3o",
+    "dependencia": "depend\u00eancia",
+    "dependencias": "depend\u00eancias",
+    "descartavel": "descart\u00e1vel",
+    "descricao": "descri\u00e7\u00e3o",
+    "descricoes": "descri\u00e7\u00f5es",
+    "destinatario": "destinat\u00e1rio",
+    "destinatarios": "destinat\u00e1rios",
+    "deteccoes": "detec\u00e7\u00f5es",
+    "diario": "di\u00e1rio",
+    "diferenca": "diferen\u00e7a",
+    "dificil": "dif\u00edcil",
+    "dificilimo": "dific\u00edlimo",
+    "direcao": "dire\u00e7\u00e3o",
+    "diretorio": "diret\u00f3rio",
+    "diretorios": "diret\u00f3rios",
+    "disponiveis": "dispon\u00edveis",
+    "disponivel": "dispon\u00edvel",
+    "distribuicoes": "distribui\u00e7\u00f5es",
+    "divergencia": "diverg\u00eancia",
+    "dominio": "dom\u00ednio",
+    "economica": "econ\u00f4mica",
+    "edicao": "edi\u00e7\u00e3o",
+    "edificio": "edif\u00edcio",
+    "eletronica": "eletr\u00f4nica",
+    "eletronico": "eletr\u00f4nico",
+    "elevacao": "eleva\u00e7\u00e3o",
+    "emergencias": "emerg\u00eancias",
+    "enderecado": "endere\u00e7ado",
+    "endereco": "endere\u00e7o",
+    "enderecos": "endere\u00e7os",
+    "entao": "ent\u00e3o",
+    "espaco": "espa\u00e7o",
+    "especifica": "espec\u00edfica",
+    "especifico": "espec\u00edfico",
+    "especificos": "espec\u00edficos",
+    "estagios": "est\u00e1gios",
+    "estavel": "est\u00e1vel",
+    "evidencia": "evid\u00eancia",
+    "evidencias": "evid\u00eancias",
+    "excecao": "exce\u00e7\u00e3o",
+    "execucao": "execu\u00e7\u00e3o",
+    "execucoes": "execu\u00e7\u00f5es",
+    "executaveis": "execut\u00e1veis",
+    "executavel": "execut\u00e1vel",
+    "exercicio": "exerc\u00edcio",
+    "exfiltracao": "exfiltra\u00e7\u00e3o",
+    "exibicao": "exibi\u00e7\u00e3o",
+    "existencia": "exist\u00eancia",
+    "experiencia": "experi\u00eancia",
+    "explicacao": "explica\u00e7\u00e3o",
+    "explicito": "expl\u00edcito",
+    "exploracao": "explora\u00e7\u00e3o",
+    "extracao": "extra\u00e7\u00e3o",
+    "facil": "f\u00e1cil",
+    "fisicos": "f\u00edsicos",
+    "forca": "for\u00e7a",
+    "frequencia": "frequ\u00eancia",
+    "funcao": "fun\u00e7\u00e3o",
+    "funcoes": "fun\u00e7\u00f5es",
+    "generico": "gen\u00e9rico",
+    "geracao": "gera\u00e7\u00e3o",
+    "grafica": "gr\u00e1fica",
+    "grafico": "gr\u00e1fico",
+    "gravacao": "grava\u00e7\u00e3o",
+    "gravaveis": "grav\u00e1veis",
+    "gravavel": "grav\u00e1vel",
+    "ha": "h\u00e1",
+    "heuristica": "heur\u00edstica",
+    "heuristico": "heur\u00edstico",
+    "hibrido": "h\u00edbrido",
+    "hipotese": "hip\u00f3tese",
+    "historica": "hist\u00f3rica",
+    "historicas": "hist\u00f3ricas",
+    "horario": "hor\u00e1rio",
+    "icone": "\u00edcone",
+    "icones": "\u00edcones",
+    "identico": "id\u00eantico",
+    "identificacao": "identifica\u00e7\u00e3o",
+    "ilegivel": "ileg\u00edvel",
+    "impossivel": "imposs\u00edvel",
+    "impressao": "impress\u00e3o",
+    "imprevisiveis": "imprevis\u00edveis",
+    "imutavel": "imut\u00e1vel",
+    "inalteravel": "inalter\u00e1vel",
+    "incompativel": "incompat\u00edvel",
+    "indices": "\u00edndices",
+    "indicio": "ind\u00edcio",
+    "inferencia": "infer\u00eancia",
+    "informacao": "informa\u00e7\u00e3o",
+    "informacoes": "informa\u00e7\u00f5es",
+    "inicializacao": "inicializa\u00e7\u00e3o",
+    "injecao": "inje\u00e7\u00e3o",
+    "inspecao": "inspe\u00e7\u00e3o",
+    "instalacao": "instala\u00e7\u00e3o",
+    "instalacoes": "instala\u00e7\u00f5es",
+    "instavel": "inst\u00e1vel",
+    "instrumentacao": "instrumenta\u00e7\u00e3o",
+    "integro": "\u00edntegro",
+    "integros": "\u00edntegros",
+    "intencao": "inten\u00e7\u00e3o",
+    "intermediario": "intermedi\u00e1rio",
+    "introducao": "introdu\u00e7\u00e3o",
+    "inutil": "in\u00fatil",
+    "inventario": "invent\u00e1rio",
+    "investigacao": "investiga\u00e7\u00e3o",
+    "invisivel": "invis\u00edvel",
+    "ja": "j\u00e1",
+    "juridica": "jur\u00eddica",
+    "laboratorio": "laborat\u00f3rio",
+    "legitima": "leg\u00edtima",
+    "legitimas": "leg\u00edtimas",
+    "legitimo": "leg\u00edtimo",
+    "legivel": "leg\u00edvel",
+    "licenca": "licen\u00e7a",
+    "logica": "l\u00f3gica",
+    "logico": "l\u00f3gico",
+    "mantem": "mant\u00e9m",
+    "maquina": "m\u00e1quina",
+    "maquinas": "m\u00e1quinas",
+    "matricula": "matr\u00edcula",
+    "maxima": "m\u00e1xima",
+    "maximo": "m\u00e1ximo",
+    "medicao": "medi\u00e7\u00e3o",
+    "medio": "m\u00e9dio",
+    "memoria": "mem\u00f3ria",
+    "metodo": "m\u00e9todo",
+    "midia": "m\u00eddia",
+    "mineracao": "minera\u00e7\u00e3o",
+    "minima": "m\u00ednima",
+    "minimo": "m\u00ednimo",
+    "modificacao": "modifica\u00e7\u00e3o",
+    "modulo": "m\u00f3dulo",
+    "mudanca": "mudan\u00e7a",
+    "navegacao": "navega\u00e7\u00e3o",
+    "necessaria": "necess\u00e1ria",
+    "necessario": "necess\u00e1rio",
+    "necessarios": "necess\u00e1rios",
+    "negacao": "nega\u00e7\u00e3o",
+    "ninguem": "ningu\u00e9m",
+    "niveis": "n\u00edveis",
+    "nivel": "n\u00edvel",
+    "notificacao": "notifica\u00e7\u00e3o",
+    "numero": "n\u00famero",
+    "numeros": "n\u00fameros",
+    "obrigatoria": "obrigat\u00f3ria",
+    "obrigatorias": "obrigat\u00f3rias",
+    "obrigatorio": "obrigat\u00f3rio",
+    "obrigatorios": "obrigat\u00f3rios",
+    "observacao": "observa\u00e7\u00e3o",
+    "observacoes": "observa\u00e7\u00f5es",
+    "observaveis": "observ\u00e1veis",
+    "ocorrencia": "ocorr\u00eancia",
+    "ocorrencias": "ocorr\u00eancias",
+    "opcao": "op\u00e7\u00e3o",
+    "opcoes": "op\u00e7\u00f5es",
+    "operacao": "opera\u00e7\u00e3o",
+    "operacoes": "opera\u00e7\u00f5es",
+    "orfao": "\u00f3rf\u00e3o",
+    "orfaos": "\u00f3rf\u00e3os",
+    "padroes": "padr\u00f5es",
+    "pagina": "p\u00e1gina",
+    "paginas": "p\u00e1ginas",
+    "paineis": "pain\u00e9is",
+    "pericia": "per\u00edcia",
+    "periodicas": "peri\u00f3dicas",
+    "permissao": "permiss\u00e3o",
+    "permissoes": "permiss\u00f5es",
+    "persistencia": "persist\u00eancia",
+    "porem": "por\u00e9m",
+    "portatil": "port\u00e1til",
+    "portugues": "portugu\u00eas",
+    "posicao": "posi\u00e7\u00e3o",
+    "possiveis": "poss\u00edveis",
+    "possivel": "poss\u00edvel",
+    "preco": "pre\u00e7o",
+    "prejuizo": "preju\u00edzo",
+    "presenca": "presen\u00e7a",
+    "presencas": "presen\u00e7as",
+    "primario": "prim\u00e1rio",
+    "principio": "princ\u00edpio",
+    "principios": "princ\u00edpios",
+    "priorizacao": "prioriza\u00e7\u00e3o",
+    "privilegio": "privil\u00e9gio",
+    "privilegios": "privil\u00e9gios",
+    "procedencia": "proced\u00eancia",
+    "producao": "produ\u00e7\u00e3o",
+    "progressao": "progress\u00e3o",
+    "promiscuas": "prom\u00edscuas",
+    "promiscuo": "prom\u00edscuo",
+    "proposito": "prop\u00f3sito",
+    "propria": "pr\u00f3pria",
+    "proprietario": "propriet\u00e1rio",
+    "proprio": "pr\u00f3prio",
+    "protecao": "prote\u00e7\u00e3o",
+    "provavel": "prov\u00e1vel",
+    "proxima": "pr\u00f3xima",
+    "proximo": "pr\u00f3ximo",
+    "publico": "p\u00fablico",
+    "rapido": "r\u00e1pido",
+    "rastreavel": "rastre\u00e1vel",
+    "razao": "raz\u00e3o",
+    "razoes": "raz\u00f5es",
+    "recomendacao": "recomenda\u00e7\u00e3o",
+    "reconstrucao": "reconstru\u00e7\u00e3o",
+    "recuperavel": "recuper\u00e1vel",
+    "redacao": "reda\u00e7\u00e3o",
+    "reducao": "redu\u00e7\u00e3o",
+    "referencias": "refer\u00eancias",
+    "regiao": "regi\u00e3o",
+    "regioes": "regi\u00f5es",
+    "relacao": "rela\u00e7\u00e3o",
+    "remocao": "remo\u00e7\u00e3o",
+    "removivel": "remov\u00edvel",
+    "repositorio": "reposit\u00f3rio",
+    "repositorios": "reposit\u00f3rios",
+    "representacao": "representa\u00e7\u00e3o",
+    "resiliencia": "resili\u00eancia",
+    "resolucao": "resolu\u00e7\u00e3o",
+    "resolvivel": "resolv\u00edvel",
+    "responsaveis": "respons\u00e1veis",
+    "responsavel": "respons\u00e1vel",
+    "restricao": "restri\u00e7\u00e3o",
+    "retencao": "reten\u00e7\u00e3o",
+    "retransmissoes": "retransmiss\u00f5es",
+    "rotacao": "rota\u00e7\u00e3o",
+    "rotulo": "r\u00f3tulo",
+    "saida": "sa\u00edda",
+    "sao": "s\u00e3o",
+    "saudavel": "saud\u00e1vel",
+    "secoes": "se\u00e7\u00f5es",
+    "secundario": "secund\u00e1rio",
+    "selecao": "sele\u00e7\u00e3o",
+    "sensiveis": "sens\u00edveis",
+    "sensivel": "sens\u00edvel",
+    "sequencia": "sequ\u00eancia",
+    "sera": "ser\u00e1",
+    "serao": "ser\u00e3o",
+    "servico": "servi\u00e7o",
+    "sessao": "sess\u00e3o",
+    "sessoes": "sess\u00f5es",
+    "silencio": "sil\u00eancio",
+    "simbolos": "s\u00edmbolos",
+    "sitio": "s\u00edtio",
+    "situacao": "situa\u00e7\u00e3o",
+    "so": "s\u00f3",
+    "sugestao": "sugest\u00e3o",
+    "tambem": "tamb\u00e9m",
+    "tao": "t\u00e3o",
+    "tatica": "t\u00e1tica",
+    "tecnico": "t\u00e9cnico",
+    "tecnicos": "t\u00e9cnicos",
+    "temporaria": "tempor\u00e1ria",
+    "temporario": "tempor\u00e1rio",
+    "temporarios": "tempor\u00e1rios",
+    "tendencia": "tend\u00eancia",
+    "territorio": "territ\u00f3rio",
+    "titulo": "t\u00edtulo",
+    "titulos": "t\u00edtulos",
+    "traducao": "tradu\u00e7\u00e3o",
+    "trajetoria": "trajet\u00f3ria",
+    "transferencia": "transfer\u00eancia",
+    "transito": "tr\u00e2nsito",
+    "transparencia": "transpar\u00eancia",
+    "tres": "tr\u00eas",
+    "unica": "\u00fanica",
+    "unico": "\u00fanico",
+    "uteis": "\u00fateis",
+    "util": "\u00fatil",
+    "utilitario": "utilit\u00e1rio",
+    "utilizavel": "utiliz\u00e1vel",
+    "valido": "v\u00e1lido",
+    "validos": "v\u00e1lidos",
+    "variacao": "varia\u00e7\u00e3o",
+    "variaveis": "vari\u00e1veis",
+    "variavel": "vari\u00e1vel",
+    "varios": "v\u00e1rios",
+    "veiculo": "ve\u00edculo",
+    "verificacao": "verifica\u00e7\u00e3o",
+    "versoes": "vers\u00f5es",
+    "vigilancia": "vigil\u00e2ncia",
+    "violacao": "viola\u00e7\u00e3o",
+    "visao": "vis\u00e3o",
+    "visiveis": "vis\u00edveis",
+    "visualizacao": "visualiza\u00e7\u00e3o",
+    "voce": "voc\u00ea",
+    "volatil": "vol\u00e1til",
+    "vulneraveis": "vulner\u00e1veis",
+    "vulneravel": "vulner\u00e1vel",
+})
+_CATALOGO_RE = re.compile(r"(?<![\w./-])(" + "|".join(sorted(_ACENTOS_DO_CATALOGO, key=len, reverse=True))
+                          + r")(?![\w/-]|\.\w)", re.I)
+_JA_ACENTUADAS = {}
+
+
+def _com_acentos(texto):
+    """A catalogue sentence with its accents. The catalogue is finite, so each one is worked out once."""
+    pronta = _JA_ACENTUADAS.get(texto)
+    if pronta is None:
+        pronta = _CATALOGO_RE.sub(lambda m: _na_mesma_caixa(m.group(0), _ACENTOS_DO_CATALOGO), texto)
+        if texto in INGLES or texto in PORTUGUES:
+            _JA_ACENTUADAS[texto] = pronta
+    return pronta
+
+
+def _na_mesma_caixa(palavra, acentos):
+    nova = acentos[palavra.lower()]
+    if palavra.isupper() and len(palavra) > 1:
+        return nova.upper()
+    return nova[0].upper() + nova[1:] if palavra[0].isupper() else nova
+
+
 def acentuar(texto, idioma=None):
     """Server prose with the accents of the Portuguese words; unchanged in English."""
     if not texto or (idioma or atual()) != PT:
         return texto
 
-    def _uma(m):
-        palavra = m.group(0)
-        nova = _ACENTOS[palavra.lower()]
-        if palavra.isupper() and len(palavra) > 1:
-            return nova.upper()
-        return nova[0].upper() + nova[1:] if palavra[0].isupper() else nova
-    return _ACENTOS_RE.sub(_uma, texto)
+    return _ACENTOS_RE.sub(lambda m: _na_mesma_caixa(m.group(0), _ACENTOS), texto)
 
 
 def traduzir_frase(texto, idioma=None):
@@ -755,6 +1934,15 @@ def traduzir_frase(texto, idioma=None):
     if not texto:
         return texto
     return _no_catalogo(texto, idioma or atual()) or texto
+
+
+def frase_com_dado(texto, idioma=None, lista=True):
+    """
+    Text of a capture that is either a sentence of the agent ("aceita de 192.0.2.7 na porta 80")
+    or only what the host wrote (a file, a name): the sentence is translated, the rest stays.
+    With lista=False a text joined by "; " is not looked up item by item: the probes never write one.
+    """
+    return _valor_no_idioma(texto, idioma or atual(), 0, lista)
 
 
 def lang_html(idioma=None):
@@ -852,6 +2040,421 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "Afericao do cenario de teste":
+        "Test scenario check",
+    "rede (trafego TCP/UDP/DNS)":
+        "network (TCP/UDP/DNS traffic)",
+    "firewall (conexoes bloqueadas)":
+        "firewall (blocked connections)",
+    "disco (carga de E/S)":
+        "disk (I/O load)",
+    "processos (zumbi, binario apagado, caminho gravavel)":
+        "processes (zombie, deleted binary, writable path)",
+    "fanotify (falso EDR)":
+        "fanotify (fake EDR)",
+    "rootkit de kernel (modulo escondido)":
+        "kernel rootkit (hidden module)",
+    "sysinspector_demo_hide.ko nao encontrado. Compile-o a partir de tools/rootkit_demo do "
+    "codigo-fonte (make) para o kernel deste host e copie para %s, ou informe o caminho em "
+    "SI_ROOTKIT_KO":
+        "sysinspector_demo_hide.ko not found. Build it from tools/rootkit_demo of the source code "
+        "(make) for the kernel of this host and copy it to %s, or give the path in SI_ROOTKIT_KO",
+    "insmod falhou (Secure Boot? modulo ja carregado?)":
+        "insmod failed (Secure Boot? module already loaded?)",
+    "Copiar a memoria antes de conter":
+        "Copy the memory before containing",
+    "%s com sinal de codigo em memoria (regiao gravavel e executavel, binario trocado em execucao, "
+    "biblioteca fora de local confiavel ou processo oculto)":
+        "%s with signs of code in memory (writable and executable region, binary replaced while "
+        "running, library outside a trusted location or hidden process)",
+    "Antes de isolar o host, encerrar esses processos ou reiniciar, faca a aquisicao da memoria "
+    "deles: o que esta so em memoria se perde com o processo. Em programas com compilacao em tempo "
+    "de execucao (navegadores, Java, Node.js) a regiao gravavel e executavel pode ser normal; "
+    "confira o processo de cada item.":
+        "Before isolating the host, ending these processes or restarting, acquire their memory: what is "
+        "only in memory is lost with the process. In programs that compile at run time (browsers, Java, "
+        "Node.js) the writable and executable region may be normal; check the process of each item.",
+    "processo sem PID no achado":
+        "process without a PID in the finding",
+    "desligado (forensics.yara.enabled: false)":
+        "disabled (forensics.yara.enabled: false)",
+    "nenhuma regra .yar ou .yara em %s":
+        "no .yar or .yara rule in %s",
+    "pasta de regras ausente: %s":
+        "rules folder missing: %s",
+    "/etc/passwd ilegivel: %s":
+        "/etc/passwd cannot be read: %s",
+    "regiao":
+        "region",
+    "%d processo":
+        "%d process",
+    "%d processos":
+        "%d processes",
+    "%d motivo":
+        "%d reason",
+    "%d motivos":
+        "%d reasons",
+    "achados":
+        "findings",
+    "mineracao":
+        "mining",
+    "NAO DETECTADO":
+        "NOT DETECTED",
+    "conteiner":
+        "container",
+    "chave privada SSH de usuario":
+        "private SSH key of a user",
+    "chave privada SSH do host":
+        "private SSH key of the host",
+    "chaveiro privado do GnuPG":
+        "private GnuPG keyring",
+    "chaveiro do GNOME":
+        "GNOME keyring",
+    "banco de senhas do navegador":
+        "password database of the browser",
+    'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
+    'servico que larga privilegio ao subir, e e a rotina do host. Por isso o sinal e so '
+    'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
+    'proprio (processo root sem mediador).':
+        'commit_creds changed the uid of the process. It happens on every sudo, su, setuid program '
+        'and service that drops privilege at startup, and it is the routine of the host. For that '
+        'reason the signal is informational only: a switch to root without sudo, su or PAM among '
+        'the parent processes has its own finding (root process without a mediator).',
+    'Rodando via sudo. Rotina de elevacao administrativa por si so; o que pede atencao e a '
+    'troca de uid sem sudo, su ou PAM entre os processos pais, que tem achado proprio '
+    '(processo root sem mediador).':
+        'Running through sudo. Administrative elevation routine by itself; what calls for '
+        'attention is a uid change without sudo, su or PAM among the parent processes, which has '
+        'its own finding (root process without a mediator).',
+    "leitura %s ms (%s)":
+        "read %s ms (%s)",
+    "gravacao %s ms (%s)":
+        "write %s ms (%s)",
+    "Tempo medio de resposta durante a captura e numero de operacoes":
+        "Average response time during the capture and number of operations",
+    "Disco com tempo de resposta muito acima dos outros do mesmo tipo":
+        "Disk with a response time far above the others of the same kind",
+    "Processos parados a espera de um programa que inspeciona os arquivos abertos":
+        "Processes stopped waiting for a program that inspects the opened files",
+    "Programa comum que se apresenta com o nome de uma thread do kernel":
+        "Ordinary program that shows itself with the name of a kernel thread",
+    "Programa executado so da memoria, sem arquivo em disco":
+        "Program run only from memory, with no file on disk",
+    "Memoria de um programa que cresce entre capturas ate ele ser reiniciado":
+        "Memory of a program that grows between captures until it is restarted",
+    "Copia do executavel e da memoria do processo":
+        "Copy of the executable and of the memory of the process",
+    "o nome mostrado e falso: so o executavel diz o que esta rodando":
+        "the name shown is false: only the executable says what is running",
+    "Copia de /proc/<pid>/exe e da memoria do processo":
+        "Copy of /proc/<pid>/exe and of the memory of the process",
+    "nao ha arquivo em disco: a copia se perde com o fim do processo":
+        "there is no file on disk: the copy is lost when the process ends",
+    "Abertas antes da captura":
+        "Open before the capture",
+    "achado novo na captura de escalada: %s":
+        "new finding in the escalation capture: %s",
+    "o host reiniciou sem parada limpa do agente":
+        "the host restarted without a clean stop of the agent",
+    "carga de 5 min %s por CPU (limiar %s)":
+        "5-minute load %s per CPU (threshold %s)",
+    "/var com %s ocupado (limiar %s)":
+        "/var %s full (threshold %s)",
+    "/etc/ld.so.preload apareceu":
+        "/etc/ld.so.preload appeared",
+    "/etc/ld.so.preload alterado":
+        "/etc/ld.so.preload changed",
+    "Teto da cadeia atingido: o achado novo desta captura nao disparou outra.":
+        "Chain limit reached: the new finding of this capture did not trigger another one.",
+    "Captura de escalada %s de %s":
+        "Escalation capture %s of %s",
+    "%s s, disparada por: %s%s. Achados novos nesta captura: %s.":
+        "%s s, triggered by: %s%s. New findings in this capture: %s.",
+    "processo virou root sem sudo, su ou servico conhecido":
+        "process became root without sudo, su or a known service",
+    "programa executado de /tmp, /dev/shm ou /var/tmp":
+        "program run from /tmp, /dev/shm or /var/tmp",
+    "ferramenta de conta executada (useradd, usermod, ...)":
+        "account tool run (useradd, usermod, ...)",
+    "kexec_load (troca do kernel em execucao)":
+        "kexec_load (change of the running kernel)",
+    "programa executado":
+        "program executed",
+    "troca de credencial":
+        "credential change",
+    "modulo de kernel carregado":
+        "kernel module loaded",
+    "uso de bpf()":
+        "use of bpf()",
+    "troca de namespace":
+        "namespace change",
+    "montagem ou troca de raiz":
+        "mount or root change",
+    "socket passando a escutar":
+        "socket starting to listen",
+    "arquivo apagado ou renomeado":
+        "file deleted or renamed",
+    "conexao de saida":
+        "outgoing connection",
+    "conexao aceita":
+        "accepted connection",
+    "data de arquivo alterada":
+        "file date changed",
+    "arquivo especial criado":
+        "special file created",
+    "bit setuid ou setgid ligado":
+        "setuid or setgid bit turned on",
+    "io_uring ou userfaultfd criado":
+        "io_uring or userfaultfd created",
+    "consulta DNS":
+        "DNS query",
+    "nome do destino TLS (SNI)":
+        "TLS destination name (SNI)",
+    "decifrou a captura":
+        "decrypted the capture",
+    "observado no host":
+        "observed on the host",
+    "comando do painel":
+        "panel command",
+    "O cenario de teste (%s) terminou ha %s s: o agente o viu de %s a %s (%s). Artefatos que ele "
+    "deixou ainda podem aparecer nesta captura.":
+        "The test scenario (%s) ended %s s ago: the agent saw it from %s to %s (%s). Artifacts it left "
+        "may still show in this capture.",
+    "Espera o processo pai: PID %s": "Waiting for parent PID: %s",
+    "Comando do pai: %s": "Parent command: %s",
+    "... (cortado: %d de %d caracteres)": "... (cut: %d of %d characters)",
+    "Usuario do pai: %s": "Parent user: %s",
+    "O processo pai (PID %s) nao esta na arvore.": "The parent process (PID %s) is not in the tree.",
+    "Falhas de rede: %d = %d drops + %d retransmits.": "Network issues: %d = %d drops + %d retransmits.",
+    "O numero cobre este processo E todos os descendentes dele.":
+        "The number covers this process AND all its descendants.",
+    "Deste processo: %d drops, %d retransmits.":
+        "Of this process: %d drops, %d retransmits.",
+    "Dos descendentes: %d drops, %d retransmits.":
+        "Of the descendants: %d drops, %d retransmits.",
+    "Por isso o badge do pai pode ser maior que a soma visivel dos filhos que estao expandidos: os "
+    "que ainda nao foram abertos tambem entram na conta.":
+        "That is why the badge of the parent may be greater than the visible sum of the expanded "
+        "children: those not opened yet also count.",
+    "fora da base":
+        "not in the base",
+    "sem controle publicado":
+        "no published control",
+    "(pela tecnica-mae)":
+        "(by the parent technique)",
+    "(pelo artefato %s)":
+        "(by the artifact %s)",
+    "Nenhum arquivo com nome aberto.":
+        "No named file open.",
+    "%d registro(s) alem dos %d exibidos":
+        "%d record(s) beyond the %d shown",
+    "%d registro(s) acima do teto do agente, contados e nao guardados":
+        "%d record(s) above the limit of the agent, counted and not kept",
+    "I/O e arquivos de %d processo(s) somados":
+        "I/O and files of %d process(es) added up",
+    "%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, contados e nao "
+    "listados":
+        "%d temporary file(s) of the database of the sys-inspector server on this machine, counted and "
+        "not listed",
+    "presente em TODAS as %d capturas":
+        "present in ALL %d captures",
+    "sem desfecho ainda":
+        "no outcome yet",
+    "%d de %d capturas":
+        "%d of %d captures",
+    "%d de %d capturas; cada captura levou %d s":
+        "%d of %d captures; each capture took %d s",
+    "%d de %d capturas; %d puladas pela carga do host":
+        "%d of %d captures; %d skipped because of the host load",
+    "aceita de %s na porta %d":
+        "accepted from %s on port %d",
+    "token cobre o digest %s, genTime %s; assinatura da TSA conferida contra o ca_cert":
+        "the token covers the digest %s, genTime %s; TSA signature checked against the ca_cert",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem ca_cert)":
+        "the token covers the digest %s, genTime %s; TSA signature not checked (no ca_cert)",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem openssl)":
+        "the token covers the digest %s, genTime %s; TSA signature not checked (no openssl)",
+    "token cobre o digest %s, genTime %s; openssl falhou: %s":
+        "the token covers the digest %s, genTime %s; openssl failed: %s",
+    "assinatura da TSA recusada pelo openssl: %s":
+        "TSA signature refused by openssl: %s",
+    # [F-852] States and problems of the custody check, shown only when something went wrong.
+    '%d cenarios pendentes ou em andamento:':
+        '%d scenarios waiting or running:',
+    'sem custodia':
+        'no custody record',
+    'captura sem registro de custodia':
+        'capture without a custody record',
+    'falha ao decifrar':
+        'decryption failed',
+    'nao conferido (sem a chave do analista)':
+        'not checked (without the key of the analyst)',
+    'o conteudo nao corresponde ao digest registrado':
+        'the content does not match the recorded digest',
+    'cadeia reiniciada':
+        'chain restarted',
+    'a captura declara inicio de cadeia, mas o servidor ja guarda capturas anteriores deste agente':
+        'the capture declares the start of a chain, but the server already keeps earlier captures of this agent',
+    'anterior nao guardada aqui':
+        'previous one not kept here',
+    'a captura anterior deste agente nao esta no servidor':
+        'the previous capture of this agent is not on the server',
+    'o elo nao aponta para a captura anterior guardada (captura perdida ou fora de ordem)':
+        'the link does not point to the previous stored capture (capture lost or out of order)',
+    'trocada sem declaracao':
+        'changed without a declaration',
+    'a chave do agente mudou sem evento de criacao':
+        'the key of the agent changed without a creation event',
+    'a assinatura do agente nao confere com o registro':
+        'the signature of the agent does not match the record',
+    'nao conferida: o servidor nao tem a chave publica do agente, so a impressao digital':
+        'not checked: the server does not have the public key of the agent, only the fingerprint',
+    'sem carimbo de tempo externo':
+        'no external timestamp',
+    'carimbo pedido a %s, ainda sem resposta':
+        'timestamp requested from %s, no answer yet',
+    'TSA recusou o pedido (PKIStatus %d)':
+        'the TSA refused the request (PKIStatus %d)',
+    'o token da TSA nao cobre o digest pedido':
+        'the token of the TSA does not cover the requested digest',
+    'o token da TSA nao traz o nonce do pedido':
+        'the token of the TSA does not bring the nonce of the request',
+    'URL da TSA recusada':
+        'TSA URL refused',
+    'falha ao medir: %s':
+        'measurement failed: %s',
+    '%d coletor(es) concluido(s), cada um com o desfecho registrado':
+        '%d collector(s) completed, each one with its outcome recorded',
+    'o digest a carimbar precisa ter 32 bytes (SHA-256)':
+        'the digest to timestamp must have 32 bytes (SHA-256)',
+    'DER truncado':
+        'truncated DER',
+    'comprimento DER invalido':
+        'invalid DER length',
+    'token sem SignedData':
+        'token without SignedData',
+    'SignedData incompleto':
+        'incomplete SignedData',
+    'o token nao traz TSTInfo':
+        'the token does not bring TSTInfo',
+    'eContent fora do formato DER esperado':
+        'eContent outside the expected DER format',
+    'TSTInfo incompleto':
+        'incomplete TSTInfo',
+    'messageImprint fora do formato DER esperado':
+        'messageImprint outside the expected DER format',
+    'messageImprint incompleto':
+        'incomplete messageImprint',
+    'algoritmo do messageImprint ausente':
+        'messageImprint algorithm missing',
+    'genTime fora do formato DER esperado':
+        'genTime outside the expected DER format',
+    'resposta nao e um TimeStampResp':
+        'the answer is not a TimeStampResp',
+    'resposta vazia':
+        'empty answer',
+    'PKIStatusInfo sem status':
+        'PKIStatusInfo without a status',
+    'resposta com tipo %s':
+        'answer with type %s',
+    'resposta maior que %d bytes':
+        'answer larger than %d bytes',
+    "o token nao cobre o registro desta captura":
+        "the token does not cover the record of this capture",
+    "token ilegivel: %s":
+        "unreadable token: %s",
+    "carimbo nao obtido: %s":
+        "timestamp not obtained: %s",
+    "Controles e resposta:":
+        "Controls and response:",
+    '%s: %d achado(s) na ultima captura':
+        '%s: %d finding(s) in the latest capture',
+    'Outros enderecos deste host':
+        'Other addresses of this host',
+    '%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, contados e nao listados.':
+        '%d temporary file(s) of the database of the sys-inspector server on this machine, counted and not listed.',
+    'manter e documentar a historia cronologica do vestigio':
+        'keep and document the chronological history of the trace',
+    'entender o que se defende: engenharia de seguranca e analise de vulnerabilidade, ameaca e risco dos sistemas':
+        'understand what is defended: security engineering and analysis of vulnerability, threat and risk of the systems',
+    'aumentar o custo da exploracao, em geral antes de o sistema entrar em operacao':
+        'raise the cost of exploitation, usually before the system goes into operation',
+    'identificar acesso do adversario ou atividade nao autorizada':
+        'identify adversary access or unauthorized activity',
+    'criar barreiras logicas ou fisicas que reduzem as chances de novos acessos':
+        'create logical or physical barriers that reduce the chances of further access',
+    'oferecer ao atacante um ambiente observado ou controlado':
+        'offer the attacker an observed or controlled environment',
+    'remover o adversario da rede ou do sistema':
+        'remove the adversary from the network or the system',
+    'devolver o sistema a um estado melhor':
+        'return the system to a better state',
+    'a base nao cita esta tecnica':
+        'the base does not mention this technique',
+    'a base cita a tecnica sem controle ligado':
+        'the base mentions the technique without a linked control',
+    'sem controle do SP 800-53 para esta tecnica, logo sem caminho ao CSF 2.0':
+        'no SP 800-53 control for this technique, so no path to CSF 2.0',
+    'nao avaliado: depende do SP 800-53 e do NIST OLIR':
+        'not evaluated: depends on SP 800-53 and NIST OLIR',
+    'o SP 800-53 cita a tecnica sem controle ligado, logo sem caminho ao CSF 2.0':
+        'SP 800-53 mentions the technique without a linked control, so no path to CSF 2.0',
+    'nenhuma subcategoria ligada aos controles':
+        'no subcategory linked to the controls',
+    '%d subcategoria(s) do CSF 2.0, %d item(ns) da ISO/IEC 27001:2022, %d requisito(s) do PCI DSS':
+        '%d CSF 2.0 subcategory(ies), %d ISO/IEC 27001:2022 item(s), %d PCI DSS requirement(s)',
+    'Tabela com as %d capturas mais recentes de %d; a serie acima foi conferida inteira.':
+        'Table with the %d most recent captures of %d; the series above was checked in full.',
+    'maquina de referencia':
+        'reference machine',
+    'CPU media':
+        'Average CPU',
+    'Acao sem descricao nesta versao.':
+        'Action without a description in this version.',
+    ': conteudo de %s, %s, SHA-256 %s. %s':
+        ': content of %s, %s, SHA-256 %s. %s',
+    'Se a TSA recusar o pedido ou nao responder, a captura fica guardada do mesmo jeito, mas sem o carimbo, e o '
+    'pedido nao se repete. Servico publico tem limite de pedidos e nao garante resposta. Se todas as capturas '
+    'precisam do carimbo, sem falhas, contrate um servico ou mantenha o seu.':
+        'If the TSA refuses the request or does not answer, the capture is kept all the same, but without the '
+        'timestamp, and the request is not repeated. A public service limits the requests and does not guarantee an '
+        'answer. If every capture needs the timestamp, without failures, contract a service or run your own.',
+    "provisionamento":
+        "provisioning",
+    "na fila: %s; a mais antiga ha %s":
+        "queued: %s; the oldest one for %s",
+    "em dia":
+        "up to date",
+    "perdidas antes da entrega: %s":
+        "lost before delivery: %s",
+    "Entrega das capturas":
+        "Capture delivery",
+    "%d captura(s) perdida(s) no agente antes da entrega. O registro assinado chegou e o elo "
+    "confere; o conteudo nao existe mais.":
+        "%d capture(s) lost on the agent before delivery. The signed record arrived and the link "
+        "checks; the content no longer exists.",
+    "%s: %d captura(s) perdida(s) no agente antes da entrega; o registro assinado chegou e o elo "
+    "confere.":
+        "%s: %d capture(s) lost on the agent before delivery; the signed record arrived and the "
+        "link checks.",
+    "A captura foi perdida no agente antes da entrega: o conteudo nunca chegou. O registro "
+    "assinado e o resumo dos achados estao na cadeia de custodia.":
+        "The capture was lost on the agent before delivery: its content never arrived. The "
+        "signed record and the findings summary are in the chain of custody.",
+    "perdida no agente":
+        "lost on the agent",
+    "perdida no agente: fila cheia":
+        "lost on the agent: queue full",
+    "perdida no agente: pouco disco livre":
+        "lost on the agent: low free disk",
+    "perdida no agente: teto de capturas da versao 2.0.3 ou anterior":
+        "lost on the agent: capture ceiling of version 2.0.3 or older",
+    "perdida no agente antes da entrega":
+        "lost on the agent before delivery",
+    "Captura mais antiga a entregar, ha":
+        "Oldest capture waiting for delivery, age",
+    "Capturas perdidas antes da entrega":
+        "Captures lost before delivery",
     # [AUD-225] Hosts screen: cadence, agent state, importance tags and the
     # SCAP content requirement on /capabilities.
     "ha %s": "%s ago",
@@ -1126,7 +2729,7 @@ INGLES = {
     # Manager
     "Hostname / UUID": "Hostname / UUID",
     "Severidade": "Severity",
-    "Next / cadencia": "Next / cadence",
+    "Proxima / cadencia": "Next / cadence",
     "Status do agente": "Agent status",
     "agente(s)": "agent(s)",
     "Detalhe de todos os processos": "Detail of all processes",
@@ -1298,6 +2901,23 @@ INGLES = {
     "fila de ingestao": "ingest queue",
     "pendentes": "pending",
     "com falha": "failed",
+    "esgotadas": "exhausted",
+    "Muitas tentativas deste endereco. Espere um minuto e tente de novo.":
+        "Too many attempts from this address. Wait one minute and try again.",
+    "limite de tentativas do endereco": "limit of attempts of the address",
+    "muitas senhas erradas para este usuario: respostas atrasadas":
+        "many wrong passwords for this user: answers delayed",
+    "token compartilhado; o agente tem certificado valido": "shared token; the agent has a valid certificate",
+    "travada para %d endereco(s)": "locked for %d address(es)",
+    "o servidor tem a chave e nao conseguiu decifrar a captura (pacote corrompido ou adulterado, ou chave publica "
+    "do agente diferente da do servidor)":
+        "the server has the key and could not decrypt the capture (package corrupted or tampered with, or public key "
+        "of the agent different from the one of the server)",
+    "%d sem gravar, com as tentativas esgotadas": "%d not stored, all attempts used",
+    "%d gravadas, com etapa pendente e as tentativas esgotadas":
+        "%d stored, with a step pending and all attempts used",
+    "a entrega trouxe campos com tipo invalido, que foram ignorados":
+        "the delivery had fields of the wrong type, which were ignored",
     "SIEM": "SIEM",
     "eventos enviados": "events sent",
     "erros": "errors",
@@ -1336,12 +2956,6 @@ INGLES = {
     "No modo forensic nada e apagado, nem pela limpeza manual.":
         "In forensic mode nothing is deleted, not even by manual cleanup.",
     "Nome e tatica": "Name and tactic",
-    "O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao "
-    "detectada e lacuna medida; detectada e nao exercitada ainda nao tem prova pelo cenario. A "
-    "afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.":
-        "What the test scenario exercises against what the tool detects. A technique exercised and not "
-        "detected is a measured gap; one detected and not exercised has no proof from the scenario yet. "
-        "The check of each round, in the scenario capture, says whether the detection actually happened.",
     "O valor em vigor aparece em negrito, com a origem. O global e o config.yaml do agente "
     "(daemon.escalation), informado no heartbeat. Campo vazio volta ao global. O agente recebe os "
     "ajustes no proximo check-in. O intervalo minimo e obrigatorio no modo auto: sem ele, um host em "
@@ -1908,6 +3522,12 @@ INGLES = {
         "To turn it on, set server.agent_port and server.agent_auth_mode (hibrido or mtls).",
     "Modo:": "Mode:",
     "Certificados emitidos": "Issued certificates",
+    "Certificados do agente revogados: %d.": "Certificates of the agent revoked: %d.",
+    "Revogar um certificado revoga todos os do mesmo agente ainda dentro da validade.":
+        "Revoking a certificate revokes every certificate of the same agent still within validity.",
+    "Nada a revogar.": "Nothing to revoke.",
+    "Token revogado.": "Token revoked.",
+    "Token (aparece so agora):": "Token (shown only now):",
     "Agente": "Agent",
     "Serie": "Serial",
     "Vence": "Expires",
@@ -1965,7 +3585,7 @@ INGLES = {
     "Como ler:": "How to read:",
     "cada dia mostra as capturas e os achados delas por severidade, com a letra e a quantidade (":
         "each day shows the captures and their findings by severity, with the letter and the count (",
-    "baixo; A15 sao 15 achados altos).": "low; A15 is 15 high findings).",
+    "baixo; A15 sao 15 achados altos).": "low; H15 is 15 high findings).",
     "marca captura do cenario de teste.": "marks a test scenario capture.",
     ": achados Medio ou acima diferentes da captura anterior do mesmo host.":
         ": Medium or higher findings different from the previous capture of the same host.",
@@ -2172,8 +3792,6 @@ INGLES = {
         'approved change',
     'Chave de assinatura cadastrada: %s (%s, %s)':
         'Registered signing key: %s (%s, %s)',
-    'Troca de chave pendente de aprovacao: %s (main.py --approve-agent-key)':
-        'Key change waiting for approval: %s (main.py --approve-agent-key)',
     'Nenhuma chave de assinatura cadastrada para este agente: as assinaturas nao sao conferidas.':
         'No signing key registered for this agent: signatures are not checked.',
     'Assinaturas conferidas agora: %d de %d.':
@@ -2219,8 +3837,6 @@ INGLES = {
         "Not stored:",
     "Para trazer, no servidor:":
         "To get them, on the server:",
-    "ou":
-        "or",
     "Produtos OVAL dos hosts registrados":
         "OVAL products of the registered hosts",
     "Produto":
@@ -2384,18 +4000,6 @@ INGLES = {
         "Last request",
     "no agente: cenario + captura":
         "on the agent: scenario + capture",
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga "
-    "privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de "
-    "escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, "
-    "nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH "
-    "qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), "
-    "inundando a tela.":
-        "commit_creds changed the uid of the process. It fires on EVERY sudo, su, setuid binary and service that "
-        "drops privilege at startup; it is the most common case on the host, not the exception. The discriminant "
-        "that separates routine from escalation is the ABSENCE of a legitimate mediator (sudo/su/PAM) in the "
-        "ancestor tree, and that is rule AM-%d-L%d, not this bit. At MEDIUM it entered the coincidence count "
-        "(NIVEL_MINIMO_PARA_ESCALAR) and promoted to HIGH any process with sudo plus any other MEDIUM signal on "
-        "the host (e.g. ld.so.preload marked immutable), flooding the screen.",
     "Sem eBPF a captura se reduz ao que /proc mostra":
         "Without eBPF the capture is reduced to what /proc shows",
     "Sem privilegio o relatorio sai incompleto sem erro aparente":
@@ -2547,9 +4151,9 @@ INGLES = {
         "DNS does not: a destination resolved from cache, a fixed address without a lookup, or resolution through "
         "DoH. Plain record, like DNS: the value is in cross-checking the name with threat lists and in tying the "
         "name to the flow that actually happened, and not to a lookup made next to it.",
-    "utimensat: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, "
+    "utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, "
     "e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T%d.%d).":
-        "utimensat: the access or modification date of a file was changed. It is what touch -d and cp -p do, and "
+        "utimensat or utimes: the access or modification date of a file was changed. It is what touch -d and cp -p do, and "
         "also what is done to hide when a file was planted (timestomp, T%d.%d).",
     "Apagar, mover ou editar o arquivo destroi o inode e as datas (mtime, ctime), que sustentam a linha do tempo. "
     "Copiar com hash e metadados antes.":
@@ -2625,6 +4229,14 @@ INGLES = {
         "auto: captures on its own",
     "agora: uma captura":
         "now: one capture",
+    "Isencao do systemd na troca para root":
+        "systemd exemption on the switch to root",
+    "pid1: so enquanto roda o programa do PID 1":
+        "pid1: only while it runs the program of PID 1",
+    "name: pelo nome, mais frouxa":
+        "name: by the name, looser",
+    "none: nenhuma isencao":
+        "none: no exemption",
     "Agentes por estado (regra da tela Hosts).":
         "Agents by state (Hosts screen rule).",
     "A tabela se atualiza sozinha a cada %d s, sem recarregar a pagina":
@@ -2758,13 +4370,6 @@ INGLES = {
         "service that only listens, ssh-agent and ssh-keygen do not light up. Remote administration routine; the "
         "forensic value is in cross-checking WHO logged in (loginuid) and WHEN with the host authentication log, "
         "not in the badge alone.",
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de "
-    "credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de "
-    "ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, ainda nao implementada).":
-        "Running through sudo. Administrative elevation routine by itself; the forensic input is in the sudo + "
-        "credential change PAIR (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without "
-        "sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-%d-L%d, not implemented "
-        "yet).",
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector "
     "responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra "
     "ele: o incidente pode estar no inspector, nao no alvo.":
@@ -3247,10 +4852,14 @@ INGLES = {
         "Captures received and not stored yet",
     "Capturas ja gravadas como evidencia":
         "Captures already stored as evidence",
-    "Capturas que nao puderam ser gravadas. Diferente de zero aqui merece investigacao: e evidencia que chegou e "
-    "nao ficou.":
-        "Captures that could not be stored. Non-zero here deserves investigation: it is evidence that arrived and "
-        "did not stay.",
+    "Capturas nao gravadas, ou gravadas com etapa pendente. O servidor tenta de novo, com espera crescente, por "
+    "cerca de um dia.":
+        "Captures not stored, or stored with a step pending. The server tries again, with a growing wait, for about "
+        "one day.",
+    "Capturas que gastaram todas as tentativas. O conteudo continua na fila: corrija a causa, que esta no log do "
+    "servidor, e reinicie o servico para tentar de novo.":
+        "Captures that used all the attempts. The content is still in the queue: correct the cause, which is in the "
+        "server log, and restart the service to try again.",
     "Versao do servidor.":
         "Server version.",
     "Inicio do processo do servidor (epoch).":
@@ -3269,7 +4878,7 @@ INGLES = {
         "last hour",
     "Borda: severidade mais alta do dia. Faixa: composicao por severidade (C critico, A alto, M medio, B baixo; "
     "Info fica fora). Aqui a faixa conta os achados distintos do dia (o mesmo achado do mesmo host conta uma vez).":
-        "Border: highest severity of the day. Strip: composition by severity (C critical, A high, M medium, B low; "
+        "Border: highest severity of the day. Strip: composition by severity (C critical, H high, M medium, L low; "
         "Info is left out). Here the strip counts the distinct findings of the day (the same finding of the same "
         "host counts once).",
     "achados vistos pela primeira vez. Clique no dia para a lista completa de eventos.":
@@ -3360,6 +4969,12 @@ INGLES = {
         "Collection and custody of this capture (%d attention, %d met, %d not measured)",
     "avaliacao de conformidade (OpenSCAP)":
         "compliance evaluation (OpenSCAP)",
+    "Analise necessaria":
+        "Analysis needed",
+    "pessoas que tiverem acesso ao vestigio armazenado deverao ser identificadas":
+        "people who have access to the stored evidence shall be identified",
+    "data, hora e nome de quem coletou e acondicionou":
+        "date, time and name of who collected and packed it",
     "cenario de teste: compilar os binarios do cenario":
         "test scenario: compile the scenario binaries",
     "cenario de teste: conteiner":
@@ -3573,8 +5188,6 @@ INGLES = {
         "and the default is 50, which leaves room both to move ahead and to move back.",
     "falhou, ou passou de 600s sem desfecho e foi encerrado como sem retorno.":
         "failed, or went past 600s without an outcome and was closed as without return.",
-    "Resultado e para onde ele leva":
-        "Result and where it leads",
     "Nenhum pedido registrado.":
         "No request recorded.",
     "Nenhuma rodada de cenario registrada.":
@@ -3622,12 +5235,8 @@ INGLES = {
     "Comparacao de capturas": "Capture comparison",
     "Fila de ingestao": "Ingest queue",
     # [AUD-215] Labels and meanings of the badges (src/core/badges.py).
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, ainda nao implementada).":
-        "Running via sudo. Routine administrative elevation by itself; the forensic input is in the PAIR sudo+credential change (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-001-L1, not yet implemented).",
     "Mudanca de credencial (uid) via commit_creds":
         "Credential change (uid) via commit_creds",
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        "commit_creds changed the uid of the process. It fires on EVERY sudo, su, setuid binary and service that drops privilege at startup; it is the most common case on the host, not the exception. The discriminant that separates routine from escalation is the ABSENCE of a legitimate mediator (sudo/su/PAM) in the ancestor tree, and that is rule AM-001-L1, not this bit. At MEDIUM it entered the coincidence count (NIVEL_MINIMO_PARA_ESCALAR) and promoted to HIGH any process with sudo plus any other MEDIUM signal on the host (e.g. ld.so.preload marked immutable), flooding the screen.",
     "Carregou modulo de kernel (init_module/finit_module)":
         "Loaded a kernel module (init_module/finit_module)",
     "Abriu porta de escuta (bind)":
@@ -3650,10 +5259,10 @@ INGLES = {
         "Mounted a file system (mount)",
     "Trocou a raiz do sistema de arquivos (pivot_root)":
         "Changed the file system root (pivot_root)",
-    "Alterou data de arquivo (utimensat)":
-        "Changed a file date (utimensat)",
-    "utimensat: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T1070.006).":
-        "utimensat: the access or modification date of a file was changed. It is what touch -d and cp -p do, and also what is done to hide when a file was planted (timestomp, T1070.006).",
+    "Alterou data de arquivo (utimensat/utimes)":
+        "Changed a file date (utimensat/utimes)",
+    "utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T1070.006).":
+        "utimensat or utimes: the access or modification date of a file was changed. It is what touch -d and cp -p do, and also what is done to hide when a file was planted (timestomp, T1070.006).",
     "Criou arquivo especial (mknod)":
         "Created a special file (mknod)",
     "Executou por descritor (execveat)":
@@ -3711,6 +5320,12 @@ INGLES = {
     "de credenciais.":
         "%s opened %s during the capture. Only authentication and account tools have a reason "
         "to read password hashes; any other program doing it is a credential dump candidate.",
+    "Tentativa de abrir arquivo de credencial sem permissao de leitura (PID %s)":
+        "Attempt to open a credential file with no permission to read it (PID %s)",
+    "%s pediu para abrir %s durante a captura, e o arquivo nao permite a leitura por este processo. "
+    "Os hashes de senha nao foram lidos; a tentativa diz o que o processo procurava.":
+        "%s asked to open %s during the capture, and the file does not let this process read it. The "
+        "password hashes were not read; the attempt says what the process was looking for.",
     "avaliacao falhou": "evaluation failed",
     "avaliacao nao executada": "evaluation not run",
     "avaliacao concluida": "evaluation completed",
@@ -3962,6 +5577,10 @@ INGLES = {
     "Recolher avisos": "Collapse notices",
     "%d pedidos em andamento ou recentes": "%d running or recent requests",
     "Base": "Framework",
+    "Base de dados": "Database",
+    "modo %s": "mode %s",
+    "(caminho ilegivel)": "(path not readable)",
+    "(destino nao informado na chamada, ou ilegivel)": "(target not given in the call, or not readable)",
     # [AUD-217] Catalogue reports (/relatorios/<chave>): warnings, notes and
     # the values the server writes into the cells.
     'Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.':
@@ -4054,6 +5673,37 @@ INGLES = {
     'token de registro revogado': 'enrollment token revoked',
     'certificado revogado': 'certificate revoked',
     'registro de agente': 'agent enrollment',
+    'usuario %s: %d': 'user %s: %d',
+    'segundo_fator': 'second factor',
+    'agente ja registrado; token sem vinculo ao uuid': 'agent already enrolled; token not bound to the uuid',
+    'token invalido, vencido ou esgotado': 'token invalid, expired or used up',
+    'token do agente': 'agent token',
+    'troca de certificado': 'certificate change',
+    'troca de senha': 'password change',
+    'troca de chave do agente aprovada': 'agent key change approved',
+    'troca de chave do agente recusada': 'agent key change refused',
+    'baixou a configuracao sanitizada': 'downloaded the sanitized configuration',
+    'baixou correcao do OpenSCAP': 'downloaded an OpenSCAP fix',
+    'leu a colecao TAXII': 'read the TAXII collection',
+    'leu os achados pela API': 'read the findings through the API',
+    'configuracao alterada': 'configuration changed',
+    'configuracao nao aplicada': 'configuration not applied',
+    'configuracao recusada na conferencia': 'configuration refused by the check',
+    'configuracao: alteracao em espera cancelada': 'configuration: waiting change cancelled',
+    'codigo errado': 'wrong code',
+    'senha atual errada': 'wrong current password',
+    'desativado': 'disabled',
+    'travado': 'locked',
+    'credencial': 'credential',
+    'segundo fator iniciado': 'second factor started',
+    'segundo fator ligado': 'second factor turned on',
+    'segundo fator ja ligado': 'second factor already on',
+    'segundo fator ligado ou troca de senha pendente: so pela tela de login':
+        'second factor on or password change pending: only through the login screen',
+    'token da API criado': 'API token created',
+    'usuario desativado': 'user disabled',
+    'usuario reativado': 'user enabled again',
+    'serie %s': 'serial %s',
     'adocao de medidas para prevenir a ocorrencia de danos em virtude do tratamento de dados pessoais':
         'adoption of measures to prevent damage from the processing of personal data',
     'comunicar a autoridade nacional e ao titular a ocorrencia de incidente de seguranca que possa acarretar risco ou dano relevante':
@@ -4121,7 +5771,6 @@ INGLES = {
         "digest %s, key %s; check not done at storage",
     "sem impressao digital da chave": "no key fingerprint",
     "nao conferida": "not checked",
-    "conferida com a chave publica cadastrada do agente": "checked against the registered public key of the agent",
     "invalida: o registro nao corresponde a assinatura": "invalid: the record does not match the signature",
     "chave divergente da cadastrada para o agente": "key differs from the one registered for the agent",
     "nao conferida: agente sem chave publica cadastrada": "not checked: agent without a registered public key",
@@ -4181,7 +5830,7 @@ INGLES = {
         "processes.",
     "Isto e uma resposta, e nao uma falha: o sinal":
         "This is an answer, not a failure: the signal",
-    "procurado nao esta presente nesta captura. Use CLEAR para voltar a":
+    "procurado nao esta presente nesta captura. Use LIMPAR para voltar a":
         "searched for is not present in this capture. Use CLEAR to go back to the",
     "arvore inteira.":
         "whole tree.",
@@ -4223,10 +5872,10 @@ INGLES = {
         "vulnerability(ies) linked to the processes of this finding, highlighted.",
     "nao tem linha na aba Vulnerabilidades desta captura.":
         "has no row in the Vulnerabilities tab of this capture.",
-    "esta na lista \"A conferir\" (versao menor que a":
-        "is in the \"To check\" list (version lower than the",
-    "corrigida, pacote assinado por outra chave), aberta e em destaque.":
-        "fixed one, package signed by another key), open and highlighted.",
+    "esta na lista \"A conferir\" (pacote vulneravel":
+        "is in the \"To check\" list (vulnerable package",
+    "assinado por outra chave), aberta e em destaque.":
+        "signed by another key), open and highlighted.",
     "nao tem linha na aba Controles e Resposta":
         "has no row in the Controls and Response tab",
     "desta captura.":
@@ -4237,12 +5886,2748 @@ INGLES = {
         "finding(s) of these processes.",
     "Nenhum achado desta captura cita estes processos (PID":
         "No finding of this capture cites these processes (PID",
-    "A conferir: versao menor que a corrigida, pacote assinado por outra chave (%d)":
-        "To check: version lower than the fixed one, package signed by another key (%d)",
     "Nenhum item ligado a esta selecao.":
         "No item linked to this selection.",
     "Nenhum item selecionado.":
         "No item selected.",
+    # [F-486] Screens that showed Portuguese with the interface in English, found on 2026-12-22
+    # with a database that has hosts, captures, events and commands.
+    'Cancela este pedido antes de ele sair para o agente. O registro permanece, marcado como cancelado.':
+        'Cancels this request before it goes out to the agent. The record stays, marked as cancelled.',
+    'Captura anterior, mais antiga que esta':
+        'Previous capture, older than this one',
+    'Proxima captura, mais recente que esta':
+        'Next capture, more recent than this one',
+    'completa':
+        'complete',
+    'escalada':
+        'escalation',
+    'ociosa':
+        'idle',
+    'tipo nao registrado':
+        'type not recorded',
+    'Captura completa do ciclo do agente: eBPF, inventario e achados.':
+        'Full capture of the agent cycle: eBPF, inventory and findings.',
+    'Captura completa disparada por um gatilho (regra das sondas, vital do host ou alarme de arquivo); fica separada das periodicas na retencao.':
+        'Full capture fired by a trigger (probe rule, host vital or file alarm); kept apart from the periodic ones in retention.',
+    'Heartbeat do modo ocioso: custo e tamanho fixos, sem a captura pesada.':
+        'Idle mode heartbeat: fixed cost and size, without the heavy capture.',
+    'Captura gravada antes de o tipo passar a ser registrado.':
+        'Capture stored before the type started being recorded.',
+    'Tipo de captura desconhecido por esta versao do servidor.':
+        'Capture type unknown to this server version.',
+    'Captura sob demanda: o agente captura agora, em vez de esperar o proximo ciclo.':
+        'On-demand capture: the agent captures now instead of waiting for the next cycle.',
+    'Reinicia o processo do agente no host inspecionado.':
+        'Restarts the agent process on the inspected host.',
+    'azul':
+        'blue',
+    'amarelo':
+        'yellow',
+    'laranja':
+        'orange',
+    'verde':
+        'green',
+    'vermelho':
+        'red',
+    'cinza':
+        'grey',
+    ' em <b>%s</b>':
+        ' on <b>%s</b>',
+    '&#9760; Cenario%s: entregue ao agente, hora de entrega nao registrada':
+        '&#9760; Scenario%s: delivered to the agent, delivery time not recorded',
+    "&#9760; Cenario pedido%s: aguardando o agente buscar o pedido (pedido ha <span data-cen-desde='%d'>%s</span>)":
+        "&#9760; Scenario requested%s: waiting for the agent to fetch the request (requested <span data-cen-desde='%d'>%s</span> ago)",
+    "&#9760; Cenario%s MONTANDO e capturando: ha <span data-cen-desde='%d'>%s</span>":
+        "&#9760; Scenario%s SETTING UP and capturing: for <span data-cen-desde='%d'>%s</span>",
+    "&#9760; CENARIO ATIVO%s: rodando ha <span data-cen-desde='%d'>%s</span> de %s, faltam <b><span data-cen-ate='%d'>%s</span></b> (termina as %s)":
+        "&#9760; SCENARIO ACTIVE%s: running for <span data-cen-desde='%d'>%s</span> of %s, <b><span data-cen-ate='%d'>%s</span></b> left (ends at %s)",
+    ' &middot; captura ja feita as %s (unica da rodada)':
+        ' &middot; capture already taken at %s (the only one of the run)',
+    '&#9760; Ultimo cenario%s: %s a %s (%s), encerrado':
+        '&#9760; Last scenario%s: %s to %s (%s), ended',
+    '&#9760; Cenario%s FALHOU: ver o registro de comandos':
+        '&#9760; Scenario%s FAILED: see the command log',
+    '&#9760; Cenario%s cancelado':
+        '&#9760; Scenario%s cancelled',
+    ' &middot; relatorio assim que a captura chegar':
+        ' &middot; report as soon as the capture arrives',
+    'encerrando':
+        'ending',
+    'Distribuicao nao informada pelo agente':
+        'Distribution not reported by the agent',
+    'distribuicao nao informada':
+        'distribution not reported',
+    'Distribuicao do host (/etc/os-release)':
+        'Host distribution (/etc/os-release)',
+    'Requisitos neste host (%s)':
+        'Requirements on this host (%s)',
+    'Endereco usado na rota ate o servidor':
+        'Address used on the route to the server',
+    'Tecnica ainda sem verbete no catalogo local desta versao. O identificador e valido; o que falta e a legenda.':
+        'Technique without an entry in the local catalogue of this version yet. The identifier is valid; what is missing is the caption.',
+    'Momento em que o servidor recebeu estes dados. Esta captura nao traz o instante em que o agente a fez.':
+        'Moment the server received this data. This capture does not carry the instant the agent took it.',
+    'coletado em %s':
+        'collected at %s',
+    'O AGENTE falou com o servidor dentro do intervalo esperado':
+        'The AGENT talked to the server within the expected interval',
+    'Padrao':
+        'Default',
+    'host sem FQDN resolvivel (sem dominio configurado)':
+        'host without a resolvable FQDN (no domain configured)',
+    'sem FQDN':
+        'no FQDN',
+    'sem FQDN e sem IP':
+        'no FQDN and no IP',
+    '(resumo)':
+        '(summary)',
+    '%s, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de custodia.':
+        '%s, %d custody record(s), %d capture(s) with only a tombstone (content removed, link kept; %d of them in cold storage: %s), %d without a custody record.',
+    'com ruptura':
+        'broken',
+    'nada a conferir (nenhum registro de custodia)':
+        'nothing to check (no custody record)',
+    'elos integros, com problema na gravacao':
+        'links intact, with a problem at write time',
+    'integra nos registros existentes, com captura(s) sem registro de custodia':
+        'intact in the existing records, with capture(s) without a custody record',
+    'integra, com perda declarada pelo agente':
+        'intact, with a loss declared by the agent',
+    'integra':
+        'intact',
+    'Gravada em':
+        'Stored at',
+    'Guarda':
+        'Kept as',
+    'Conteudo x digest':
+        'Content x digest',
+    'Elo':
+        'Link',
+    'Chave':
+        'Key',
+    'Assinatura':
+        'Signature',
+    'Carimbo RFC 3161':
+        'RFC 3161 timestamp',
+    'Problemas':
+        'Problems',
+    'conteudo':
+        'content',
+    'lapide':
+        'tombstone',
+    'Captura #%s (%s) &rarr; #%s (%s)<br>%d processos antes, %d depois':
+        'Capture #%s (%s) &rarr; #%s (%s)<br>%d processes before, %d after',
+    'achados novos':
+        'new findings',
+    'apareceram':
+        'appeared',
+    'alterados':
+        'changed',
+    'sumiram':
+        'gone',
+    'achados que sumiram':
+        'findings gone',
+    'Achados novos':
+        'New findings',
+    'Apareceram na captura mais recente e nao existiam antes.':
+        'They appeared in the most recent capture and did not exist before.',
+    'Processos que apareceram':
+        'Processes that appeared',
+    'Nao existiam na captura anterior. Um processo novo com risco alto e o ponto de partida usual da investigacao.':
+        'They did not exist in the previous capture. A new high-risk process is the usual starting point of the investigation.',
+    'Processos alterados':
+        'Changed processes',
+    'Continuaram vivos, mas algo mudo neles: executavel, dono, processo pai ou linha de comando. Uso de CPU e memoria sao ignorados de proposito, porque oscilam a cada ciclo e afogariam o que importa.':
+        'Still alive, but something changed in them: executable, owner, parent process or command line. CPU and memory use are ignored on purpose, because they vary every cycle and would drown what matters.',
+    'Processos que sumiram':
+        'Processes that disappeared',
+    'Existiam antes e nao existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir.':
+        'They existed before and no longer do. It matters as much as what appeared: it may be the artifact that deleted itself after acting.',
+    'Achados que deixaram de aparecer':
+        'Findings that stopped appearing',
+    'Sumir nao significa resolvido: o artefato pode ter sido removido para encobrir rastro. O fato e relatado; a conclusao cabe ao analista.':
+        "Disappearing does not mean resolved: the artifact may have been removed to cover its tracks. The fact is reported; the conclusion is the analyst's.",
+    'Nenhum.':
+        'None.',
+    'Custodia desta captura: nao conferida na gravacao':
+        'Custody of this capture: not checked at write time',
+    'Custodia desta captura: com problema':
+        'Custody of this capture: with a problem',
+    'Custodia desta captura: atencao':
+        'Custody of this capture: attention',
+    'Custodia desta captura: sem registro (captura gravada sem custodia).':
+        'Custody of this capture: no record (capture stored without custody).',
+    'elo com a anterior':
+        'link to the previous one',
+    'evento de identidade':
+        'identity event',
+    'nao registrado':
+        'not recorded',
+    'conferido na gravacao: conteudo':
+        'checked at write time: content',
+    'conferido na gravacao: elo':
+        'checked at write time: link',
+    'conferido na gravacao: chave':
+        'checked at write time: key',
+    'assinatura':
+        'signature',
+    'conferencia na gravacao':
+        'check at write time',
+    'nao conferida (captura anterior a conferencia)':
+        'not checked (capture older than the check)',
+    'Chave do agente CRIADA nesta captura: inicio de identidade nova.':
+        'Agent key CREATED in this capture: start of a new identity.',
+    'Fontes e atribuicao (%d)':
+        'Sources and attribution (%d)',
+    'Nenhuma tecnica ATT&CK nesta captura.':
+        'No ATT&CK technique in this capture.',
+    'distribuicao sem fonte OVAL mapeada (%s %s)':
+        'distribution without a mapped OVAL source (%s %s)',
+    'captura sem inventario de pacotes':
+        'capture without a package inventory',
+    'sem fonte de vulnerabilidade para o gerenciador %s':
+        'no vulnerability source for the %s package manager',
+    'captura sem tecnica ATT&CK':
+        'capture without an ATT&CK technique',
+    'nenhuma base de controles guardada no servidor (--controles-baixar)':
+        'no control base stored on the server (--controles-baixar)',
+    'desvio do relogio do host nao medido':
+        'host clock offset not measured',
+    'aguardando o agente':
+        'waiting for the agent',
+    'nao entregue':
+        'not delivered',
+    'Para cada tecnica ATT&CK desta captura: a resposta (MITRE D%dFEND), os controles que a mitigam (NIST SP %d-%d e CIS Controls, pelos mapeamentos do Center for Threat-Informed Defense) e, pelos controles do %d-%d, as subcategorias do NIST CSF %d.%d e os itens da ISO/IEC %d:%d e do PCI DSS que o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz que o host o atende. Situacao: %s.':
+        'For each ATT&CK technique of this capture: the response (MITRE D%dFEND), the controls that mitigate it (NIST SP %d-%d and CIS Controls, through the Center for Threat-Informed Defense mappings) and, through the %d-%d controls, the NIST CSF %d.%d subcategories and the ISO/IEC %d:%d and PCI DSS items that NIST ties to them. Indirect link: the control mitigates the technique, which does not say the host meets it. Status: %s.',
+    'processo iniciou':
+        'process started',
+    'processo terminou':
+        'process ended',
+    'conexao de rede':
+        'network connection',
+    'arquivo gravado':
+        'file written',
+    'arquivo apagado':
+        'file deleted',
+    'captura':
+        'capture',
+    'sessao/autenticacao':
+        'session/authentication',
+    'comando executado':
+        'command executed',
+    'visto pelas sondas fora da janela':
+        'seen by the probes outside the window',
+    'sinal do agente ocioso':
+        'idle agent signal',
+    'registro do journald':
+        'journald record',
+    'registro do auditd':
+        'auditd record',
+    'clique para ver so este tipo':
+        'click to see only this type',
+    'clique para remover este filtro':
+        'click to remove this filter',
+    'Instante corrigido pelo desvio de relogio do host, para ser comparavel entre maquinas':
+        'Instant corrected by the host clock offset, so it is comparable across machines',
+    'Hora':
+        'Time',
+    'Natureza do evento; o icone repete o do filtro acima':
+        'Nature of the event; the icon repeats the one of the filter above',
+    'O que aconteceu':
+        'What happened',
+    'Tecnica MITRE ATT&CK associada, quando ha. Passe o mouse para o nome e a tatica.':
+        'Associated MITRE ATT&CK technique, when there is one. Hover for the name and the tactic.',
+    'Nivel de risco e, ao lado, o numero cru do anomaly score. O numero e um campo de bits: cada bit e um sinal observado, nao uma magnitude. Veja o ? acima.':
+        'Risk level and, next to it, the raw anomaly score number. The number is a bit field: each bit is an observed signal, not a magnitude. See the ? above.',
+    'Risco':
+        'Risk',
+    'A seta em espiral abre este processo na arvore da captura de onde o evento saiu; o relogio indica que a hora ja foi corrigida pelo desvio do host':
+        'The spiral arrow opens this process in the tree of the capture the event came from; the clock means the time was already corrected by the host offset',
+    'Arvore / relogio':
+        'Tree / clock',
+    'Janela':
+        'Window',
+    'Tipo de evento':
+        'Event type',
+    'Abrir a captura de onde este evento saiu':
+        'Open the capture this event came from',
+    'Abrir este processo na arvore da captura de onde este evento saiu. Se ainda assim ele nao aparecer, a propria tela avisa.':
+        'Open this process in the tree of the capture this event came from. If it still does not show, the screen itself says so.',
+    'na janela de %d minuto(s)':
+        'in the window of %d minute(s)',
+    'no dia %s':
+        'on %s',
+    'no dia %s, das %02dh':
+        'on %s, from %02dh',
+    'na captura #%d':
+        'in capture #%d',
+    'agente <b>%s</b>':
+        'agent <b>%s</b>',
+    '%d tipo(s) de evento':
+        '%d event type(s)',
+    'todos os tipos':
+        'all types',
+    'Filtrado por %s: exibindo %d de %d evento(s) %s. %s':
+        'Filtered by %s: showing %d of %d event(s) %s. %s',
+    'Exibindo so os %d eventos mais recentes %s; ha mais. Escolha uma hora na faixa acima, restrinja por tipo de evento, ou abra o dia pelo calendario de Capturas / Coletas e escolha uma captura.':
+        'Showing only the %d most recent events %s; there are more. Pick an hour on the bar above, narrow by event type, or open the day from the Captures / Collections calendar and pick a capture.',
+    '%d eventos no total':
+        '%d events in total',
+    'total de eventos nao pode ser lido (ver o log do servidor)':
+        'total of events cannot be read (see the server log)',
+    '%s; %d %s, em %d linha(s): o evento repetido aparece uma vez, com a contagem. Ordem cronologica corrigida pelo desvio de relogio de cada host. A correlacao acima analisa exatamente esta janela. O simbolo &#8631; leva do evento ao processo na arvore do relatorio.':
+        '%s; %d %s, in %d row(s): a repeated event shows once, with the count. Chronological order corrected by the clock offset of each host. The correlation above analyses exactly this window. The &#8631; symbol leads from the event to the process in the report tree.',
+    'janeiro':
+        'January',
+    'fevereiro':
+        'February',
+    'marco':
+        'March',
+    'abril':
+        'April',
+    'maio':
+        'May',
+    'junho':
+        'June',
+    'julho':
+        'July',
+    'agosto':
+        'August',
+    'setembro':
+        'September',
+    'outubro':
+        'October',
+    'novembro':
+        'November',
+    'dezembro':
+        'December',
+    '%s de %d':
+        '%s %d',
+    'seg':
+        'Mon',
+    'ter':
+        'Tue',
+    'qua':
+        'Wed',
+    'qui':
+        'Thu',
+    'sex':
+        'Fri',
+    'sab':
+        'Sat',
+    'dom':
+        'Sun',
+    'Hoje':
+        'Today',
+    'Mes atual':
+        'Current month',
+    '%d mudaram':
+        '%d changed',
+    '%d host(s) a olhar':
+        '%d host(s) to look at',
+    '%d eventos':
+        '%d events',
+    '%d lacuna(s)':
+        '%d gap(s)',
+    'Como ler o calendario':
+        'How to read the calendar',
+    'aguardando':
+        'waiting',
+    'processadas':
+        'processed',
+    'Na fila':
+        'In the queue',
+    'numero MENOR e atendido primeiro':
+        'LOWER number is served first',
+    'Falhas':
+        'Failures',
+    'Espera':
+        'Wait',
+    'Duracao':
+        'Duration',
+    'Solicitante':
+        'Requester',
+    'cancelar':
+        'cancel',
+    'comparar':
+        'compare',
+    'Comparar':
+        'Compare',
+    'Fonte':
+        'Source',
+    'conferir a cadeia':
+        'check the chain',
+    'Serie conferida agora:':
+        'Series checked now:',
+    'Conferencia na gravacao:':
+        'Check at write time:',
+    'Rupturas na serie:':
+        'Breaks in the series:',
+    '%d pacote(s)':
+        '%d package(s)',
+    'Vulnerabilidades (OVAL, EPSS, KEV)':
+        'Vulnerabilities (OVAL, EPSS, KEV)',
+    'conteudo SCAP da distribuicao (perfis e regras)':
+        'SCAP content of the distribution (profiles and rules)',
+    'conforme docs/en/standards-compliance.md':
+        'per docs/en/standards-compliance.md',
+    'Nome curto que o proprio host responde.':
+        'Short name the host itself answers to.',
+    'Remove o filtro':
+        'Removes the filter',
+    'confianca':
+        'confidence',
+    'artefato ativo de alto risco: conter agora (confirmar, preservar, isolar)':
+        'active high-risk artifact: contain now (confirm, preserve, isolate)',
+    'forte indicio: investigar hoje':
+        'strong indication: investigate today',
+    'sinal relevante: revisar no turno':
+        'relevant signal: review within the shift',
+    'contexto de risco: registrar, baseline':
+        'risk context: record, baseline',
+    'Os selos coloridos no topo sao':
+        'The colored badges at the top are',
+    'legenda E filtros':
+        'legend AND filters',
+    'Requisito':
+        'Requirement',
+    'Normas que pedem':
+        'Standards that require',
+    'sincronia de tempo':
+        'time synchronization',
+    'protecao contra adulteracao':
+        'protection against tampering',
+    'Carimbo de tempo externo (RFC 3161)':
+        'External timestamp (RFC 3161)',
+    'carimbo de tempo externo desligado (custody.tsa)':
+        'external timestamp turned off (custody.tsa)',
+    'Ordem de volatilidade e perdas registradas':
+        'Order of volatility and recorded losses',
+    'Minima alteracao do host inspecionado':
+        'Minimal change to the inspected host',
+    'NIST CSF 2.0, referencias informativas (NIST OLIR)':
+        'NIST CSF 2.0, informative references (NIST OLIR)',
+    'Cadeia %s: %s.':
+        'Chain %s: %s.',
+    'desde o ultimo ponto conferido':
+        'since the last checked point',
+    '%d registro(s) conferidos':
+        '%d record(s) checked',
+    'Obtida em':
+        'Obtained on',
+    'Conteudo de':
+        'Content from',
+    'Itens':
+        'Items',
+    'Atribuicao':
+        'Attribution',
+    'baixado de %s':
+        'downloaded from %s',
+    'captura de %ss concluida e entregue':
+        '%ss capture completed and delivered',
+    'Controles e resposta (CTID, NIST OLIR, D3FEND)':
+        'Controls and response (CTID, NIST OLIR, D3FEND)',
+    '(%d dia(s))':
+        '(%d day(s))',
+    'no servidor:':
+        'on the server:',
+    'Controles e resposta: nao avaliados nesta captura.':
+        'Controls and response: not evaluated in this capture.',
+    '%d com controle ou resposta publicada':
+        '%d with a published control or response',
+    'defesa(s) D3FEND':
+        'D3FEND defense(s)',
+    'controle(s) do NIST SP 800-53':
+        'NIST SP 800-53 control(s)',
+    'salvaguarda(s) CIS':
+        'CIS safeguard(s)',
+    'Processo ativo ausente da listagem de /proc (PID %d)':
+        'Running process missing from the /proc listing (PID %d)',
+    'Contagem de threads divergente no PID %d':
+        'Thread count mismatch on PID %d',
+    'Memoria gravavel e executavel em %s (PID %d)':
+        'Writable and executable memory in %s (PID %d)',
+    'Binario em execucao foi substituido no disco (PID %d)':
+        'Running binary was replaced on disk (PID %d)',
+    'Biblioteca carregada de local nao confiavel (PID %d)':
+        'Library loaded from an untrusted place (PID %d)',
+    'Desmontagem e analise do conteudo da regiao de memoria (engenharia reversa, ou comparacao contra amostra conhecida). Se o processo ainda estiver vivo, dump completo do processo antes de encerra-lo.':
+        'Disassembly and analysis of the content of the memory region (reverse engineering, or comparison against a known sample). If the process is still alive, a full dump of the process before ending it.',
+    'A ferramenta observa a PERMISSAO da regiao (escrita e execucao ao mesmo tempo) e preserva hash e recorte dela, o que identifica o objeto e sustenta a leitura do padrao. O que ela nao faz, por escopo declarado (D-032), e concluir O QUE aquele codigo executa: isso exige analise aprofundada do conteudo integral, fora do host.':
+        'The tool observes the PERMISSION of the region (writing and execution at the same time) and preserves its hash and an excerpt, which identifies the object and supports the reading of the pattern. What it does not do, by declared scope (D-032), is conclude WHAT that code runs: that requires an in-depth analysis of the whole content, off the host.',
+    'pid:%d regiao %s-%s (%d KB) em %s':
+        'pid:%d region %s-%s (%d KB) in %s',
+    'Analise da amostra substituta (desmontagem, execucao em ambiente controlado, comparacao com a versao legitima do pacote) e extracao do binario ORIGINAL, que so existe hoje mapeado na memoria do processo.':
+        'Analysis of the replacement sample (disassembly, execution in a controlled environment, comparison with the legitimate package version) and extraction of the ORIGINAL binary, which today only exists mapped in the process memory.',
+    'A ferramenta prova a TROCA (o inode mapeado difere do inode em disco) e preserva a identidade do arquivo atual. Ela nao recupera o binario original nem determina o que a versao nova faz: o primeiro exige reconstrucao a partir da memoria, o segundo exige analise do conteudo integral.':
+        'The tool proves the REPLACEMENT (the mapped inode differs from the inode on disk) and preserves the identity of the current file. It does not recover the original binary nor determine what the new version does: the first requires a rebuild from memory, the second an analysis of the whole content.',
+    'pid:%d arquivo %s (inode mapeado %s, em disco %s)':
+        'pid:%d file %s (mapped inode %s, on disk %s)',
+    'Analise da biblioteca carregada: quais simbolos ela substitui, e se ela intercepta chamadas do processo hospedeiro (rootkit de espaco de usuario).':
+        'Analysis of the loaded library: which symbols it replaces, and whether it intercepts calls of the host process (user space rootkit).',
+    'A ferramenta ve DE ONDE a biblioteca veio e quem pode escrever nela, e preserva hash e recorte. Dizer se ela sequestra o processo depende do conteudo dela, que e analise aprofundada, fora do host.':
+        'The tool sees WHERE the library came from and who can write to it, and preserves the hash and an excerpt. Saying whether it hijacks the process depends on its content, which is an in-depth analysis, off the host.',
+    'pid:%d biblioteca %s':
+        'pid:%d library %s',
+    'Aquisicao de memoria do kernel e analise do modulo carregado (extracao do codigo a partir da imagem, comparacao com o .ko em disco se ele existir). Analise feita em outro host, nunca no proprio host suspeito.':
+        'Acquisition of kernel memory and analysis of the loaded module (extraction of the code from the image, comparison with the .ko on disk if it exists). Analysis done on another host, never on the suspect host itself.',
+    'A ferramenta prova a DIVERGENCIA entre fontes, que e o indicio. Ela nao consegue ler o codigo do modulo escondido: no nivel do kernel, quem esconde o modulo tambem controla as respostas que este agente recebe.':
+        'The tool proves the DIVERGENCE between sources, which is the indication. It cannot read the code of the hidden module: at kernel level, whoever hides the module also controls the answers this agent receives.',
+    "modulo de kernel '%s' no host inspecionado":
+        "kernel module '%s' on the inspected host",
+    'Analise da biblioteca: quais simbolos da libc ela substitui (readdir, open, stat, e as funcoes de listagem de rede sao as classicas), e o que ela filtra.':
+        'Analysis of the library: which libc symbols it replaces (readdir, open, stat, and the network listing functions are the classic ones), and what it filters.',
+    'arquivo %s, listado em %s':
+        'file %s, listed in %s',
+    '%s (com initstate=%s)':
+        '%s (with initstate=%s)',
+    'Encaminhamento para analise':
+        'Referral for analysis',
+    'modulos_com_a_marca':
+        'modules with the mark',
+    # Parts of the kernel module description built by the agent (rootkit.py).
+    '%s [%s]; carregado no boot (%s, +%ds)':
+        '%s [%s]; loaded at boot (%s, +%ds)',
+    '%s [%s]; carregado DEPOIS do boot (%s, %sh apos o boot)':
+        '%s [%s]; loaded AFTER boot (%s, %sh after boot)',
+    '%s [%s]; carregado em %s':
+        '%s [%s]; loaded at %s',
+    '%s [%s]; instante de carga nao disponivel':
+        '%s [%s]; load time not available',
+    'arquivo %s':
+        'file %s',
+    'arquivo .ko nao localizado':
+        '.ko file not found',
+    'confere com o modulo na memoria (srcversion)':
+        'matches the module in memory (srcversion)',
+    'DIFERE do modulo na memoria (srcversion): o arquivo em disco nao e o que esta carregado':
+        'DIFFERS from the module in memory (srcversion): the file on disk is not the one loaded',
+    'sem srcversion para conferir com a memoria':
+        'no srcversion to check against memory',
+    'sha256 %s':
+        'sha256 %s',
+    'sha256 indisponivel':
+        'sha256 unavailable',
+    'pacote: %s':
+        'package: %s',
+    'pacote: nenhum pacote o possui':
+        'package: no package owns it',
+    'pacote: nao foi possivel consultar':
+        'package: could not be queried',
+    'assinatura: %s':
+        'signature: %s',
+    'assinatura: sem assinatura':
+        'signature: unsigned',
+    'assinatura: nao foi possivel consultar':
+        'signature: could not be queried',
+    'nenhum modulo carregado agora leva a marca':
+        'no module loaded now carries the mark',
+    'Persistencia com canal de saida ativo':
+        'Persistence with an active outbound channel',
+    'Tres sinais que isolados nao justificariam acao aparecem no MESMO processo: ele executa de diretorio gravavel por qualquer usuario, mantem conexao de saida, e reapareceu em %d execucoes. Juntos deixam de ser tres observacoes e passam a ser uma: um artefato que se mantem vivo e fala com fora. Encerrar o processo nao encerra o problema, porque ele retorna.':
+        'Three signals that alone would not justify action show in the SAME process: it runs from a folder writable by any user, keeps an outbound connection, and came back in %d runs. Together they stop being three observations and become one: an artifact that keeps itself alive and talks to the outside. Ending the process does not end the problem, because it comes back.',
+    'Persistencia criada logo apos atividade suspeita':
+        'Persistence created right after suspicious activity',
+    'O mecanismo de persistencia foi criado %d segundo(s) depois de um processo suspeito iniciar. A proximidade nao prova causa, mas a ordem inverte o onus: nesse intervalo, coincidencia e explicacao menos economica que a sequencia. Nenhuma captura isolada mostraria isso, porque ordem nao e propriedade de um retrato.':
+        'The persistence mechanism was created %d second(s) after a suspicious process started. Proximity does not prove cause, but the order shifts the burden: in that interval, coincidence is a less economical explanation than the sequence. No single capture would show this, because order is not a property of a snapshot.',
+    'Mesmo artefato observado em %d hosts':
+        'Same artifact seen on %d hosts',
+    'O mesmo artefato aparece em maquinas diferentes. Um host comprometido e um incidente; varios com o mesmo artefato sao uma campanha, e a resposta e outra: limpar as maquinas nao encerra nada enquanto o vetor comum continuar de pe.':
+        'The same artifact shows on different machines. One compromised host is an incident; several with the same artifact are a campaign, and the response is different: cleaning the machines ends nothing while the common vector stays in place.',
+    'Cadeia ATT&CK: %d taticas no mesmo host':
+        'ATT&CK chain: %d tactics on the same host',
+    'Sinais de %d taticas distintas do ATT&CK aparecem no mesmo host, na ordem do kill chain: %s. Cada achado, isolado, e uma observacao; atravessando varios estagios, eles descrevem uma progressao. Quanto mais estagios cobertos, menos economica fica a hipotese de que sao achados independentes.':
+        'Signals of %d distinct ATT&CK tactics show on the same host, in kill chain order: %s. Each finding, alone, is an observation; across several stages, they describe a progression. The more stages covered, the less economical the hypothesis that they are independent findings.',
+    'Conexao de saida periodica (possivel beacon)':
+        'Periodic outbound connection (possible beacon)',
+    'A mesma conexao se repetiu %d vezes, a cada %s s em media, com variacao de %s entre os intervalos. Programa legitimo que consulta um servidor faz isso (atualizador, monitor); um canal de comando tambem, e e o padrao classico do beacon.':
+        'The same connection repeated %d times, every %s s on average, with a variation of %s between the intervals. A legitimate program that polls a server does this (updater, monitor); a command channel does too, and it is the classic beacon pattern.',
+    "O OpenSCAP avaliou a regra '%s' do perfil '%s' com resultado '%s'.%s":
+        "OpenSCAP evaluated rule '%s' of profile '%s' with result '%s'.%s",
+    'Controles e resposta: %s.':
+        'Controls and response: %s.',
+    'nao avaliados nesta captura':
+        'not evaluated in this capture',
+    'em %d tatica(s): %d ligada(s) a processo, %s.':
+        'in %d tactic(s): %d tied to a process, %s.',
+    'controles nao avaliados nesta captura':
+        'controls not evaluated in this capture',
+    'Este agente tem uma unica captura armazenada, entao nao ha o que navegar.':
+        'This agent has a single stored capture, so there is nothing to navigate.',
+    'captura 1 de 1':
+        'capture 1 of 1',
+    'Interface em modo promiscuo recebe trafego destinado a outras maquinas: captura de rede (ATT&CK T1040), ou ponte e conteiner que precisam disso.':
+        'An interface in promiscuous mode receives traffic meant for other machines: network capture (ATT&CK T1040), or a bridge or container that needs it.',
+    'Interfaces virtuais (ponta de bridge de conteiner, veth, tun) ficam em modo promiscuo por construcao.':
+        'Virtual interfaces (container bridge end, veth, tun) are in promiscuous mode by design.',
+    'Promiscuas virtuais (bridge/conteiner): %s':
+        'Virtual promiscuous (bridge/container): %s',
+    'Interface(s) FISICA(S) em modo promiscuo: %s':
+        'PHYSICAL interface(s) in promiscuous mode: %s',
+    'Rotas':
+        'Routes',
+    'Confianca (%s): %s':
+        'Confidence (%s): %s',
+    'confirmado':
+        'confirmed',
+    'provavel':
+        'probable',
+    'heuristico':
+        'heuristic',
+    'fato verificado: o objeto foi lido ou existe':
+        'verified fact: the object was read or exists',
+    'forte indicio, coerente, mas nao confirmado':
+        'strong indication, coherent, but not confirmed',
+    'regra local; admite falso positivo conhecido':
+        'local rule; admits a known false positive',
+    'Clique para ver na aba ATT&CK.':
+        'Click to see it in the ATT&CK tab.',
+    'tecnica MITRE ATT&CK':
+        'MITRE ATT&CK technique',
+    'Resposta (D3FEND) e controles que mitigam a tecnica %s':
+        'Response (D3FEND) and controls that mitigate technique %s',
+    'Descricao da tecnica %s':
+        'Description of technique %s',
+    'Resposta (D3FEND) e controles que mitigam esta tecnica':
+        'Response (D3FEND) and controls that mitigate this technique',
+    'Resposta (D3FEND)':
+        'Response (D3FEND)',
+    'O alvo efetivo que o mecanismo dispara: o que de fato roda.':
+        'The effective target the mechanism fires: what actually runs.',
+    'A linha literal encontrada no arquivo: a prova crua.':
+        'The literal line found in the file: the raw proof.',
+    'Metadados do arquivo (dono, permissao, datas mtime/ctime/atime): permite datar o artefato e ver quem podia escrever.':
+        'File metadata (owner, permission, mtime/ctime/atime dates): dates the artifact and shows who could write it.',
+    'Veio de pacote? verificado? Separa o que pertence ao sistema do que foi plantado (packaged:false = fora do gerenciador).':
+        'Did it come from a package? verified? Separates what belongs to the system from what was planted (packaged:false = outside the package manager).',
+    'Atributos do arquivo lidos por lsattr (ex.: imutavel).':
+        'File attributes read by lsattr (e.g. immutable).',
+    'Bibliotecas carregadas de local nao confiavel pelo processo.':
+        'Libraries loaded from an untrusted place by the process.',
+    'Regioes de memoria gravaveis e executaveis ao mesmo tempo.':
+        'Memory regions writable and executable at the same time.',
+    'Tamanho total das regioes suspeitas, em KB.':
+        'Total size of the suspicious regions, in KB.',
+    'Se o processo gera codigo por natureza (JIT), o que explica o W+X sem inocenta-lo.':
+        'Whether the process generates code by nature (JIT), which explains the W+X without clearing it.',
+    'Linha de comando do processo envolvido.':
+        'Command line of the process involved.',
+    'Inode do binario que o processo esta executando em memoria.':
+        'Inode of the binary the process is running in memory.',
+    'Inode do binario no disco agora: se difere, foi trocado.':
+        'Inode of the binary on disk now: if it differs, it was replaced.',
+    'Referencia no MITRE':
+        'Reference at MITRE',
+    'Referencia no MITRE: %s':
+        'Reference at MITRE: %s',
+    'Fechar o detalhe do PID %d':
+        'Close the detail of PID %d',
+    'Fechar detalhe':
+        'Close detail',
+    'arquivo zerado ou cortado':
+        'file emptied or truncated',
+    'descritor %s':
+        'descriptor %s',
+    '%s (zerado)':
+        '%s (emptied)',
+    '%s (cortado para %d bytes)':
+        '%s (truncated to %d bytes)',
+    '%s depois de: %s':
+        '%s after: %s',
+    'kernel sem BTF (%s ausente)':
+        'kernel without BTF (%s missing)',
+    '%s (kernel sem BTF (%s ausente))':
+        '%s (kernel without BTF (%s missing))',
+    'nenhum motor de sondas carregou: %s':
+        'no probe engine loaded: %s',
+    'CO-RE disponivel neste host':
+        'CO-RE available on this host',
+    'BCC pedido na configuracao':
+        'BCC requested in the configuration',
+    'Mecanismos de deteccao':
+        'Detection mechanisms',
+    'nao executado':
+        'not run',
+    'Kernel tainted por modulo de procedencia irregular':
+        'Kernel tainted by a module of irregular origin',
+    'Modulo de kernel carregado fora do boot: %s':
+        'Kernel module loaded outside boot: %s',
+    'Modulo de kernel ausente da lista de modulos: %s':
+        'Kernel module missing from the module list: %s',
+    'Modulo em /proc/modules sem objeto em /sys/module: %s':
+        'Module in /proc/modules without an object in /sys/module: %s',
+    'modulo proprietario carregado':
+        'proprietary module loaded',
+    'modulo carregado a forca':
+        'module force-loaded',
+    'modulo descarregado a forca':
+        'module force-unloaded',
+    'modulo fora da arvore do kernel':
+        'module outside the kernel tree',
+    'modulo NAO ASSINADO':
+        'UNSIGNED module',
+    'P (modulo proprietario carregado): Sobe com qualquer driver de codigo fechado (nvidia, VirtualBox). Sozinho nao e indicio de nada.':
+        'P (proprietary module loaded): Comes up with any closed-source driver (nvidia, VirtualBox). Alone it is no indication of anything.',
+    'F (modulo carregado a forca): Alguem usou insmod --force para carregar um modulo que o kernel recusaria. E o contorno explicito de uma verificacao de seguranca.':
+        'F (module force-loaded): Someone used insmod --force to load a module the kernel would refuse. It is the explicit bypass of a security check.',
+    'R (modulo descarregado a forca): Descarga forcada de modulo. Fora de desenvolvimento de driver, e manobra de quem esta mexendo no kernel em execucao.':
+        'R (module force-unloaded): Forced module unload. Outside driver development, it is the move of someone tampering with the running kernel.',
+    'O (modulo fora da arvore do kernel): Modulo que nao veio com o kernel da distribuicao. Legitimo em host com DKMS ou driver de terceiro; e tambem o estado que TODO rootkit de modulo deixa para tras.':
+        'O (module outside the kernel tree): A module that did not come with the distribution kernel. Legitimate on a host with DKMS or a third-party driver; it is also the state EVERY module rootkit leaves behind.',
+    'E (modulo NAO ASSINADO): Modulo sem assinatura valida entrou no kernel. Num host com Secure Boot isso nao deveria ser possivel; nos demais, e o rastro mais direto de codigo de kernel de procedencia desconhecida.':
+        'E (UNSIGNED module): A module without a valid signature entered the kernel. On a host with Secure Boot this should not be possible; on the others, it is the most direct trace of kernel code of unknown origin.',
+    'so metadado':
+        'metadata only',
+    'metadado + hash':
+        'metadata + hash',
+    'metadado + hash + copia':
+        'metadata + hash + copy',
+    'O que e a matriz ATT&CK':
+        'What the ATT&CK matrix is',
+    'MITRE ATT&CK e um catalogo publico de':
+        'MITRE ATT&CK is a public catalogue of',
+    'documentadas a partir de ataques observados, organizadas por':
+        'documented from observed attacks, organized by',
+    'tatica':
+        'tactic',
+    '(o objetivo do atacante naquele passo: executar, persistir, evadir, exfiltrar...).':
+        "(the attacker's goal at that step: execute, persist, evade, exfiltrate...).",
+    'ordem do kill chain':
+        'kill chain order',
+    'Fonte do catalogo':
+        'Catalogue source',
+    '. Clique para ir ao cartao.':
+        '. Click to go to the card.',
+    'Tatica(s)':
+        'Tactic(s)',
+    'os mesmos do PID 1':
+        'the same as PID 1',
+    'TLS SNI (nome do destino)':
+        'TLS SNI (destination name)',
+    'Nenhuma biblioteca fora dos diretorios do sistema.':
+        'No library outside the system directories.',
+    'Sockets, pipes e descritores anonimos (%d)':
+        'Sockets, pipes and anonymous descriptors (%d)',
+    'Ler o /etc/shadow da os hashes de senha das contas, que podem ser quebrados fora do host para reaproveitar as credenciais.':
+        'Reading /etc/shadow gives the password hashes of the accounts, which can be cracked off the host to reuse the credentials.',
+    'Codigo que esconde processos, arquivos ou conexoes das ferramentas que um administrador usaria, de modo que o sistema relata errado o proprio estado.':
+        'Code that hides processes, files or connections from the tools an administrator would use, so the system reports its own state wrongly.',
+    'O artefato assume o nome ou o local de um software legitimo para sobreviver a um olhar apressado na lista de processos.':
+        'The artifact takes the name or the place of legitimate software to survive a hurried look at the process list.',
+    'Um utilitario do sistema e copiado com outro nome e executado assim, para escapar de regras que procuram o nome original do programa.':
+        'A system utility is copied under another name and run that way, to escape rules that look for the original program name.',
+    'Um mecanismo de agendamento relanca o payload sozinho, o que transforma uma execucao pontual em algo que volta.':
+        'A scheduling mechanism relaunches the payload by itself, which turns a one-off execution into something that comes back.',
+    'Uma conta local criada pelo atacante, como uma segunda conta com UID 0, garante acesso que sobrevive a troca de senha das contas conhecidas.':
+        'A local account created by the attacker, such as a second account with UID 0, keeps access that survives a password change of the known accounts.',
+    'Uma conta local utilizavel (sem senha, ou de servico com shell) e uma porta de entrada que nao depende de malware.':
+        'A usable local account (without a password, or a service account with a shell) is a way in that does not depend on malware.',
+    'Desligar uma protecao do sistema, como a aleatorizacao de enderecos, torna a exploracao confiavel e e passo comum antes de um exploit.':
+        'Turning off a system protection, such as address randomization, makes exploitation reliable and is a common step before an exploit.',
+    'Codigo do atacante roda DENTRO de um processo legitimo, herdando a identidade e os privilegios dele e sem deixar um processo separado para notar.':
+        'Attacker code runs INSIDE a legitimate process, inheriting its identity and privileges and leaving no separate process to notice.',
+    'Uma interface em modo promiscuo recebe trafego destinado a outras maquinas, o que permite capturar credenciais e mapear a rede.':
+        'An interface in promiscuous mode receives traffic meant for other machines, which allows capturing credentials and mapping the network.',
+    'Leitura de chaves privadas (SSH, GnuPG) guardadas em arquivo, para entrar em outros hosts com a identidade do dono da chave.':
+        'Reading private keys (SSH, GnuPG) kept in files, to enter other hosts with the identity of the key owner.',
+    'Leitura de chaveiros do sistema ou do ambiente grafico, onde ficam senhas e tokens salvos pelo usuario.':
+        'Reading keyrings of the system or of the desktop, where passwords and tokens saved by the user are kept.',
+    'Leitura do banco de senhas salvas pelo navegador, que guarda o login de sites e sistemas internos do usuario.':
+        "Reading the browser's saved password store, which keeps the user's logins to sites and internal systems.",
+    'Processo de dentro de um conteiner que alcanca o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de modulo de kernel.':
+        'A process inside a container that reaches the host: namespace change, mount of the host file system, new root or kernel module load.',
+    'Carregar e executar codigo direto da memoria (memfd_create seguido de execveat) evita gravar o binario em disco, onde o antivirus e a pericia o encontrariam.':
+        'Loading and running code straight from memory (memfd_create followed by execveat) avoids writing the binary to disk, where the antivirus and the forensic examination would find it.',
+    'Trocar a data de acesso ou de modificacao de um arquivo esconde quando ele foi plantado ou alterado, e quebra a linha do tempo montada pelas datas do sistema de arquivos.':
+        'Changing the access or modification date of a file hides when it was planted or changed, and breaks the timeline built from the file system dates.',
+    'Zerar ou cortar um log (truncate) apaga o rastro sem apagar o arquivo, e por isso nao aparece como arquivo removido.':
+        'Emptying or cutting a log (truncate) erases the trace without deleting the file, so it does not show as a removed file.',
+    'Apagar o proprio binario ou os artefatos depois de executar impede a analise do arquivo e e tecnica corrente de anti-forense.':
+        'Deleting its own binary or the artifacts after running prevents the analysis of the file and is a common anti-forensic technique.',
+    'O trafego de comando e controle se esconde dentro de um protocolo comum, entao a conexao parece uso normal de aplicacao.':
+        'Command and control traffic hides inside a common protocol, so the connection looks like normal application use.',
+    'Usa credenciais legitimas em vez de malware, e por isso a atividade passa por toda checagem que pergunta se o usuario tem permissao.':
+        'It uses legitimate credentials instead of malware, so the activity passes every check that asks whether the user has permission.',
+    'Scripts executados no boot ou no logon rodam o codigo do atacante automaticamente toda vez que o sistema sobe ou um usuario entra.':
+        'Scripts run at boot or logon run the attacker code automatically every time the system starts or a user logs in.',
+    'Uma entrada de cron relanca o payload do atacante em horario marcado, restaurando o acesso mesmo depois de o processo ser morto.':
+        'A cron entry relaunches the attacker payload at a set time, restoring access even after the process is killed.',
+    'Privilegio obtido por mecanismo do sistema em vez de credencial de root, como uma capability de alto impacto numa conta comum.':
+        'Privilege obtained through a system mechanism instead of a root credential, such as a high-impact capability on a common account.',
+    'Uma regra de sudo ou doas permissiva (sem senha, sem restricao de comando, ou executando algo de diretorio gravavel) da root a quem controla a conta ou o arquivo.':
+        'A permissive sudo or doas rule (no password, no command restriction, or running something from a writable folder) gives root to whoever controls the account or the file.',
+    'Um comando plantado no .bashrc, .profile ou equivalente roda a cada login daquela conta, sem servico, sem cron e sem root.':
+        'A command planted in .bashrc, .profile or equivalent runs at every login of that account, with no service, no cron and no root.',
+    'Uma unit do systemd sobe o payload no boot, em geral como root, e pode reinicia-lo sozinho quando ele morre.':
+        'A systemd unit starts the payload at boot, usually as root, and can restart it by itself when it dies.',
+    'Mecanismo generico de autostart que roda o codigo do atacante como parte da inicializacao do sistema ou do usuario.':
+        'A generic autostart mechanism that runs the attacker code as part of the system or user startup.',
+    'Um modulo de kernel malicioso carregado no boot da a forma mais privilegiada de persistencia e pode esconder outros artefatos.':
+        'A malicious kernel module loaded at boot gives the most privileged form of persistence and can hide other artifacts.',
+    'Uma pilha PAM adulterada pode capturar credenciais no login ou aceitar uma senha de backdoor.':
+        'A tampered PAM stack can capture credentials at login or accept a backdoor password.',
+    'Ligar o segundo fator':
+        'Turn on the second factor',
+    'Criar token':
+        'Create token',
+    'Criar':
+        'Create',
+    'Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.':
+        'User <b>%s</b>, profile <b>%s</b>, %s sign-in%s.',
+    ', conta de emergencia':
+        ', emergency account',
+    'ativa':
+        'active',
+    'travada':
+        'locked',
+    'sem resultado':
+        'no result',
+    'usuario criado':
+        'user created',
+    'usuario perfil alterado':
+        'user profile changed',
+    'usuario senha redefinida':
+        'user password reset',
+    'usuario sessoes encerradas':
+        'user sessions ended',
+    'segundo fator desligado':
+        'second factor turned off',
+    'token da API revogado':
+        'API token revoked',
+    'tokens da API revogados':
+        'API tokens revoked',
+    'Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba Vulnerabilidades.':
+        'Remote components of the content not evaluated (the agent does not fetch from the network): %s. The package fixes they check are crossed by the server on the Vulnerabilities tab.',
+    'Aquisicao de memoria do host e analise do que oculta o processo':
+        'Acquisition of the host memory and analysis of what hides the process',
+    'a ocultacao acontece no kernel ou na biblioteca, fora do alcance da captura':
+        'the hiding happens in the kernel or in the library, out of the reach of the capture',
+    'Exame do arquivo fora do host: conteudo, quem o criou, quando, e o que ele executa':
+        'Examination of the file off the host: content, who created it, when, and what it runs',
+    'arquivo de pacote que nao confere com o pacote':
+        'package file that does not match the package',
+    'mecanismo de persistencia colocado fora do gerenciador de pacotes':
+        'persistence mechanism placed outside the package manager',
+    'revisao da configuracao do host contra o perfil %s':
+        'review of the host configuration against profile %s',
+    'o OpenSCAP mediu a regra como %s':
+        'OpenSCAP measured the rule as %s',
+    'Exame do conteiner e do host a partir da imagem e das montagens':
+        'Examination of the container and of the host from the image and the mounts',
+    'a captura mostra o movimento, nao o que foi alcancado no host':
+        'the capture shows the movement, not what was reached on the host',
+    'Copia do programa da pasta temporaria e da linha do tempo da pasta':
+        'Copy of the program in the temporary folder and of the folder timeline',
+    'o conteudo do programa e quem o gravou dizem se e carga baixada ou instalador':
+        'the program content and who wrote it say whether it is a downloaded payload or an installer',
+    'Copia do executavel renomeado e da linha do tempo do diretorio':
+        'Copy of the renamed executable and of the directory timeline',
+    'o nome e o diretorio da copia dizem a intencao de quem a criou':
+        'the name and the directory of the copy say the intent of whoever created it',
+    'Analise do binario fora do host (engenharia reversa)':
+        'Analysis of the binary off the host (reverse engineering)',
+    'a regra diz que o padrao existe, nao o que ele faz':
+        'the rule says the pattern exists, not what it does',
+    'Falha explorada no kernel ou num programa privilegiado para virar root sem passar por um mecanismo legitimo de elevacao, como sudo ou su.':
+        'A flaw in the kernel or in a privileged program is exploited to become root without going through a legitimate elevation mechanism, such as sudo or su.',
+    'Aquisicao de memoria do host e linha do tempo da sessao do usuario':
+        'Acquisition of the host memory and timeline of the user session',
+    'a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra':
+        'the escalation may have come from a kernel flaw, which the capture does not show',
+    'Configuracao do conteiner no runtime (inspect) e das montagens do host':
+        'Container configuration in the runtime (inspect) and the host mounts',
+    'a captura mostra o privilegio, nao a imagem nem quem iniciou o conteiner':
+        'the capture shows the privilege, not the image nor who started the container',
+    'inferido da serie de capturas':
+        'inferred from the series of captures',
+    'processo encerrado':
+        'process ended',
+    'processo alterado':
+        'process changed',
+    'achado deixou de aparecer':
+        'finding no longer shown',
+    'entre a captura de %s e a de %s':
+        'between the capture of %s and that of %s',
+    'Inferido pela comparacao das duas capturas, nao medido.':
+        'Inferred by comparing the two captures, not measured.',
+    'Conferencia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execucao.':
+        'Check against the kernel records: %d process(es) started between the captures, %d with no execution record.',
+    'O kernel descartou eventos no intervalo; a conferencia nao conclui.':
+        'The kernel dropped events in the interval; the check does not conclude.',
+    'Maquina de referencia gravada.':
+        'Reference machine saved.',
+    'Referencia recusada: a captura informada nao existe para o host escolhido. Nada foi gravado.':
+        'Reference refused: the capture given does not exist for the chosen host. Nothing was saved.',
+    'Maquina de referencia':
+        'Reference machine',
+    'o resumo da captura de referencia mudou desde a escolha: confira a cadeia de custodia':
+        'the digest of the reference capture changed since it was chosen: check the custody chain',
+    'a captura de referencia tem problema na conferencia de custodia':
+        'the reference capture has a problem in the custody check',
+    'resumo e custodia da captura de referencia conferidos':
+        'digest and custody of the reference capture checked',
+    'Referencia: %s, captura #%s, escolhida por %s em %s; %s.':
+        'Reference: %s, capture #%s, chosen by %s on %s; %s.',
+    'Host de referencia':
+        'Reference host',
+    'Remover referencia':
+        'Remove reference',
+    'Sem numero de captura, vale a mais recente do host escolhido no momento de gravar. Uma referencia ja invadida ensina o errado: escolha uma captura conferida.':
+        'Without a capture number, the most recent capture of the chosen host at the moment of saving is used. A reference already compromised teaches the wrong thing: choose a checked capture.',
+    'Nao foi possivel decifrar uma das duas capturas.':
+        'One of the two captures could not be decrypted.',
+    'Portas em escuta (programa e porta)':
+        'Listening ports (program and port)',
+    'Servicos habilitados':
+        'Enabled services',
+    'Tarefas agendadas':
+        'Scheduled tasks',
+    'nao capturado na %s':
+        'not captured in the %s',
+    'referencia':
+        'reference',
+    'igual':
+        'same',
+    '%d diferenca(s)':
+        '%d difference(s)',
+    'so nesta captura':
+        'only in this capture',
+    'so na referencia':
+        'only in the reference',
+    'diferente':
+        'different',
+    'ver a lista':
+        'see the list',
+    'Ultima captura deste host (#%s) contra a referencia':
+        'Last capture of this host (#%s) against the reference',
+    'Dado':
+        'Data',
+    ' maquina de referencia':
+        ' reference machine',
+    'Comparar a ultima captura com a de uma maquina de referencia':
+        'Compare the last capture with that of a reference machine',
+    'hora inteira':
+        'whole hour',
+    'Eventos deste trecho de 10 minutos':
+        'Events of this 10-minute band',
+    'Trecho:':
+        'Band:',
+    'no dia %s, das %02d:%02d as %02d:%02d':
+        'on %s, from %02d:%02d to %02d:%02d',
+    'Trecho analisado: %s, %d evento(s).':
+        'Slice analyzed: %s, %d event(s).',
+    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa de horas, ou restrinja por tipo de evento.':
+        'Showing only the %d most recent events %s, from %s on; there are more before. Choose an hour and a 10-minute band in the strip of hours, or narrow by event type.',
+    'Manager':
+        'Manager',
+    'Calendario':
+        'Calendar',
+    'Eventos (linha do tempo)':
+        'Events (timeline)',
+    'Comparar esta captura com a imediatamente anterior':
+        'Compare this capture with the one right before it',
+    'Comparar com a ultima captura antes do cenario de teste':
+        'Compare with the last capture before the test scenario',
+    'Antes do cenario':
+        'Before the scenario',
+    'Todas as capturas deste agente e a comparacao entre quaisquer duas':
+        'All captures of this agent and the comparison between any two',
+    'Calendario deste host: capturas e eventos, nas duas abas':
+        'Calendar of this host: captures and events, in the two tabs',
+    'Calendario deste host':
+        'Calendar of this host',
+    'Eventos da hora desta captura, na linha do tempo':
+        'Events of the hour of this capture, in the timeline',
+    'Eventos desta hora':
+        'Events of this hour',
+    'Onde voce esta':
+        'Where you are',
+    'Ir para data e hora':
+        'Go to date and time',
+    'abrir a captura mais proxima':
+        'open the closest capture',
+    'ou por data e hora:':
+        'or by date and time:',
+    'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calendario ou compare por data e hora no quadro abaixo.':
+        'Showing the %d most recent captures of %d kept. For the older ones, choose the day in the calendar or compare by date and time in the box below.',
+    ' comparar com a anterior':
+        ' compare with the previous one',
+    'comparar com a anterior':
+        'compare with the previous one',
+    'comparar com antes do cenario':
+        'compare with before the scenario',
+    'Captura mais grave do dia:':
+        'Most severe capture of the day:',
+    'Cenario de teste neste dia:':
+        'Test scenario on this day:',
+    'relatorio do cenario':
+        'scenario report',
+    'Sys-Inspector v%d.%d.%d | Calendario: todos os hosts':
+        'Sys-Inspector v%d.%d.%d | Calendar: all hosts',
+    'Calendario: todos os hosts':
+        'Calendar: all hosts',
+    'Nenhuma captura deste agente nesse dia.':
+        'No captures from this agent on that day.',
+    'Calendario: %s':
+        'Calendar: %s',
+    'sem versao corrigida':
+        'no fixed version',
+    '<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. Sem correcao publicada: %d. Definicoes nao avaliadas: %d.':
+        '<b>%d vulnerability(ies)</b> in product <code>%s</code>: %d immediate, %d high, %d to plan. With no fix published: %d. Definitions not evaluated: %d.',
+    'Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada nao aparece aqui.':
+        'This source lists only what already has a fix: a vulnerability with no fix published does not show here.',
+    'Nenhuma vulnerabilidade da fonte atinge os pacotes desta captura.':
+        'No vulnerability of the source affects the packages of this capture.',
+    'A conferir: pacote vulneravel assinado por outra chave (%d)':
+        'To check: vulnerable package signed by another key (%d)',
+    'em uso e com exploracao registrada (KEV) ou provavel (EPSS)':
+        'in use and with exploitation recorded (KEV) or likely (EPSS)',
+    'em uso com CVSS alto, ou com exploracao registrada no KEV':
+        'in use with a high CVSS, or with exploitation recorded in the KEV',
+    'demais casos: sem uso observado ou sem sinal de exploracao':
+        'other cases: no use observed or no sign of exploitation',
+    'pacote com o mesmo nome e versao de um vulneravel, assinado por outra chave, que a fonte do produto nao avalia':
+        'package with the same name and version of a vulnerable one, signed by another key, which the source of the product does not evaluate',
+    'Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao em CSV.':
+        '%d more vulnerability(ies) with no fix published and outside the KEV are not on this page. The full list is in the Reports menu, in Vulnerability prioritization by execution, with CSV export.',
+    'ignora as permissoes de leitura, gravacao e execucao dos arquivos':
+        'bypasses the read, write and execute permissions of files',
+    'le qualquer arquivo e percorre qualquer pasta, sem olhar as permissoes':
+        'reads any file and searches any directory, regardless of permissions',
+    'troca de usuario, inclusive para root':
+        'switches to any user, including root',
+    'altera interfaces de rede, rotas e firewall':
+        'changes network interfaces, routes and firewall',
+    'abre sockets brutos: le e forja pacotes de rede':
+        'opens raw sockets: reads and forges network packets',
+    'carrega e remove modulos do kernel':
+        'loads and removes kernel modules',
+    'le e altera a memoria de outros processos':
+        'reads and changes the memory of other processes',
+    'administracao ampla do sistema (montagens, namespaces e outras); quase equivale a root':
+        'broad system administration (mounts, namespaces and others); almost the same as root',
+    'carrega programas eBPF no kernel':
+        'loads eBPF programs into the kernel',
+    'desligado: um programa executado por este processo pode ganhar privilegio, por setuid por exemplo':
+        'off: a program run by this process can gain privilege, through setuid for example',
+    'ligado: nenhum programa executado por este processo ganha privilegio':
+        'on: no program run by this process gains privilege',
+    'sem filtro de chamadas de sistema':
+        'no system call filter',
+    'modo estrito: so read, write, exit e sigreturn':
+        'strict mode: only read, write, exit and sigreturn',
+    'com filtro de chamadas de sistema':
+        'with a system call filter',
+    'mascara das capabilities efetivas: nenhuma ativa':
+        'mask of the effective capabilities: none active',
+    'mascara das capabilities efetivas: todas ativas, o normal de um processo de root sem restricao':
+        'mask of the effective capabilities: all active, normal for an unrestricted root process',
+    'mascara das capabilities efetivas: parte delas ativa':
+        'mask of the effective capabilities: some of them active',
+    'nao obtida':
+        'not obtained',
+    '%s; conteudo de %s; obtido %s; SHA-256 %s':
+        '%s; content of %s; obtained %s; SHA-256 %s',
+    'executa o binario':
+        'runs the binary',
+    'usa copia apagada':
+        'uses a deleted copy',
+    'escuta na rede':
+        'listens on the network',
+    '%d processo(s)':
+        '%d process(es)',
+    'pelo menos %d processo(s)':
+        'at least %d process(es)',
+    'Leva ao processo na arvore (PID %s)':
+        'Goes to the process in the tree (PID %s)',
+    'Mostra os achados destes processos':
+        'Shows the findings of these processes',
+    'sem uso observado':
+        'no use observed',
+    'sim, desde':
+        'yes, since',
+    'percentil':
+        'percentile',
+    'sem dado':
+        'no data',
+    'Gravidade':
+        'Severity',
+    'Pacote (instalado &rarr; corrigido)':
+        'Package (installed &rarr; fixed)',
+    'Uso nesta captura':
+        'Use in this capture',
+    'Fontes e criterio':
+        'Sources and criterion',
+    'Prioridade (regra da ferramenta): imediata = %s; alta = %s; planejar = %s; conferir = %s.':
+        'Priority (rule of the tool): immediate = %s; high = %s; to plan = %s; to check = %s.',
+    'Mostrar so:':
+        'Show only:',
+    'no KEV':
+        'in the KEV',
+    'em uso':
+        'in use',
+    'escutando na rede':
+        'listening on the network',
+    'Processos que ainda usam a copia apagada de um arquivo do pacote, a versao antiga em memoria (%d)':
+        'Processes still using the deleted copy of a package file, the old version in memory (%d)',
+    'Vulnerabilidades nao avaliadas':
+        'Vulnerabilities not evaluated',
+    'capturado em':
+        'captured at',
+    'coletado em':
+        'collected at',
+    'inverter':
+        'swap',
+    '%d linha(s) oculta(s) pelos filtros.':
+        '%d row(s) hidden by the filters.',
+    'criado por':
+        'created by',
+    'Abrir este processo na arvore da captura #%s':
+        'Open this process in the tree of capture #%s',
+    '(sem linha de comando)':
+        '(no command line)',
+    'Abrir este achado na captura #%s':
+        'Open this finding in capture #%s',
+    'Abrir o relatorio desta captura':
+        'Open the report of this capture',
+    'A captura escolhida como depois e mais antiga que a de antes: o que aparece aqui como novo, na verdade, deixou de existir. Use inverter para ler na ordem do tempo.':
+        'The capture chosen as after is older than the one chosen as before: what shows here as new has, in fact, ceased to exist. Use swap to read in time order.',
+    'Intervalo entre as duas: %s.':
+        'Time between the two: %s.',
+    'pai [%s] nao esta nesta captura: a origem se perdeu':
+        'parent [%s] is not in this capture: the origin was lost',
+    'ver como era na captura #%s':
+        'see how it was in capture #%s',
+    '%d com risco alto.':
+        '%d with high risk.',
+    'Exibindo %d de %d.':
+        'Showing %d of %d.',
+    'mostrar so o que tem risco ou achado':
+        'show only what has risk or a finding',
+    'ocultar threads do kernel (%d)':
+        'hide kernel threads (%d)',
+    'direta':
+        'direct',
+    'metrica':
+        'metric',
+    'sem resposta':
+        'no answer',
+    'antes:':
+        'before:',
+    'depois:':
+        'after:',
+    'risco alto: examinar primeiro':
+        'high risk: examine first',
+    'rede: conexao ativa':
+        'network: active connection',
+    'caminho gravavel por qualquer usuario':
+        'path writable by any user',
+    'root: alcance total':
+        'root: full reach',
+    'pai e o init: servico, ou processo que perdeu quem o criou':
+        'parent is init: a service, or a process that lost its creator',
+    'executavel':
+        'executable',
+    'dono (UID)':
+        'owner (UID)',
+    'processo pai':
+        'parent process',
+    'linha de comando':
+        'command line',
+    'thread do kernel':
+        'kernel thread',
+    'Criada pelo proprio kernel: roda como root por natureza':
+        'Created by the kernel itself: it runs as root by nature',
+    'Comando e origem':
+        'Command and origin',
+    'Sinais':
+        'Signals',
+    'Executa a partir de diretorio gravavel por qualquer um':
+        'Runs from a directory writable by anyone',
+    'Risco alto o bastante para ser examinado primeiro':
+        'Risk high enough to be examined first',
+    'Pai e o init: perdeu o processo que o criou, o que apaga a origem':
+        'The parent is init: it lost the process that created it, which erases the origin',
+    'Tinha conexao de rede ativa no momento da captura':
+        'Had an active network connection at the time of the capture',
+    'Rodava como root: o alcance de um comprometimento e total':
+        'Ran as root: the reach of a compromise is total',
+    'Continuaram vivos, mas algo mudou neles: executavel, dono, processo pai ou linha de comando. Uso de CPU e memoria sao ignorados de proposito, porque oscilam a cada ciclo e esconderiam o que importa.':
+        'They stayed alive, but something changed in them: executable, owner, parent process or command line. CPU and memory use are ignored on purpose, because they vary on every cycle and would hide what matters.',
+    'Existiam antes e nao existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir. Cada um abre na captura de antes, onde ainda existia.':
+        'They existed before and no longer do. It matters as much as what appeared: it may be the artifact that erased itself after acting. Each one opens in the earlier capture, where it still existed.',
+    'Este achado nao esta nesta captura.':
+        'This finding is not in this capture.',
+    'sem rota (entrada nula do kernel)':
+        'no route (null entry of the kernel)',
+    'nunca':
+        'never',
+    'Eventos em JSON Lines, para SIEM e data lake.':
+        'Events in JSON Lines, for SIEM and data lake.',
+    'Eventos com o relogio de cada host corrigido.':
+        'Events with the clock of each host corrected.',
+    'Proveniencia das capturas, para ferramentas de pericia.':
+        'Provenance of the captures, for forensic tools.',
+    'Todos os relatorios saem em HTML, CSV e JSON.':
+        'Every report comes out in HTML, CSV and JSON.',
+    'Achados de uma captura, para o MISP e o OpenCTI.':
+        'Findings of one capture, for MISP and OpenCTI.',
+    'Pacotes instalados no host.':
+        'Packages installed on the host.',
+    'Uma pagina para imprimir ou guardar em PDF.':
+        'One page to print or save as PDF.',
+    'Achados de todos os hosts, para o MISP e o OpenCTI.':
+        'Findings of all hosts, for MISP and OpenCTI.',
+    'Os alertas por Telegram e webhook simples estao ligados.':
+        'The alerts by Telegram and simple webhook are on.',
+    'Baixar agora':
+        'Download now',
+    'Saidas automaticas':
+        'Automatic outputs',
+    'Enderecos para outros programas':
+        'Addresses for other programs',
+    'Estes enderecos pedem um token, criado em':
+        'These addresses ask for a token, created in',
+    'Destino recusado na configuracao:':
+        'Destination refused in the configuration:',
+    'Nenhuma saida automatica ligada. Elas ficam nas secoes exports e siem do arquivo de configuracao.':
+        'No automatic output is on. They are in the exports and siem sections of the configuration file.',
+    'Destino':
+        'Destination',
+    'Endereco':
+        'Address',
+    'A partir de':
+        'Severity from',
+    'Capturas a espera':
+        'Captures waiting',
+    'Entregues':
+        'Delivered',
+    'Tentativas com erro':
+        'Failed attempts',
+    'Recusados':
+        'Refused',
+    'Vencidos':
+        'Expired',
+    'Ultima entrega':
+        'Last delivery',
+    'Exportacao':
+        'Exports',
+    'nada enviado ainda':
+        'nothing sent yet',
+    'Hosts, capturas e achados em JSON.':
+        'Hosts, captures and findings in JSON.',
+    'Metricas do servidor.':
+        'Server metrics.',
+    'sem entrega, nova tentativa em':
+        'no delivery, new attempt in',
+    'enviando':
+        'sending',
+    'Escolha um host para baixar STIX e SBOM da ultima captura.':
+        'Choose a host to download STIX and SBOM of its last capture.',
+    'Colecao STIX que o outro programa vem buscar.':
+        'STIX collection the other program comes to fetch.',
+    'Desligada: ligue com um destino do tipo taxii.':
+        'Off: turn it on with a destination of type taxii.',
+    'Exportar':
+        'Export',
+    'Todos os formatos desta captura: STIX, SBOM, OCSF e outros (nova aba)':
+        'Every format of this capture: STIX, SBOM, OCSF and others (new tab)',
+    'capturas puladas pela carga do host: %d':
+        'captures skipped because of the host load: %d',
+    'a cada':
+        'every',
+    'por':
+        'for',
+    'Inicio e fim':
+        'Start and end',
+    'Espaco estimado':
+        'Estimated space',
+    'Com este intervalo o host fica capturando quase o tempo todo.':
+        'With this interval the host is capturing almost all the time.',
+    'uma vez por dia as':
+        'once a day at',
+    'Nome do plano':
+        'Plan name',
+    'Agora, por um tempo':
+        'Now, for a while',
+    'intervalo em segundos':
+        'interval in seconds',
+    'duracao em minutos':
+        'duration in minutes',
+    'Uma vez por dia':
+        'Once a day',
+    'hora do servidor':
+        'server time',
+    'Calcular':
+        'Estimate',
+    'Mostra o espaco e a carga antes de criar.':
+        'Shows the space and the load before creating it.',
+    'Terminou em':
+        'Ended at',
+    'Termina em':
+        'Ends at',
+    'Espaco usado':
+        'Space used',
+    'estimado':
+        'estimated',
+    'Capturas feitas':
+        'Captures made',
+    'Capturas perdidas':
+        'Captures lost',
+    'Observacao':
+        'Note',
+    'Planos':
+        'Plans',
+    'A captura que nao saiu na hora fica como perdida e nao e refeita depois.':
+        'A capture that was not made on time is marked as lost and is not made later.',
+    '%d por host, %d no total':
+        '%d per host, %d in total',
+    'Carga no servidor':
+        'Load on the server',
+    'Criar o plano':
+        'Create the plan',
+    'por %d dia(s)':
+        'for %d day(s)',
+    'e tambem os hosts com a etiqueta':
+        'and also the hosts with the label',
+    'Cancelar plano':
+        'Cancel plan',
+    '%d host(s)':
+        '%d host(s)',
+    '%.0f capturas por minuto':
+        '%.0f captures per minute',
+    'Buscam pedidos mais devagar e podem perder o comeco:':
+        'They ask for requests less often and may miss the beginning:',
+    'Plano de coleta':
+        'Collection plan',
+    'Nenhum plano criado.':
+        'No plan created.',
+    'Novo plano':
+        'New plan',
+    'com espaco livre de':
+        'with free space of',
+    'Confirmar o plano de coleta':
+        'Confirm the collection plan',
+    'em curso':
+        'in progress',
+    'terminado':
+        'finished',
+    'interrompido':
+        'stopped',
+    'cancelado por %s':
+        'cancelled by %s',
+    'disco do servidor com %d MB livres':
+        'server disk with %d MB free',
+    'teto de espaco do plano atingido: %d MB':
+        'space ceiling of the plan reached: %d MB',
+    'fim do plano':
+        'end of the plan',
+    'o agente nao buscou o pedido a tempo':
+        'the agent did not pick up the request in time',
+    'o agente recebeu o pedido e nao respondeu':
+        'the agent received the request and did not answer',
+    'o agente desta versao nao conhece o plano de coleta':
+        'the agent of this version does not know the collection plan',
+    'Campo sem numero inteiro: %s':
+        'Field without a whole number: %s',
+    'Valor fora da faixa em %s: de %d a %d':
+        'Value out of range in %s: from %d to %d',
+    'Hora invalida: use HH:MM.':
+        'Invalid time: use HH:MM.',
+    'Escolha ao menos um host.':
+        'Choose at least one host.',
+    'Hosts demais: %d, com teto de %d por plano.':
+        'Too many hosts: %d, with a ceiling of %d per plan.',
+    'A duracao e menor que o intervalo.':
+        'The duration is shorter than the interval.',
+    'Tipo de plano desconhecido.':
+        'Unknown kind of plan.',
+    'Carga demais para o servidor: %.0f capturas por minuto com os planos em curso, com teto de %.0f.':
+        'Too much load for the server: %.0f captures per minute with the plans in progress, with a ceiling of %.0f.',
+    'Espaco estimado de %.0f MB, com teto de %.0f MB por plano.':
+        'Estimated space of %.0f MB, with a ceiling of %.0f MB per plan.',
+    'O disco do servidor ficaria com menos de %.0f MB livres.':
+        'The server disk would have less than %.0f MB free.',
+    'intervalo':
+        'interval',
+    'duracao':
+        'duration',
+    'Plano de coleta criado.':
+        'Collection plan created.',
+    'Plano de coleta cancelado. A rajada em curso termina sozinha em ate 3 minutos.':
+        'Collection plan cancelled. The burst in progress ends by itself in up to 3 minutes.',
+    'Plano de coleta recusado: confira de novo os tetos e a situacao dele.':
+        'Collection plan refused: check the ceilings and its state again.',
+    'rajada do plano de coleta':
+        'burst of the collection plan',
+    'cada captura leva %d s neste host: use um intervalo maior':
+        'each capture takes %d s on this host: use a longer interval',
+    'Onde a chave fica, informado pelo agente: %s':
+        'Where the key is kept, as stated by the agent: %s',
+    'onde a chave fica, informado pelo agente':
+        'where the key is kept, as stated by the agent',
+    'Onde fica, informado pelo agente':
+        'Where it is kept, as stated by the agent',
+    'arquivo no host':
+        'file on the host',
+    'TPM 2.0 do host':
+        'TPM 2.0 of the host',
+    'Chave anterior: %s (%s), de %s a %s; motivo da saida: %s':
+        'Previous key: %s (%s), from %s to %s; why it left: %s',
+    'troca assinada pela chave anterior':
+        'change signed by the previous key',
+    'trocada, com a troca assinada pela chave anterior':
+        'changed, with the change signed by the previous key',
+    'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
+        'The pending change is signed by the present key, which is in the TPM. It still needs approval, because root on the host can ask the TPM for signatures.',
+    'Chaves de assinatura dos agentes':
+        'Signing keys of the agents',
+    'Como entrou':
+        'How it was enrolled',
+    'Desde':
+        'Since',
+    'Ate':
+        'Until',
+    'Chave do agente TROCADA nesta captura, com a troca assinada pela chave anterior:':
+        'Agent key CHANGED in this capture, with the change signed by the previous key:',
+    'Troca de chave aprovada. As capturas que esperavam por ela passam a conferir.':
+        'Key change approved. The captures that were waiting for it now check.',
+    'Nada foi aprovado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nothing was approved: the pending key is no longer the one on the screen. Check the fingerprint below.',
+    'Nada foi aprovado: marque a confirmacao antes de aprovar.':
+        'Nothing was approved: tick the confirmation before approving.',
+    'A troca nao esta assinada pela chave atual. Isso acontece quando o agente e reinstalado, e tambem quando outra maquina se passa por ele.':
+        'The change is not signed by the present key. This happens when the agent is reinstalled, and also when another machine impersonates it.',
+    'Chave cadastrada':
+        'Enrolled key',
+    'Chave nova':
+        'New key',
+    'recebida em':
+        'received on',
+    'Confirmei com o responsavel pelo host que esta troca foi feita de proposito.':
+        'I confirmed with the person in charge of the host that this change was made on purpose.',
+    'Aprovar a chave nova':
+        'Approve the new key',
+    'So um administrador do painel pode aprovar a chave nova.':
+        'Only an administrator of the panel can approve the new key.',
+    'Troca de chave esperando aprovacao':
+        'Key change waiting for approval',
+    'Para conferir no host: a chave nova aparece no log do agente como "Agent signing key". Sem aprovar, as capturas continuam guardadas, marcadas como assinadas com chave diferente da cadastrada.':
+        'To check on the host: the new key appears in the agent log as "Agent signing key". Without the approval, the captures are still stored, marked as signed with a key different from the enrolled one.',
+    'ver a troca e aprovar':
+        'see the change and approve',
+    'Resolvido: a chave foi aprovada em':
+        'Settled: the key was approved on',
+    'Aprovada ou cadastrada por: %s':
+        'Approved or enrolled by: %s',
+    'Troca de chave recusada. A chave recusada nao volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.':
+        'Key change refused. The refused key never waits again, and the captures signed by it stay marked.',
+    'Nada foi recusado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nothing was refused: the pending key is no longer the one on the screen. Check the fingerprint below.',
+    'Nada foi recusado: marque a confirmacao antes de recusar.':
+        'Nothing was refused: tick the confirmation before refusing.',
+    'Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. A chave recusada nao podera ser aprovada depois.':
+        'I confirmed with the person in charge of the host that this change was not made by them. The refused key cannot be approved later.',
+    'Recusar a chave nova':
+        'Refuse the new key',
+    'Assinada com uma chave recusada em':
+        'Signed with a key refused on',
+    'Chave recusada: %s (%s), em %s, por %s':
+        'Refused key: %s (%s), on %s, by %s',
+    'A mesma leitura apareceu %d vezes nesta janela':
+        'The same reading appeared %d times in this window',
+    'visto %d vezes':
+        'seen %d times',
+    'Leitura da sequencia':
+        'Reading of the sequence',
+    'Sinais que isolados nao justificariam acao e que, juntos, descrevem uma so coisa. Nenhuma destas afirmacoes conclui comprometimento: dizem o que foi observado e o que verificar.':
+        'Signals that alone would not justify action and that, together, describe a single thing. None of these statements concludes a compromise: they say what was observed and what to check.',
+    'usuario':
+        'user',
+    'filho de %s':
+        'child of %s',
+    'e mais %d':
+        'and %d more',
+    'O mesmo evento (tipo, host, assunto, severidade e PID) apareceu %d vezes; a linha mostra a primeira. Clique para ver quando, e a captura de cada vez.':
+        'The same event (type, host, subject, severity and PID) appeared %d times; the row shows the first one. Click to see when, and the capture of each time.',
+    'visto %d vezes, de %s a %s':
+        'seen %d times, from %s to %s',
+    'Abrir a captura #%s deste host':
+        'Open capture #%s of this host',
+    'Abrir a captura deste achado':
+        'Open the capture of this finding',
+    'O processo roda sem controle de acesso obrigatorio (MAC) aplicado.':
+        'Process is running without mandatory access control enforcement.',
+    '[Nenhum] Sem contexto SELinux / sem confinamento AppArmor':
+        '[None] No SELinux Context / No AppArmor Confinement',
+    'vazio':
+        'empty',
+    'Contexto SELinux:\nUsuario : Papel : Tipo : Nivel':
+        'SELinux Context:\nUser : Role : Type : Level',
+    'Perfil AppArmor:\nNome (Modo)':
+        'AppArmor Profile:\nName (Mode)',
+    '[Outro]':
+        '[Custom/Other]',
+    # [F-510] [F-511] Custody of all hosts and the refused key enrolled later.
+    'troca de chave esperando aprovacao':
+        'key change waiting for approval',
+    'com problema na gravacao':
+        'with a problem at storage time',
+    'sem captura conferida':
+        'no checked capture',
+    'nada pendente':
+        'nothing pending',
+    'nao lido':
+        'not read',
+    'assinada pela chave atual':
+        'signed by the current key',
+    'sem assinatura da chave atual':
+        'not signed by the current key',
+    'Aprovar':
+        'Approve',
+    'Recusar':
+        'Refuse',
+    'Confira cada chave nova com o responsavel pelo host. Ela aparece no log do agente como "Agent signing key".':
+        'Check each new key with the person responsible for the host. It appears in the agent log as "Agent signing key".',
+    'Chaves':
+        'Keys',
+    'Onde fica a chave nova':
+        'Where the new key is kept',
+    'Recebida em':
+        'Received at',
+    'Decisao':
+        'Decision',
+    '%d host(s): %d com troca de chave esperando, %d com problema na gravacao, %d sem captura conferida, %d sem nada pendente.':
+        '%d host(s): %d with a key change waiting, %d with a problem at storage time, %d with no checked capture, %d with nothing pending.',
+    'abrir a cadeia':
+        'open the chain',
+    'Os numeros vem da conferencia feita quando cada captura foi gravada. A serie inteira e as assinaturas sao conferidas de novo ao abrir a cadeia do host.':
+        'The numbers come from the check made when each capture was stored. The whole series and the signatures are checked again when the chain of the host is opened.',
+    'Com problema':
+        'With a problem',
+    'Ultimo problema':
+        'Last problem',
+    'Nao conferidas':
+        'Not checked',
+    'Hosts com troca de chave esperando aprovacao':
+        'Hosts with a key change waiting for approval',
+    'cadastrada depois pelo administrador, em %s':
+        'enrolled later by the administrator, at %s',
+    'Troca de chave pendente de aprovacao: %s':
+        'Key change waiting for approval: %s',
+    'Abrir a cadeia de custodia deste host':
+        'Open the custody chain of this host',
+    # [F-509] Titles of the compliance findings.
+    'Regra de conformidade violada e observada em execucao: %s':
+        'Compliance rule violated and seen in execution: %s',
+    'Regra de conformidade de severidade alta violada: %s':
+        'High severity compliance rule violated: %s',
+    # [F-513] Settings screen.
+    'Configurar destinos':
+        'Configure destinations',
+    'Alterar os limites':
+        'Change the limits',
+    '%s: %d captura(s) perderiam o conteudo na primeira limpeza, contra %d hoje.':
+        '%s: %d capture(s) would lose their content in the first cleanup, against %d today.',
+    '%s: os achados seguem sem cifra pela rede.':
+        '%s: the findings travel the network unencrypted.',
+    '(oculto)':
+        '(hidden)',
+    'A alteracao nao subiu e foi desfeita:':
+        'The change did not come up and was undone:',
+    'A alteracao pela tela esta desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido mudado por aqui esta ignorado, e vale so o arquivo.':
+        'Changing settings on the screen is turned off in the server file (settings_screen.enabled). What had been changed here is ignored, and only the file counts.',
+    'A configuracao em vigor, em YAML, sem credenciais nem caminhos.':
+        'The configuration in force, in YAML, without credentials or paths.',
+    'contagem em andamento':
+        'count in progress',
+    'Eventos da Linha do tempo':
+        'Timeline events',
+    'Saem os que passam de %d dias. O prazo muda em Configuracoes.':
+        'Those older than %d days leave. The period is changed in Settings.',
+    'Nenhum evento sai. O prazo muda em Configuracoes.':
+        'No event leaves. The period is changed in Settings.',
+    'Prazo dos eventos da Linha do tempo, em dias':
+        'Period of the Timeline events, in days',
+    '%d evento(s) da Linha do tempo sairiam na primeira limpeza, contra %d hoje.':
+        '%d Timeline event(s) would leave at the first cleanup, against %d today.',
+    'Os eventos sao as linhas da Linha do tempo: programas iniciados, conexoes e achados, tirados das capturas. Os mais antigos que este prazo saem sozinhos, aos poucos, e nao voltam. O valor 0 guarda todos, e no modo Forense nenhum sai.':
+        'The events are the rows of the Timeline: programs started, connections and findings, taken from the captures. Those older than this period leave by themselves, little by little, and do not come back. The value 0 keeps them all, and in Forensic mode none leaves.',
+    'Os eventos ocupam boa parte do banco. A captura de onde vieram segue os limites acima, por isso um prazo menor aqui nao apaga evidencia assinada: apaga a linha do tempo pronta para consulta.':
+        'The events take a good part of the database. The capture they came from follows the limits above, so a shorter period here does not delete signed evidence: it deletes the timeline ready to be read.',
+    'trafego TCP/UDP/DNS':
+        'TCP/UDP/DNS traffic',
+    'conexoes bloqueadas por firewall':
+        'connections blocked by a firewall',
+    'carga de disco':
+        'disk load',
+    'biblioteca carregada de caminho gravavel':
+        'library loaded from a writable path',
+    'processo zumbi':
+        'zombie process',
+    'simulacao de fanotify':
+        'fanotify simulation',
+    'binario executado de caminho gravavel':
+        'program run from a writable path',
+    'binario apagado com o processo vivo':
+        'program deleted while its process runs',
+    'assinatura de mineracao':
+        'mining signature',
+    'processo que se apresenta como seguranca':
+        'process that presents itself as a security product',
+    'processo congelado pelo falso EDR':
+        'process frozen by the fake EDR',
+    'execucao por descritor (memfd)':
+        'execution by descriptor (memfd)',
+    'kexec_file_load de kernel do cenario':
+        'kexec_file_load of a kernel of the scenario',
+    'bit setuid em arquivo do cenario':
+        'setuid bit on a file of the scenario',
+    'io_uring e userfaultfd':
+        'io_uring and userfaultfd',
+    'escrita na memoria de outro processo':
+        'write to the memory of another process',
+    'shell reverso para ouvinte local':
+        'reverse shell to a local listener',
+    'setuid numa copia propria':
+        'setuid on a copy of its own',
+    'utilitario renomeado (cp de /bin/sleep)':
+        'renamed utility (cp of /bin/sleep)',
+    'historico do shell apagado':
+        'shell history wiped',
+    'base64 decodificado para o shell':
+        'base64 decoded to the shell',
+    'chave privada falsa lida por programa alheio':
+        'fake private key read by a program that does not own it',
+    'arquivo de senhas falso lido por programa alheio':
+        'fake password file read by a program that does not own it',
+    'programa com nome de thread do kernel':
+        'program with the name of a kernel thread',
+    'pagina de memoria gravavel e executavel':
+        'memory page writable and executable',
+    'socket de pacotes em namespace de usuario proprio':
+        'packet socket in a user namespace of its own',
+    'arquivo imutavel em pasta temporaria':
+        'immutable file in a temporary folder',
+    'processo sem root com capacidade de rede':
+        'process without root with a network capability',
+    'chaveiro falso lido por programa alheio':
+        'fake keyring read by a program that does not own it',
+    'senhas falsas de navegador lidas por programa alheio':
+        'fake browser passwords read by a program that does not own them',
+    'LD_PRELOAD no ambiente de um processo':
+        'LD_PRELOAD in the environment of a process',
+    'processo com cara de conteiner que monta e troca de namespace':
+        'process that looks like one of a container, mounts and changes namespace',
+    'programa executado so da memoria':
+        'program run only from memory',
+    'detectada, provada so nos testes automaticos':
+        'detected, proven only in the automatic tests',
+    'detectada, provada so nos testes automaticos: %d':
+        'detected, proven only in the automatic tests: %d',
+    'sem etapa: mudaria contas, servicos ou configuracao do host':
+        'no step: it would change accounts, services or the configuration of the host',
+    'sem etapa: o servidor compara varias capturas ou varios hosts':
+        'no step: the server compares several captures or several hosts',
+    'sem etapa: exige carregar modulo no kernel':
+        'no step: it needs a module loaded in the kernel',
+    'O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao detectada e lacuna medida. O cenario so mexe no que ele mesmo cria: a tecnica que exigiria mudar o host e provada com dados simulados, nos testes automaticos. A afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.':
+        'What the test scenario exercises against what the tool detects. A technique exercised and not detected is a measured gap. The scenario only touches what it creates: a technique that would need a change in the host is proven with simulated data, in the automatic tests. The check of each round, in the scenario capture, says whether the detection actually happened.',
+    'A limpeza automatica de cada tipo se liga e desliga na tela':
+        'The automatic cleanup of each type is turned on and off on the screen',
+    'A partir da severidade':
+        'From this severity on',
+    'A tela esta desligada no arquivo do servidor (settings_screen.enabled).':
+        'The screen is turned off in the server file (settings_screen.enabled).',
+    'Achados citados por mensagem':
+        'Findings listed per message',
+    'Alertas':
+        'Alerts',
+    'Alteracao':
+        'Change',
+    'Alteracao aplicada, sem reiniciar o servidor.':
+        'Change applied, without restarting the server.',
+    'Alteracao cancelada antes de valer.':
+        'Change cancelled before it took effect.',
+    'Alteracao guardada. Ela so comeca a valer no horario mostrado na secao.':
+        'Change stored. It only takes effect at the time shown in the section.',
+    'Alteracao nao encontrada.':
+        'Change not found.',
+    'Alteracoes feitas por esta tela':
+        'Changes made on this screen',
+    'Aplicar':
+        'Apply',
+    'Arquivo do segredo':
+        'Secret file',
+    'Arquivo fora da lista oferecida pela tela.':
+        'File outside the list offered by the screen.',
+    'Baixar copia sanitizada':
+        'Download sanitized copy',
+    'Banco de dados':
+        'Database',
+    'Cabecalho que leva o segredo':
+        'Header that carries the secret',
+    'Cada alteracao e conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca e alterado: o que muda aqui fica no banco e vale por cima dele.':
+        'Each change is checked first, asks for your password again, goes to the access record and can be undone. The server file is never changed: what changes here stays in the database and prevails over it.',
+    'Cancelar a alteracao que espera':
+        'Cancel the waiting change',
+    'Carimbo de tempo RFC 3161':
+        'RFC 3161 timestamp',
+    'Certificado da CA da TSA':
+        'CA certificate of the TSA',
+    'Certificado da CA do destino':
+        'CA certificate of the destination',
+    'Chaves e pastas do servidor':
+        'Server keys and folders',
+    'Codigo errado: nada foi alterado.':
+        'Wrong code: nothing was changed.',
+    'Como o prazo ou o limite diminui, a alteracao so comeca a valer em %s. Ate la ela pode ser cancelada; depois, o conteudo apagado nao volta.':
+        'Because the period or the limit gets smaller, the change only takes effect at %s. Until then it can be cancelled; after that, erased content does not come back.',
+    'Completa':
+        'Full',
+    'Conferencia do certificado dos destinos':
+        'Certificate check of the destinations',
+    'Conferido. Nada foi alterado ainda.':
+        'Checked. Nothing has been changed yet.',
+    'Configuracoes':
+        'Settings',
+    'Conta travada por tentativas demais: nada foi alterado.':
+        'Account locked by too many attempts: nothing was changed.',
+    'Credencial e certificado dos agentes':
+        'Agent credential and certificate',
+    'Credencial nao entra no endereco: ela fica num arquivo no servidor.':
+        'A credential does not go in the address: it stays in a file on the server.',
+    'Depois':
+        'After',
+    'Descartar o que nao foi entregue em, em horas':
+        'Drop what was not delivered within, in hours',
+    'Desligar a conferencia permite que alguem no meio da rede se passe pelo destino.':
+        'Turning the check off lets someone in the middle of the network pose as the destination.',
+    'Destinatarios':
+        'Recipients',
+    'Destino alterado':
+        'Destination changed',
+    'Destino nao encontrado.':
+        'Destination not found.',
+    'Destino removido':
+        'Destination removed',
+    'Destinos de exportacao':
+        'Export destinations',
+    'Dias guardados na colecao':
+        'Days kept in the collection',
+    'E o que decide quem pode entregar evidencia ao servidor.':
+        'It decides who may deliver evidence to the server.',
+    'Editar':
+        'Edit',
+    'Edite network e server no arquivo, confira o certificado e reinicie o servico.':
+        'Edit network and server in the file, check the certificate and restart the service.',
+    'Edite network.auth no arquivo do servidor e reinicie o servico. Usuarios e senhas ficam na tela Conta.':
+        'Edit network.auth in the server file and restart the service. Users and passwords are on the Account screen.',
+    'Edite notify e siem no arquivo e reinicie. Para uma saida nova, prefira um destino de exportacao desta tela.':
+        'Edit notify and siem in the file and restart. For a new output, prefer an export destination on this screen.',
+    'Edite security no arquivo, com a copia de seguranca feita, e reinicie o servico.':
+        'Edit security in the file, after making a backup, and restart the service.',
+    'Edite server no arquivo e reinicie. A troca do token tem um periodo em que o antigo ainda vale.':
+        'Edit server in the file and restart. The token change has a period in which the old one is still valid.',
+    'Elas decidem quem abre as capturas. Uma pasta errada faria o servidor ler ou gravar onde nao deve.':
+        'They decide who opens the captures. A wrong folder would make the server read or write where it must not.',
+    'Endereco (https)':
+        'Address (https)',
+    'Endereco da TSA':
+        'TSA address',
+    'Endereco desta propria maquina ou de rede local de enlace: so pelo arquivo do servidor.':
+        'Address of this machine itself or link-local: only through the server file.',
+    'Endereco fora da lista settings_screen.allowed_hosts do arquivo do servidor.':
+        'Address outside the settings_screen.allowed_hosts list of the server file.',
+    'Endereco invalido.':
+        'Invalid address.',
+    'Entregar sem som':
+        'Deliver silently',
+    'Enviar alertas':
+        'Send alerts',
+    'Escalada':
+        'Escalation',
+    'Espaco maximo, em MB':
+        'Maximum space, in MB',
+    'Espera por pedido, em segundos':
+        'Wait per request, in seconds',
+    'Esta alteracao ja estava valendo ou ja tinha sido cancelada.':
+        'This change was already in effect or had already been cancelled.',
+    'Esta conta entra pelo provedor de identidade e nao tem senha aqui para confirmar. Entre com um administrador local para aplicar.':
+        'This account signs in through the identity provider and has no password here to confirm. Sign in with a local administrator to apply.',
+    'Esta secao mudou depois que a tela foi aberta. Abra de novo e confira.':
+        'This section changed after the screen was opened. Open it again and check.',
+    'Este arquivo de segredo ja foi usado com outro endereco e nao e enviado a um novo. Crie no servidor um arquivo export-... para este destino.':
+        'This secret file was already used with another address and is not sent to a new one. Create an export-... file on the server for this destination.',
+    'Facility':
+        'Facility',
+    'Forense (nao apaga nada)':
+        'Forensic (erases nothing)',
+    'Formato':
+        'Format',
+    'Formulario invalido.':
+        'Invalid form.',
+    'Idade maxima, em dias':
+        'Maximum age, in days',
+    'Indice':
+        'Index',
+    'Informe um endereco completo que comece por %s.':
+        'Give a complete address starting with %s.',
+    'Ja existe um destino com esse nome.':
+        'There is already a destination with this name.',
+    'Limites de cada tipo de captura':
+        'Limits of each capture type',
+    'Login, segundo fator e OIDC':
+        'Login, second factor and OIDC',
+    'Manual':
+        'Manual',
+    'Manual de instalacao e configuracao':
+        'Installation and configuration guide',
+    'Maximo por agente':
+        'Maximum per agent',
+    'Modo':
+        'Mode',
+    'Modo de retencao desconhecido.':
+        'Unknown retention mode.',
+    'Nada foi alterado.':
+        'Nothing was changed.',
+    'Nada mudaria: os valores sao os mesmos que ja estao valendo.':
+        'Nothing would change: the values are the same ones already in force.',
+    'Nao repetir o mesmo achado por, em segundos':
+        'Do not repeat the same finding for, in seconds',
+    'Nenhum Telegram nem webhook esta configurado no arquivo do servidor: ligar aqui ainda nao entrega nada.':
+        'No Telegram or webhook is configured in the server file: turning it on here does not deliver anything yet.',
+    'Nenhum destino configurado.':
+        'No destination configured.',
+    'Nenhuma alteracao feita por esta tela.':
+        'No change made on this screen.',
+    'Novo destino:':
+        'New destination:',
+    'O arquivo do servidor nao tem esta secao: vale o padrao da ferramenta.':
+        'The server file does not have this section: the tool default applies.',
+    'O endereco do webhook simples e o token do Telegram sao a propria credencial.':
+        'The address of the simple webhook and the Telegram token are the credential itself.',
+    'O estado de cada entrega aparece na tela':
+        'The state of each delivery shows on the screen',
+    'O pedido a TSA vai sem TLS. Ele leva so o resumo da captura.':
+        'The request to the TSA goes without TLS. It carries only the digest of the capture.',
+    'O que so muda no servidor':
+        'What only changes on the server',
+    'O valor anterior e o novo de cada opcao estao no':
+        'The previous and the new value of each option are in the',
+    'Ociosa (heartbeat)':
+        'Idle (heartbeat)',
+    'Opcao':
+        'Option',
+    'Opcao fora da lista desta tela.':
+        'Option outside the list of this screen.',
+    'Pare o servico, copie os dados com a ferramenta de copia, edite storage e inicie de novo.':
+        'Stop the service, copy the data with the copy tool, edit storage and start again.',
+    'Pedir o carimbo de cada captura nova':
+        'Request a timestamp for each new capture',
+    'Porta':
+        'Port',
+    'Porta, endereco e certificado TLS':
+        'Port, address and TLS certificate',
+    'Protecao (TLS)':
+        'Protection (TLS)',
+    'Protocolo':
+        'Protocol',
+    'Quem':
+        'Who',
+    'Quem controlasse uma sessao do painel poderia trocar quem entra nele.':
+        'Whoever controlled a dashboard session could change who gets into it.',
+    'Referencia de configuracao e CLI':
+        'Configuration and CLI reference',
+    'Remetente':
+        'Sender',
+    'Retencao das capturas':
+        'Capture retention',
+    'Secao':
+        'Section',
+    'Seguranca (apaga pelos limites)':
+        'Security (erases by the limits)',
+    'Sem o certificado da CA, a assinatura da TSA nao sera conferida.':
+        'Without the CA certificate, the TSA signature will not be checked.',
+    'Senha errada: nada foi alterado.':
+        'Wrong password: nothing was changed.',
+    'Severidade desconhecida.':
+        'Unknown severity.',
+    'So no arquivo do servidor, e so para laboratorio.':
+        'Only in the server file, and only for a laboratory.',
+    'So uma colecao TAXII por servidor.':
+        'Only one TAXII collection per server.',
+    'Sourcetype':
+        'Sourcetype',
+    'Sua senha':
+        'Your password',
+    'Telegram, webhook simples e saida CEF antiga':
+        'Telegram, simple webhook and older CEF output',
+    'Texto com caractere de controle ou longo demais.':
+        'Text with a control character or too long.',
+    'Titulo da colecao':
+        'Collection title',
+    'Trocar o banco com o servidor no ar deixaria capturas divididas entre dois bancos.':
+        'Changing the database with the server running would leave captures split between two databases.',
+    'Um erro aqui derruba o proprio painel e corta os agentes, que confiam neste certificado.':
+        'A mistake here takes the dashboard itself down and cuts off the agents, which trust this certificate.',
+    'Uma alteracao de %s espera ate %s para valer.':
+        'A change by %s waits until %s to take effect.',
+    'Uma alteracao guardada nao subiu neste servidor e os valores anteriores continuam:':
+        'A stored change did not come up on this server and the previous values remain:',
+    'Usuario do e-mail':
+        'E-mail user',
+    'Valendo pela tela':
+        'Set on this screen',
+    'Valendo pelo arquivo do servidor.':
+        'Set by the server file.',
+    'Volta a uma alteracao anterior':
+        'Back to an earlier change',
+    'Volta ao arquivo do servidor':
+        'Back to the server file',
+    'Voltar a esta':
+        'Go back to this one',
+    'Voltar ao arquivo do servidor':
+        'Go back to the server file',
+    'Voltar sem alterar':
+        'Go back without changing',
+    'cancelada':
+        'cancelled',
+    'configurado':
+        'configured',
+    'desde %s, por %s.':
+        'since %s, by %s.',
+    'espera ate %s':
+        'waits until %s',
+    'novo destino':
+        'new destination',
+    'o arquivo escolhido nao existe mais no servidor, ou virou um link.':
+        'the chosen file no longer exists on the server, or became a link.',
+    'use um numero inteiro de %d a %d.':
+        'use a whole number from %d to %d.',
+    'name: use de 1 a 64 letras, numeros, ponto, hifen ou sublinhado':
+        'name: use 1 to 64 letters, digits, dot, hyphen or underscore',
+    'secret_file e obrigatorio neste tipo':
+        'secret_file is required for this type',
+    'url: informe um endereco https completo':
+        'url: give a complete https address',
+    'url: a credencial vai em secret_file, nunca no endereco':
+        'url: the credential goes in secret_file, never in the address',
+    'secret_header invalido':
+        'invalid secret_header',
+    'security deve ser starttls ou tls: e-mail sem TLS nao e aceito':
+        'security must be starttls or tls: e-mail without TLS is not accepted',
+    'informe host, from e to':
+        'give host, from and to',
+    'secret_file e obrigatorio com username':
+        'secret_file is required with username',
+    'informe host e protocol (udp, tcp ou tls)':
+        'give host and protocol (udp, tcp or tls)',
+    'facility desconhecida: %s':
+        'unknown facility: %s',
+    'Uma TSA (autoridade de carimbo do tempo) e um servico, em geral de outra organizacao, que assina a data e a hora. O servidor manda a ela o resumo SHA-256 do registro de custodia de cada captura nova e guarda a resposta assinada. Isso prova que a captura ja existia naquele instante, sem depender do relogio dos hosts nem do servidor. O conteudo da captura nao sai daqui. O protocolo e o da RFC 3161.':
+        'A TSA (time stamping authority) is a service, usually from another organization, that signs the date and time. The server sends it the SHA-256 digest of the custody record of each new capture and keeps the signed answer. This proves that the capture already existed at that instant, without relying on the clock of the hosts or of the server. The content of the capture does not leave this server. The protocol is RFC 3161.',
+    'O Sys-Inspector pede e confere o carimbo, mas nao traz uma TSA nem da suporte ao servico dela, que e de terceiros. Para uso continuo, a sua organizacao deve contratar uma TSA ou manter a propria. So para testar, ha servicos publicos que nao pedem cadastro, como a FreeTSA (`https://freetsa.org/tsr`) e a DigiCert (`http://timestamp.digicert.com`). Para evidencia que vai a um processo, confirme antes que a TSA escolhida e aceita ali, porque o valor da prova depende de quem opera o servico.':
+        'Sys-Inspector requests and verifies the timestamp, but it does not include a TSA nor give support for its service, which belongs to third parties. For continuous use, your organization should contract a TSA or run its own. Only for testing, there are public services that need no registration, such as FreeTSA (`https://freetsa.org/tsr`) and DigiCert (`http://timestamp.digicert.com`). For evidence that goes to court, confirm first that the chosen TSA is accepted there, because the value of the proof depends on who runs the service.',
+    'Para ligar sao necessarias tres coisas: o endereco da TSA, o certificado da autoridade dela copiado para este servidor e a saida de rede deste servidor ate ela. Vale para todos os hosts, e so para as capturas novas. Para confirmar que funcionou, espere a proxima captura e abra o menu Custodia, o nome do host e a coluna do carimbo.':
+        'Three things are needed to turn it on: the address of the TSA, the certificate of its authority copied to this server, and network access from this server to it. It applies to all hosts, and only to new captures. To confirm that it worked, wait for the next capture and open the Custody menu, the host name and the timestamp column.',
+    'Aqui se decide por quanto tempo o conteudo das capturas fica no banco deste servidor. Quando uma captura sai, o conteudo e apagado e nao volta, nem desfazendo a alteracao. Ficam o resumo, a assinatura e o carimbo, e por isso a cadeia de custodia continua conferivel.':
+        'This decides how long the content of the captures stays in the database of this server. When a capture leaves, its content is erased and does not come back, not even by undoing the change. The digest, the signature and the timestamp stay, so the chain of custody can still be verified.',
+    'Os limites so apagam nos tipos com a limpeza automatica ligada, o que se faz na tela Retencao. De fabrica ela esta ligada so para o sinal de vida dos agentes: mudar os numeros dos outros tipos sem ligar a limpeza nao apaga nada.':
+        'The limits only erase in the types with automatic cleanup turned on, which is done on the Retention screen. By default it is on only for the agent heartbeat: changing the numbers of the other types without turning the cleanup on erases nothing.',
+    'O servidor pode mandar os achados novos a outros sistemas, como um SIEM, um coletor de registros ou uma caixa de e-mail. Cada destino recebe a partir da severidade escolhida para ele e tem o proprio lugar na fila: se um parar, os outros continuam, e ele recebe o atraso quando voltar.':
+        'The server can send new findings to other systems, such as a SIEM, a log collector or a mailbox. Each destination receives from the severity chosen for it and keeps its own place in the queue: if one stops, the others go on, and it receives the backlog when it returns.',
+    'Se o destino usa token ou senha, grave esse segredo num arquivo deste servidor antes de criar o destino; o formulario de cada tipo diz o que o arquivo deve ter. Depois escolha o tipo em Novo destino, preencha e confira. O estado de cada entrega, com o motivo quando o destino recusa, aparece na tela Exportacao.':
+        'If the destination uses a token or a password, store that secret in a file on this server before creating the destination; the form of each type says what the file must contain. Then choose the type under New destination, fill it in and check it. The state of each delivery, with the reason when the destination refuses it, is on the Export screen.',
+    'O alerta e uma mensagem curta para uma pessoa, pelo Telegram ou por um webhook, quando uma captura traz um achado novo. Ela leva o host, o titulo, a severidade e o link da captura, nunca o conteudo. Para mandar os achados a um SIEM, use os destinos de exportacao.':
+        'An alert is a short message to a person, through Telegram or a webhook, when a capture brings a new finding. It carries the host, the title, the severity and the link to the capture, never the content. To send findings to a SIEM, use the export destinations.',
+    'Para onde a mensagem vai e definido no arquivo do servidor, porque o token do Telegram e o endereco do webhook sao a propria credencial: `notify.telegram_token_file` e `notify.telegram_chat_file` para o Telegram, `notify.webhook_url` para o webhook. Com isso pronto, esta tela liga, desliga e ajusta os avisos.':
+        'Where the message goes is set in the server file, because the Telegram token and the webhook address are the credential itself: `notify.telegram_token_file` and `notify.telegram_chat_file` for Telegram, `notify.webhook_url` for the webhook. Once that is ready, this screen turns the alerts on and off and adjusts them.',
+    'Estas opcoes ficam so no arquivo do servidor, porque um erro nelas derruba o painel ou abre o acesso a evidencia. Para mudar uma delas, entre no servidor como root, faca uma copia do `/etc/sys-inspector/config-server.yaml`, edite o arquivo e reinicie com `systemctl restart sys-inspector-server`. No conteiner, edite o arquivo montado e reinicie o conteiner.':
+        'These settings stay only in the server file, because a mistake in them takes the dashboard down or opens access to the evidence. To change one, log in to the server as root, make a copy of `/etc/sys-inspector/config-server.yaml`, edit the file and restart with `systemctl restart sys-inspector-server`. In the container, edit the mounted file and restart the container.',
+    'Marcada, cada captura nova faz um pedido a TSA. O pedido corre numa fila propria: se a TSA demorar ou cair, a captura e gravada do mesmo jeito, e o erro fica registrado. Desmarcar interrompe os pedidos novos; os carimbos ja guardados continuam valendo.':
+        'When checked, each new capture makes one request to the TSA. The request runs in its own queue: if the TSA is slow or down, the capture is stored all the same, and the error is recorded. Unchecking stops new requests; the timestamps already stored remain valid.',
+    'Copie o endereco completo da documentacao da TSA, por exemplo `https://freetsa.org/tsr`. Com `https` o pedido vai cifrado. Com `http` ele vai aberto, mas leva so o resumo, e a assinatura da resposta e conferida do mesmo jeito.':
+        'Copy the full address from the documentation of the TSA, for example `https://freetsa.org/tsr`. With `https` the request is encrypted. With `http` it goes in the clear, but it carries only the digest, and the signature of the answer is verified all the same.',
+    'Se houver firewall, libere a saida deste servidor para esse endereco. Como e um pedido por captura, confira antes o limite de uso do servico. A FreeTSA aceita um pedido por segundo de cada endereco IP.':
+        'If there is a firewall, allow this server to reach that address. As there is one request per capture, check the usage limit of the service first. FreeTSA accepts one request per second from each IP address.',
+    'Com este certificado o servidor confere se a resposta foi assinada mesmo por essa TSA. Escolha o da autoridade (CA) da TSA, marcado na lista como autoridade, e nao o da propria TSA. Sem nenhum, o carimbo e guardado, mas aparece como assinatura nao conferida; com o de outra TSA, aparece como invalido.':
+        'With this certificate the server verifies that the answer was really signed by that TSA. Choose the one of the authority (CA) of the TSA, shown in the list as authority, and not the one of the TSA itself. With none, the timestamp is stored but shows as signature not verified; with the one of another TSA, it shows as invalid.',
+    'Se ele nao esta na lista, copie o arquivo para `{pasta}` neste servidor e abra esta tela de novo. O da FreeTSA esta em `https://freetsa.org/files/cacert.pem`. O da DigiCert e o DigiCert Trusted Root G4, que no openSUSE e no SLES ja existe em `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Antes de usar um arquivo baixado, compare a impressao digital dele com a publicada pela TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.':
+        'If it is not in the list, copy the file to `{pasta}` on this server and open this screen again. The one of FreeTSA is at `https://freetsa.org/files/cacert.pem`. The one of DigiCert is DigiCert Trusted Root G4, which on openSUSE and SLES already exists at `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Before using a downloaded file, compare its fingerprint with the one published by the TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.',
+    'Quanto o servidor espera por cada resposta, de 1 a 60 segundos. Comece com 5 e aumente so se houver capturas sem carimbo por tempo esgotado. Um valor alto com uma TSA fora do ar atrasa a fila dos carimbos, nunca a gravacao das capturas.':
+        'How long the server waits for each answer, from 1 to 60 seconds. Start with 5 and raise it only if captures are left without a timestamp because the time ran out. A high value with a TSA that is down delays the timestamp queue, never the storing of captures.',
+    'O modo Seguranca apaga pelos limites abaixo. E o indicado para o monitoramento do dia a dia: controla o disco e ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
+        'Security mode erases by the limits below. It suits day-to-day monitoring: it controls disk usage and helps not to keep personal data longer than needed (LGPD, arts. 15 and 16).',
+    'O modo Forense nao apaga nada, nem pela limpeza manual. Use quando as capturas sao evidencia e tem de ser preservadas (ISO/IEC 27037). O banco cresce sem limite, entao acompanhe o espaco em disco.':
+        'Forensic mode erases nothing, not even by manual cleanup. Use it when the captures are evidence and must be preserved (ISO/IEC 27037). The database grows without limit, so watch the disk space.',
+    'Basta passar de um dos limites para sair, e saem primeiro as capturas mais antigas. O valor 0 desliga aquele limite. Completa e a captura normal; Escalada e a que o agente faz ao achar algo grave; Cenario de teste e a feita durante o `chaos_maker.sh`; Ociosa e o sinal de vida do agente.':
+        'Going over any one of the limits is enough to leave, and the oldest captures leave first. The value 0 turns that limit off. Full is the normal capture; Escalation is the one the agent makes when it finds something serious; Test scenario is the one made while `chaos_maker.sh` runs; Idle is the agent heartbeat.',
+    'Antes de reduzir, confira o prazo exigido pela sua organizacao ou por ordem judicial, porque um prazo menor perde evidencia. Por isso uma reducao so comeca a valer 24 horas depois de aplicada e pode ser cancelada ate la. Um aumento vale na hora.':
+        'Before reducing, check the period required by your organization or by a court order, because a shorter one loses evidence. That is why a reduction only takes effect 24 hours after it is applied and can be cancelled until then. An increase takes effect at once.',
+    'Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host e enviado uma vez e so volta a ser enviado depois deste intervalo. 86400 e um dia e 3600 e uma hora. Vale para todos os destinos: um intervalo curto enche o SIEM de repeticoes, e um longo demora a lembrar o que ficou sem tratamento.':
+        'A problem that stays open shows up in every capture. The same finding of the same host is sent once and is only sent again after this interval. 86400 is one day and 3600 is one hour. It applies to all destinations: a short interval fills the SIEM with repeats, and a long one is slow to remind you of what was left untreated.',
+    'Se um destino ficar fora do ar por mais tempo que isto, os achados mais velhos deixam de ser enviados a ele e entram na contagem de descartados. Eles continuam neste servidor. O padrao, 72, sao tres dias.':
+        'If a destination stays down for longer than this, the older findings are no longer sent to it and are counted as dropped. They remain on this server. The default, 72, is three days.',
+    'Marcada, cada captura com achado novo, a partir da severidade abaixo, gera uma mensagem. O nome do host e o titulo do achado passam pelo servico que entrega a mensagem, que e de outra organizacao: confira se isso e permitido na sua.':
+        'When checked, each capture with a new finding, from the severity below, produces one message. The host name and the finding title go through the service that delivers the message, which belongs to another organization: check whether yours allows it.',
+    'Escolha Alta ou Critica para avisar so do que precisa de acao logo. Com Media ou menos chegam muitas mensagens, e as importantes se perdem entre elas. O que fica abaixo continua no painel.':
+        'Choose High or Critical to be told only about what needs action soon. With Medium or lower many messages arrive, and the important ones get lost among them. What is below stays on the dashboard.',
+    'O mesmo achado do mesmo host so gera outra mensagem depois deste intervalo. 3600 e uma hora e 86400 e um dia. Aumente se o mesmo aviso chega repetido enquanto alguem ja trata o problema.':
+        'The same finding of the same host only produces another message after this interval. 3600 is one hour and 86400 is one day. Raise it if the same alert keeps arriving while someone is already handling the problem.',
+    'Quantos achados a mensagem descreve quando uma captura traz varios. Os outros entram como um numero no fim da mensagem, e todos estao no relatorio da captura.':
+        'How many findings the message describes when a capture brings several. The others appear as a number at the end of the message, and all of them are in the capture report.',
+    'So para o Telegram: a mensagem chega sem tocar o aparelho. Serve para um grupo acompanhado em horario de trabalho. Nao marque se alguem precisa ser acordado por um achado critico.':
+        'Telegram only: the message arrives without ringing the phone. It suits a group watched during working hours. Leave it unchecked if someone has to be woken up by a critical finding.',
+    'Um nome curto para reconhecer o destino, como `splunk-soc`: de 1 a 64 letras, numeros, ponto, hifen ou sublinhado. Ele nao muda depois, porque marca o lugar do destino na fila.':
+        'A short name to recognize the destination, such as `splunk-soc`: 1 to 64 letters, digits, dots, hyphens or underscores. It does not change later, because it marks the place of the destination in the queue.',
+    'O destino recebe os achados desta severidade para cima. Alta e um bom comeco; escolha Media ou Baixa se o SIEM vai correlacionar com outras fontes e suporta o volume.':
+        'The destination receives findings of this severity and above. High is a good start; choose Medium or Low if the SIEM will correlate them with other sources and can take the volume.',
+    'So `https` e aceito, e nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para esse endereco e porta.':
+        'Only `https` is accepted, and never this machine itself. If there is a firewall, allow this server to reach that address and port.',
+    'Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o destino passa a ve-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado pessoal.':
+        'Findings carry the host name and may carry process names and file paths. Whoever runs the destination will see them: check whether it may receive that data, including under the LGPD when there is personal data.',
+    'O nome ou o endereco IP do servidor que recebe, sem `https://`. Nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para ele.':
+        'The name or IP address of the receiving server, without `https://`. Never this machine itself. If there is a firewall, allow this server to reach it.',
+    'O valor nao e digitado aqui. Crie o arquivo neste servidor com nome comecado por `export-`, por exemplo `install -m 600 /dev/null {pasta}/export-soc`, cole o valor nele com um editor e abra esta tela de novo: ele aparece na lista. O dono tem de ser o usuario que roda o servidor.':
+        'The value is not typed here. Create the file on this server with a name starting with `export-`, for example `install -m 600 /dev/null {pasta}/export-soc`, paste the value into it with an editor and open this screen again: it shows up in the list. The owner must be the user that runs the server.',
+    'O arquivo e lido a cada envio, entao trocar o valor nao pede reinicio. Um arquivo ja usado com um endereco nao e enviado a outro: para um destino novo, crie outro arquivo.':
+        'The file is read at each delivery, so changing the value needs no restart. A file already used with one address is not sent to another: for a new destination, create another file.',
+    'Escolha so se o certificado do destino foi emitido por uma autoridade interna da sua organizacao. Nesse caso, copie o certificado dessa autoridade para `{pasta}`. Com nenhum, valem as autoridades publicas ja instaladas no sistema. Com o certificado errado, nada e entregue, e o erro aparece na tela Exportacao.':
+        'Choose one only if the certificate of the destination was issued by an internal authority of your organization. In that case, copy the certificate of that authority to `{pasta}`. With none, the public authorities already installed on the system apply. With the wrong certificate, nothing is delivered, and the error shows on the Export screen.',
+    'Vazia, usa 587 com `starttls` e 465 com `tls`.':
+        'When empty, uses 587 with `starttls` and 465 with `tls`.',
+    'A porta em que o SIEM escuta. Vazia, usa 514. Com `tls`, muitos usam a 6514.':
+        'The port the SIEM listens on. When empty, uses 514. With `tls`, many use 6514.',
+    '`starttls` comeca a conexao e passa a cifrar em seguida; `tls` cifra desde o inicio. Use o que o servidor de e-mail pedir. Envio sem cifra nao e aceito.':
+        '`starttls` opens the connection and then switches to encryption; `tls` encrypts from the start. Use what the mail server asks for. Unencrypted delivery is not accepted.',
+    'A conta que envia, se o servidor de e-mail pedir login. Com ela, o arquivo do segredo passa a ser obrigatorio. Deixe vazio se o servidor aceita o envio sem login.':
+        'The account that sends, if the mail server asks for a login. With it, the secret file becomes mandatory. Leave it empty if the server accepts mail without a login.',
+    'O endereco que aparece como remetente, por exemplo `sys-inspector@example.org`. O servidor de e-mail precisa aceitar esse remetente.':
+        'The address shown as the sender, for example `sys-inspector@example.org`. The mail server must accept that sender.',
+    'Um ou mais enderecos, separados por virgula.':
+        'One or more addresses, separated by commas.',
+    'O indice que recebe os eventos, que precisa existir e estar liberado para o token. Vazio, vale o indice padrao do token.':
+        'The index that receives the events, which must exist and be allowed for the token. When empty, the default index of the token applies.',
+    'O indice ou fluxo de dados que recebe os eventos. Vazio, usa `logs-sys_inspector-default`.':
+        'The index or data stream that receives the events. When empty, uses `logs-sys_inspector-default`.',
+    'O nome com que o Splunk classifica os eventos. Vazio, usa `sys_inspector:ocsf`. Mude so se ja existe uma regra sua para outro nome.':
+        'The name Splunk uses to classify the events. When empty, uses `sys_inspector:ocsf`. Change it only if you already have a rule for another name.',
+    'O cabecalho HTTP em que o conteudo do arquivo do segredo e enviado. Vazio, usa `Authorization`. Mude so se o coletor pedir outro, como `X-API-Key`.':
+        'The HTTP header in which the content of the secret file is sent. When empty, uses `Authorization`. Change it only if the collector asks for another one, such as `X-API-Key`.',
+    'Prefira `tls`, que cifra e confere o destino. `tcp` e `udp` seguem abertos na rede, e com `udp` nao ha como saber se o achado chegou.':
+        'Prefer `tls`, which encrypts and verifies the destination. `tcp` and `udp` go in the clear, and with `udp` there is no way to know whether the finding arrived.',
+    '`leef` e o formato do IBM QRadar. `cef` e lido por ArcSight e por varios outros SIEMs.':
+        '`leef` is the format of IBM QRadar. `cef` is read by ArcSight and by several other SIEMs.',
+    'A categoria do syslog, usada pelo SIEM para separar as origens. Vazia, usa `local4`.':
+        'The syslog category, used by the SIEM to separate the sources. When empty, uses `local4`.',
+    'O nome com que a colecao aparece para quem a le. Vazio, usa `Sys-Inspector findings`.':
+        'The name the collection shows to whoever reads it. When empty, uses `Sys-Inspector findings`.',
+    'Por quantos dias um achado fica na colecao depois de visto pela ultima vez. Vazio, usa 90. As capturas nao sao afetadas.':
+        'For how many days a finding stays in the collection after it was last seen. When empty, uses 90. The captures are not affected.',
+    'Manda um JSON assinado a um programa seu ou a uma ferramenta de automacao, um envio por captura. Quem recebe confere a assinatura com o mesmo segredo; o formato e um exemplo pronto estao no manual de API e integracoes, secao 2.2.':
+        'Sends signed JSON to a program of yours or to an automation tool, one delivery per capture. The receiver verifies the signature with the same secret; the format and a ready example are in the API and integrations manual, section 2.2.',
+    'O arquivo do segredo guarda uma frase secreta criada por voce e igual a configurada em quem recebe. Ela assina cada envio e nunca e enviada.':
+        'The secret file holds a secret phrase created by you and equal to the one configured at the receiver. It signs each delivery and is never sent.',
+    'Manda os achados ao HTTP Event Collector (HEC) do Splunk. No Splunk, crie um token em Settings, Data inputs, HTTP Event Collector. O endereco e o do servidor com a porta do HEC, como `https://splunk.example.org:8088`; o resto do caminho e acrescentado sozinho.':
+        'Sends the findings to the Splunk HTTP Event Collector (HEC). In Splunk, create a token under Settings, Data inputs, HTTP Event Collector. The address is the server with the HEC port, such as `https://splunk.example.org:8088`; the rest of the path is added automatically.',
+    'O arquivo do segredo guarda so o token do HEC.':
+        'The secret file holds only the HEC token.',
+    'Grava os achados num indice do Elasticsearch. O endereco e o do servidor com a porta, como `https://elastic.example.org:9200`; o resto do caminho e acrescentado sozinho.':
+        'Writes the findings to an Elasticsearch index. The address is the server with the port, such as `https://elastic.example.org:9200`; the rest of the path is added automatically.',
+    'O arquivo do segredo guarda a chave de API no formato `encoded`, mostrado quando ela e criada. A chave precisa de `monitor` no cluster e de `auto_configure`, `create_doc` e `view_index_metadata` no indice.':
+        'The secret file holds the API key in the `encoded` format, shown when it is created. The key needs `monitor` on the cluster and `auto_configure`, `create_doc` and `view_index_metadata` on the index.',
+    'Manda os achados como registros a um OpenTelemetry Collector, que os repassa a outros sistemas. O endereco e o do receptor OTLP por HTTP, como `https://otel.example.org:4318`; o resto do caminho e acrescentado sozinho.':
+        'Sends the findings as log records to an OpenTelemetry Collector, which forwards them to other systems. The address is the OTLP receiver over HTTP, such as `https://otel.example.org:4318`; the rest of the path is added automatically.',
+    'O arquivo do segredo so e necessario se o coletor pedir autenticacao, e guarda o valor inteiro do cabecalho, por exemplo `Bearer` seguido do token.':
+        'The secret file is only needed if the collector asks for authentication, and holds the whole value of the header, for example `Bearer` followed by the token.',
+    'Manda os achados ao Graylog. No Graylog, crie uma entrada GELF HTTP com TLS e use o endereco dela, como `https://graylog.example.org:12201`; o resto do caminho e acrescentado sozinho. Nao usa segredo.':
+        'Sends the findings to Graylog. In Graylog, create a GELF HTTP input with TLS and use its address, such as `https://graylog.example.org:12201`; the rest of the path is added automatically. It uses no secret.',
+    'Manda um resumo por captura, com o link para o relatorio. Peca a quem cuida do e-mail o servidor de envio, a protecao usada e uma conta para isso.':
+        'Sends one summary per capture, with the link to the report. Ask whoever runs the mail service for the outgoing server, the protection in use and an account for it.',
+    'O arquivo do segredo guarda a senha dessa conta. Alguns servicos pedem uma senha de aplicativo no lugar da senha comum.':
+        'The secret file holds the password of that account. Some services require an app password instead of the usual one.',
+    'Manda os achados a um SIEM que recebe syslog, como o IBM QRadar. No SIEM, cadastre este servidor como origem e veja em que porta e protocolo ele escuta. Nao usa segredo.':
+        'Sends the findings to a SIEM that receives syslog, such as IBM QRadar. In the SIEM, register this server as a source and see on which port and protocol it listens. It uses no secret.',
+    'Aqui nada e enviado: outro programa vem buscar os achados, em STIX 2.1, no endereco `/taxii2/` deste servidor. Ele entra com um token de API, criado no menu Conta. So uma colecao por servidor.':
+        'Nothing is sent here: another program comes to fetch the findings, in STIX 2.1, at the `/taxii2/` address of this server. It logs in with an API token, created in the Account menu. Only one collection per server.',
+    'autoridade':
+        'authority',
+    'nao e autoridade':
+        'not an authority',
+    'Falta o endereco da TSA, o servico que assina a hora. Para testar, use um servico publico, como https://freetsa.org/tsr. A explicacao completa esta no quadro do carimbo.':
+        'The address of the TSA, the service that signs the time, is missing. For testing, use a public service, such as https://freetsa.org/tsr. The full explanation is in the timestamp section.',
+    'Mais detalhes:':
+        'More details:',
+    'API e integracoes':
+        'API and integrations',
+    'Motivo e como mudar':
+        'Reason and how to change it',
+    # [F-532] Screens with data, seen while taking the captures of the version.
+    "confianca no primeiro contato": "trust on first use",
+    "avaliado": "evaluated",
+    "atualizado as": "updated at",
+    "Carregando o detalhe do PID": "Loading the detail of PID",
+    "Exibindo __V__ de __T__ processos": "Showing __V__ of __T__ processes",
+    'io_uring_setup (%d entradas)': 'io_uring_setup (%d entries)',
+    '%s (linha de comando)': '%s (command line)',
+    'login da conta de emergencia': 'login of the emergency account',
+    'inseguro': 'unsafe',
+    'novos %d': 'new %d',
+    'Nome principal': 'Main name',
+    'Marcas': 'Marks',
+    '%s (plano %d)': '%s (plan %d)',
+    'revogado': 'revoked',
+    'vencido': 'expired',
+    'encerrado': 'finished',
+    'Comportamento ao longo do tempo': 'Behavior over time',
+    'Risco (maior observado)': 'Risk (highest seen)',
+    '%s vizinho(s)': '%s neighbor(s)',
+    'Objeto': 'Object',
+    'modo': 'mode',
+    'varredura': 'scan',
+    'varredura_completa': 'complete scan',
+    'visto_em': 'last seen on',
+    'total_com_bit': 'total with the bit',
+    'uid_efetivo': 'effective uid',
+    "arquivo": "file",
+    "captura #%s": "capture #%s",
+    "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":
+        "Burst of the collection plan: several captures in a row at the interval of the plan.",
+    "Muda de quanto em quanto tempo o agente captura.":
+        "Changes how often the agent captures.",
+    "Avaliacao do OpenSCAP no host, com o perfil pedido.":
+        "OpenSCAP evaluation on the host, with the requested profile.",
+    'zerado': 'emptied',
+    'cortado para %d bytes': 'truncated to %d bytes',
+    'arquivo vigiado apareceu': 'watched file appeared',
+    'arquivo vigiado sumiu': 'watched file is gone',
+    'arquivo vigiado alterado': 'watched file changed',
+    'gatilho dos vitais': 'vitals trigger',
+    'API REST': 'REST API',
+    '%d de %d pacote(s)':
+        '%d of %d package(s)',
+    'Cada coluna e uma hora: quantas capturas houve, a faixa da pior delas e as marcas (':
+        'Each column is one hour: how many captures there were, the bar of the worst of them and the marks (',
+    'mudaram,':
+        'changed,',
+    'fora do padrao, cen cenario de teste). Clique numa hora para listar so ela.':
+        'off the pattern, cen test scenario). Click an hour to list only it.',
+    'Critico': 'Critical',
+    'Alto': 'High',
+    'Medio': 'Medium',
+    'Baixo': 'Low',
+    'Critico: %d achado(s) no maximo do grupo':
+        'Critical: %d finding(s) in the maximum of the group',
+    'Alto: %d achado(s) no maximo do grupo':
+        'High: %d finding(s) in the maximum of the group',
+    'Medio: %d achado(s) no maximo do grupo':
+        'Medium: %d finding(s) in the maximum of the group',
+    'Baixo: %d achado(s) no maximo do grupo':
+        'Low: %d finding(s) in the maximum of the group',
+    'Critico: %d achado(s) na pior captura desta hora':
+        'Critical: %d finding(s) in the worst capture of this hour',
+    'Alto: %d achado(s) na pior captura desta hora':
+        'High: %d finding(s) in the worst capture of this hour',
+    'Medio: %d achado(s) na pior captura desta hora':
+        'Medium: %d finding(s) in the worst capture of this hour',
+    'Baixo: %d achado(s) na pior captura desta hora':
+        'Low: %d finding(s) in the worst capture of this hour',
+    '%d captura(s) com achados Medio ou acima diferentes da anterior':
+        '%d capture(s) with findings Medium or above different from the previous one',
+    '%d captura(s) fora do padrao do host':
+        '%d capture(s) off the pattern of the host',
+    '%d captura(s) de cenario de teste':
+        '%d capture(s) of a test scenario',
+    "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador.":
+        "the capture was signed with a key other than the one enrolled for the agent; the change needs the approval of the administrator.",
+    "CWE nao informado":
+        "CWE not stated",
+    "em uso, PID %s":
+        "in use, PID %s",
+    "Mais %d captura(s) neste grupo: escolha uma hora na faixa de horas para listar todas.":
+        "%d more capture(s) in this group: choose an hour in the strip of hours to list all of them.",
+    "%s (arquivo comum)":
+        "%s (regular file)",
+    "%s (dispositivo de bloco)":
+        "%s (block device)",
+    "%s (dispositivo de caractere)":
+        "%s (character device)",
+    "Passaram a falhar: nenhuma":
+        "Now failing: none",
+    "Voltaram a passar: nenhuma":
+        "Passing again: none",
+    "Novas no conteudo: nenhuma":
+        "New in the content: none",
+    "Removidas do conteudo: nenhuma":
+        "Removed from the content: none",
+    'suggest: so sugere, o operador decide':
+        'suggest: only suggests, the operator decides',
+    'Limiar de carga (media de 5 min por CPU)':
+        'Load threshold (5-minute average per CPU)',
+    'calendario de achados':
+        'findings calendar',
+    'dia inteiro':
+        'whole day',
+    'Cada coluna e uma hora: quantos eventos houve, a faixa dos achados distintos daquela hora (o mesmo achado do mesmo host conta uma vez) e quantos achados apareceram pela primeira vez no dia. Clique numa hora para ver so ela.':
+        'Each column is one hour: how many events there were, the bar of the distinct findings of that hour (the same finding on the same host counts once) and how many findings appeared for the first time that day. Click an hour to see only it.',
+    '%d evento(s) nesta hora':
+        '%d event(s) in this hour',
+    'Critico: %d achado(s) distintos nesta hora':
+        'Critical: %d distinct finding(s) in this hour',
+    'Alto: %d achado(s) distintos nesta hora':
+        'High: %d distinct finding(s) in this hour',
+    'Medio: %d achado(s) distintos nesta hora':
+        'Medium: %d distinct finding(s) in this hour',
+    'Baixo: %d achado(s) distintos nesta hora':
+        'Low: %d distinct finding(s) in this hour',
+    '%d achado(s) vistos pela primeira vez no dia':
+        '%d finding(s) seen for the first time that day',
+    'Conformidade da ultima rodada':
+        'Compliance of the last run',
+    '(%d de %d regras avaliadas aprovadas)':
+        '(%d of %d evaluated rules passed)',
+    'aprovadas':
+        'passed',
+    'violadas':
+        'violated',
+    'nao aplicaveis':
+        'not applicable',
+    '%d fora do perfil':
+        '%d outside the profile',
+    'Regras do conteudo SCAP que nao fazem parte do perfil avaliado':
+        'Rules of the SCAP content that are not part of the evaluated profile',
+    'Sem deriva desde a rodada de':
+        'No drift since the run of',
+    'Sem deriva desde a rodada de %s':
+        'No drift since the run of %s',
+    '(perfil %s): mesmos resultados, %d regras violadas.':
+        '(profile %s): same results, %d rules violated.',
+    '(perfil %s): mesmos resultados, %d regra violada.':
+        '(profile %s): same results, %d rule violated.',
+    'Deriva desde a rodada de %s':
+        'Drift since the run of %s',
+    '(perfil %s)':
+        '(profile %s)',
+    'Passaram a falhar: %s':
+        'Now failing: %s',
+    'Voltaram a passar: %s':
+        'Passing again: %s',
+    'Novas no conteudo: %s':
+        'New in the content: %s',
+    'Novas no conteudo':
+        'New in the content',
+    'Removidas do conteudo: %s':
+        'Removed from the content: %s',
+    'Removidas do conteudo':
+        'Removed from the content',
+    'Deriva: so ha uma rodada do perfil %s; a comparacao comeca na segunda.':
+        'Drift: there is only one run of the profile %s; the comparison starts at the second.',
+    'Regras violadas na ultima rodada (%d)':
+        'Rules violated in the last run (%d)',
+    'Nenhuma.':
+        'None.',
+    'Nao informada':
+        'Not stated',
+    'titulo nao guardado nesta rodada':
+        'title not stored in this run',
+    'Buscar regra ou titulo':
+        'Search rule or title',
+    'Todas as severidades':
+        'All severities',
+    'Todos os dominios':
+        'All domains',
+    'Dominio':
+        'Domain',
+    'Vista em execucao':
+        'Seen running',
+    'Rodadas':
+        'Runs',
+    'Ver rodadas do perfil':
+        'Show the runs of the profile',
+    'Conteudo':
+        'Content',
+    'Violadas e vistas em execucao':
+        'Violated and seen running',
+    'Script de correcao do OpenSCAP':
+        'OpenSCAP remediation script',
+    'aprovadas sobre avaliadas':
+        'passed out of evaluated',
+    'sem avaliadas':
+        'none evaluated',
+    'Nenhuma regra violada (sem correcao necessaria)':
+        'No rule violated (no remediation needed)',
+    'oscap: presente no host (reportado pelo agente)':
+        'oscap: present on the host (reported by the agent)',
+    'conteudo-scap: presente no host (reportado pelo agente)':
+        'SCAP content: present on the host (reported by the agent)',
+    'a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador':
+        'the capture was signed with a key other than the one enrolled for the agent; the change needs the approval of the administrator',
+    'chave nova declarada':
+        'new key declared',
+    'detectada, sem cenario que a prove: %d':
+        'detected, with no scenario that proves it: %d',
+    'detectada, sem cenario que a prove':
+        'detected, with no scenario that proves it',
+    'exercitada, sem deteccao (lacuna medida): %d':
+        'exercised, with no detection (measured gap): %d',
+    'exercitada, sem deteccao (lacuna medida)':
+        'exercised, with no detection (measured gap)',
+    'exercitada e detectada: %d':
+        'exercised and detected: %d',
+    'exercitada e detectada':
+        'exercised and detected',
+    'deteccao espera_por_inspetor v%d.%d: nao executado (falta: inspecao)':
+        'detection espera_por_inspetor v%d.%d: not run (missing: inspection of the host)',
+    'deteccao disco_lento v%d.%d: nao executado (falta: discos)':
+        'detection disco_lento v%d.%d: not run (missing: disks)',
+    'deteccao %s v%d.%d':
+        'detection %s v%d.%d',
+    'coletor(es) nao executado(s): %s':
+        'collector(s) not run: %s',
+    'coletor(es) com leitura incompleta: %s':
+        'collector(s) with an incomplete reading: %s',
+    'incompleto':
+        'incomplete',
+    'mais de %s pastas nao lidas, entre elas: %s':
+        'more than %s folders not read, among them: %s',
+    'a varredura parou no limite de %s segundos':
+        'the scan stopped at the limit of %s seconds',
+    '%s arquivos fora de pacote, guardados so os primeiros %s':
+        '%s files outside packages, only the first %s kept',
+    '%s achados, no relatorio so os primeiros %s':
+        '%s findings, only the first %s in the report',
+    'arquivo(s) nao analisado(s) por inteiro: %s':
+        'file(s) not analyzed whole: %s',
+    'contas de /etc/passwd lidas so ate %s bytes':
+        'accounts of /etc/passwd read only up to %s bytes',
+    'a busca de arquivos imutaveis parou no limite de %s segundos':
+        'the search for immutable files stopped at the limit of %s seconds',
+    'a busca de arquivos imutaveis parou no limite de %s arquivos':
+        'the search for immutable files stopped at the limit of %s files',
+    'a busca de arquivos imutaveis parou no limite de %s achados':
+        'the search for immutable files stopped at the limit of %s findings',
+    'arquivos imutaveis nao conferidos: o host nao tem o %s':
+        'immutable files not checked: the host does not have %s',
+    '%s arquivo(s) sem resposta do lsattr':
+        '%s file(s) without an answer from lsattr',
+    'Tamanho do texto analisado, em caracteres; o trecho mostrado e o comeco dele.':
+        'Size of the analyzed text, in characters; the excerpt shown is the start of it.',
+    'A linha do achado, com o numero dela, quando ela vem depois do trecho mostrado.':
+        'The line of the finding, with its number, when it comes after the excerpt shown.',
+    'Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.':
+        'How many rules of the file have this effect; the list shows the first ones.',
+    'estado do host cortado em %s itens: %s':
+        'host state cut at %s items: %s',
+    'a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas':
+        'the previous capture did not read every account: those created after it were not checked',
+    'a listagem de /proc falhou: processos ocultos nao conferidos':
+        'listing /proc failed: hidden processes not checked',
+    '%s lido so ate %s bytes':
+        '%s read only up to %s bytes',
+    'regras YARA conferidas nos primeiros %s executaveis de %s':
+        'YARA rules checked on the first %s executables of %s',
+    'a conferencia das regras YARA parou no limite de %s segundos: %s executavel(is) sem conferir':
+        'the check of the YARA rules stopped at the limit of %s seconds: %s executable(s) not checked',
+    'a procura de utilitarios renomeados parou no limite de %s segundos':
+        'the search for renamed utilities stopped at the limit of %s seconds',
+    'a procura de sockets AF_PACKET parou no limite de %s segundos':
+        'the search for AF_PACKET sockets stopped at the limit of %s seconds',
+    'namespace de usuario do host (%s) nao lido':
+        'user namespace of the host (%s) not read',
+    'conexoes abertas lidas so nas primeiras %s redes':
+        'open connections read only on the first %s networks',
+    'tabela de conexoes %s lida so ate %s linhas':
+        'connection table %s read only up to %s lines',
+    'memoria acompanhada em %s programas de %s':
+        'memory followed on %s programs of %s',
+    '%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote':
+        '%s files with the bit whose package was not checked: there were already %s outside packages',
+    '%s arquivos com o bit no host, analisados so %s, os do root primeiro':
+        '%s files with the bit on the host, only %s analyzed, those of root first',
+    '%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite':
+        '%s folders of common users not read: the queue of folders reached its limit',
+    'Mesmo processo: mesmo PID e mesmo inicio registrado pelo kernel, no mesmo boot.':
+        'Same process: same PID and same start recorded by the kernel, in the same boot.',
+    '%d processo(s) comparado(s) so pelo PID e pelo programa, porque uma das capturas nao tem o inicio registrado pelo kernel (captura anterior a 2.1.0, ou processo que terminou antes da leitura): um PID reutilizado pelo mesmo programa nao aparece como processo novo.':
+        '%d process(es) compared only by PID and program, because one of the captures does not have the start recorded by the kernel (a capture before 2.1.0, or a process that ended before it was read): a PID reused by the same program does not show as a new process.',
+    'O host reiniciou entre as duas capturas: nenhum processo de antes pode ser o mesmo de depois.':
+        'The host restarted between the two captures: no process from before can be the same as one from after.',
+    'inicio nao conhecido: a data e a de quando o processo foi visto':
+        'start not known: the date is the one when the process was seen',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda nao registrou quem carregou modulo nesse intervalo.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (media automount, a file system used for the first time, DKMS) and on its own accuses nothing. It matters because it is the first step of every module rootkit. The probe did not record who loaded a module in that interval.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo: a ligacao com este e provavel, nao confirmada.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (media automount, a file system used for the first time, DKMS) and on its own accuses nothing. It matters because it is the first step of every module rootkit. The probe recorded a module load by %s, without the name of the module: the link with this one is probable, not confirmed.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo. Candidatos, os modulos novos do intervalo: %s.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (media automount, a file system used for the first time, DKMS) and on its own accuses nothing. It matters because it is the first step of every module rootkit. The probe recorded a module load by %s, without the name of the module. Candidates, the new modules of the interval: %s.',
+    'Cruzar o intervalo entre as duas capturas com o log de autenticacao e com o historico de comandos: quem estava no host nesse periodo.':
+        'Cross the interval between the two captures with the authentication log and the command history: who was on the host in that period.',
+    'Modulo de kernel fora de pacote: %s':
+        'Kernel module outside any package: %s',
+    'Modulos de kernel fora de pacote: %d':
+        'Kernel modules outside any package: %d',
+    'O modulo esta carregado e nao ha arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'The module is loaded and there is no file with its name in /lib/modules: it was loaded from another place, or the file was deleted afterwards. A module outside packages is legitimate when the host uses that driver (DKMS, VirtualBox additions, a third-party driver). Without that explanation, it is code of unknown origin inside the kernel.',
+    'O arquivo do modulo, %s, nao pertence a pacote nenhum instalado. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'The file of the module, %s, belongs to no installed package. A module outside packages is legitimate when the host uses that driver (DKMS, VirtualBox additions, a third-party driver). Without that explanation, it is code of unknown origin inside the kernel.',
+    'O modulo na memoria nao e o do arquivo %s: o srcversion dos dois difere. Acontece quando o pacote do modulo foi atualizado e o host ainda nao reiniciou. Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'The module in memory is not the one of the file %s: their srcversion differs. It happens when the package of the module was updated and the host has not restarted yet. Without that explanation, it is code of unknown origin inside the kernel.',
+    'Confirmar a procedencia do modulo com quem administra o host. Se nao houver explicacao, preservar o arquivo e a memoria do kernel antes de descarregar o modulo ou reiniciar.':
+        'Confirm the origin of the module with whoever runs the host. If there is no explanation, preserve the file and the kernel memory before unloading the module or restarting.',
+    '%s [%s]; data compativel com o boot (%s, +%ds)':
+        '%s [%s]; date compatible with the boot (%s, +%ds)',
+    '%s [%s]; hora de carga nao conhecida':
+        '%s [%s]; load time not known',
+    '%s [%s]; apareceu entre as capturas de %s e %s':
+        '%s [%s]; appeared between the captures of %s and %s',
+    'sem resposta de: %s':
+        'no answer from: %s',
+    '%d dos %d modulos carregados nao conferem com arquivo de um pacote instalado. Sem arquivo em /lib/modules: %d; causa provavel, o pacote do kernel em uso foi removido e o host ainda nao reiniciou. Diferentes do arquivo em disco: %d; causa provavel, o pacote foi atualizado e o host ainda nao reiniciou. Com arquivo que nenhum pacote possui: %d; causa provavel, um kernel compilado neste host.':
+        '%d of the %d loaded modules do not match a file of an installed package. Without a file in /lib/modules: %d; probable cause, the package of the running kernel was removed and the host has not restarted yet. Different from the file on disk: %d; probable cause, the package was updated and the host has not restarted yet. With a file no package owns: %d; probable cause, a kernel built on this host.',
+    'Conferir no historico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os modulos da lista como de origem desconhecida.':
+        'Check in the history of the package manager whether the kernel was removed or updated after the boot, or whether it was built on this host. If none of that happened, treat the modules of the list as of unknown origin.',
+    'Nao calculado: arquivo de %s, acima do limite de %s por arquivo.':
+        'Not calculated: file of %s, above the limit of %s per file.',
+    'Nao calculado: arquivo de %s; o limite de leitura desta captura para este usuario ja tinha sido usado. Se o programa continuar em execucao, a proxima captura tenta de novo.':
+        'Not calculated: file of %s; the read limit of this capture for this user had already been used. If the program keeps running, the next capture tries again.',
+    'Nao calculado: o arquivo (%s) mudou durante a leitura.':
+        'Not calculated: the file (%s) changed during the read.',
+    'Nao calculado: a montagem remota %s nao respondeu.':
+        'Not calculated: the remote mount %s did not answer.',
+    'outros usuarios':
+        'other users',
+    'outros: %d':
+        'others: %d',
+    '%d registro(s) entre capturas fora da linha do tempo, acima do teto do servidor':
+        '%d record(s) between captures left out of the timeline, above the server ceiling',
+    '%d linha(s) de log do host fora da linha do tempo, acima do teto do servidor':
+        '%d host log line(s) left out of the timeline, above the server ceiling',
+    'Capturas por regra em cada cadeia (o total da cadeia e o dobro)':
+        'Captures per rule in each chain (the whole chain has twice as many)',
+    'Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada (montagem %s).':
+        'Not calculated: the time this capture waits for remote mounts for this user had already been used (mount %s).',
+    '%s processos nao guardados, acima do limite por usuario (usuarios: %s)':
+        '%s processes not kept, above the limit per user (users: %s)',
+    '%s registros nao guardados, acima do limite por processo ou por usuario (usuarios: %s)':
+        '%s records not kept, above the limit per process or per user (users: %s)',
+    '%s linhas de comando guardadas so no comeco (usuarios: %s)':
+        '%s command lines kept only at the beginning (users: %s)',
+    'linhas de comando examinadas so em parte em %s processos, acima do limite por usuario (usuarios: %s)':
+        'command lines examined only in part in %s processes, above the limit per user (users: %s)',
+    'descritores nao lidos em %s processos, acima do limite (usuarios: %s)':
+        'descriptors not read in %s processes, above the limit (users: %s)',
+    'linha de comando: %s de %s caracteres; SHA-256 do texto inteiro: %s':
+        'command line: %s of %s characters; SHA-256 of the whole text: %s',
+    '%s: %s registros nao guardados, acima do limite':
+        '%s: %s records not kept, above the limit',
+    'Cortado na captura':
+        'Cut in the capture',
+    'perdida no agente: captura maior do que o servidor aceita':
+        'lost on the agent: capture larger than the server accepts',
+    'tentativa de carga de modulo por usuario comum, nao confirmada':
+        'attempt by a common user to load a module, not confirmed',
+    'tentativa de troca do kernel (kexec) por usuario comum, nao confirmada':
+        'attempt by a common user to replace the kernel (kexec), not confirmed',
+    'modulo de kernel carregado, confirmado pela lista de modulos: %s':
+        'kernel module loaded, confirmed by the module list: %s',
+    'imagem de kernel carregada por kexec, confirmada':
+        'kernel image loaded by kexec, confirmed',
+    'usuario nao identificado':
+        'user not identified',
+    '%d abertura(s) de arquivo acima do limite por processo, contadas e nao listadas':
+        '%d file opening(s) above the limit per process, counted and not listed',
+    '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
+        '%d measure(s) of processes above the limit of summed processes, not kept',
+    '(nome ilegivel)':
+        '(name not readable)',
+    '(parametros ilegiveis)':
+        '(parameters not readable)',
+    '(linha de comando ilegivel)':
+        '(command line not readable)',
+    '(endereco ilegivel)':
+        '(address not readable)',
+    'processo filho com opcoes ilegiveis':
+        'child process with unreadable options',
+    'argumentos de programa executado':
+        'arguments of an executed program',
+    'argumentos: [?] esta no lugar do que nao pode ser lido da memoria do processo':
+        'arguments: [?] stands for what could not be read from the memory of the process',
+    '%d execucao(oes) sem os argumentos, que nao chegaram ao agente':
+        '%d execution(s) without the arguments, which did not reach the agent',
+    'Numero invalido no campo %s.':
+        'Invalid number in the field %s.',
+    'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
+        'arguments of %d execution(s) without the matching record, dropped',
+    'e mais %d na captura':
+        'and %d more in the capture',
+    '%d vezes, a ultima em':
+        '%d times, the last one on',
+    'agente parado de %s a %s: nada foi observado nesse periodo':
+        'agent stopped from %s to %s: nothing was observed in that period',
+    'O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.':
+        'The agent left execution records out; the check does not conclude for: %s.',
+    '%s achados de processos de usuarios comuns fora do relatorio, acima do limite por usuario: %s':
+        '%s findings about processes of common users left out of the report, above the limit per user: %s',
+    '%s programas em memoria sem o SHA-256: a leitura passou de %s MiB por usuario':
+        '%s programs in memory without the SHA-256: the reading passed %s MiB per user',
+    '%s programas sem comparar com os utilitarios do sistema: limite de %s segundos por usuario':
+        '%s programs not compared with the system utilities: limit of %s seconds per user',
+    '%s processos sem a leitura dos descritores: limite de %s segundos por usuario':
+        '%s processes without the reading of their descriptors: limit of %s seconds per user',
+    '%s arquivos com o bit sem conferir o pacote: a consulta passou de %s segundos':
+        '%s files with the bit and no check of the package: the questions passed %s seconds',
+    'mensagens do journald acima do limite de %s: ficam as mais recentes, metade para root e o resto dividido entre os usuarios':
+        'journald messages above the limit of %s: the most recent ones are kept, half for root and the rest shared among the users',
+    'eventos do auditd acima do limite de %s: ficam os mais recentes, metade para root e o resto dividido entre os usuarios':
+        'auditd events above the limit of %s: the most recent ones are kept, half for root and the rest shared among the users',
+    'auditd lido so nos ultimos %s MiB do arquivo, que nao alcancam o inicio do intervalo':
+        'auditd read only in the last %s MiB of the file, which do not reach the start of the interval',
+    'Unidade do systemd de %s executa de caminho inseguro':
+        'systemd unit of %s runs from an unsafe path',
+    'Unidade do systemd de %s com atributos suspeitos':
+        'systemd unit of %s with suspicious attributes',
+    'unidades do systemd de %s lidas so ate %s':
+        'systemd units of %s read only up to %s',
+    'conexoes abertas sem ler em %s processos: limite de %s segundos por usuario':
+        'open connections not read in %s processes: limit of %s seconds per user',
+    'arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario':
+        'files in use: %d processes of common users not read, above the limit per user',
+    '%s processo(s) fora da arvore, porque o /proc deles nao foi lido: PID %s':
+        '%s process(es) out of the tree, because their /proc was not read: PID %s',
+    '%s PID(s) usados por mais de um processo na captura: o anterior fica resumido no processo atual':
+        '%s PID(s) used by more than one process in the capture: the earlier one is summarized in the present process',
+    'modulos escondidos nao conferidos, lista ilegivel: %s':
+        'hidden modules not checked, unreadable list: %s',
+    'mapa de memoria de %s processo(s) nao conferido: limite de linhas por usuario':
+        'memory map of %s process(es) not checked: limit of lines per user',
+    'Identificador fora do formato do ATT&CK, mostrado como veio na captura.':
+        'Identifier not in the ATT&CK format, shown as it came in the capture.',
+    'Tecnica sem verbete no catalogo local desta versao: o formato e o do ATT&CK, e a existencia dela nao foi conferida.':
+        'Technique with no entry in the local catalogue of this version: the format is that of ATT&CK, and its existence was not checked.',
+    'Este identificador ainda nao esta no catalogo local desta versao. O formato e o do ATT&CK; a existencia dele nao foi conferida.':
+        'This identifier is not in the local catalogue of this version yet. The format is that of ATT&CK; its existence was not checked.',
+    '%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:':
+        '%d value(s) of this capture came with an invalid type or size and were left out of the screens. Their absence does not mean nothing was found. The stored capture did not change. Values:',
+    '%d processo(s) fora da linha do tempo, acima do teto do servidor':
+        '%d process(es) left out of the timeline, above the server ceiling',
+    '%d conexao(oes) fora da linha do tempo, alem das 10 primeiras de cada processo':
+        '%d connection(s) left out of the timeline, beyond the first 10 of each process',
+    '%d diferenca(s) entre as duas capturas fora da linha do tempo, acima do teto do servidor; a comparacao das duas mostra todas':
+        '%d difference(s) between the two captures left out of the timeline, above the server ceiling; the comparison of the two shows all of them',
+    'diferencas fora da linha do tempo':
+        'differences left out of the timeline',
+    'Ha outros processos acima deste na cadeia.':
+        'There are other processes above this one in the chain.',
+    'Nenhum achado foi produzido nesta captura, e ela nao comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de leitura.':
+        'No finding came out of this capture, and it does not prove that all the collectors finished: the absence here may be a lack of reading.',
+    'Exibindo os %d pedidos mais recentes. Escolha um estado, ou a fila de um host, para ver os outros.':
+        'Showing the %d most recent requests. Choose a state, or the queue of one host, to see the others.',
+    'Ultima vez em que o agente falou com o servidor, com ou sem captura, hora local e UTC':
+        'Last time the agent talked to the server, with or without a capture, local time and UTC',
+    'Baixar este relatorio como arquivo, para anexar. Vem sempre completo, com o detalhe de todos os processos, inclusive os que esta tela mostra sem detalhe.':
+        'Download this report as a file, to attach. It always comes complete, with the detail of every process, including the ones this screen shows without detail.',
+    'Exibindo as %d rodadas mais recentes; ha outras mais antigas.':
+        'Showing the %d most recent runs; there are older ones.',
+    'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persistencia ativa): compare o PID e o inicio dele entre duas capturas. Aparecer uma vez so sugere acao pontual.':
+        'The %d most recent captures, from the oldest (left) to the newest (right). Each mark is a capture in which the command was present. Being in all of them may be a process that never stopped, or one that comes back after being killed (active persistence): compare its PID and its start between two captures. Appearing only once suggests a one-off action.',
+    'nao da para dizer: a lista do outro lado foi cortada na captura':
+        'cannot tell: the list of the other side was cut in the capture',
+    'O filtro de periodo vale para os eventos; os achados sao os da ultima captura de cada host.':
+        'The period filter applies to the events; the findings are those of the latest capture of each host.',
+    'Hosts com achados graves: a tabela mostra %d de %d.':
+        'Hosts with severe findings: the table shows %d of %d.',
+    'Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada so mais antiga que elas nao aparece.':
+        'The %d most recent OpenSCAP runs were read: a host with only older runs is not shown.',
+    'Teto de %d registros lidos: %d host(s) ficaram de fora. Filtre os hosts.':
+        'Ceiling of %d records read: %d host(s) were left out. Filter the hosts.',
+    '%s: a tabela de problemas mostra %d de %d.':
+        '%s: the table of problems shows %d of %d.',
+    '%d host(s) nao foram lidos por causa do teto.':
+        '%d host(s) were not read because of the ceiling.',
+    'Achados que nao tinham aparecido antes no mes exibido':
+        'Findings that had not appeared before in the month shown',
+    'achados que nao tinham aparecido antes no mes exibido. Clique no dia para a lista completa de eventos.':
+        'findings that had not appeared before in the month shown. Click the day for the complete list of events.',
+    'Outra conferencia da cadeia inteira esta em andamento. Tente de novo em instantes.':
+        'Another check of the whole chain is running. Try again in a moment.',
+    'O filtro de usuario mostra as contas e os 500 primeiros nomes do registro. Para outro nome, use a busca.':
+        'The user filter shows the accounts and the first 500 names of the record. For another name, use the search.',
+    'Exibindo as 30 alteracoes mais recentes.':
+        'Showing the 30 most recent changes.',
+    'Exibindo os 50 planos mais recentes.':
+        'Showing the 50 most recent plans.',
+    'Dos hosts com troca de chave esperando, %d com problema tambem na gravacao.':
+        'Of the hosts with a key change waiting, %d also with a problem in the write.',
+    'Limite de %d tokens validos por usuario: revogue um que nao usa mais.':
+        'Limit of %d valid tokens per user: revoke one you no longer use.',
+    'versao do coletor %s; nao registrado: caso e operador':
+        'collector version %s; not recorded: case and operator',
+    'versao do coletor %s; caso %s; nao registrado: operador':
+        'collector version %s; case %s; not recorded: operator',
+    'versao do coletor %s; operador %s; nao registrado: caso':
+        'collector version %s; operator %s; not recorded: case',
+    'versao do coletor %s; caso %s; operador %s':
+        'collector version %s; case %s; operator %s',
+    'O horario ou o desvio de relogio informado pelo host nao era possivel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.':
+        'The time or the clock offset given by the host was not possible and was refused: the event shows the time written by the host, without the offset, or the time of the reception.',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel':
+        'kernel module without a valid signature or out of the kernel tree',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel: %s':
+        'kernel module without a valid signature or out of the kernel tree: %s',
+    'modulo de kernel carregado a pedido do proprio kernel':
+        'kernel module loaded at the request of the kernel itself',
+    'modulo de kernel carregado, sem assinatura valida ou fora da arvore do kernel':
+        'kernel module loaded, without a valid signature or out of the kernel tree',
+    'troca para root por programa setuid do sistema':
+        'change to root by a setuid program of the system',
+    'troca para root por programa setuid fora da lista do sistema':
+        'change to root by a setuid program that is not on the system list',
+    'troca para root sem programa setuid':
+        'change to root without a setuid program',
+    'uid de arquivos (fsuid) passou a root sem programa setuid: le e grava como root':
+        'uid of the files (fsuid) became root without a setuid program: it reads and writes as root',
+    'uid salvo passou a root sem programa setuid: o processo vira root quando quiser':
+        'saved uid became root without a setuid program: the process is root when it wants',
+    'chamada de carga de modulo sem permissao, recusada pelo kernel':
+        'call to load a module without permission, refused by the kernel',
+    'chamada de kexec sem permissao, recusada pelo kernel':
+        'kexec call without permission, refused by the kernel',
+    'carga automatica de modulo, pedida pelo kernel':
+        'automatic module load, requested by the kernel',
+    'pedido de carga de modulo de kernel':
+        'request to load a kernel module',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou a carga deste modulo por %s.':
+        'The module was not loaded in the capture of %s and is in the one of %s, in the same boot. A load after the boot is routine in many cases (automatic mount of media, a file system used for the first time, DKMS) and alone accuses nothing. It matters because it is the first step of every module rootkit. The probe recorded the load of this module by %s.',
+    'Parametros da carga: o texto entregue ao kernel no pedido de carga de um modulo. O pedido pode ter sido recusado; os modulos aceitos ficam em Kernel Modules Loaded.':
+        'Load parameters: the text handed to the kernel in the request to load a module. The request may have been refused; the accepted modules are in Kernel Modules Loaded.',
+    'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
+        'Refused call: the process asked to load a module or to change the kernel without the permission the kernel requires. Nothing was loaded. It shows the attempt, and is never proof of a load.',
+    '%d linha(s) de comando examinada(s) so em parte entre as capturas, acima do limite por usuario':
+        '%d command line(s) examined only in part between the captures, above the limit per user',
+    'linha de comando: %s caracteres; o resto nao foi lido, acima do limite por usuario':
+        'command line: %s characters; the rest was not read, above the limit per user',
+    '%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao listados':
+        '%d request(s) to execute a program without an execution confirmed by the kernel, counted and not listed',
+    'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':
+        'Program asked for and not executed: the process asked for the execution and the kernel did not confirm it (file that does not exist, no permission or invalid format). The process went on with the program it had. The search of a command in the folders of PATH is not here.',
+    '%d evento(s) descartado(s) pelo kernel por buffer cheio':
+        '%d event(s) dropped by the kernel because the buffer was full',
+    '%d evento(s) acima da cota por segundo, contados e nao listados':
+        '%d event(s) above the quota per second, counted and not listed',
+    '%d evento(s) acima da cota por segundo':
+        '%d event(s) above the quota per second',
+    '%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se foram executados':
+        '%d request(s) of execution without an answer, with events lost in the interval: it is not known whether they were executed',
+    'espacos de nomes alem de 8 niveis':
+        'user namespaces above 8 levels',
+    'execucoes de root':
+        'executions of root',
+    'pedidos de execucao de root':
+        'execution requests of root',
+    'todo o host':
+        'the whole host',
+    'eventos raros':
+        'rare events',
+    'pedidos de execucao':
+        'requests of execution',
+    'arquivos, conexoes e outras chamadas':
+        'files, connections and other calls',
+    'nomes de DNS e TLS':
+        'DNS and TLS names',
+    'fim de processo':
+        'end of process',
+    'pacotes descartados':
+        'dropped packets',
+    'trocas para root por programa setuid':
+        'changes to root by a setuid program',
+    'ptrace e memoria de outro processo':
+        'ptrace and memory of another process',
+    'portas em escuta':
+        'listening ports',
+    'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
+        'changes to root by a setuid program above the quota of the user, not examined',
+    'Este kernel nao conta as passagens por sondas que ele pula: nao se sabe se houve alguma.':
+        'This kernel does not count the runs of the probes that it skips: it is not known whether there were any.',
+    '%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa na mesma CPU: o que passou ali nesse instante nao consta':
+        '%d run(s) of the probes skipped by the kernel, with another eBPF program or a read of a map on the same CPU: what passed there at that moment is missing',
+    '%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)':
+        '%d measure(s) of reads, writes, network or accepted connections not counted',
+    'Funcoes com o limite de chamadas simultaneas do kernel: %s':
+        'Functions with the kernel limit of simultaneous calls: %s',
+    'mapa cheio':
+        'map full',
+    'chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado, acesso a outro processo)':
+        'rare calls (memfd, bpf, namespaces, mounts, refused module, access to another process)',
+    'data de arquivo alterada e arquivo cortado':
+        'date of a file changed and file cut',
+    '%s -> pid %d (pid %d no espaco de PID de quem chamou)':
+        '%s -> pid %d (pid %d in the PID namespace of the caller)',
+    '%s -> pid %d no espaco de PID de quem chamou, sem o numero do host':
+        '%s -> pid %d in the PID namespace of the caller, without the number in the host',
+    'pid %d (pid %d no espaco de PID de quem chamou)':
+        'pid %d (pid %d in the PID namespace of the caller)',
+    'pid %d no espaco de PID de quem chamou, sem o numero do host':
+        'pid %d in the PID namespace of the caller, without the number in the host',
+    '%s (remontagem, fsconfig)':
+        '%s (mounted again, fsconfig)',
+    '%s (zerado na abertura, tinha %d bytes)':
+        '%s (emptied when opened, it had %d bytes)',
+    'processo filho em namespace novo: %s':
+        'child process in a new namespace: %s',
+    'troca ou criacao de namespace':
+        'namespace changed or created',
+    'criou processo em namespace novo':
+        'created a process in a new namespace',
+    'Criou processo em namespace novo (clone)':
+        'Created a process in a new namespace (clone)',
+    'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele.':
+        'clone or clone3 with CLONE_NEW*. The caller stays where it was; the one born in the new namespace is the child process. systemd, container runtimes, bwrap and browsers do it routinely. What matters is what the child does next: mount, root switch and module have a signal of their own in it.',
+    'mudou de namespace: %s':
+        'changed namespace: %s',
+    'mudou de namespace (tipo nao informado na chamada)':
+        'changed namespace (type not given in the call)',
+    '(destino ilegivel)':
+        '(target not readable)',
+    '(destino ilegivel) (remontagem, fsconfig)':
+        '(target not readable) (mounted again, fsconfig)',
+    '(destino ilegivel) (%s)':
+        '(target not readable) (%s)',
+    '(destino nao informado na chamada, ou ilegivel) (%s)':
+        '(target not given in the call, or not readable) (%s)',
+    'pasta(s) nao lida(s): %s':
+        'folder(s) not read: %s',
+    '%s: incompleto (pasta(s) nao lida(s): %s)':
+        '%s: incomplete (folder(s) not read: %s)',
+    'achado nao conferido':
+        'finding not checked',
+    'achados nao conferidos':
+        'findings not checked',
+    'Achados que nao puderam ser conferidos':
+        'Findings that could not be checked',
+    'O coletor nao terminou a leitura: %s':
+        'The collector did not finish the reading: %s',
+    'Nao conferido na captura #%s: %s':
+        'Not checked in capture #%s: %s',
+    'O coletor destes achados nao terminou a leitura em uma das duas capturas: nao da para dizer se '
+    'deixaram de aparecer nem se sao novos.':
+        'The collector of these findings did not finish the reading in one of the two captures: it is not '
+        'possible to say whether they are no longer shown or whether they are new.',
+    'coletor(es) sem conclusao: %s':
+        'collector(s) that did not finish: %s',
+    'Leva aos processos (PID %s) apontados pelos achados desta tecnica':
+        'Goes to the processes (PID %s) pointed at by the findings of this technique',
+    'sem controle do SP 800-53, logo sem caminho ao CSF 2.0':
+        'no SP 800-53 control, so no path to CSF 2.0',
+    'CSF 2.0: sem controle do SP 800-53, logo sem caminho ao CSF 2.0':
+        'CSF 2.0: no SP 800-53 control, so no path to CSF 2.0',
+    'cancelado por plano de coleta, janela perdida antes da entrega':
+        'cancelled by the collection plan, window missed before delivery',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=ligado':
+        'cadence written to %s: capture_every=%ss, idle_mode=on',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=desligado':
+        'cadence written to %s: capture_every=%ss, idle_mode=off',
 }
 
 
@@ -4250,13 +8635,180 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "espacos de nomes alem de 8 niveis": "espa\u00e7os de nomes al\u00e9m de 8 n\u00edveis",
+    "execucoes de root": "execu\u00e7\u00f5es de root",
+    "pedidos de execucao de root": "pedidos de execu\u00e7\u00e3o de root",
+    "Usuario do pai: %s": "Usu\u00e1rio do pai: %s",
+    "O processo pai (PID %s) nao esta na arvore.": "O processo pai (PID %s) n\u00e3o est\u00e1 na \u00e1rvore.",
+    "a captura anterior deste agente nao esta no servidor":
+        "a captura anterior deste agente n\u00e3o est\u00e1 no servidor",
+    "a chave do agente mudou sem evento de criacao": "a chave do agente mudou sem evento de cria\u00e7\u00e3o",
+    "resposta nao e um TimeStampResp": "resposta n\u00e3o \u00e9 um TimeStampResp",
+    "nao conferida: o servidor nao tem a chave publica do agente, so a impressao digital":
+        "n\u00e3o conferida: o servidor n\u00e3o tem a chave p\u00fablica do agente, s\u00f3 a impress\u00e3o digital",
+    "Afericao do cenario de teste":
+        "Aferi\u00e7\u00e3o do cen\u00e1rio de teste",
+    "rede (trafego TCP/UDP/DNS)":
+        "rede (tr\u00e1fego TCP/UDP/DNS)",
+    "firewall (conexoes bloqueadas)":
+        "firewall (conex\u00f5es bloqueadas)",
+    "processos (zumbi, binario apagado, caminho gravavel)":
+        "processos (zumbi, bin\u00e1rio apagado, caminho grav\u00e1vel)",
+    "rootkit de kernel (modulo escondido)":
+        "rootkit de kernel (m\u00f3dulo escondido)",
+    "sysinspector_demo_hide.ko nao encontrado. Compile-o a partir de tools/rootkit_demo do "
+    "codigo-fonte (make) para o kernel deste host e copie para %s, ou informe o caminho em "
+    "SI_ROOTKIT_KO":
+        "sysinspector_demo_hide.ko n\u00e3o encontrado. Compile-o a partir de tools/rootkit_demo do "
+        "c\u00f3digo-fonte (make) para o kernel deste host e copie para %s, ou informe o caminho em "
+        "SI_ROOTKIT_KO",
+    "insmod falhou (Secure Boot? modulo ja carregado?)":
+        "insmod falhou (Secure Boot? m\u00f3dulo j\u00e1 carregado?)",
+    "Copiar a memoria antes de conter":
+        "Copiar a mem\u00f3ria antes de conter",
+    "%s com sinal de codigo em memoria (regiao gravavel e executavel, binario trocado em execucao, "
+    "biblioteca fora de local confiavel ou processo oculto)":
+        "%s com sinal de c\u00f3digo em mem\u00f3ria (regi\u00e3o grav\u00e1vel e execut\u00e1vel, "
+        "bin\u00e1rio trocado em execu\u00e7\u00e3o, biblioteca fora de local confi\u00e1vel ou "
+        "processo oculto)",
+    "Antes de isolar o host, encerrar esses processos ou reiniciar, faca a aquisicao da memoria "
+    "deles: o que esta so em memoria se perde com o processo. Em programas com compilacao em tempo "
+    "de execucao (navegadores, Java, Node.js) a regiao gravavel e executavel pode ser normal; "
+    "confira o processo de cada item.":
+        "Antes de isolar o host, encerrar esses processos ou reiniciar, fa\u00e7a a aquisi\u00e7\u00e3o "
+        "da mem\u00f3ria deles: o que est\u00e1 s\u00f3 em mem\u00f3ria se perde com o processo. Em "
+        "programas com compila\u00e7\u00e3o em tempo de execu\u00e7\u00e3o (navegadores, Java, Node.js) "
+        "a regi\u00e3o grav\u00e1vel e execut\u00e1vel pode ser normal; confira o processo de cada item.",
+    "/etc/passwd ilegivel: %s":
+        "/etc/passwd ileg\u00edvel: %s",
+    "regiao":
+        "regi\u00e3o",
+    "mineracao":
+        "minera\u00e7\u00e3o",
+    "NAO DETECTADO":
+        "N\u00c3O DETECTADO",
+    "conteiner":
+        "cont\u00eainer",
+    "chave privada SSH de usuario":
+        "chave privada SSH de usu\u00e1rio",
+    'Isencao do systemd na troca para root':
+        'Isen\xe7\xe3o do systemd na troca para root',
+    'pid1: so enquanto roda o programa do PID 1':
+        'pid1: s\xf3 enquanto roda o programa do PID 1',
+    'none: nenhuma isencao':
+        'none: nenhuma isen\xe7\xe3o',
+    'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
+    'servico que larga privilegio ao subir, e e a rotina do host. Por isso o sinal e so '
+    'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
+    'proprio (processo root sem mediador).':
+        'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e servi\xe7o que larga privil\xe9gio ao subir, e \xe9 a rotina do host. Por isso o sinal \xe9 s\xf3 informativo: a troca para root sem sudo, su ou PAM entre os processos pais t\xeam achado pr\xf3prio (processo root sem mediador).',
+    'Rodando via sudo. Rotina de elevacao administrativa por si so; o que pede atencao e a '
+    'troca de uid sem sudo, su ou PAM entre os processos pais, que tem achado proprio '
+    '(processo root sem mediador).':
+        'Rodando via sudo. Rotina de eleva\xe7\xe3o administrativa por si s\xf3; o que pede aten\xe7\xe3o \xe9 a '
+        'troca de uid sem sudo, su ou PAM entre os processos pais, que tem achado pr\xf3prio '
+        '(processo root sem mediador).',
+    "DIFERE do modulo na memoria (srcversion): o arquivo em disco nao e o que esta carregado":
+        "DIFERE do m\u00f3dulo na mem\u00f3ria (srcversion): o arquivo em disco n\u00e3o \u00e9 o que est\u00e1 carregado",
+    "gravacao %s ms (%s)":
+        "grava\u00e7\u00e3o %s ms (%s)",
+    "Tempo medio de resposta durante a captura e numero de operacoes":
+        "Tempo m\u00e9dio de resposta durante a captura e n\u00famero de opera\u00e7\u00f5es",
+    "Processos parados a espera de um programa que inspeciona os arquivos abertos":
+        "Processos parados \u00e0 espera de um programa que inspeciona os arquivos abertos",
+    "Programa executado so da memoria, sem arquivo em disco":
+        "Programa executado s\u00f3 da mem\u00f3ria, sem arquivo em disco",
+    "Memoria de um programa que cresce entre capturas ate ele ser reiniciado":
+        "Mem\u00f3ria de um programa que cresce entre capturas at\u00e9 ele ser reiniciado",
+    "Copia do executavel e da memoria do processo":
+        "C\u00f3pia do execut\u00e1vel e da mem\u00f3ria do processo",
+    "o nome mostrado e falso: so o executavel diz o que esta rodando":
+        "o nome mostrado \u00e9 falso: s\u00f3 o execut\u00e1vel diz o que est\u00e1 rodando",
+    "Copia de /proc/<pid>/exe e da memoria do processo":
+        "C\u00f3pia de /proc/<pid>/exe e da mem\u00f3ria do processo",
+    "nao ha arquivo em disco: a copia se perde com o fim do processo":
+        "n\u00e3o h\u00e1 arquivo em disco: a c\u00f3pia se perde com o fim do processo",
+    "Teto da cadeia atingido: o achado novo desta captura nao disparou outra.":
+        "Teto da cadeia atingido: o achado novo desta captura n\u00e3o disparou outra.",
+    "processo virou root sem sudo, su ou servico conhecido":
+        "processo virou root sem sudo, su ou servi\u00e7o conhecido",
+    "kexec_load (troca do kernel em execucao)":
+        "kexec_load (troca do kernel em execu\u00e7\u00e3o)",
+    "modulo de kernel carregado":
+        "m\u00f3dulo de kernel carregado",
+    "conexao de saida":
+        "conex\u00e3o de sa\u00edda",
+    "conexao aceita":
+        "conex\u00e3o aceita",
+    "O cenario de teste (%s) terminou ha %s s: o agente o viu de %s a %s (%s). Artefatos que ele "
+    "deixou ainda podem aparecer nesta captura.":
+        "O cen\u00e1rio de teste (%s) terminou h\u00e1 %s s: o agente o viu de %s a %s (%s). Artefatos "
+        "que ele deixou ainda podem aparecer nesta captura.",
+    "O numero cobre este processo E todos os descendentes dele.":
+        "O n\u00famero cobre este processo E todos os descendentes dele.",
+    "Por isso o badge do pai pode ser maior que a soma visivel dos filhos que estao expandidos: os "
+    "que ainda nao foram abertos tambem entram na conta.":
+        "Por isso o badge do pai pode ser maior que a soma vis\u00edvel dos filhos que est\u00e3o "
+        "expandidos: os que ainda n\u00e3o foram abertos tamb\u00e9m entram na conta.",
+    "(pela tecnica-mae)":
+        "(pela t\u00e9cnica-m\u00e3e)",
+    "%d registro(s) alem dos %d exibidos":
+        "%d registro(s) al\u00e9m dos %d exibidos",
+    "%d registro(s) acima do teto do agente, contados e nao guardados":
+        "%d registro(s) acima do teto do agente, contados e n\u00e3o guardados",
+    "%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, contados e nao "
+    "listados":
+        "%d arquivo(s) tempor\u00e1rio(s) do banco do servidor sys-inspector desta m\u00e1quina, contados "
+        "e n\u00e3o listados",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem ca_cert)":
+        "token cobre o digest %s, genTime %s; assinatura da TSA n\u00e3o conferida (sem ca_cert)",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem openssl)":
+        "token cobre o digest %s, genTime %s; assinatura da TSA n\u00e3o conferida (sem openssl)",
+    "o token nao cobre o registro desta captura":
+        "o token n\u00e3o cobre o registro desta captura",
+    "token ilegivel: %s":
+        "token ileg\u00edvel: %s",
+    "carimbo nao obtido: %s":
+        "carimbo n\u00e3o obtido: %s",
+    'entender o que se defende: engenharia de seguranca e analise de vulnerabilidade, ameaca e risco dos sistemas':
+        'entender o que se defende: engenharia de seguran\xe7a e an\xe1lise de vulnerabilidade, amea\xe7a e risco dos sistemas',
+    'manter e documentar a historia cronologica do vestigio':
+        'manter e documentar a hist\xf3ria cronol\xf3gica do vest\xedgio',
+    'criar barreiras logicas ou fisicas que reduzem as chances de novos acessos':
+        'criar barreiras l\xf3gicas ou f\xedsicas que reduzem as chances de novos acessos',
+    '%s: %d achado(s) na ultima captura':
+        '%s: %d achado(s) na \xfaltima captura',
+    'remover o adversario da rede ou do sistema':
+        'remover o advers\xe1rio da rede ou do sistema',
+    'identificar acesso do adversario ou atividade nao autorizada':
+        'identificar acesso do advers\xe1rio ou atividade n\xe3o autorizada',
+    'CPU media':
+        'CPU m\xe9dia',
+    ': conteudo de %s, %s, SHA-256 %s. %s':
+        ': conte\xfado de %s, %s, SHA-256 %s. %s',
+    "na fila: %s; a mais antiga ha %s":
+        "na fila: %s; a mais antiga h\xe1 %s",
+    "%d captura(s) perdida(s) no agente antes da entrega. O registro assinado chegou e o elo "
+    "confere; o conteudo nao existe mais.":
+        "%d captura(s) perdida(s) no agente antes da entrega. O registro assinado chegou e o elo "
+        "confere; o conte\xfado n\xe3o existe mais.",
+    "A captura foi perdida no agente antes da entrega: o conteudo nunca chegou. O registro "
+    "assinado e o resumo dos achados estao na cadeia de custodia.":
+        "A captura foi perdida no agente antes da entrega: o conte\xfado nunca chegou. O "
+        "registro assinado e o resumo dos achados est\xe3o na cadeia de cust\xf3dia.",
+    "perdida no agente: teto de capturas da versao 2.0.3 ou anterior":
+        "perdida no agente: teto de capturas da vers\xe3o 2.0.3 ou anterior",
+    "Captura mais antiga a entregar, ha":
+        "Captura mais antiga a entregar, h\xe1",
     # [AUD-228] Accented forms and Portuguese labels for English words.
     "Taticas":
         "T\u00e1ticas",
     "A ferramenta olhou e nao havia valor. A ausencia aqui e uma observacao, e nao uma falha de captura.":
-        "A ferramenta olhou e n\u00e3o havia valor. A ausencia aqui e uma observacao, e n\u00e3o uma falha de captura.",
+        'A ferramenta olhou e n\xe3o havia valor. A aus\xeancia aqui \xe9 uma observa\xe7\xe3o, e n\xe3o uma '
+        'falha de captura.',
     "So variaveis de uma lista fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o resto do ambiente nao e lido.":
-        "S\u00f3 variaveis de uma lista fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o resto do ambiente n\u00e3o e lido.",
+        'S\xf3 vari\xe1veis de uma lista fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o resto do '
+        'ambiente n\xe3o \xe9 lido.',
     "Namespaces em que o processo difere do PID %d. Servico com PrivateTmp e conteiner divergem por construcao; ler junto do contexto.":
         "Namespaces em que o processo difere do PID %d. Servico com PrivateTmp e cont\u00eainer divergem por construcao; ler junto do contexto.",
     "Detalhe deste processo omitido nesta visualizacao, que mostra so o detalhe dos processos com sinal. Use 'Detalhe de todos os processos' na barra do relatorio. O arquivo baixado traz sempre o detalhe completo.":
@@ -4270,9 +8822,12 @@ PORTUGUES = {
     "Baixar o relatorio desta captura como arquivo, para anexar. Vem sempre completo.":
         "Baixar o relat\u00f3rio desta captura como arquivo, para anexar. Vem sempre completo.",
     "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado nao roda de la; e o local escolhido justamente por ser gravavel por qualquer um. Cobre tambem biblioteca carregada de diretorio nao confiavel (mesmo badge, dois caminhos de deteccao: linha de comando e mapas de memoria).":
-        "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado n\u00e3o roda de la; e o local escolhido justamente por ser gravavel por qualquer um. Cobre tamb\u00e9m biblioteca carregada de diretorio n\u00e3o confiavel (mesmo badge, dois caminhos de detec\u00e7\u00e3o: linha de comando e mapas de memoria).",
+        'A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado n\xe3o roda de la; \xe9 '
+        'o local escolhido justamente por ser grav\xe1vel por qualquer um. Cobre tamb\xe9m biblioteca '
+        'carregada de diret\xf3rio n\xe3o confi\xe1vel (mesmo badge, dois caminhos de detec\xe7\xe3o: linha de '
+        'comando e mapas de mem\xf3ria).',
     "Custodia: o que foi preservado do artefato para a pericia. A aquisicao e DIRIGIDA (D-%d): hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA e trabalho de analise aprofundada, fora do host.":
-        "Cust\u00f3dia: o que foi preservado do artefato para a pericia. A aquisicao e DIRIGIDA (D-%d): hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA e trabalho de analise aprofundada, fora do host.",
+        'Cust\xf3dia: o que foi preservado do artefato para a per\xedcia. A aquisi\xe7\xe3o \xe9 DIRIGIDA (D-%d): hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA \xe9 trabalho de an\xe1lise aprofundada, fora do host.',
     "Custodia":
         "Cust\u00f3dia",
     "O achado nao aponta processo.":
@@ -4294,7 +8849,11 @@ PORTUGUES = {
     "nao avaliado: base nao guardada no servidor":
         "n\u00e3o avaliado: base n\u00e3o guardada no servidor",
     "O modulo entrou no kernel %d segundos apos o boot. Carga fora do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha nao acusa nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de modulo: nao existe rootkit de kernel que nao tenha sido carregado em algum momento. Pertence a um pacote instalado, o que e a explicacao legitima mais comum.":
-        "O m\u00f3dulo entrou no kernel %d segundos ap\u00f3s o boot. Carga fora do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha n\u00e3o acusa nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de m\u00f3dulo: n\u00e3o existe rootkit de kernel que n\u00e3o tenha sido carregado em algum momento. Pertence a um pacote instalado, o que e a explicacao legitima mais comum.",
+        'O m\xf3dulo entrou no kernel %d segundos ap\xf3s o boot. Carga fora do boot \xe9 rotina em muitos '
+        'casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS), e por isso '
+        'sozinha n\xe3o acusa nada. Ela importa por ser o PRIMEIRO passo obrigat\xf3rio de todo rootkit de '
+        'm\xf3dulo: n\xe3o existe rootkit de kernel que n\xe3o tenha sido carregado em algum momento. Pertence '
+        'a um pacote instalado, o que \xe9 a explica\xe7\xe3o leg\xedtima mais comum.',
     "Critical: %d achado(s) na ultima captura":
         "Critical: %d achado(s) na \u00faltima captura",
     "Ultima vez que este AGENTE falou com o servidor":
@@ -4311,8 +8870,6 @@ PORTUGUES = {
         "Avaliar a conformidade com o OpenSCAP (perfil padr\u00e3o do servidor). Entra na fila; o agente executa no pr\u00f3ximo check-in. Exige oscap e o conte\u00fado SCAP no host; o resultado sai na tela Conformidade",
     "Fila de comandos: %d pedido(s) aguardando este agente perguntar. Clique para ver, cancelar ou limpar. Nao confundir com a fila de ingestao (capturas), na tela Fila.":
         "Fila de comandos: %d pedido(s) aguardando este agente perguntar. Clique para ver, cancelar ou limpar. N\u00e3o confundir com a fila de ingest\u00e3o (capturas), na tela Fila.",
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, bin\u00e1rio setuid e servico que larga privilegio ao subir; e o caso mais comum do host, n\u00e3o a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, n\u00e3o este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.",
     "APENAS LAB: executa o cenario de teste, que planta artefatos conhecidos para aferir a deteccao.":
         "APENAS LAB: executa o cen\u00e1rio de teste, que planta artefatos conhecidos para aferir a detec\u00e7\u00e3o.",
     "Relatorio mais recente deste agente":
@@ -4320,9 +8877,11 @@ PORTUGUES = {
     "Segundos desde o ultimo contato do agente.":
         "Segundos desde o \u00faltimo contato do agente.",
     "Dominio resolvido pelo processo, capturado no proprio pacote. Puro registro por enquanto; e o insumo da analise de periodicidade de beaconing (regra futura, ainda nao implementada).":
-        "Dominio resolvido pelo processo, capturado no proprio pacote. Puro registro por enquanto; e o insumo da analise de periodicidade de beaconing (regra futura, ainda n\u00e3o implementada).",
+        'Dom\xednio resolvido pelo processo, capturado no pr\xf3prio pacote. Puro registro por enquanto; \xe9 '
+        'o insumo da an\xe1lise de periodicidade de beaconing (regra futura, ainda n\xe3o implementada).',
     "A propria ferramenta de seguranca do host. Aparece para explicar o que esta observando o sistema, nao como suspeita.":
-        "A propria ferramenta de seguran\u00e7a do host. Aparece para explicar o que esta observando o sistema, n\u00e3o como suspeita.",
+        'A pr\xf3pria ferramenta de seguran\xe7a do host. Aparece para explicar o que est\xe1 observando o '
+        'sistema, n\xe3o como suspeita.',
     "O achado nao cita tecnica ATT&CK.":
         "O achado n\u00e3o cita t\u00e9cnica ATT&CK.",
     "Medium: %d achado(s) na ultima captura":
@@ -4352,11 +8911,18 @@ PORTUGUES = {
     "CSF %d.%d: nao avaliado":
         "CSF %d.%d: n\u00e3o avaliado",
     "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e tecnica corrente para impedir analise (ATT&CK T%d.%d).":
-        "O executavel sumiu do disco com o processo vivo. Apagar a amostra ap\u00f3s executar e t\u00e9cnica corrente para impedir analise (ATT&CK T%d.%d).",
+        'O execut\xe1vel sumiu do disco com o processo vivo. Apagar a amostra ap\xf3s executar e t\xe9cnica '
+        'corrente para impedir an\xe1lise (ATT&CK T%d.%d).',
     "mount() executado por este processo. Volume normal e alto (systemd, autofs, runtime de conteiner, automontagem de midia). O que muda a leitura e a companhia: montagem com MS_BIND logo depois de uma troca de namespace e a forma corrente de trazer um caminho do host para dentro de um conteiner.":
-        "mount() executado por este processo. Volume normal e alto (systemd, autofs, runtime de cont\u00eainer, automontagem de midia). O que muda a leitura e a companhia: montagem com MS_BIND logo depois de uma troca de namespace e a forma corrente de trazer um caminho do host para dentro de um cont\u00eainer.",
+        'mount() executado por este processo. Volume normal \xe9 alto (systemd, autofs, runtime de '
+        'cont\xeainer, automontagem de m\xeddia). O que muda a leitura \xe9 a companhia: montagem com MS_BIND '
+        'logo depois de uma troca de namespace \xe9 a forma corrente de trazer um caminho do host para dentro '
+        'de um cont\xeainer.',
     "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.":
-        "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de cont\u00eainer iniciando um cont\u00eainer, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de cont\u00eainer: a primeira (setns/unshare) j\u00e1 tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.",
+        'pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de cont\xeainer iniciando um '
+        'cont\xeainer, \xe9 o passo que transforma uma troca de namespace em acesso efetivo a outra \xe1rvore '
+        'de arquivos, e \xe9 a segunda metade de uma fuga de cont\xeainer: a primeira (setns/unshare) j\xe1 '
+        'tem sinal pr\xf3prio, e as duas no mesmo processo descrevem a fuga inteira.',
     "abrir o relatorio do host":
         "abrir o relat\u00f3rio do host",
     "inet_csk_accept: alguem do lado de fora se conectou a este processo. Rotina de servidor; util para saber quem entrou em processo que nao deveria aceitar conexao nenhuma.":
@@ -4364,7 +8930,8 @@ PORTUGUES = {
     "ptrace ou process_vm_readv contra outro PID. Tecnica corrente de dump de credencial em memoria e de injecao de codigo em processo alheio.":
         "ptrace ou process_vm_readv contra outro PID. T\u00e9cnica corrente de dump de credencial em memoria e de injecao de codigo em processo alheio.",
     "vfs_unlink. Volume normal e alto (rm, gerenciador de pacote); o julgamento fino sobre padrao anti-forense fica para a regra que cruza com o restante do comportamento do processo.":
-        "vfs_unlink. Volume normal e alto (rm, gerenciador de pacote); o julgamento fino sobre padr\u00e3o anti-forense fica para a regra que cruza com o restante do comportamento do processo.",
+        'vfs_unlink. Volume normal \xe9 alto (rm, gerenciador de pacote); o julgamento fino sobre padr\xe3o '
+        'anti-forense fica para a regra que cruza com o restante do comportamento do processo.',
     "o que esta ferramenta NAO conclui, e quem conclui":
         "o que esta ferramenta N\u00c3O conclui, e quem conclui",
     "Filtra a aba Findings para os %d achado(s) que citam esta tecnica":
@@ -4376,9 +8943,10 @@ PORTUGUES = {
     "sem tecnica ATT&CK":
         "sem t\u00e9cnica ATT&CK",
     "Chamada a bpf() por um processo que nao e o proprio coletor. E a mesma capacidade usada por rootkits modernos de eBPF; raro em processo comum.":
-        "Chamada a bpf() por um processo que n\u00e3o e o proprio coletor. E a mesma capacidade usada por rootkits modernos de eBPF; raro em processo comum.",
+        'Chamada a bpf() por um processo que n\xe3o \xe9 o pr\xf3prio coletor. \xc9 a mesma capacidade usada '
+        'por rootkits modernos de eBPF; raro em processo comum.',
     "Nome do servidor declarado em claro pelo proprio ClientHello, no socket da conexao. Alcanca o que o DNS nao alcanca: destino resolvido por cache, endereco fixo sem consulta, ou resolucao por DoH. Puro registro, como o DNS: o valor esta em cruzar o nome com listas de ameaca e em amarrar o nome ao fluxo que de fato aconteceu, e nao a uma consulta feita ao lado dele.":
-        "Nome do servidor declarado em claro pelo proprio ClientHello, no socket da conexao. Alcanca o que o DNS n\u00e3o alcanca: destino resolvido por cache, endereco fixo sem consulta, ou resolucao por DoH. Puro registro, como o DNS: o valor esta em cruzar o nome com listas de ameaca e em amarrar o nome ao fluxo que de fato aconteceu, e n\u00e3o a uma consulta feita ao lado dele.",
+        'Nome do servidor declarado em claro pelo pr\xf3prio ClientHello, no socket da conex\xe3o. Alcan\xe7a o que o DNS n\xe3o alcan\xe7a: destino resolvido por cache, endere\xe7o fixo sem consulta, ou resolu\xe7\xe3o por DoH. Puro registro, como o DNS: o valor est\xe1 em cruzar o nome com listas de amea\xe7a e em amarrar o nome ao fluxo que de fato aconteceu, e n\xe3o a uma consulta feita ao lado dele.',
     "Apagar, mover ou editar o arquivo destroi o inode e as datas (mtime, ctime), que sustentam a linha do tempo. Copiar com hash e metadados antes.":
         "Apagar, mover ou editar o arquivo destr\u00f3i o inode e as datas (mtime, ctime), que sustentam a linha do tempo. Copiar com hash e metadados antes.",
     "Fila de ingestao por estado.":
@@ -4386,15 +8954,15 @@ PORTUGUES = {
     "Low: %d achado(s) na ultima captura":
         "Low: %d achado(s) na \u00faltima captura",
     "cenario de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.":
-        "cen\u00e1rio de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.",
+        "cen\u00e1rio de teste foi conclu\u00eddo \u00e0s %d-%d-%d %d:%d:%d (h\u00e1 %dh %dm). Nada em execu\u00e7\u00e3o agora.",
     "Nao remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload tambem NAO desmapeia a biblioteca dos processos que ja estao rodando, que continuam com ela em memoria ate reiniciarem.":
-        "N\u00e3o remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload tamb\u00e9m N\u00c3O desmapeia a biblioteca dos processos que j\u00e1 estao rodando, que continuam com ela em memoria at\u00e9 reiniciarem.",
+        'N\xe3o remover o arquivo antes de preservar a biblioteca: ela \xe9 a amostra. Remover /etc/ld.so.preload tamb\xe9m N\xc3O desmapeia a biblioteca dos processos que j\xe1 est\xe3o rodando, que continuam com ela em mem\xf3ria at\xe9 reiniciarem.',
     "O coletor nao declarou a confianca deste achado":
         "O coletor n\u00e3o declarou a confianca deste achado",
     "confianca nao informada":
         "confianca n\u00e3o informada",
     "o intervalo desde a captura anterior foi bem maior que o tipico recente do host (agente parado, host desligado ou entrega interrompida); quando a cadencia muda, como ao passar ao modo ocioso, so as primeiras capturas da cadencia nova sao marcadas. Achados Baixos variam com a atividade normal e nao disparam nenhuma destas marcas.":
-        "o intervalo desde a captura anterior foi bem maior que o tipico recente do host (agente parado, host desligado ou entrega interrompida); quando a cadencia muda, como ao passar ao modo ocioso, s\u00f3 as primeiras capturas da cadencia nova sao marcadas. Achados Baixos variam com a atividade normal e n\u00e3o disparam nenhuma destas marcas.",
+        'o intervalo desde a captura anterior foi bem maior que o t\xedpico recente do host (agente parado, host desligado ou entrega interrompida); quando a cad\xeancia muda, como ao passar ao modo ocioso, s\xf3 as primeiras capturas da cad\xeancia nova s\xe3o marcadas. Achados Baixos variam com a atividade normal e n\xe3o disparam nenhuma destas marcas.',
     "Achados da ultima captura, por severidade":
         "Achados da \u00faltima captura, por severidade",
     "Momento da ultima captura recebida, hora local e UTC":
@@ -4412,11 +8980,13 @@ PORTUGUES = {
     "Captura feita logo depois de o chaos_maker montar o cenario de teste. Os achados desta captura foram PLANTADOS de proposito no laboratorio.":
         "Captura feita logo depois de o chaos_maker montar o cen\u00e1rio de teste. Os achados desta captura foram PLANTADOS de proposito no laborat\u00f3rio.",
     "Baixar este relatorio como arquivo, para anexar. Vem sempre completo e identico ao que esta na tela, sem a barra de navegacao.":
-        "Baixar este relat\u00f3rio como arquivo, para anexar. Vem sempre completo e identico ao que esta na tela, sem a barra de navegacao.",
+        'Baixar este relat\xf3rio como arquivo, para anexar. Vem sempre completo e id\xeantico ao que est\xe1 '
+        'na tela, sem a barra de navega\xe7\xe3o.',
     "Capturas anteriores deste agente e comparacao entre duas":
         "Capturas anteriores deste agente e compara\u00e7\u00e3o entre duas",
     "Por padrao a tela traz so o detalhe dos processos com sinal, para o relatorio grande abrir rapido. O arquivo baixado e sempre completo.":
-        "Por padr\u00e3o a tela traz s\u00f3 o detalhe dos processos com sinal, para o relat\u00f3rio grande abrir rapido. O arquivo baixado e sempre completo.",
+        'Por padr\xe3o a tela traz s\xf3 o detalhe dos processos com sinal, para o relat\xf3rio grande abrir '
+        'r\xe1pido. O arquivo baixado \xe9 sempre completo.',
     "Fato tecnico, resposta e custodia desta captura, ligados entre si (nova aba)":
         "Fato tecnico, resposta e cust\u00f3dia desta captura, ligados entre si (nova aba)",
     "Solicitar captura agora: entra na fila, o agente executa no proximo check-in (ate ~%d ciclo)":
@@ -4428,29 +8998,37 @@ PORTUGUES = {
     "relogio do host conferido (desvio abaixo de %d s)":
         "rel\u00f3gio do host conferido (desvio abaixo de %d s)",
     "Nome qualificado. Vazio significa que 'hostname -f' nao resolve neste host, o que e comum e legitimo.":
-        "Nome qualificado. Vazio significa que 'hostname -f' n\u00e3o resolve neste host, o que e comum e legitimo.",
+        "Nome qualificado. Vazio significa que 'hostname -f' n\xe3o resolve neste host, o que \xe9 comum e "
+        'leg\xedtimo.',
     "Identificador estavel da origem da captura: hostname e endereco mudam, este nao.":
         "Identificador estavel da origem da captura: hostname e endereco mudam, este n\u00e3o.",
     "Esta captura foi feita com o cenario de teste (chaos_maker) em execucao, PID %d, %d, %d. Os achados podem misturar artefatos plantados pelo teste com o que mais acontecia no host; o relatorio nao separa uns dos outros.":
         "Esta captura foi feita com o cen\u00e1rio de teste (chaos_maker) em execucao, PID %d, %d, %d. Os achados podem misturar artefatos plantados pelo teste com o que mais acontecia no host; o relat\u00f3rio n\u00e3o separa uns dos outros.",
     "Pode ser so problema de infraestrutura (link instavel, MTU errado). Tambem e a assinatura de C%d mal configurado ou de exfiltracao para um destino que bloqueia/reseta a conexao repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos visiveis: ele conta a subarvore inteira, inclusive os ramos ainda nao expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.":
-        "Pode ser s\u00f3 problema de infraestrutura (link instavel, MTU errado). Tamb\u00e9m e a assinatura de C%d mal configurado ou de exfiltracao para um destino que bloqueia/reseta a conexao repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos visiveis: ele conta a subarvore inteira, inclusive os ramos ainda n\u00e3o expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.",
+        'Pode ser s\xf3 problema de infraestrutura (link inst\xe1vel, MTU errado). Tamb\xe9m \xe9 a assinatura de C%d mal configurado ou de exfiltra\xe7\xe3o para um destino que bloqueia/reseta a conex\xe3o repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos vis\xedveis: ele conta a sub\xe1rvore inteira, inclusive os ramos ainda n\xe3o expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.',
     "Sessao SSH ativa: de entrada (o processo sshd da sessao) ou de saida (o cliente ssh). O servico sshd que apenas escuta, o ssh-agent e o ssh-keygen nao acendem. Rotina de administracao remota; o valor forense esta em cruzar QUEM entrou (loginuid) e QUANDO com o log de autenticacao do host, nao no badge isolado.":
-        "Sessao SSH ativa: de entrada (o processo sshd da sessao) ou de saida (o cliente ssh). O servico sshd que apenas escuta, o ssh-agent e o ssh-keygen n\u00e3o acendem. Rotina de administracao remota; o valor forense esta em cruzar QUEM entrou (loginuid) e QUANDO com o log de autenticacao do host, n\u00e3o no badge isolado.",
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, ainda nao implementada).":
-        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-%d-L%d, ainda n\u00e3o implementada).",
+        'Sess\xe3o SSH ativa: de entrada (o processo sshd da sess\xe3o) ou de sa\xedda (o cliente ssh). O '
+        'servi\xe7o sshd que apenas escuta, o ssh-agent e o ssh-keygen n\xe3o acendem. Rotina de '
+        'administra\xe7\xe3o remota; o valor forense est\xe1 em cruzar QUEM entrou (loginuid) e QUANDO com o '
+        'log de autentica\xe7\xe3o do host, n\xe3o no badge isolado.',
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, nao no alvo.":
         "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo at\u00e9 o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, n\u00e3o no alvo.",
     "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.":
-        "Processo dentro de um cont\u00eainer (identificado pelo cgroup). Isola do host, mas tamb\u00e9m e o ponto de partida de toda fuga de cont\u00eainer: o pr\u00f3ximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.",
+        'Processo dentro de um cont\xeainer (identificado pelo cgroup). Isola do host, mas tamb\xe9m \xe9 o '
+        'ponto de partida de toda fuga de cont\xeainer: o pr\xf3ximo passo a checar e o badge NS_CHANGE '
+        '(setns/unshare) no mesmo processo ou nos descendentes dele.',
     "Clique num icone da barra de Filters para isolar so os processos com aquele sinal. Esta lista e a mesma fonte que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos botoes ao lado.":
-        "Clique num icone da barra de Filters para isolar s\u00f3 os processos com aquele sinal. Esta lista e a mesma fonte que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos bot\u00f5es ao lado.",
+        'Clique num \xedcone da barra de Filters para isolar s\xf3 os processos com aquele sinal. Esta lista '
+        '\xe9 a mesma fonte que desenha os \xedcones (src/core/badges.py): nunca fica desatualizada em '
+        'rela\xe7\xe3o aos bot\xf5es ao lado.',
     "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado nao roda de la; e o local escolhido justamente por ser gravavel por qualquer um.":
-        "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado n\u00e3o roda de la; e o local escolhido justamente por ser gravavel por qualquer um.",
+        'A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado n\xe3o roda de la; \xe9 '
+        'o local escolhido justamente por ser grav\xe1vel por qualquer um.',
     "Retransmissoes ou descartes TCP no processo. Indica problema de rede ou destino que nao responde; sozinho nao e indicio de seguranca.":
-        "Retransmissoes ou descartes TCP no processo. Indica problema de rede ou destino que n\u00e3o responde; sozinho n\u00e3o e indicio de seguran\u00e7a.",
+        'Retransmiss\xf5es ou descartes TCP no processo. Indica problema de rede ou destino que n\xe3o '
+        'responde; sozinho n\xe3o \xe9 ind\xedcio de seguran\xe7a.',
     "Cada bit e um sinal observado. O VALOR somado nao mede gravidade: o nivel exibido vem dos sinais presentes, e sobe um degrau quando dois ou mais de peso coincidem.":
-        "Cada bit e um sinal observado. O VALOR somado n\u00e3o mede gravidade: o nivel exibido vem dos sinais presentes, e sobe um degrau quando dois ou mais de peso coincidem.",
+        "Cada bit \u00e9 um sinal observado. O VALOR somado n\u00e3o mede gravidade: o nivel exibido vem dos sinais presentes, e sobe um degrau quando dois ou mais de peso coincidem.",
     "Fora da janela (modo hibrido): %d evento(s) de seguranca, %d com gatilho, de %d-%d-%d %d:%d:%d a %d-%d-%d %d:%d:%d.":
         "Fora da janela (modo hibrido): %d evento(s) de seguran\u00e7a, %d com gatilho, de %d-%d-%d %d:%d:%d a %d-%d-%d %d:%d:%d.",
     "Custodia desta captura: sem problema na conferencia":
@@ -4468,9 +9046,16 @@ PORTUGUES = {
     "inventario: referencia, sem acao":
         "inventario: refer\u00eancia, sem a\u00e7\u00e3o",
     "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na arvore. Isso acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia esta sendo executado por alguem. Se o processo ja nao estiver nesta captura, a tela diz isso: e resposta, nao falha.":
-        "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na arvore. Isso acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia esta sendo executado por alguem. Se o processo j\u00e1 n\u00e3o estiver nesta captura, a tela diz isso: e resposta, n\u00e3o falha.",
+        "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na \xe1rvore. Isso "
+        'acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia est\xe1 sendo executado '
+        'por algu\xe9m. Se o processo j\xe1 n\xe3o estiver nesta captura, a tela diz isso: \xe9 resposta, n\xe3o '
+        'falha.',
     "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que um rootkit de espaco de usuario esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso legitimo existe e e raro (instrumentacao, malloc alternativo). A biblioteca listada nao pertence a pacote nenhum.":
-        "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que um rootkit de espaco de usu\u00e1rio esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso legitimo existe e e raro (instrumentacao, malloc alternativo). A biblioteca listada n\u00e3o pertence a pacote nenhum.",
+        'O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, '
+        'antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: '
+        '\xe9 assim que um rootkit de espa\xe7o de usu\xe1rio esconde arquivo, processo e conex\xe3o sem '
+        'precisar entrar no kernel. Uso leg\xedtimo existe e \xe9 raro (instrumenta\xe7\xe3o, malloc '
+        'alternativo). A biblioteca listada n\xe3o pertence a pacote nenhum.',
     "nao adquirido: aquisicao desligada na configuracao deste agente":
         "n\u00e3o adquirido: aquisicao desligada na configuracao deste agente",
     "Leva ao processo na arvore (PID %d). Se ele nao estiver nesta captura, a tela diz isso em vez de falhar em silencio.":
@@ -4482,31 +9067,35 @@ PORTUGUES = {
     "Quantas chaves SSH aceitam login para este usuario.":
         "Quantas chaves SSH aceitam login para este usu\u00e1rio.",
     "MITRE ATT&CK e um catalogo publico de tecnicas de adversarios documentadas a partir de ataques observados. As tecnicas abaixo, na ordem do kill chain, sao as citadas pelos achados desta captura. As descricoes ficam locais, para o relatorio ser legivel offline.":
-        "MITRE ATT&CK e um catalogo publico de t\u00e9cnicas de adversarios documentadas a partir de ataques observados. As t\u00e9cnicas abaixo, na ordem do kill chain, sao as citadas pelos achados desta captura. As descricoes ficam locais, para o relat\u00f3rio ser legivel offline.",
+        'MITRE ATT&CK \xe9 um cat\xe1logo p\xfablico de t\xe9cnicas de advers\xe1rios documentadas a partir de '
+        'ataques observados. As t\xe9cnicas abaixo, na ordem do kill chain, s\xe3o as citadas pelos achados '
+        'desta captura. As descri\xe7\xf5es ficam locais, para o relat\xf3rio ser leg\xedvel offline.',
     "tecnicas de ataque":
         "t\u00e9cnicas de ataque",
     "As tecnicas abaixo sao as que os achados desta captura citam, apresentadas na":
         "As t\u00e9cnicas abaixo sao as que os achados desta captura citam, apresentadas na",
     "(das primeiras taticas as ultimas), para se ler como uma progressao e nao como etiquetas soltas. O numero e quantos achados citam cada uma.":
-        "(das primeiras t\u00e1ticas as \u00faltimas), para se ler como uma progressao e n\u00e3o como etiquetas soltas. O numero e quantos achados citam cada uma.",
+        '(das primeiras t\xe1ticas as \xfaltimas), para se ler como uma progress\xe3o e n\xe3o como etiquetas '
+        'soltas. O n\xfamero \xe9 quantos achados citam cada uma.',
     "As descricoes ficam guardadas localmente, para o relatorio continuar legivel sem internet; o link leva ao MITRE para quem tiver conexao.":
         "As descricoes ficam guardadas localmente, para o relat\u00f3rio continuar legivel sem internet; o link leva ao MITRE para quem tiver conexao.",
     "Nome e tatica nos termos oficiais do MITRE ATT&CK for Enterprise; descricao curta em portugues, escrita para este relatorio a partir de":
         "Nome e tatica nos termos oficiais do MITRE ATT&CK for Enterprise; descricao curta em portugues, escrita para este relat\u00f3rio a partir de",
     "A versao do ATT&CK de cada verbete nao e registrada no catalogo local (src/core/attack.py).":
-        "A vers\u00e3o do ATT&CK de cada verbete n\u00e3o e registrada no catalogo local (src/core/attack.py).",
+        'A vers\xe3o do ATT&CK de cada verbete n\xe3o \xe9 registrada no cat\xe1logo local (src/core/attack.py).',
     "%d tecnica(s)":
         "%d t\u00e9cnica(s)",
     "Cada coluna e uma tatica, na ordem do kill chain; cada quadrado e uma tecnica citada pelos achados. A cor da borda e a pior severidade entre esses achados":
-        "Cada coluna e uma tatica, na ordem do kill chain; cada quadrado e uma t\u00e9cnica citada pelos achados. A cor da borda e a pior severidade entre esses achados",
+        'Cada coluna \xe9 uma t\xe1tica, na ordem do kill chain; cada quadrado \xe9 uma t\xe9cnica citada '
+        'pelos achados. A cor da borda \xe9 a pior severidade entre esses achados',
     "Leva aos processos (PID %d) apontados pelos achados desta tecnica":
         "Leva aos processos (PID %d) apontados pelos achados desta t\u00e9cnica",
     "Leva aos processos (PID %d,%d) apontados pelos achados desta tecnica":
         "Leva aos processos (PID %d,%d) apontados pelos achados desta t\u00e9cnica",
     "Mudar atributos do arquivo, como o flag imutavel, faz o artefato resistir a remocao e a inspecao; e tecnica comum de anti-forense e anti-remocao sobre o proprio arquivo.":
-        "Mudar atributos do arquivo, como o flag imutavel, faz o artefato resistir a remocao e a inspecao; e t\u00e9cnica comum de anti-forense e anti-remocao sobre o proprio arquivo.",
+        'Mudar atributos do arquivo, como o flag imut\xe1vel, faz o artefato resistir \xe0 remo\xe7\xe3o e \xe0 inspe\xe7\xe3o; \xe9 t\xe9cnica comum de anti-forense e anti-remo\xe7\xe3o sobre o pr\xf3prio arquivo.',
     "Evidencia tecnica desta captura frente as normas de coleta e custodia: o que cada uma pede e o que a captura registrou. Nao e declaracao de conformidade juridica; os requisitos administrativos, fisicos e de procedimento humano ficam fora do que o agente mede.":
-        "Evidencia t\u00e9cnica desta captura frente as normas de coleta e cust\u00f3dia: o que cada uma pede e o que a captura registrou. N\u00e3o e declaracao de conformidade juridica; os requisitos administrativos, fisicos e de procedimento humano ficam fora do que o agente mede.",
+        'Evid\xeancia t\xe9cnica desta captura frente \xe0s normas de coleta e cust\xf3dia: o que cada uma pede e o que a captura registrou. N\xe3o \xe9 declara\xe7\xe3o de conformidade jur\xeddica; os requisitos administrativos, f\xedsicos e de procedimento humano ficam fora do que o agente mede.',
     "CPP, arts. %d-A a %d-F: Cadeia de custodia (Decreto-Lei %d.%d/%d, redacao da Lei %d.%d/%d) (texto oficial lido em %d-%d-%d)":
         "CPP, arts. %d-A a %d-F: Cadeia de cust\u00f3dia (Decreto-Lei %d.%d/%d, redacao da Lei %d.%d/%d) (texto oficial lido em %d-%d-%d)",
     "Instante da captura e desvio do relogio do host":
@@ -4538,7 +9127,7 @@ PORTUGUES = {
     "yara: python%d-yara ausente nos repositorios padrao do Rocky; habilitar um repositorio que o publique antes de instalar.":
         "yara: python%d-yara ausente nos repositorios padr\u00e3o do Rocky; habilitar um repositorio que o publique antes de instalar.",
     "Cada linha e uma rodada do gerador de cenarios de teste, usada para provar que as deteccoes funcionam: o cenario sobe no agente, a captura e feita com ele de pe, e o relatorio dessa captura traz a afericao (o que foi gerado contra o que foi detectado).":
-        "Cada linha e uma rodada do gerador de cen\u00e1rios de teste, usada para provar que as deteccoes funcionam: o cen\u00e1rio sobe no agente, a captura e feita com ele de pe, e o relat\u00f3rio dessa captura traz a aferi\u00e7\u00e3o (o que foi gerado contra o que foi detectado).",
+        'Cada linha \xe9 uma rodada do gerador de cen\xe1rios de teste, usada para provar que as detec\xe7\xf5es funcionam: o cen\xe1rio sobe no agente, a captura \xe9 feita com ele de p\xe9, e o relat\xf3rio dessa captura traz a aferi\xe7\xe3o (o que foi gerado contra o que foi detectado).',
     "Cobertura ATT&CK: cenario x deteccao":
         "Cobertura ATT&CK: cen\u00e1rio x detec\u00e7\u00e3o",
     "pedido na fila: o agente ainda nao buscou":
@@ -4546,17 +9135,21 @@ PORTUGUES = {
     "entregue ao agente: cenario subindo e captura em curso":
         "entregue ao agente: cen\u00e1rio subindo e captura em curso",
     "captura feita: o cenario segue de pe ate o fim previsto":
-        "captura feita: o cen\u00e1rio segue de pe at\u00e9 o fim previsto",
+        'captura feita: o cen\xe1rio segue de p\xe9 at\xe9 o fim previsto',
     "o cenario terminou":
         "o cen\u00e1rio terminou",
     "Avaliacao pelo OpenSCAP com o conteudo SCAP instalado no host (scap-security-guide). O agente roda a avaliacao so quando pedida aqui; o resultado chega na captura seguinte, cruzado com o que ela observou em execucao. O script de correcao e o que o proprio OpenSCAP gera: a ferramenta nao o executa. Um perfil que o conteudo do host nao traz volta recusado, com a lista dos perfis disponiveis.":
-        "Avalia\u00e7\u00e3o pelo OpenSCAP com o conte\u00fado SCAP instalado no host (scap-security-guide). O agente roda a avalia\u00e7\u00e3o s\u00f3 quando pedida aqui; o resultado chega na captura seguinte, cruzado com o que ela observou em execucao. O script de correcao e o que o proprio OpenSCAP gera: a ferramenta n\u00e3o o executa. Um perfil que o conte\u00fado do host n\u00e3o traz volta recusado, com a lista dos perfis disponiveis.",
+        'Avalia\xe7\xe3o pelo OpenSCAP com o conte\xfado SCAP instalado no host (scap-security-guide). O '
+        'agente roda a avalia\xe7\xe3o s\xf3 quando pedida aqui; o resultado chega na captura seguinte, '
+        'cruzado com o que ela observou em execu\xe7\xe3o. O script de corre\xe7\xe3o \xe9 o que o pr\xf3prio '
+        'OpenSCAP gera: a ferramenta n\xe3o o executa. Um perfil que o conte\xfado do host n\xe3o traz volta '
+        'recusado, com a lista dos perfis dispon\xedveis.',
     "Nenhuma avaliacao recebida deste agente. Se o pedido ja foi feito, o desfecho aparece na fila de comandos: sem o oscap ou sem o conteudo SCAP no host, o agente responde o motivo.":
         "Nenhuma avalia\u00e7\u00e3o recebida deste agente. Se o pedido j\u00e1 foi feito, o desfecho aparece na fila de comandos: sem o oscap ou sem o conte\u00fado SCAP no host, o agente responde o motivo.",
     "historico":
         "hist\u00f3rico",
     "integra, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de custodia.":
-        "integra, %d registro(s) de cust\u00f3dia, %d captura(s) s\u00f3 com l\u00e1pide (conte\u00fado removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de cust\u00f3dia.",
+        '\xedntegra, %d registro(s) de cust\xf3dia, %d captura(s) s\xf3 com l\xe1pide (conte\xfado removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de cust\xf3dia.',
     "%d captura(s) conferida(s), %d com problema. Capturas gravadas antes desta conferencia existir aparecem como nao conferidas.":
         "%d captura(s) conferida(s), %d com problema. Capturas gravadas antes desta confer\u00eancia existir aparecem como n\u00e3o conferidas.",
     "deteccao yara_arquivos v%d.%d: nao executado":
@@ -4568,9 +9161,12 @@ PORTUGUES = {
     "Conferir a cadeia de custodia das capturas deste agente":
         "Conferir a cadeia de cust\u00f3dia das capturas deste agente",
     "O numero ao lado do rotulo e um campo de bits: cada bit e um sinal observado, e o valor em si nao mede gravidade. O nivel exibido e o maior entre os sinais presentes, elevado um degrau quando dois ou mais sinais de peso coincidem no mesmo processo.":
-        "O numero ao lado do rotulo e um campo de bits: cada bit e um sinal observado, e o valor em si n\u00e3o mede gravidade. O nivel exibido e o maior entre os sinais presentes, elevado um degrau quando dois ou mais sinais de peso coincidem no mesmo processo.",
+        'O n\xfamero ao lado do r\xf3tulo \xe9 um campo de bits: cada bit \xe9 um sinal observado, e o valor em si n\xe3o mede gravidade. O n\xedvel exibido e o maior entre os sinais presentes, elevado um degrau quando dois ou mais sinais de peso coincidem no mesmo processo.',
     "As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Reaparecer sempre indica persistencia ativa: o artefato volta depois de morto. Aparecer uma vez so sugere acao pontual. Sao incidentes diferentes.":
-        "As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Reaparecer sempre indica persistencia ativa: o artefato volta depois de morto. Aparecer uma vez s\u00f3 sugere a\u00e7\u00e3o pontual. Sao incidentes diferentes.",
+        'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca \xe9 '
+        'uma captura em que o comando estava presente. Reaparecer sempre indica persist\xeancia ativa: o '
+        'artefato volta depois de morto. Aparecer uma vez s\xf3 sugere a\xe7\xe3o pontual. S\xe3o incidentes '
+        'diferentes.',
     "Exibindo as %d capturas mais recentes de %d guardadas. As mais antigas continuam no banco e entram na comparacao pelo endereco /diff.":
         "Exibindo as %d capturas mais recentes de %d guardadas. As mais antigas continuam no banco e entram na compara\u00e7\u00e3o pelo endereco /diff.",
     "%d capturas. A comparacao roda no servidor: o relatorio completo passa de %dMB e nao caberia no navegador.":
@@ -4580,7 +9176,7 @@ PORTUGUES = {
     "Todos os pedidos enviados do servidor aos agentes (captura, cenario de teste, OpenSCAP, cadencia, reinicio), com quem pediu e o desfecho.":
         "Todos os pedidos enviados do servidor aos agentes (captura, cen\u00e1rio de teste, OpenSCAP, cadencia, rein\u00edcio), com quem pediu e o desfecho.",
     "foi entregue ao agente. Entregue nao e aceito: o desfecho so se conhece quando ele reporta.":
-        "foi entregue ao agente. Entregue n\u00e3o e aceito: o desfecho s\u00f3 se conhece quando ele reporta.",
+        'foi entregue ao agente. Entregue n\xe3o \xe9 aceito: o desfecho s\xf3 se conhece quando ele reporta.',
     "tempo ate o agente recolher o pedido, limitado pelo ciclo dele.":
         "tempo at\u00e9 o agente recolher o pedido, limitado pelo ciclo dele.",
     "Os atalhos de cada linha levam ao efeito do comando: o relatorio, a lista de capturas e a janela da linha do tempo que cobre aquele momento.":
@@ -4588,7 +9184,7 @@ PORTUGUES = {
     "Clique num item para destacar o que se liga a ele nas outras camadas, pela tecnica ATT&CK, pelo processo ou pela CVE; clique de novo, ou Esc, para limpar. A ligacao vem de mapeamentos publicados (CTID, MITRE D%dFEND, NIST OLIR), salvo onde diz \"referencia da ferramenta\"; controle ligado nao quer dizer controle atendido.":
         "Clique num item para destacar o que se liga a ele nas outras camadas, pela t\u00e9cnica ATT&CK, pelo processo ou pela CVE; clique de novo, ou Esc, para limpar. A liga\u00e7\u00e3o vem de mapeamentos publicados (CTID, MITRE D%dFEND, NIST OLIR), salvo onde diz \"refer\u00eancia da ferramenta\"; controle ligado n\u00e3o quer dizer controle atendido.",
     "CWE vem do catalogo KEV, quando a CVE esta nele; o OVAL da SUSE nao traz CWE. SSVC aproximado no relatorio de priorizacao de vulnerabilidades, na tela Relatorios.":
-        "CWE vem do catalogo KEV, quando a CVE esta nele; o OVAL da SUSE n\u00e3o traz CWE. SSVC aproximado no relat\u00f3rio de priorizacao de vulnerabilidades, na tela Relat\u00f3rios.",
+        'CWE vem do cat\xe1logo KEV, quando a CVE est\xe1 nele; o OVAL da SUSE n\xe3o traz CWE. SSVC aproximado no relat\xf3rio de prioriza\xe7\xe3o de vulnerabilidades, na tela Relat\xf3rios.',
     "Nenhuma correcao com prioridade de acao.":
         "Nenhuma correcao com prioridade de a\u00e7\u00e3o.",
     "Sem ligacao: nao ha mapeamento publicado das tecnicas ATT&CK para as fases do NIST SP %d-%d, e a ferramenta nao cria um.":
@@ -4600,15 +9196,37 @@ PORTUGUES = {
     "Modo suggest: o agente nao captura sozinho. Cada gatilho vira sugestao nesta tela, e a captura so acontece se alguem pedir. Use apenas com operador acompanhando o console o tempo todo: sem isso, o incidente das tres da manha nao gera coleta.":
         "Modo suggest: o agente n\u00e3o captura sozinho. Cada gatilho vira sugestao nesta tela, e a captura s\u00f3 acontece se alguem pedir. Use apenas com operador acompanhando o console o tempo todo: sem isso, o incidente das tres da manha n\u00e3o gera coleta.",
     "Ordem em que o servidor grava as capturas quando varios hosts enviam ao mesmo tempo: numero menor e atendido primeiro (padrao %d). Os botoes so mudam algo quando ha capturas aguardando.":
-        "Ordem em que o servidor grava as capturas quando varios hosts enviam ao mesmo tempo: numero menor e atendido primeiro (padr\u00e3o %d). Os bot\u00f5es s\u00f3 mudam algo quando ha capturas aguardando.",
+        'Ordem em que o servidor grava as capturas quando v\xe1rios hosts enviam ao mesmo tempo: n\xfamero '
+        'menor \xe9 atendido primeiro (padr\xe3o %d). Os bot\xf5es s\xf3 mudam algo quando h\xe1 capturas '
+        'aguardando.',
     "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor nao ser derrubado por todos os hosts reportando ao mesmo tempo.":
         "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor n\u00e3o ser derrubado por todos os hosts reportando ao mesmo tempo.",
     "Uma captura so e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e nao quando a recebe.":
-        "Uma captura s\u00f3 e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e n\u00e3o quando a recebe.",
+        'Uma captura s\xf3 \xe9 descartada da fila depois que o servidor CONFIRMA que ela est\xe1 guardada, e n\xe3o quando a recebe.',
     "Capturas recebidas e ainda nao gravadas":
         "Capturas recebidas e ainda n\u00e3o gravadas",
-    "Capturas que nao puderam ser gravadas. Diferente de zero aqui merece investigacao: e evidencia que chegou e nao ficou.":
-        "Capturas que n\u00e3o puderam ser gravadas. Diferente de zero aqui merece investigacao: e evidencia que chegou e n\u00e3o ficou.",
+    "Capturas nao gravadas, ou gravadas com etapa pendente. O servidor tenta de novo, com espera crescente, por cerca de um dia.":
+        'Capturas n\xe3o gravadas, ou gravadas com etapa pendente. O servidor tenta de novo, com espera crescente, por '
+        'cerca de um dia.',
+    "Capturas que gastaram todas as tentativas. O conteudo continua na fila: corrija a causa, que esta no log do servidor, e reinicie o servico para tentar de novo.":
+        'Capturas que gastaram todas as tentativas. O conte\xfado continua na fila: corrija a causa, que est\xe1 no log do '
+        'servidor, e reinicie o servi\xe7o para tentar de novo.',
+    "Muitas tentativas deste endereco. Espere um minuto e tente de novo.":
+        'Muitas tentativas deste endere\xe7o. Espere um minuto e tente de novo.',
+    "limite de tentativas do endereco":
+        'limite de tentativas do endere\xe7o',
+    "muitas senhas erradas para este usuario: respostas atrasadas":
+        'muitas senhas erradas para este usu\xe1rio: respostas atrasadas',
+    "token compartilhado; o agente tem certificado valido":
+        'token compartilhado; o agente tem certificado v\xe1lido',
+    "travada para %d endereco(s)":
+        'travada para %d endere\xe7o(s)',
+    "o servidor tem a chave e nao conseguiu decifrar a captura (pacote corrompido ou adulterado, ou chave publica "
+    "do agente diferente da do servidor)":
+        'o servidor tem a chave e n\xe3o conseguiu decifrar a captura (pacote corrompido ou adulterado, ou chave '
+        'p\xfablica do agente diferente da do servidor)',
+    "a entrega trouxe campos com tipo invalido, que foram ignorados":
+        'a entrega trouxe campos com tipo inv\xe1lido, que foram ignorados',
     "Versao do servidor.":
         "Vers\u00e3o do servidor.",
     "Inicio do processo do servidor (epoch).":
@@ -4631,6 +9249,10 @@ PORTUGUES = {
         "N\u00e3o foi possivel carregar o detalhe",
     "avaliacao de conformidade (OpenSCAP)":
         "avalia\u00e7\u00e3o de conformidade (OpenSCAP)",
+    "Analise necessaria":
+        "An\u00e1lise necess\u00e1ria",
+    "pessoas que tiverem acesso ao vestigio armazenado deverao ser identificadas":
+        "pessoas que tiverem acesso ao vest\u00edgio armazenado dever\u00e3o ser identificadas",
     "cenario de teste: compilar os binarios do cenario":
         "cen\u00e1rio de teste: compilar os bin\u00e1rios do cen\u00e1rio",
     "cenario de teste: conteiner":
@@ -4652,7 +9274,8 @@ PORTUGUES = {
     "biblioteca de local nao confiavel":
         "biblioteca de local n\u00e3o confiavel",
     "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e tecnica corrente para impedir analise (ATT&CK T1070.004).":
-        "O executavel sumiu do disco com o processo vivo. Apagar a amostra ap\u00f3s executar e t\u00e9cnica corrente para impedir analise (ATT&CK T1070.004).",
+        'O execut\xe1vel sumiu do disco com o processo vivo. Apagar a amostra ap\xf3s executar e t\xe9cnica '
+        'corrente para impedir an\xe1lise (ATT&CK T1070.004).',
     "setns ou unshare. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host ou de outro conteiner.":
         "setns ou unshare. E o movimento central de uma fuga de cont\u00eainer: sair do isolamento para o namespace do host ou de outro cont\u00eainer.",
     "truncate ou ftruncate: o arquivo continua existindo e o conteudo some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tambem (T1070.002).":
@@ -4664,7 +9287,9 @@ PORTUGUES = {
     "Nao avaliada: o servidor nao cruzou esta captura com as bases de controles (--controles-baixar).":
         "N\u00e3o avaliada: o servidor n\u00e3o cruzou esta captura com as bases de controles (--controles-baixar).",
     "Esta captura NAO produziu este campo, entao nada se pode concluir a partir da ausencia dele. Costuma acontecer com relatorio gerado por agente anterior a versao que passou a capturar o campo.":
-        "Esta captura N\u00c3O produziu este campo, ent\u00e3o nada se pode concluir a partir da ausencia dele. Costuma acontecer com relat\u00f3rio gerado por agente anterior a vers\u00e3o que passou a capturar o campo.",
+        'Esta captura N\xc3O produziu este campo, ent\xe3o nada se pode concluir a partir da aus\xeancia dele. '
+        'Costuma acontecer com relat\xf3rio gerado por agente anterior \xe0 vers\xe3o que passou a capturar o '
+        'campo.',
     "Rotulo tecnico (o que a sonda observou) e, logo abaixo em cinza, o que isso costuma significar para seguranca e pericia.":
         "Rotulo tecnico (o que a sonda observou) e, logo abaixo em cinza, o que isso costuma significar para seguran\u00e7a e pericia.",
     "Fora da janela de captura: nao observado (agente sem a vigilancia entre capturas).":
@@ -4698,11 +9323,11 @@ PORTUGUES = {
     "Nao avaliados (sem as bases de controles no servidor).":
         "N\u00e3o avaliados (sem as bases de controles no servidor).",
     "Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor":
-        "Enderecos deste host. O primeiro e o usado na rota de saida at\u00e9 o servidor",
+        'Endere\xe7os deste host. O primeiro \xe9 o usado na rota de sa\xedda at\xe9 o servidor',
     "Deteccao":
         "Detec\u00e7\u00e3o",
     "e o padrao e 50, o que deixa espaco tanto para adiantar quanto para atrasar.":
-        "e o padr\u00e3o e 50, o que deixa espaco tanto para adiantar quanto para atrasar.",
+        'e o padr\xe3o \xe9 50, o que deixa espa\xe7o tanto para adiantar quanto para atrasar.',
     "Nenhuma rodada de cenario registrada.":
         "Nenhuma rodada de cen\u00e1rio registrada.",
     "Cenarios de teste":
@@ -4711,18 +9336,22 @@ PORTUGUES = {
         "Compara\u00e7\u00e3o de capturas",
     "Fila de ingestao":
         "Fila de ingest\u00e3o",
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, ainda nao implementada).":
-        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-001-L1, ainda n\u00e3o implementada).",
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, bin\u00e1rio setuid e servico que larga privilegio ao subir; e o caso mais comum do host, n\u00e3o a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, n\u00e3o este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.",
     "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou distribuicoes: %s":
         "conte\u00fado SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou distribuicoes: %s",
     "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; a pasta nao tem nenhum conteudo SCAP":
         "conte\u00fado SCAP ausente: nenhum de nenhum arquivo previsto em %s; a pasta n\u00e3o tem nenhum conte\u00fado SCAP",
     "o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao da distribuicao (procurado: %s; presentes em %s: %s). Reinstalar o pacote nao resolve. Sem conteudo oficial para esta versao, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais proxima, sabendo que as regras sao de outra versao e o resultado e aproximado.":
-        "o pacote de conte\u00fado SCAP esta instalado, mas n\u00e3o traz o arquivo desta vers\u00e3o da distribui\u00e7\u00e3o (procurado: %s; presentes em %s: %s). Reinstalar o pacote n\u00e3o resolve. Sem conte\u00fado oficial para esta vers\u00e3o, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da vers\u00e3o mais pr\u00f3xima, sabendo que as regras sao de outra vers\u00e3o e o resultado e aproximado.",
+        'o pacote de conte\xfado SCAP est\xe1 instalado, mas n\xe3o traz o arquivo desta vers\xe3o da '
+        'distribui\xe7\xe3o (procurado: %s; presentes em %s: %s). Reinstalar o pacote n\xe3o resolve. Sem '
+        'conte\xfado oficial para esta vers\xe3o, a alternativa \xe9 apontar daemon.scap.datastream no '
+        'config.yaml do agente para o arquivo da vers\xe3o mais pr\xf3xima, sabendo que as regras s\xe3o de '
+        'outra vers\xe3o e o resultado \xe9 aproximado.',
     "o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao da distribuicao (procurado: nenhum; presentes em %s: %s). Reinstalar o pacote nao resolve. Sem conteudo oficial para esta versao, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais proxima, sabendo que as regras sao de outra versao e o resultado e aproximado.":
-        "o pacote de conte\u00fado SCAP esta instalado, mas n\u00e3o traz o arquivo desta vers\u00e3o da distribui\u00e7\u00e3o (procurado: nenhum; presentes em %s: %s). Reinstalar o pacote n\u00e3o resolve. Sem conte\u00fado oficial para esta vers\u00e3o, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da vers\u00e3o mais pr\u00f3xima, sabendo que as regras sao de outra vers\u00e3o e o resultado e aproximado.",
+        'o pacote de conte\xfado SCAP est\xe1 instalado, mas n\xe3o traz o arquivo desta vers\xe3o da '
+        'distribui\xe7\xe3o (procurado: nenhum; presentes em %s: %s). Reinstalar o pacote n\xe3o resolve. Sem '
+        'conte\xfado oficial para esta vers\xe3o, a alternativa \xe9 apontar daemon.scap.datastream no '
+        'config.yaml do agente para o arquivo da vers\xe3o mais pr\xf3xima, sabendo que as regras s\xe3o de '
+        'outra vers\xe3o e o resultado \xe9 aproximado.',
     "nenhuma avaliacao":
         "nenhuma avalia\u00e7\u00e3o",
     "Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.":
@@ -4734,7 +9363,7 @@ PORTUGUES = {
     "ultimas 24 horas":
         "\u00faltimas 24 horas",
     "Parametros nao lidos em ao menos um host (nao lido nao e desligado): %s.":
-        "Par\u00e2metros n\u00e3o lidos em ao menos um host (n\u00e3o lido n\u00e3o e desligado): %s.",
+        'Par\xe2metros n\xe3o lidos em ao menos um host (n\xe3o lido n\xe3o \xe9 desligado): %s.',
     "Linhas %d a %d ainda nao conferidas: use \"Conferir a cadeia inteira\" na tela Registro de acessos.":
         "Linhas %d a %d ainda n\u00e3o conferidas: use \"Conferir a cadeia inteira\" na tela Registro de acessos.",
     "Base %s nao guardada no servidor: coluna nao avaliada.":
@@ -4756,7 +9385,9 @@ PORTUGUES = {
     "Filtro(s) sem efeito neste relatorio: %s.":
         "Filtro(s) sem efeito neste relat\u00f3rio: %s.",
     "A assinatura de cada registro e conferida com a chave publica cadastrada do agente; o carimbo RFC 3161, quando houver, e conferido contra o proprio registro, sem rede, e a assinatura da TSA vem da conferencia feita na gravacao contra o ca_cert.":
-        "A assinatura de cada registro e conferida com a chave publica cadastrada do agente; o carimbo RFC 3161, quando houver, e conferido contra o proprio registro, sem rede, e a assinatura da TSA vem da confer\u00eancia feita na gravacao contra o ca_cert.",
+        'A assinatura de cada registro \xe9 conferida com a chave p\xfablica cadastrada do agente; o carimbo RFC '
+        '3161, quando houver, \xe9 conferido contra o pr\xf3prio registro, sem rede, e a assinatura da TSA vem da '
+        'confer\xeancia feita na grava\xe7\xe3o contra o ca_cert.',
     "Oculta enderecos do kernel em /proc de usuarios sem privilegio.":
         "Oculta enderecos do kernel em /proc de usu\u00e1rios sem privilegio.",
     "Impede usuario comum de ler o log do kernel (enderecos e detalhes).":
@@ -4782,21 +9413,21 @@ PORTUGUES = {
     "nao conferida":
         "n\u00e3o conferida",
     "invalida: o registro nao corresponde a assinatura":
-        "inv\u00e1lida: o registro n\u00e3o corresponde a assinatura",
+        'inv\xe1lida: o registro n\xe3o corresponde \xe0 assinatura',
     "nao conferida: agente sem chave publica cadastrada":
-        "n\u00e3o conferida: agente sem chave publica cadastrada",
+        'n\xe3o conferida: agente sem chave p\xfablica cadastrada',
     "CENARIO DE TESTE: so em host de laboratorio descartavel.\n\nO cenario planta artefatos de ataque no host (processos, arquivos, trafego) e carrega um modulo de kernel de demonstracao, que marca o kernel como tainted ate o proximo boot. Em host com EDR/antivirus ativo ele dispara os alertas desse produto.\n\nConfirmar o cenario neste host?":
         "CEN\u00c1RIO DE TESTE: s\u00f3 em host de laborat\u00f3rio descartavel.\n\nO cen\u00e1rio planta artefatos de ataque no host (processos, arquivos, tr\u00e1fego) e carrega um m\u00f3dulo de kernel de demonstra\u00e7\u00e3o, que marca o kernel como tainted at\u00e9 o pr\u00f3ximo boot. Em host com EDR/antivirus ativo ele dispara os alertas desse produto.\n\nConfirmar o cen\u00e1rio neste host?",
     "Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido ja entregue ao agente nao e afetado.":
-        "Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido j\u00e1 entregue ao agente n\u00e3o e afetado.",
+        'Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido j\xe1 entregue ao agente n\xe3o \xe9 afetado.',
     "(arvore: ramos recolhidos nao contam)":
         "(arvore: ramos recolhidos n\u00e3o contam)",
     "Isto e uma resposta, e nao uma falha: o sinal":
-        "Isto e uma resposta, e n\u00e3o uma falha: o sinal",
-    "procurado nao esta presente nesta captura. Use CLEAR para voltar a":
-        "procurado n\u00e3o esta presente nesta captura. Use CLEAR para voltar a",
+        'Isto \xe9 uma resposta, e n\xe3o uma falha: o sinal',
+    "procurado nao esta presente nesta captura. Use LIMPAR para voltar a":
+        'procurado n\xe3o est\xe1 presente nesta captura. Use LIMPAR para voltar a',
     "nao esta nesta captura. Ele":
-        "n\u00e3o esta nesta captura. Ele",
+        'n\xe3o est\xe1 nesta captura. Ele',
     "pode ter terminado antes dela: procure-o no historico":
         "pode ter terminado antes dela: procure-o no hist\u00f3rico",
     "a tecnica":
@@ -4806,17 +9437,15 @@ PORTUGUES = {
     "A tecnica":
         "A t\u00e9cnica",
     "nao esta listada nesta captura.":
-        "n\u00e3o esta listada nesta captura.",
+        'n\xe3o est\xe1 listada nesta captura.',
     "Mostrando so os achados da tecnica":
         "Mostrando s\u00f3 os achados da t\u00e9cnica",
     "nao tem linha na aba Vulnerabilidades desta captura.":
         "n\u00e3o tem linha na aba Vulnerabilidades desta captura.",
-    "esta na lista \"A conferir\" (versao menor que a":
-        "esta na lista \"A conferir\" (vers\u00e3o menor que a",
+    "esta na lista \"A conferir\" (pacote vulneravel":
+        "est\u00e1 na lista \"A conferir\" (pacote vulner\u00e1vel",
     "nao tem linha na aba Controles e Resposta":
         "n\u00e3o tem linha na aba Controles e Resposta",
-    "A conferir: versao menor que a corrigida, pacote assinado por outra chave (%d)":
-        "A conferir: vers\u00e3o menor que a corrigida, pacote assinado por outra chave (%d)",
     # [AUD-225, AUD-228] Accented forms of the age and importance texts.
     "ha %s": "h\u00e1 %s",
     "falou ha %s": "falou h\u00e1 %s",
@@ -5289,8 +9918,6 @@ PORTUGUES = {
         "PID ou captura inv\u00e1lidos.",
     "Este painel exige usuario e senha.":
         "Este painel exige usu\u00e1rio e senha.",
-    "Next / cadencia":
-        "Next / cad\u00eancia",
     "Cadencia de captura":
         "Cad\u00eancia de captura",
     "cadencia nao informada pelo agente":
@@ -5450,13 +10077,6 @@ PORTUGUES = {
         "No modo forensic nada \u00e9 apagado, nem pela limpeza manual.",
     "Nome e tatica":
         "Nome e t\u00e1tica",
-    "O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao "
-    "detectada e lacuna medida; detectada e nao exercitada ainda nao tem prova pelo cenario. A "
-    "afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.":
-        "O que o cen\u00e1rio de teste exercita contra o que a ferramenta detecta. T\u00e9cnica "
-        "exercitada e n\u00e3o detectada \u00e9 lacuna medida; detectada e n\u00e3o exercitada ainda "
-        "n\u00e3o tem prova pelo cen\u00e1rio. A aferi\u00e7\u00e3o de cada rodada, na captura do "
-        "cen\u00e1rio, diz se a detec\u00e7\u00e3o de fato aconteceu.",
     "O valor em vigor aparece em negrito, com a origem. O global e o config.yaml do agente "
     "(daemon.escalation), informado no heartbeat. Campo vazio volta ao global. O agente recebe os "
     "ajustes no proximo check-in. O intervalo minimo e obrigatorio no modo auto: sem ele, um host em "
@@ -5546,9 +10166,7 @@ PORTUGUES = {
         "Vers\u00e3o (hosts)",
     "A comparacao de versoes e feita so entre hosts da mesma distribuicao: distribuicoes diferentes "
     "tem versoes diferentes por natureza.":
-        "A compara\u00e7\u00e3o de vers\u00f5es \u00e9 feita s\u00f3 entre hosts da mesma "
-        "distribui\u00e7\u00e3o: distribui\u00e7\u00f5es diferentes tem vers\u00f5es diferentes por "
-        "natureza.",
+        'A compara\xe7\xe3o de vers\xf5es \xe9 feita s\xf3 entre hosts da mesma distribui\xe7\xe3o: distribui\xe7\xf5es diferentes t\xeam vers\xf5es diferentes por natureza.',
     "O SBOM completo de cada host (CycloneDX 1.5 e SPDX 2.3) sai na pagina Pacotes do host.":
         "O SBOM completo de cada host (CycloneDX 1.5 e SPDX 2.3) sai na p\u00e1gina Pacotes do host.",
     "Parametros do kernel fora do recomendado":
@@ -6141,8 +10759,6 @@ PORTUGUES = {
         "inv\u00e1lido",
     'nao conferido':
         "n\u00e3o conferido",
-    'Troca de chave pendente de aprovacao: %s (main.py --approve-agent-key)':
-        "Troca de chave pendente de aprova\u00e7\u00e3o: %s (main.py --approve-agent-key)",
     'Nenhuma chave de assinatura cadastrada para este agente: as assinaturas nao sao conferidas.':
         "Nenhuma chave de assinatura cadastrada para este agente: as assinaturas n\u00e3o s\u00e3o conferidas.",
     'Carimbo de tempo RFC 3161 ligado (%s): %d captura(s) com carimbo valido.':
@@ -6249,4 +10865,1592 @@ PORTUGUES = {
         "Severidade %s. O n\u00famero \u00e9 um campo de bits, n\u00e3o uma magnitude: cada bit \u00e9 um sinal observado.\nSinais presentes (score %d):\n%s",
     "Severidade %s (score %d), o pior da subarvore.\nEste processo soma %d.\nSinais no maximo da subarvore:\n%s":
         "Severidade %s (score %d), o pior da sub\u00e1rvore.\nEste processo soma %d.\nSinais no m\u00e1ximo da sub\u00e1rvore:\n%s",
+    ' &middot; relatorio assim que a captura chegar':
+        ' &middot; relat\xf3rio assim que a captura chegar',
+    '%s; %d %s, em %d linha(s): o evento repetido aparece uma vez, com a contagem. Ordem cronologica corrigida pelo desvio de relogio de cada host. A correlacao acima analisa exatamente esta janela. O simbolo &#8631; leva do evento ao processo na arvore do relatorio.':
+        '%s; %d %s, em %d linha(s): o evento repetido aparece uma vez, com a contagem. Ordem cronol\xf3gica corrigida pelo desvio de rel\xf3gio de cada host. A correla\xe7\xe3o acima analisa exatamente esta janela. O s\xedmbolo &#8631; leva do evento ao processo na \xe1rvore do relat\xf3rio.',
+    "&#9760; CENARIO ATIVO%s: rodando ha <span data-cen-desde='%d'>%s</span> de %s, faltam <b><span data-cen-ate='%d'>%s</span></b> (termina as %s)":
+        "&#9760; CEN\xc1RIO ATIVO%s: rodando h\xe1 <span data-cen-desde='%d'>%s</span> de %s, faltam <b><span data-cen-ate='%d'>%s</span></b> (termina \xe0s %s)",
+    "&#9760; Cenario pedido%s: aguardando o agente buscar o pedido (pedido ha <span data-cen-desde='%d'>%s</span>)":
+        "&#9760; Cen\xe1rio pedido%s: aguardando o agente buscar o pedido (pedido h\xe1 <span data-cen-desde='%d'>%s</span>)",
+    '&#9760; Cenario%s FALHOU: ver o registro de comandos':
+        '&#9760; Cen\xe1rio%s FALHOU: ver o registro de comandos',
+    "&#9760; Cenario%s MONTANDO e capturando: ha <span data-cen-desde='%d'>%s</span>":
+        "&#9760; Cen\xe1rio%s MONTANDO e capturando: h\xe1 <span data-cen-desde='%d'>%s</span>",
+    '&#9760; Cenario%s cancelado':
+        '&#9760; Cen\xe1rio%s cancelado',
+    '&#9760; Cenario%s: entregue ao agente, hora de entrega nao registrada':
+        '&#9760; Cen\xe1rio%s: entregue ao agente, hora de entrega n\xe3o registrada',
+    '&#9760; Ultimo cenario%s: %s a %s (%s), encerrado':
+        '&#9760; \xdaltimo cen\xe1rio%s: %s a %s (%s), encerrado',
+    ' &middot; captura ja feita as %s (unica da rodada)':
+        ' &middot; captura j\xe1 feita \xe0s %s (\xfanica da rodada)',
+    'Exibindo so os %d eventos mais recentes %s; ha mais. Escolha uma hora na faixa acima, restrinja por tipo de evento, ou abra o dia pelo calendario de Capturas / Coletas e escolha uma captura.':
+        'Exibindo s\xf3 os %d eventos mais recentes %s; h\xe1 mais. Escolha uma hora na faixa acima, restrinja por tipo de evento, ou abra o dia pelo calend\xe1rio de Capturas / Coletas e escolha uma captura.',
+    'Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.':
+        'Usu\xe1rio <b>%s</b>, perfil <b>%s</b>, entrada %s%s.',
+    ', conta de emergencia':
+        ', conta de emerg\xeancia',
+    'desde o ultimo ponto conferido':
+        'desde o \xfaltimo ponto conferido',
+    'distribuicao nao informada':
+        'distribui\xe7\xe3o n\xe3o informada',
+    'total de eventos nao pode ser lido (ver o log do servidor)':
+        'total de eventos n\xe3o pode ser lido (ver o log do servidor)',
+    'Proxima captura, mais recente que esta':
+        'Pr\xf3xima captura, mais recente que esta',
+    'clique para ver so este tipo':
+        'clique para ver s\xf3 este tipo',
+    'marco':
+        'mar\xe7o',
+    'sab':
+        's\xe1b',
+    'tecnica MITRE ATT&CK':
+        't\xe9cnica MITRE ATT&CK',
+    'Controles e resposta: nao avaliados nesta captura.':
+        'Controles e resposta: n\xe3o avaliados nesta captura.',
+    'controles nao avaliados nesta captura':
+        'controles n\xe3o avaliados nesta captura',
+    'Atribuicao':
+        'Atribui\xe7\xe3o',
+    'Conteudo de':
+        'Conte\xfado de',
+    'Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba Vulnerabilidades.':
+        'Componentes remotos do conte\xfado n\xe3o avaliados (o agente n\xe3o busca na rede): %s. As corre\xe7\xf5es de pacote que eles conferem s\xe3o cruzadas pelo servidor na aba Vulnerabilidades.',
+    'Aquisicao de memoria do host e analise do que oculta o processo':
+        'Aquisi\xe7\xe3o de mem\xf3ria do host e an\xe1lise do que oculta o processo',
+    'a ocultacao acontece no kernel ou na biblioteca, fora do alcance da captura':
+        'a oculta\xe7\xe3o acontece no kernel ou na biblioteca, fora do alcance da captura',
+    'Exame do arquivo fora do host: conteudo, quem o criou, quando, e o que ele executa':
+        'Exame do arquivo fora do host: conte\xfado, quem o criou, quando, e o que ele executa',
+    'arquivo de pacote que nao confere com o pacote':
+        'arquivo de pacote que n\xe3o confere com o pacote',
+    'mecanismo de persistencia colocado fora do gerenciador de pacotes':
+        'mecanismo de persist\xeancia colocado fora do gerenciador de pacotes',
+    'revisao da configuracao do host contra o perfil %s':
+        'revis\xe3o da configura\xe7\xe3o do host contra o perfil %s',
+    'Exame do conteiner e do host a partir da imagem e das montagens':
+        'Exame do cont\xeainer e do host a partir da imagem e das montagens',
+    'a captura mostra o movimento, nao o que foi alcancado no host':
+        'a captura mostra o movimento, n\xe3o o que foi alcan\xe7ado no host',
+    'Copia do programa da pasta temporaria e da linha do tempo da pasta':
+        'C\xf3pia do programa da pasta tempor\xe1ria e da linha do tempo da pasta',
+    'o conteudo do programa e quem o gravou dizem se e carga baixada ou instalador':
+        'o conte\xfado do programa e quem o gravou dizem se \xe9 carga baixada ou instalador',
+    'Copia do executavel renomeado e da linha do tempo do diretorio':
+        'C\xf3pia do execut\xe1vel renomeado e da linha do tempo do diret\xf3rio',
+    'o nome e o diretorio da copia dizem a intencao de quem a criou':
+        'o nome e o diret\xf3rio da c\xf3pia dizem a inten\xe7\xe3o de quem a criou',
+    'Analise do binario fora do host (engenharia reversa)':
+        'An\xe1lise do bin\xe1rio fora do host (engenharia reversa)',
+    'a regra diz que o padrao existe, nao o que ele faz':
+        'a regra diz que o padr\xe3o existe, n\xe3o o que ele faz',
+    'Falha explorada no kernel ou num programa privilegiado para virar root sem passar por um mecanismo legitimo de elevacao, como sudo ou su.':
+        'Falha explorada no kernel ou num programa privilegiado para virar root sem passar por um mecanismo leg\xedtimo de eleva\xe7\xe3o, como sudo ou su.',
+    'Aquisicao de memoria do host e linha do tempo da sessao do usuario':
+        'Aquisi\xe7\xe3o de mem\xf3ria do host e linha do tempo da sess\xe3o do usu\xe1rio',
+    'a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra':
+        'a escalada pode ter vindo de uma falha do kernel, que a captura n\xe3o mostra',
+    'Configuracao do conteiner no runtime (inspect) e das montagens do host':
+        'Configura\xe7\xe3o do cont\xeainer no runtime (inspect) e das montagens do host',
+    'a captura mostra o privilegio, nao a imagem nem quem iniciou o conteiner':
+        'a captura mostra o privil\xe9gio, n\xe3o a imagem nem quem iniciou o cont\xeainer',
+    'inferido da serie de capturas':
+        'inferido da s\xe9rie de capturas',
+    'Inferido pela comparacao das duas capturas, nao medido.':
+        'Inferido pela compara\xe7\xe3o das duas capturas, n\xe3o medido.',
+    'Conferencia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execucao.':
+        'Confer\xeancia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execu\xe7\xe3o.',
+    'O kernel descartou eventos no intervalo; a conferencia nao conclui.':
+        'O kernel descartou eventos no intervalo; a confer\xeancia n\xe3o conclui.',
+    'Maquina de referencia gravada.':
+        'M\xe1quina de refer\xeancia gravada.',
+    'Referencia recusada: a captura informada nao existe para o host escolhido. Nada foi gravado.':
+        'Refer\xeancia recusada: a captura informada n\xe3o existe para o host escolhido. Nada foi gravado.',
+    'Maquina de referencia':
+        'M\xe1quina de refer\xeancia',
+    'o resumo da captura de referencia mudou desde a escolha: confira a cadeia de custodia':
+        'o resumo da captura de refer\xeancia mudou desde a escolha: confira a cadeia de cust\xf3dia',
+    'a captura de referencia tem problema na conferencia de custodia':
+        'a captura de refer\xeancia tem problema na confer\xeancia de cust\xf3dia',
+    'resumo e custodia da captura de referencia conferidos':
+        'resumo e cust\xf3dia da captura de refer\xeancia conferidos',
+    'Referencia: %s, captura #%s, escolhida por %s em %s; %s.':
+        'Refer\xeancia: %s, captura #%s, escolhida por %s em %s; %s.',
+    'Host de referencia':
+        'Host de refer\xeancia',
+    'Remover referencia':
+        'Remover refer\xeancia',
+    'Sem numero de captura, vale a mais recente do host escolhido no momento de gravar. Uma referencia ja invadida ensina o errado: escolha uma captura conferida.':
+        'Sem n\xfamero de captura, vale a mais recente do host escolhido no momento de gravar. Uma refer\xeancia j\xe1 invadida ensina o errado: escolha uma captura conferida.',
+    'Nao foi possivel decifrar uma das duas capturas.':
+        'N\xe3o foi poss\xedvel decifrar uma das duas capturas.',
+    'Servicos habilitados':
+        'Servi\xe7os habilitados',
+    'nao capturado na %s':
+        'n\xe3o capturado na %s',
+    'referencia':
+        'refer\xeancia',
+    '%d diferenca(s)':
+        '%d diferen\xe7a(s)',
+    'so nesta captura':
+        's\xf3 nesta captura',
+    'so na referencia':
+        's\xf3 na refer\xeancia',
+    'Ultima captura deste host (#%s) contra a referencia':
+        '\xdaltima captura deste host (#%s) contra a refer\xeancia',
+    ' maquina de referencia':
+        ' m\xe1quina de refer\xeancia',
+    'Comparar a ultima captura com a de uma maquina de referencia':
+        'Comparar a \xfaltima captura com a de uma m\xe1quina de refer\xeancia',
+    'no dia %s, das %02d:%02d as %02d:%02d':
+        'no dia %s, das %02d:%02d \xe0s %02d:%02d',
+    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa de horas, ou restrinja por tipo de evento.':
+        'Exibindo s\xf3 os %d eventos mais recentes %s, a partir de %s; h\xe1 mais antes. Escolha uma hora e um trecho de 10 minutos na faixa de horas, ou restrinja por tipo de evento.',
+    'Calendario':
+        'Calend\xe1rio',
+    'Comparar com a ultima captura antes do cenario de teste':
+        'Comparar com a \xfaltima captura antes do cen\xe1rio de teste',
+    'Antes do cenario':
+        'Antes do cen\xe1rio',
+    'Todas as capturas deste agente e a comparacao entre quaisquer duas':
+        'Todas as capturas deste agente e a compara\xe7\xe3o entre quaisquer duas',
+    'Calendario deste host: capturas e eventos, nas duas abas':
+        'Calend\xe1rio deste host: capturas e eventos, nas duas abas',
+    'Calendario deste host':
+        'Calend\xe1rio deste host',
+    'Onde voce esta':
+        'Onde voc\xea est\xe1',
+    'abrir a captura mais proxima':
+        'abrir a captura mais pr\xf3xima',
+    'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calendario ou compare por data e hora no quadro abaixo.':
+        'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calend\xe1rio ou compare por data e hora no quadro abaixo.',
+    'comparar com antes do cenario':
+        'comparar com antes do cen\xe1rio',
+    'Cenario de teste neste dia:':
+        'Cen\xe1rio de teste neste dia:',
+    'relatorio do cenario':
+        'relat\xf3rio do cen\xe1rio',
+    'Sys-Inspector v%d.%d.%d | Calendario: todos os hosts':
+        'Sys-Inspector v%d.%d.%d | Calend\xe1rio: todos os hosts',
+    'Calendario: todos os hosts':
+        'Calend\xe1rio: todos os hosts',
+    'Calendario: %s':
+        'Calend\xe1rio: %s',
+    'sem versao corrigida':
+        'sem vers\xe3o corrigida',
+    '<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. Sem correcao publicada: %d. Definicoes nao avaliadas: %d.':
+        '<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. Sem corre\xe7\xe3o publicada: %d. Defini\xe7\xf5es n\xe3o avaliadas: %d.',
+    'Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada nao aparece aqui.':
+        'Esta fonte s\xf3 lista o que j\xe1 tem corre\xe7\xe3o: vulnerabilidade sem corre\xe7\xe3o publicada n\xe3o aparece aqui.',
+    'A conferir: pacote vulneravel assinado por outra chave (%d)':
+        'A conferir: pacote vulner\xe1vel assinado por outra chave (%d)',
+    'em uso e com exploracao registrada (KEV) ou provavel (EPSS)':
+        'em uso e com explora\xe7\xe3o registrada (KEV) ou prov\xe1vel (EPSS)',
+    'em uso com CVSS alto, ou com exploracao registrada no KEV':
+        'em uso com CVSS alto, ou com explora\xe7\xe3o registrada no KEV',
+    'demais casos: sem uso observado ou sem sinal de exploracao':
+        'demais casos: sem uso observado ou sem sinal de explora\xe7\xe3o',
+    'pacote com o mesmo nome e versao de um vulneravel, assinado por outra chave, que a fonte do produto nao avalia':
+        'pacote com o mesmo nome e vers\xe3o de um vulner\xe1vel, assinado por outra chave, que a fonte do produto n\xe3o avalia',
+    'Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao em CSV.':
+        'Mais %d vulnerabilidade(s) sem corre\xe7\xe3o publicada e fora do KEV n\xe3o aparecem nesta p\xe1gina. A lista completa est\xe1 no menu Relat\xf3rios, em Prioriza\xe7\xe3o de vulnerabilidades por execu\xe7\xe3o, com exporta\xe7\xe3o em CSV.',
+    'ignora as permissoes de leitura, gravacao e execucao dos arquivos':
+        'ignora as permiss\xf5es de leitura, grava\xe7\xe3o e execu\xe7\xe3o dos arquivos',
+    'le qualquer arquivo e percorre qualquer pasta, sem olhar as permissoes':
+        'l\xea qualquer arquivo e percorre qualquer pasta, sem olhar as permiss\xf5es',
+    'troca de usuario, inclusive para root':
+        'troca de usu\xe1rio, inclusive para root',
+    'abre sockets brutos: le e forja pacotes de rede':
+        'abre sockets brutos: l\xea e forja pacotes de rede',
+    'carrega e remove modulos do kernel':
+        'carrega e remove m\xf3dulos do kernel',
+    'le e altera a memoria de outros processos':
+        'l\xea e altera a mem\xf3ria de outros processos',
+    'administracao ampla do sistema (montagens, namespaces e outras); quase equivale a root':
+        'administra\xe7\xe3o ampla do sistema (montagens, namespaces e outras); quase equivale a root',
+    'desligado: um programa executado por este processo pode ganhar privilegio, por setuid por exemplo':
+        'desligado: um programa executado por este processo pode ganhar privil\xe9gio, por setuid por exemplo',
+    'ligado: nenhum programa executado por este processo ganha privilegio':
+        'ligado: nenhum programa executado por este processo ganha privil\xe9gio',
+    'modo estrito: so read, write, exit e sigreturn':
+        'modo estrito: s\xf3 read, write, exit e sigreturn',
+    'mascara das capabilities efetivas: nenhuma ativa':
+        'm\xe1scara das capabilities efetivas: nenhuma ativa',
+    'mascara das capabilities efetivas: todas ativas, o normal de um processo de root sem restricao':
+        'm\xe1scara das capabilities efetivas: todas ativas, o normal de um processo de root sem restri\xe7\xe3o',
+    'mascara das capabilities efetivas: parte delas ativa':
+        'm\xe1scara das capabilities efetivas: parte delas ativa',
+    'nao obtida':
+        'n\xe3o obtida',
+    '%s; conteudo de %s; obtido %s; SHA-256 %s':
+        '%s; conte\xfado de %s; obtido %s; SHA-256 %s',
+    'executa o binario':
+        'executa o bin\xe1rio',
+    'usa copia apagada':
+        'usa c\xf3pia apagada',
+    'Leva ao processo na arvore (PID %s)':
+        'Leva ao processo na \xe1rvore (PID %s)',
+    'Fontes e criterio':
+        'Fontes e crit\xe9rio',
+    'Mostrar so:':
+        'Mostrar s\xf3:',
+    'Processos que ainda usam a copia apagada de um arquivo do pacote, a versao antiga em memoria (%d)':
+        'Processos que ainda usam a c\xf3pia apagada de um arquivo do pacote, a vers\xe3o antiga em mem\xf3ria (%d)',
+    'Vulnerabilidades nao avaliadas':
+        'Vulnerabilidades n\xe3o avaliadas',
+    'Abrir este processo na arvore da captura #%s':
+        'Abrir este processo na \xe1rvore da captura #%s',
+    'Abrir o relatorio desta captura':
+        'Abrir o relat\xf3rio desta captura',
+    'A captura escolhida como depois e mais antiga que a de antes: o que aparece aqui como novo, na verdade, deixou de existir. Use inverter para ler na ordem do tempo.':
+        'A captura escolhida como depois \xe9 mais antiga que a de antes: o que aparece aqui como novo, na verdade, deixou de existir. Use inverter para ler na ordem do tempo.',
+    'pai [%s] nao esta nesta captura: a origem se perdeu':
+        'pai [%s] n\xe3o est\xe1 nesta captura: a origem se perdeu',
+    'mostrar so o que tem risco ou achado':
+        'mostrar s\xf3 o que tem risco ou achado',
+    'metrica':
+        'm\xe9trica',
+    'rede: conexao ativa':
+        'rede: conex\xe3o ativa',
+    'caminho gravavel por qualquer usuario':
+        'caminho grav\xe1vel por qualquer usu\xe1rio',
+    'pai e o init: servico, ou processo que perdeu quem o criou':
+        'pai \xe9 o init: servi\xe7o, ou processo que perdeu quem o criou',
+    'executavel':
+        'execut\xe1vel',
+    'Criada pelo proprio kernel: roda como root por natureza':
+        'Criada pelo pr\xf3prio kernel: roda como root por natureza',
+    'Duracao':
+        'Dura\xe7\xe3o',
+    'Executa a partir de diretorio gravavel por qualquer um':
+        'Executa a partir de diret\xf3rio grav\xe1vel por qualquer um',
+    'Pai e o init: perdeu o processo que o criou, o que apaga a origem':
+        'Pai \xe9 o init: perdeu o processo que o criou, o que apaga a origem',
+    'Tinha conexao de rede ativa no momento da captura':
+        'Tinha conex\xe3o de rede ativa no momento da captura',
+    'Rodava como root: o alcance de um comprometimento e total':
+        'Rodava como root: o alcance de um comprometimento \xe9 total',
+    'Apareceram na captura mais recente e nao existiam antes.':
+        'Apareceram na captura mais recente e n\xe3o existiam antes.',
+    'Nao existiam na captura anterior. Um processo novo com risco alto e o ponto de partida usual da investigacao.':
+        'N\xe3o existiam na captura anterior. Um processo novo com risco alto \xe9 o ponto de partida usual da investiga\xe7\xe3o.',
+    'Continuaram vivos, mas algo mudou neles: executavel, dono, processo pai ou linha de comando. Uso de CPU e memoria sao ignorados de proposito, porque oscilam a cada ciclo e esconderiam o que importa.':
+        'Continuaram vivos, mas algo mudou neles: execut\xe1vel, dono, processo pai ou linha de comando. Uso de CPU e mem\xf3ria s\xe3o ignorados de prop\xf3sito, porque oscilam a cada ciclo e esconderiam o que importa.',
+    'Existiam antes e nao existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir. Cada um abre na captura de antes, onde ainda existia.':
+        'Existiam antes e n\xe3o existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir. Cada um abre na captura de antes, onde ainda existia.',
+    'Sumir nao significa resolvido: o artefato pode ter sido removido para encobrir rastro. O fato e relatado; a conclusao cabe ao analista.':
+        'Sumir n\xe3o significa resolvido: o artefato pode ter sido removido para encobrir rastro. O fato \xe9 relatado; a conclus\xe3o cabe ao analista.',
+    'Este achado nao esta nesta captura.':
+        'Este achado n\xe3o est\xe1 nesta captura.',
+    'nao registrado':
+        'n\xe3o registrado',
+    'Eventos com o relogio de cada host corrigido.':
+        'Eventos com o rel\xf3gio de cada host corrigido.',
+    'Proveniencia das capturas, para ferramentas de pericia.':
+        'Proveni\xeancia das capturas, para ferramentas de per\xedcia.',
+    'Todos os relatorios saem em HTML, CSV e JSON.':
+        'Todos os relat\xf3rios saem em HTML, CSV e JSON.',
+    'Uma pagina para imprimir ou guardar em PDF.':
+        'Uma p\xe1gina para imprimir ou guardar em PDF.',
+    'Os alertas por Telegram e webhook simples estao ligados.':
+        'Os alertas por Telegram e webhook simples est\xe3o ligados.',
+    'Saidas automaticas':
+        'Sa\xeddas autom\xe1ticas',
+    'Enderecos para outros programas':
+        'Endere\xe7os para outros programas',
+    'Estes enderecos pedem um token, criado em':
+        'Estes endere\xe7os pedem um token, criado em',
+    'Destino recusado na configuracao:':
+        'Destino recusado na configura\xe7\xe3o:',
+    'Nenhuma saida automatica ligada. Elas ficam nas secoes exports e siem do arquivo de configuracao.':
+        'Nenhuma sa\xedda autom\xe1tica ligada. Elas ficam nas se\xe7\xf5es exports e siem do arquivo de configura\xe7\xe3o.',
+    'Endereco':
+        'Endere\xe7o',
+    'Capturas a espera':
+        'Capturas \xe0 espera',
+    'Ultima entrega':
+        '\xdaltima entrega',
+    'Exportacao':
+        'Exporta\xe7\xe3o',
+    'Metricas do servidor.':
+        'M\xe9tricas do servidor.',
+    'Escolha um host para baixar STIX e SBOM da ultima captura.':
+        'Escolha um host para baixar STIX e SBOM da \xfaltima captura.',
+    'Colecao STIX que o outro programa vem buscar.':
+        'Cole\xe7\xe3o STIX que o outro programa vem buscar.',
+    'Inicio e fim':
+        'In\xedcio e fim',
+    'Espaco estimado':
+        'Espa\xe7o estimado',
+    'uma vez por dia as':
+        'uma vez por dia \xe0s',
+    'duracao em minutos':
+        'dura\xe7\xe3o em minutos',
+    'Mostra o espaco e a carga antes de criar.':
+        'Mostra o espa\xe7o e a carga antes de criar.',
+    'Espaco usado':
+        'Espa\xe7o usado',
+    'Observacao':
+        'Observa\xe7\xe3o',
+    'A captura que nao saiu na hora fica como perdida e nao e refeita depois.':
+        'A captura que n\xe3o saiu na hora fica como perdida e n\xe3o \xe9 refeita depois.',
+    'e tambem os hosts com a etiqueta':
+        'e tamb\xe9m os hosts com a etiqueta',
+    'Buscam pedidos mais devagar e podem perder o comeco:':
+        'Buscam pedidos mais devagar e podem perder o come\xe7o:',
+    'com espaco livre de':
+        'com espa\xe7o livre de',
+    'teto de espaco do plano atingido: %d MB':
+        'teto de espa\xe7o do plano atingido: %d MB',
+    'o agente nao buscou o pedido a tempo':
+        'o agente n\xe3o buscou o pedido a tempo',
+    'o agente recebeu o pedido e nao respondeu':
+        'o agente recebeu o pedido e n\xe3o respondeu',
+    'o agente desta versao nao conhece o plano de coleta':
+        'o agente desta vers\xe3o n\xe3o conhece o plano de coleta',
+    'Campo sem numero inteiro: %s':
+        'Campo sem n\xfamero inteiro: %s',
+    'Hora invalida: use HH:MM.':
+        'Hora inv\xe1lida: use HH:MM.',
+    'A duracao e menor que o intervalo.':
+        'A dura\xe7\xe3o \xe9 menor que o intervalo.',
+    'Espaco estimado de %.0f MB, com teto de %.0f MB por plano.':
+        'Espa\xe7o estimado de %.0f MB, com teto de %.0f MB por plano.',
+    'duracao':
+        'dura\xe7\xe3o',
+    'Plano de coleta cancelado. A rajada em curso termina sozinha em ate 3 minutos.':
+        'Plano de coleta cancelado. A rajada em curso termina sozinha em at\xe9 3 minutos.',
+    'Plano de coleta recusado: confira de novo os tetos e a situacao dele.':
+        'Plano de coleta recusado: confira de novo os tetos e a situa\xe7\xe3o dele.',
+    'Ate':
+        'At\xe9',
+    'Chave anterior: %s (%s), de %s a %s; motivo da saida: %s':
+        'Chave anterior: %s (%s), de %s a %s; motivo da sa\xedda: %s',
+    'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
+        'A troca pendente est\xe1 assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprova\xe7\xe3o, porque o root do host pode pedir assinaturas ao TPM.',
+    'Nada foi aprovado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nada foi aprovado: a chave pendente n\xe3o \xe9 mais a que estava na tela. Confira a impress\xe3o digital abaixo.',
+    'Nada foi aprovado: marque a confirmacao antes de aprovar.':
+        'Nada foi aprovado: marque a confirma\xe7\xe3o antes de aprovar.',
+    'A troca nao esta assinada pela chave atual. Isso acontece quando o agente e reinstalado, e tambem quando outra maquina se passa por ele.':
+        'A troca n\xe3o est\xe1 assinada pela chave atual. Isso acontece quando o agente \xe9 reinstalado, e tamb\xe9m quando outra m\xe1quina se passa por ele.',
+    'Confirmei com o responsavel pelo host que esta troca foi feita de proposito.':
+        'Confirmei com o respons\xe1vel pelo host que esta troca foi feita de prop\xf3sito.',
+    'So um administrador do painel pode aprovar a chave nova.':
+        'S\xf3 um administrador do painel pode aprovar a chave nova.',
+    'Troca de chave esperando aprovacao':
+        'Troca de chave esperando aprova\xe7\xe3o',
+    'Troca de chave recusada. A chave recusada nao volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.':
+        'Troca de chave recusada. A chave recusada n\xe3o volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.',
+    'Nada foi recusado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nada foi recusado: a chave pendente n\xe3o \xe9 mais a que estava na tela. Confira a impress\xe3o digital abaixo.',
+    'Nada foi recusado: marque a confirmacao antes de recusar.':
+        'Nada foi recusado: marque a confirma\xe7\xe3o antes de recusar.',
+    'Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. A chave recusada nao podera ser aprovada depois.':
+        'Confirmei com o respons\xe1vel pelo host que esta troca n\xe3o foi feita por ele. A chave recusada n\xe3o poder\xe1 ser aprovada depois.',
+    'Leitura da sequencia':
+        'Leitura da sequ\xeancia',
+    'Sinais que isolados nao justificariam acao e que, juntos, descrevem uma so coisa. Nenhuma destas afirmacoes conclui comprometimento: dizem o que foi observado e o que verificar.':
+        'Sinais que isolados n\xe3o justificariam a\xe7\xe3o e que, juntos, descrevem uma s\xf3 coisa. Nenhuma destas afirma\xe7\xf3es conclui comprometimento: dizem o que foi observado e o que verificar.',
+    'usuario':
+        'usu\xe1rio',
+    'O processo roda sem controle de acesso obrigatorio (MAC) aplicado.':
+        'O processo roda sem controle de acesso obrigat\xf3rio (MAC) aplicado.',
+    'Contexto SELinux:\nUsuario : Papel : Tipo : Nivel':
+        'Contexto SELinux:\nUsu\xe1rio : Papel : Tipo : N\xedvel',
+    # [F-510] [F-511] Custody of all hosts and the refused key enrolled later.
+    'troca de chave esperando aprovacao':
+        'troca de chave esperando aprova\xe7\xe3o',
+    'com problema na gravacao':
+        'com problema na grava\xe7\xe3o',
+    'nao lido':
+        'n\xe3o lido',
+    'Confira cada chave nova com o responsavel pelo host. Ela aparece no log do agente como "Agent signing key".':
+        'Confira cada chave nova com o respons\xe1vel pelo host. Ela aparece no log do agente como "Agent signing key".',
+    'Decisao':
+        'Decis\xe3o',
+    '%d host(s): %d com troca de chave esperando, %d com problema na gravacao, %d sem captura conferida, %d sem nada pendente.':
+        '%d host(s): %d com troca de chave esperando, %d com problema na grava\xe7\xe3o, %d sem captura conferida, %d sem nada pendente.',
+    'Os numeros vem da conferencia feita quando cada captura foi gravada. A serie inteira e as assinaturas sao conferidas de novo ao abrir a cadeia do host.':
+        'Os n\xfameros v\xeam da confer\xeancia feita quando cada captura foi gravada. A s\xe9rie inteira e as assinaturas s\xe3o conferidas de novo ao abrir a cadeia do host.',
+    'Ultimo problema':
+        '\xdaltimo problema',
+    'Nao conferidas':
+        'N\xe3o conferidas',
+    'Hosts com troca de chave esperando aprovacao':
+        'Hosts com troca de chave esperando aprova\xe7\xe3o',
+    'Troca de chave pendente de aprovacao: %s':
+        'Troca de chave pendente de aprova\xe7\xe3o: %s',
+    'Abrir a cadeia de custodia deste host':
+        'Abrir a cadeia de cust\xf3dia deste host',
+    # [F-509] Accents of the finding titles.
+    'Memoria gravavel e executavel em %s (PID %d)':
+        'Mem\xf3ria grav\xe1vel e execut\xe1vel em %s (PID %d)',
+    'Binario em execucao foi substituido no disco (PID %d)':
+        'Bin\xe1rio em execu\xe7\xe3o foi substitu\xeddo no disco (PID %d)',
+    'Biblioteca carregada de local nao confiavel (PID %d)':
+        'Biblioteca carregada de local n\xe3o confi\xe1vel (PID %d)',
+    'Modulo de kernel ausente da lista de modulos: %s':
+        'M\xf3dulo de kernel ausente da lista de m\xf3dulos: %s',
+    'Kernel tainted por modulo de procedencia irregular':
+        'Kernel tainted por m\xf3dulo de proced\xeancia irregular',
+    'Modulo de kernel carregado fora do boot: %s':
+        'M\xf3dulo de kernel carregado fora do boot: %s',
+    'Biblioteca pre-carregada em todo processo do host: %s':
+        'Biblioteca pr\xe9-carregada em todo processo do host: %s',
+    'Modulo em /proc/modules sem objeto em /sys/module: %s':
+        'M\xf3dulo em /proc/modules sem objeto em /sys/module: %s',
+    'Persistencia com canal de saida ativo':
+        'Persist\xeancia com canal de sa\xedda ativo',
+    'Persistencia criada logo apos atividade suspeita':
+        'Persist\xeancia criada logo ap\xf3s atividade suspeita',
+    'Cadeia ATT&CK: %d taticas no mesmo host':
+        'Cadeia ATT&CK: %d t\xe1ticas no mesmo host',
+    'Conexao de saida periodica (possivel beacon)':
+        'Conex\xe3o de sa\xedda peri\xf3dica (poss\xedvel beacon)',
+    'Regra de conformidade violada e observada em execucao: %s':
+        'Regra de conformidade violada e observada em execu\xe7\xe3o: %s',
+    # [F-513] Settings screen.
+    '%s: %d captura(s) perderiam o conteudo na primeira limpeza, contra %d hoje.':
+        '%s: %d captura(s) perderiam o conte\xfado na primeira limpeza, contra %d hoje.',
+    'A alteracao nao subiu e foi desfeita:':
+        'A altera\xe7\xe3o n\xe3o subiu e foi desfeita:',
+    'A alteracao pela tela esta desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido mudado por aqui esta ignorado, e vale so o arquivo.':
+        'A altera\xe7\xe3o pela tela est\xe1 desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido mudado por aqui est\xe1 ignorado, e vale s\xf3 o arquivo.',
+    'A configuracao em vigor, em YAML, sem credenciais nem caminhos.':
+        'A configura\xe7\xe3o em vigor, em YAML, sem credenciais nem caminhos.',
+    'Saem os que passam de %d dias. O prazo muda em Configuracoes.':
+        'Saem os que passam de %d dias. O prazo muda em Configura\xe7\xf5es.',
+    'Nenhum evento sai. O prazo muda em Configuracoes.':
+        'Nenhum evento sai. O prazo muda em Configura\xe7\xf5es.',
+    'Os eventos sao as linhas da Linha do tempo: programas iniciados, conexoes e achados, tirados das capturas. Os mais antigos que este prazo saem sozinhos, aos poucos, e nao voltam. O valor 0 guarda todos, e no modo Forense nenhum sai.':
+        'Os eventos s\xe3o as linhas da Linha do tempo: programas iniciados, conex\xf5es e achados, tirados das capturas. Os mais antigos que este prazo saem sozinhos, aos poucos, e n\xe3o voltam. O valor 0 guarda todos, e no modo Forense nenhum sai.',
+    'Os eventos ocupam boa parte do banco. A captura de onde vieram segue os limites acima, por isso um prazo menor aqui nao apaga evidencia assinada: apaga a linha do tempo pronta para consulta.':
+        'Os eventos ocupam boa parte do banco. A captura de onde vieram segue os limites acima, por isso um prazo menor aqui n\xe3o apaga evid\xeancia assinada: apaga a linha do tempo pronta para consulta.',
+    'trafego TCP/UDP/DNS':
+        'tr\xe1fego TCP/UDP/DNS',
+    'conexoes bloqueadas por firewall':
+        'conex\xf5es bloqueadas por firewall',
+    'biblioteca carregada de caminho gravavel':
+        'biblioteca carregada de caminho grav\xe1vel',
+    'simulacao de fanotify':
+        'simula\xe7\xe3o de fanotify',
+    'binario executado de caminho gravavel':
+        'bin\xe1rio executado de caminho grav\xe1vel',
+    'binario apagado com o processo vivo':
+        'bin\xe1rio apagado com o processo vivo',
+    'assinatura de mineracao':
+        'assinatura de minera\xe7\xe3o',
+    'processo que se apresenta como seguranca':
+        'processo que se apresenta como seguran\xe7a',
+    'execucao por descritor (memfd)':
+        'execu\xe7\xe3o por descritor (memfd)',
+    'kexec_file_load de kernel do cenario':
+        'kexec_file_load de kernel do cen\xe1rio',
+    'bit setuid em arquivo do cenario':
+        'bit setuid em arquivo do cen\xe1rio',
+    'escrita na memoria de outro processo':
+        'escrita na mem\xf3ria de outro processo',
+    'setuid numa copia propria':
+        'setuid numa c\xf3pia pr\xf3pria',
+    'utilitario renomeado (cp de /bin/sleep)':
+        'utilit\xe1rio renomeado (cp de /bin/sleep)',
+    'historico do shell apagado':
+        'hist\xf3rico do shell apagado',
+    'pagina de memoria gravavel e executavel':
+        'p\xe1gina de mem\xf3ria grav\xe1vel e execut\xe1vel',
+    'socket de pacotes em namespace de usuario proprio':
+        'socket de pacotes em namespace de usu\xe1rio pr\xf3prio',
+    'arquivo imutavel em pasta temporaria':
+        'arquivo imut\xe1vel em pasta tempor\xe1ria',
+    'processo com cara de conteiner que monta e troca de namespace':
+        'processo com cara de cont\xeainer que monta e troca de namespace',
+    'programa executado so da memoria':
+        'programa executado s\xf3 da mem\xf3ria',
+    'detectada, provada so nos testes automaticos':
+        'detectada, provada s\xf3 nos testes autom\xe1ticos',
+    'detectada, provada so nos testes automaticos: %d':
+        'detectada, provada s\xf3 nos testes autom\xe1ticos: %d',
+    'sem etapa: mudaria contas, servicos ou configuracao do host':
+        'sem etapa: mudaria contas, servi\xe7os ou configura\xe7\xe3o do host',
+    'sem etapa: o servidor compara varias capturas ou varios hosts':
+        'sem etapa: o servidor compara v\xe1rias capturas ou v\xe1rios hosts',
+    'sem etapa: exige carregar modulo no kernel':
+        'sem etapa: exige carregar m\xf3dulo no kernel',
+    'O que o cenario de teste exercita contra o que a ferramenta detecta. Tecnica exercitada e nao detectada e lacuna medida. O cenario so mexe no que ele mesmo cria: a tecnica que exigiria mudar o host e provada com dados simulados, nos testes automaticos. A afericao de cada rodada, na captura do cenario, diz se a deteccao de fato aconteceu.':
+        'O que o cen\xe1rio de teste exercita contra o que a ferramenta detecta. T\xe9cnica exercitada e n\xe3o detectada \xe9 lacuna medida. O cen\xe1rio s\xf3 mexe no que ele mesmo cria: a t\xe9cnica que exigiria mudar o host \xe9 provada com dados simulados, nos testes autom\xe1ticos. A aferi\xe7\xe3o de cada rodada, na captura do cen\xe1rio, diz se a detec\xe7\xe3o de fato aconteceu.',
+    'A limpeza automatica de cada tipo se liga e desliga na tela':
+        'A limpeza autom\xe1tica de cada tipo se liga e desliga na tela',
+    'A tela esta desligada no arquivo do servidor (settings_screen.enabled).':
+        'A tela est\xe1 desligada no arquivo do servidor (settings_screen.enabled).',
+    'Alteracao':
+        'Altera\xe7\xe3o',
+    'Alteracao aplicada, sem reiniciar o servidor.':
+        'Altera\xe7\xe3o aplicada, sem reiniciar o servidor.',
+    'Alteracao cancelada antes de valer.':
+        'Altera\xe7\xe3o cancelada antes de valer.',
+    'Alteracao guardada. Ela so comeca a valer no horario mostrado na secao.':
+        'Altera\xe7\xe3o guardada. Ela s\xf3 come\xe7a a valer no hor\xe1rio mostrado na se\xe7\xe3o.',
+    'Alteracao nao encontrada.':
+        'Altera\xe7\xe3o n\xe3o encontrada.',
+    'Alteracoes feitas por esta tela':
+        'Altera\xe7\xf5es feitas por esta tela',
+    'Baixar copia sanitizada':
+        'Baixar c\xf3pia sanitizada',
+    'Cabecalho que leva o segredo':
+        'Cabe\xe7alho que leva o segredo',
+    'Cada alteracao e conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca e alterado: o que muda aqui fica no banco e vale por cima dele.':
+        'Cada altera\xe7\xe3o \xe9 conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca \xe9 alterado: o que muda aqui fica no banco e vale por cima dele.',
+    'Cancelar a alteracao que espera':
+        'Cancelar a altera\xe7\xe3o que espera',
+    'Codigo errado: nada foi alterado.':
+        'C\xf3digo errado: nada foi alterado.',
+    'Como o prazo ou o limite diminui, a alteracao so comeca a valer em %s. Ate la ela pode ser cancelada; depois, o conteudo apagado nao volta.':
+        'Como o prazo ou o limite diminui, a altera\xe7\xe3o s\xf3 come\xe7a a valer em %s. At\xe9 l\xe1 ela pode ser cancelada; depois, o conte\xfado apagado n\xe3o volta.',
+    'Conferencia do certificado dos destinos':
+        'Confer\xeancia do certificado dos destinos',
+    'Configuracoes':
+        'Configura\xe7\xf5es',
+    'Credencial nao entra no endereco: ela fica num arquivo no servidor.':
+        'Credencial n\xe3o entra no endere\xe7o: ela fica num arquivo no servidor.',
+    'Descartar o que nao foi entregue em, em horas':
+        'Descartar o que n\xe3o foi entregue em, em horas',
+    'Desligar a conferencia permite que alguem no meio da rede se passe pelo destino.':
+        'Desligar a confer\xeancia permite que algu\xe9m no meio da rede se passe pelo destino.',
+    'Destinatarios':
+        'Destinat\xe1rios',
+    'Destino nao encontrado.':
+        'Destino n\xe3o encontrado.',
+    'Destinos de exportacao':
+        'Destinos de exporta\xe7\xe3o',
+    'Dias guardados na colecao':
+        'Dias guardados na cole\xe7\xe3o',
+    'E o que decide quem pode entregar evidencia ao servidor.':
+        '\xc9 o que decide quem pode entregar evid\xeancia ao servidor.',
+    'Edite network e server no arquivo, confira o certificado e reinicie o servico.':
+        'Edite network e server no arquivo, confira o certificado e reinicie o servi\xe7o.',
+    'Edite network.auth no arquivo do servidor e reinicie o servico. Usuarios e senhas ficam na tela Conta.':
+        'Edite network.auth no arquivo do servidor e reinicie o servi\xe7o. Usu\xe1rios e senhas ficam na tela Conta.',
+    'Edite notify e siem no arquivo e reinicie. Para uma saida nova, prefira um destino de exportacao desta tela.':
+        'Edite notify e siem no arquivo e reinicie. Para uma sa\xedda nova, prefira um destino de exporta\xe7\xe3o desta tela.',
+    'Edite security no arquivo, com a copia de seguranca feita, e reinicie o servico.':
+        'Edite security no arquivo, com a c\xf3pia de seguran\xe7a feita, e reinicie o servi\xe7o.',
+    'Edite server no arquivo e reinicie. A troca do token tem um periodo em que o antigo ainda vale.':
+        'Edite server no arquivo e reinicie. A troca do token tem um per\xedodo em que o antigo ainda vale.',
+    'Elas decidem quem abre as capturas. Uma pasta errada faria o servidor ler ou gravar onde nao deve.':
+        'Elas decidem quem abre as capturas. Uma pasta errada faria o servidor ler ou gravar onde n\xe3o deve.',
+    'Endereco (https)':
+        'Endere\xe7o (https)',
+    'Endereco da TSA':
+        'Endere\xe7o da TSA',
+    'Endereco desta propria maquina ou de rede local de enlace: so pelo arquivo do servidor.':
+        'Endere\xe7o desta pr\xf3pria m\xe1quina ou de rede local de enlace: s\xf3 pelo arquivo do servidor.',
+    'Endereco fora da lista settings_screen.allowed_hosts do arquivo do servidor.':
+        'Endere\xe7o fora da lista settings_screen.allowed_hosts do arquivo do servidor.',
+    'Endereco invalido.':
+        'Endere\xe7o inv\xe1lido.',
+    'Espaco maximo, em MB':
+        'Espa\xe7o m\xe1ximo, em MB',
+    'Esta alteracao ja estava valendo ou ja tinha sido cancelada.':
+        'Esta altera\xe7\xe3o j\xe1 estava valendo ou j\xe1 tinha sido cancelada.',
+    'Esta conta entra pelo provedor de identidade e nao tem senha aqui para confirmar. Entre com um administrador local para aplicar.':
+        'Esta conta entra pelo provedor de identidade e n\xe3o tem senha aqui para confirmar. Entre com um administrador local para aplicar.',
+    'Esta secao mudou depois que a tela foi aberta. Abra de novo e confira.':
+        'Esta se\xe7\xe3o mudou depois que a tela foi aberta. Abra de novo e confira.',
+    'Este arquivo de segredo ja foi usado com outro endereco e nao e enviado a um novo. Crie no servidor um arquivo export-... para este destino.':
+        'Este arquivo de segredo j\xe1 foi usado com outro endere\xe7o e n\xe3o \xe9 enviado a um novo. Crie no servidor um arquivo export-... para este destino.',
+    'Forense (nao apaga nada)':
+        'Forense (n\xe3o apaga nada)',
+    'Formulario invalido.':
+        'Formul\xe1rio inv\xe1lido.',
+    'Idade maxima, em dias':
+        'Idade m\xe1xima, em dias',
+    'Indice':
+        '\xcdndice',
+    'Informe um endereco completo que comece por %s.':
+        'Informe um endere\xe7o completo que comece por %s.',
+    'Ja existe um destino com esse nome.':
+        'J\xe1 existe um destino com esse nome.',
+    'Manual de instalacao e configuracao':
+        'Manual de instala\xe7\xe3o e configura\xe7\xe3o',
+    'Maximo por agente':
+        'M\xe1ximo por agente',
+    'Modo de retencao desconhecido.':
+        'Modo de reten\xe7\xe3o desconhecido.',
+    'Nada mudaria: os valores sao os mesmos que ja estao valendo.':
+        'Nada mudaria: os valores s\xe3o os mesmos que j\xe1 est\xe3o valendo.',
+    'Nao repetir o mesmo achado por, em segundos':
+        'N\xe3o repetir o mesmo achado por, em segundos',
+    'Nenhum Telegram nem webhook esta configurado no arquivo do servidor: ligar aqui ainda nao entrega nada.':
+        'Nenhum Telegram nem webhook est\xe1 configurado no arquivo do servidor: ligar aqui ainda n\xe3o entrega nada.',
+    'Nenhuma alteracao feita por esta tela.':
+        'Nenhuma altera\xe7\xe3o feita por esta tela.',
+    'O arquivo do servidor nao tem esta secao: vale o padrao da ferramenta.':
+        'O arquivo do servidor n\xe3o tem esta se\xe7\xe3o: vale o padr\xe3o da ferramenta.',
+    'O endereco do webhook simples e o token do Telegram sao a propria credencial.':
+        'O endere\xe7o do webhook simples e o token do Telegram s\xe3o a pr\xf3pria credencial.',
+    'O pedido a TSA vai sem TLS. Ele leva so o resumo da captura.':
+        'O pedido \xe0 TSA vai sem TLS. Ele leva s\xf3 o resumo da captura.',
+    'O que so muda no servidor':
+        'O que s\xf3 muda no servidor',
+    'O valor anterior e o novo de cada opcao estao no':
+        'O valor anterior e o novo de cada op\xe7\xe3o est\xe3o no',
+    'Opcao':
+        'Op\xe7\xe3o',
+    'Opcao fora da lista desta tela.':
+        'Op\xe7\xe3o fora da lista desta tela.',
+    'Pare o servico, copie os dados com a ferramenta de copia, edite storage e inicie de novo.':
+        'Pare o servi\xe7o, copie os dados com a ferramenta de c\xf3pia, edite storage e inicie de novo.',
+    'Porta, endereco e certificado TLS':
+        'Porta, endere\xe7o e certificado TLS',
+    'Protecao (TLS)':
+        'Prote\xe7\xe3o (TLS)',
+    'Quem controlasse uma sessao do painel poderia trocar quem entra nele.':
+        'Quem controlasse uma sess\xe3o do painel poderia trocar quem entra nele.',
+    'Referencia de configuracao e CLI':
+        'Refer\xeancia de configura\xe7\xe3o e CLI',
+    'Retencao das capturas':
+        'Reten\xe7\xe3o das capturas',
+    'Secao':
+        'Se\xe7\xe3o',
+    'Seguranca (apaga pelos limites)':
+        'Seguran\xe7a (apaga pelos limites)',
+    'Sem o certificado da CA, a assinatura da TSA nao sera conferida.':
+        'Sem o certificado da CA, a assinatura da TSA n\xe3o ser\xe1 conferida.',
+    'So no arquivo do servidor, e so para laboratorio.':
+        'S\xf3 no arquivo do servidor, e s\xf3 para laborat\xf3rio.',
+    'So uma colecao TAXII por servidor.':
+        'S\xf3 uma cole\xe7\xe3o TAXII por servidor.',
+    'Telegram, webhook simples e saida CEF antiga':
+        'Telegram, webhook simples e sa\xedda CEF antiga',
+    'Titulo da colecao':
+        'T\xedtulo da cole\xe7\xe3o',
+    'Um erro aqui derruba o proprio painel e corta os agentes, que confiam neste certificado.':
+        'Um erro aqui derruba o pr\xf3prio painel e corta os agentes, que confiam neste certificado.',
+    'Uma alteracao de %s espera ate %s para valer.':
+        'Uma altera\xe7\xe3o de %s espera at\xe9 %s para valer.',
+    'Uma alteracao guardada nao subiu neste servidor e os valores anteriores continuam:':
+        'Uma altera\xe7\xe3o guardada n\xe3o subiu neste servidor e os valores anteriores continuam:',
+    'Usuario do e-mail':
+        'Usu\xe1rio do e-mail',
+    'Volta a uma alteracao anterior':
+        'Volta a uma altera\xe7\xe3o anterior',
+    'espera ate %s':
+        'espera at\xe9 %s',
+    'o arquivo escolhido nao existe mais no servidor, ou virou um link.':
+        'o arquivo escolhido n\xe3o existe mais no servidor, ou virou um link.',
+    'use um numero inteiro de %d a %d.':
+        'use um n\xfamero inteiro de %d a %d.',
+    'name: use de 1 a 64 letras, numeros, ponto, hifen ou sublinhado':
+        'name: use de 1 a 64 letras, n\xfameros, ponto, h\xedfen ou sublinhado',
+    'secret_file e obrigatorio neste tipo':
+        'secret_file \xe9 obrigat\xf3rio neste tipo',
+    'url: informe um endereco https completo':
+        'url: informe um endere\xe7o https completo',
+    'url: a credencial vai em secret_file, nunca no endereco':
+        'url: a credencial vai em secret_file, nunca no endere\xe7o',
+    'secret_header invalido':
+        'secret_header inv\xe1lido',
+    'security deve ser starttls ou tls: e-mail sem TLS nao e aceito':
+        'security deve ser starttls ou tls: e-mail sem TLS n\xe3o \xe9 aceito',
+    'secret_file e obrigatorio com username':
+        'secret_file \xe9 obrigat\xf3rio com username',
+    'Uma TSA (autoridade de carimbo do tempo) e um servico, em geral de outra organizacao, que assina a data e a hora. O servidor manda a ela o resumo SHA-256 do registro de custodia de cada captura nova e guarda a resposta assinada. Isso prova que a captura ja existia naquele instante, sem depender do relogio dos hosts nem do servidor. O conteudo da captura nao sai daqui. O protocolo e o da RFC 3161.':
+        'Uma TSA (autoridade de carimbo do tempo) \xe9 um servi\xe7o, em geral de outra organiza\xe7\xe3o, que assina a data e a hora. O servidor manda a ela o resumo SHA-256 do registro de cust\xf3dia de cada captura nova e guarda a resposta assinada. Isso prova que a captura j\xe1 existia naquele instante, sem depender do rel\xf3gio dos hosts nem do servidor. O conte\xfado da captura n\xe3o sai daqui. O protocolo \xe9 o da RFC 3161.',
+    'O Sys-Inspector pede e confere o carimbo, mas nao traz uma TSA nem da suporte ao servico dela, que e de terceiros. Para uso continuo, a sua organizacao deve contratar uma TSA ou manter a propria. So para testar, ha servicos publicos que nao pedem cadastro, como a FreeTSA (`https://freetsa.org/tsr`) e a DigiCert (`http://timestamp.digicert.com`). Para evidencia que vai a um processo, confirme antes que a TSA escolhida e aceita ali, porque o valor da prova depende de quem opera o servico.':
+        'O Sys-Inspector pede e confere o carimbo, mas n\xe3o traz uma TSA nem d\xe1 suporte ao servi\xe7o dela, que \xe9 de terceiros. Para uso cont\xednuo, a sua organiza\xe7\xe3o deve contratar uma TSA ou manter a pr\xf3pria. S\xf3 para testar, h\xe1 servi\xe7os p\xfablicos que n\xe3o pedem cadastro, como a FreeTSA (`https://freetsa.org/tsr`) e a DigiCert (`http://timestamp.digicert.com`). Para evid\xeancia que vai a um processo, confirme antes que a TSA escolhida \xe9 aceita ali, porque o valor da prova depende de quem opera o servi\xe7o.',
+    'Para ligar sao necessarias tres coisas: o endereco da TSA, o certificado da autoridade dela copiado para este servidor e a saida de rede deste servidor ate ela. Vale para todos os hosts, e so para as capturas novas. Para confirmar que funcionou, espere a proxima captura e abra o menu Custodia, o nome do host e a coluna do carimbo.':
+        'Para ligar s\xe3o necess\xe1rias tr\xeas coisas: o endere\xe7o da TSA, o certificado da autoridade dela copiado para este servidor e a sa\xedda de rede deste servidor at\xe9 ela. Vale para todos os hosts, e s\xf3 para as capturas novas. Para confirmar que funcionou, espere a pr\xf3xima captura e abra o menu Cust\xf3dia, o nome do host e a coluna do carimbo.',
+    'Aqui se decide por quanto tempo o conteudo das capturas fica no banco deste servidor. Quando uma captura sai, o conteudo e apagado e nao volta, nem desfazendo a alteracao. Ficam o resumo, a assinatura e o carimbo, e por isso a cadeia de custodia continua conferivel.':
+        'Aqui se decide por quanto tempo o conte\xfado das capturas fica no banco deste servidor. Quando uma captura sai, o conte\xfado \xe9 apagado e n\xe3o volta, nem desfazendo a altera\xe7\xe3o. Ficam o resumo, a assinatura e o carimbo, e por isso a cadeia de cust\xf3dia continua confer\xedvel.',
+    'Os limites so apagam nos tipos com a limpeza automatica ligada, o que se faz na tela Retencao. De fabrica ela esta ligada so para o sinal de vida dos agentes: mudar os numeros dos outros tipos sem ligar a limpeza nao apaga nada.':
+        'Os limites s\xf3 apagam nos tipos com a limpeza autom\xe1tica ligada, o que se faz na tela Reten\xe7\xe3o. De f\xe1brica ela est\xe1 ligada s\xf3 para o sinal de vida dos agentes: mudar os n\xfameros dos outros tipos sem ligar a limpeza n\xe3o apaga nada.',
+    'O servidor pode mandar os achados novos a outros sistemas, como um SIEM, um coletor de registros ou uma caixa de e-mail. Cada destino recebe a partir da severidade escolhida para ele e tem o proprio lugar na fila: se um parar, os outros continuam, e ele recebe o atraso quando voltar.':
+        'O servidor pode mandar os achados novos a outros sistemas, como um SIEM, um coletor de registros ou uma caixa de e-mail. Cada destino recebe a partir da severidade escolhida para ele e tem o pr\xf3prio lugar na fila: se um parar, os outros continuam, e ele recebe o atraso quando voltar.',
+    'Se o destino usa token ou senha, grave esse segredo num arquivo deste servidor antes de criar o destino; o formulario de cada tipo diz o que o arquivo deve ter. Depois escolha o tipo em Novo destino, preencha e confira. O estado de cada entrega, com o motivo quando o destino recusa, aparece na tela Exportacao.':
+        'Se o destino usa token ou senha, grave esse segredo num arquivo deste servidor antes de criar o destino; o formul\xe1rio de cada tipo diz o que o arquivo deve ter. Depois escolha o tipo em Novo destino, preencha e confira. O estado de cada entrega, com o motivo quando o destino recusa, aparece na tela Exporta\xe7\xe3o.',
+    'O alerta e uma mensagem curta para uma pessoa, pelo Telegram ou por um webhook, quando uma captura traz um achado novo. Ela leva o host, o titulo, a severidade e o link da captura, nunca o conteudo. Para mandar os achados a um SIEM, use os destinos de exportacao.':
+        'O alerta \xe9 uma mensagem curta para uma pessoa, pelo Telegram ou por um webhook, quando uma captura traz um achado novo. Ela leva o host, o t\xedtulo, a severidade e o link da captura, nunca o conte\xfado. Para mandar os achados a um SIEM, use os destinos de exporta\xe7\xe3o.',
+    'Para onde a mensagem vai e definido no arquivo do servidor, porque o token do Telegram e o endereco do webhook sao a propria credencial: `notify.telegram_token_file` e `notify.telegram_chat_file` para o Telegram, `notify.webhook_url` para o webhook. Com isso pronto, esta tela liga, desliga e ajusta os avisos.':
+        'Para onde a mensagem vai \xe9 definido no arquivo do servidor, porque o token do Telegram e o endere\xe7o do webhook s\xe3o a pr\xf3pria credencial: `notify.telegram_token_file` e `notify.telegram_chat_file` para o Telegram, `notify.webhook_url` para o webhook. Com isso pronto, esta tela liga, desliga e ajusta os avisos.',
+    'Estas opcoes ficam so no arquivo do servidor, porque um erro nelas derruba o painel ou abre o acesso a evidencia. Para mudar uma delas, entre no servidor como root, faca uma copia do `/etc/sys-inspector/config-server.yaml`, edite o arquivo e reinicie com `systemctl restart sys-inspector-server`. No conteiner, edite o arquivo montado e reinicie o conteiner.':
+        'Estas op\xe7\xf5es ficam s\xf3 no arquivo do servidor, porque um erro nelas derruba o painel ou abre o acesso \xe0 evid\xeancia. Para mudar uma delas, entre no servidor como root, fa\xe7a uma c\xf3pia do `/etc/sys-inspector/config-server.yaml`, edite o arquivo e reinicie com `systemctl restart sys-inspector-server`. No cont\xeainer, edite o arquivo montado e reinicie o cont\xeainer.',
+    'Marcada, cada captura nova faz um pedido a TSA. O pedido corre numa fila propria: se a TSA demorar ou cair, a captura e gravada do mesmo jeito, e o erro fica registrado. Desmarcar interrompe os pedidos novos; os carimbos ja guardados continuam valendo.':
+        'Marcada, cada captura nova faz um pedido \xe0 TSA. O pedido corre numa fila pr\xf3pria: se a TSA demorar ou cair, a captura \xe9 gravada do mesmo jeito, e o erro fica registrado. Desmarcar interrompe os pedidos novos; os carimbos j\xe1 guardados continuam valendo.',
+    'Copie o endereco completo da documentacao da TSA, por exemplo `https://freetsa.org/tsr`. Com `https` o pedido vai cifrado. Com `http` ele vai aberto, mas leva so o resumo, e a assinatura da resposta e conferida do mesmo jeito.':
+        'Copie o endere\xe7o completo da documenta\xe7\xe3o da TSA, por exemplo `https://freetsa.org/tsr`. Com `https` o pedido vai cifrado. Com `http` ele vai aberto, mas leva s\xf3 o resumo, e a assinatura da resposta \xe9 conferida do mesmo jeito.',
+    'Se houver firewall, libere a saida deste servidor para esse endereco. Como e um pedido por captura, confira antes o limite de uso do servico. A FreeTSA aceita um pedido por segundo de cada endereco IP.':
+        'Se houver firewall, libere a sa\xedda deste servidor para esse endere\xe7o. Como \xe9 um pedido por captura, confira antes o limite de uso do servi\xe7o. A FreeTSA aceita um pedido por segundo de cada endere\xe7o IP.',
+    'Com este certificado o servidor confere se a resposta foi assinada mesmo por essa TSA. Escolha o da autoridade (CA) da TSA, marcado na lista como autoridade, e nao o da propria TSA. Sem nenhum, o carimbo e guardado, mas aparece como assinatura nao conferida; com o de outra TSA, aparece como invalido.':
+        'Com este certificado o servidor confere se a resposta foi assinada mesmo por essa TSA. Escolha o da autoridade (CA) da TSA, marcado na lista como autoridade, e n\xe3o o da pr\xf3pria TSA. Sem nenhum, o carimbo \xe9 guardado, mas aparece como assinatura n\xe3o conferida; com o de outra TSA, aparece como inv\xe1lido.',
+    'Se ele nao esta na lista, copie o arquivo para `{pasta}` neste servidor e abra esta tela de novo. O da FreeTSA esta em `https://freetsa.org/files/cacert.pem`. O da DigiCert e o DigiCert Trusted Root G4, que no openSUSE e no SLES ja existe em `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Antes de usar um arquivo baixado, compare a impressao digital dele com a publicada pela TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.':
+        'Se ele n\xe3o est\xe1 na lista, copie o arquivo para `{pasta}` neste servidor e abra esta tela de novo. O da FreeTSA est\xe1 em `https://freetsa.org/files/cacert.pem`. O da DigiCert \xe9 o DigiCert Trusted Root G4, que no openSUSE e no SLES j\xe1 existe em `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Antes de usar um arquivo baixado, compare a impress\xe3o digital dele com a publicada pela TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.',
+    'Quanto o servidor espera por cada resposta, de 1 a 60 segundos. Comece com 5 e aumente so se houver capturas sem carimbo por tempo esgotado. Um valor alto com uma TSA fora do ar atrasa a fila dos carimbos, nunca a gravacao das capturas.':
+        'Quanto o servidor espera por cada resposta, de 1 a 60 segundos. Comece com 5 e aumente s\xf3 se houver capturas sem carimbo por tempo esgotado. Um valor alto com uma TSA fora do ar atrasa a fila dos carimbos, nunca a grava\xe7\xe3o das capturas.',
+    'O modo Seguranca apaga pelos limites abaixo. E o indicado para o monitoramento do dia a dia: controla o disco e ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
+        'O modo Seguran\xe7a apaga pelos limites abaixo. \xc9 o indicado para o monitoramento do dia a dia: controla o disco e ajuda a n\xe3o guardar dados pessoais al\xe9m do necess\xe1rio (LGPD, arts. 15 e 16).',
+    'O modo Forense nao apaga nada, nem pela limpeza manual. Use quando as capturas sao evidencia e tem de ser preservadas (ISO/IEC 27037). O banco cresce sem limite, entao acompanhe o espaco em disco.':
+        'O modo Forense n\xe3o apaga nada, nem pela limpeza manual. Use quando as capturas s\xe3o evid\xeancia e t\xeam de ser preservadas (ISO/IEC 27037). O banco cresce sem limite, ent\xe3o acompanhe o espa\xe7o em disco.',
+    'Basta passar de um dos limites para sair, e saem primeiro as capturas mais antigas. O valor 0 desliga aquele limite. Completa e a captura normal; Escalada e a que o agente faz ao achar algo grave; Cenario de teste e a feita durante o `chaos_maker.sh`; Ociosa e o sinal de vida do agente.':
+        'Basta passar de um dos limites para sair, e saem primeiro as capturas mais antigas. O valor 0 desliga aquele limite. Completa \xe9 a captura normal; Escalada \xe9 a que o agente faz ao achar algo grave; Cen\xe1rio de teste \xe9 a feita durante o `chaos_maker.sh`; Ociosa \xe9 o sinal de vida do agente.',
+    'Antes de reduzir, confira o prazo exigido pela sua organizacao ou por ordem judicial, porque um prazo menor perde evidencia. Por isso uma reducao so comeca a valer 24 horas depois de aplicada e pode ser cancelada ate la. Um aumento vale na hora.':
+        'Antes de reduzir, confira o prazo exigido pela sua organiza\xe7\xe3o ou por ordem judicial, porque um prazo menor perde evid\xeancia. Por isso uma redu\xe7\xe3o s\xf3 come\xe7a a valer 24 horas depois de aplicada e pode ser cancelada at\xe9 l\xe1. Um aumento vale na hora.',
+    'Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host e enviado uma vez e so volta a ser enviado depois deste intervalo. 86400 e um dia e 3600 e uma hora. Vale para todos os destinos: um intervalo curto enche o SIEM de repeticoes, e um longo demora a lembrar o que ficou sem tratamento.':
+        'Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host \xe9 enviado uma vez e s\xf3 volta a ser enviado depois deste intervalo. 86400 \xe9 um dia e 3600 \xe9 uma hora. Vale para todos os destinos: um intervalo curto enche o SIEM de repeti\xe7\xf5es, e um longo demora a lembrar o que ficou sem tratamento.',
+    'Se um destino ficar fora do ar por mais tempo que isto, os achados mais velhos deixam de ser enviados a ele e entram na contagem de descartados. Eles continuam neste servidor. O padrao, 72, sao tres dias.':
+        'Se um destino ficar fora do ar por mais tempo que isto, os achados mais velhos deixam de ser enviados a ele e entram na contagem de descartados. Eles continuam neste servidor. O padr\xe3o, 72, s\xe3o tr\xeas dias.',
+    'Marcada, cada captura com achado novo, a partir da severidade abaixo, gera uma mensagem. O nome do host e o titulo do achado passam pelo servico que entrega a mensagem, que e de outra organizacao: confira se isso e permitido na sua.':
+        'Marcada, cada captura com achado novo, a partir da severidade abaixo, gera uma mensagem. O nome do host e o t\xedtulo do achado passam pelo servi\xe7o que entrega a mensagem, que \xe9 de outra organiza\xe7\xe3o: confira se isso \xe9 permitido na sua.',
+    'Escolha Alta ou Critica para avisar so do que precisa de acao logo. Com Media ou menos chegam muitas mensagens, e as importantes se perdem entre elas. O que fica abaixo continua no painel.':
+        'Escolha Alta ou Cr\xedtica para avisar s\xf3 do que precisa de a\xe7\xe3o logo. Com M\xe9dia ou menos chegam muitas mensagens, e as importantes se perdem entre elas. O que fica abaixo continua no painel.',
+    'O mesmo achado do mesmo host so gera outra mensagem depois deste intervalo. 3600 e uma hora e 86400 e um dia. Aumente se o mesmo aviso chega repetido enquanto alguem ja trata o problema.':
+        'O mesmo achado do mesmo host s\xf3 gera outra mensagem depois deste intervalo. 3600 \xe9 uma hora e 86400 \xe9 um dia. Aumente se o mesmo aviso chega repetido enquanto algu\xe9m j\xe1 trata o problema.',
+    'Quantos achados a mensagem descreve quando uma captura traz varios. Os outros entram como um numero no fim da mensagem, e todos estao no relatorio da captura.':
+        'Quantos achados a mensagem descreve quando uma captura traz v\xe1rios. Os outros entram como um n\xfamero no fim da mensagem, e todos est\xe3o no relat\xf3rio da captura.',
+    'So para o Telegram: a mensagem chega sem tocar o aparelho. Serve para um grupo acompanhado em horario de trabalho. Nao marque se alguem precisa ser acordado por um achado critico.':
+        'S\xf3 para o Telegram: a mensagem chega sem tocar o aparelho. Serve para um grupo acompanhado em hor\xe1rio de trabalho. N\xe3o marque se algu\xe9m precisa ser acordado por um achado cr\xedtico.',
+    'Um nome curto para reconhecer o destino, como `splunk-soc`: de 1 a 64 letras, numeros, ponto, hifen ou sublinhado. Ele nao muda depois, porque marca o lugar do destino na fila.':
+        'Um nome curto para reconhecer o destino, como `splunk-soc`: de 1 a 64 letras, n\xfameros, ponto, h\xedfen ou sublinhado. Ele n\xe3o muda depois, porque marca o lugar do destino na fila.',
+    'O destino recebe os achados desta severidade para cima. Alta e um bom comeco; escolha Media ou Baixa se o SIEM vai correlacionar com outras fontes e suporta o volume.':
+        'O destino recebe os achados desta severidade para cima. Alta \xe9 um bom come\xe7o; escolha M\xe9dia ou Baixa se o SIEM vai correlacionar com outras fontes e suporta o volume.',
+    'So `https` e aceito, e nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para esse endereco e porta.':
+        'S\xf3 `https` \xe9 aceito, e nunca esta pr\xf3pria m\xe1quina. Se houver firewall, libere a sa\xedda deste servidor para esse endere\xe7o e porta.',
+    'Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o destino passa a ve-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado pessoal.':
+        'Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o destino passa a v\xea-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado pessoal.',
+    'O nome ou o endereco IP do servidor que recebe, sem `https://`. Nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para ele.':
+        'O nome ou o endere\xe7o IP do servidor que recebe, sem `https://`. Nunca esta pr\xf3pria m\xe1quina. Se houver firewall, libere a sa\xedda deste servidor para ele.',
+    'O valor nao e digitado aqui. Crie o arquivo neste servidor com nome comecado por `export-`, por exemplo `install -m 600 /dev/null {pasta}/export-soc`, cole o valor nele com um editor e abra esta tela de novo: ele aparece na lista. O dono tem de ser o usuario que roda o servidor.':
+        'O valor n\xe3o \xe9 digitado aqui. Crie o arquivo neste servidor com nome come\xe7ado por `export-`, por exemplo `install -m 600 /dev/null {pasta}/export-soc`, cole o valor nele com um editor e abra esta tela de novo: ele aparece na lista. O dono tem de ser o usu\xe1rio que roda o servidor.',
+    'O arquivo e lido a cada envio, entao trocar o valor nao pede reinicio. Um arquivo ja usado com um endereco nao e enviado a outro: para um destino novo, crie outro arquivo.':
+        'O arquivo \xe9 lido a cada envio, ent\xe3o trocar o valor n\xe3o pede rein\xedcio. Um arquivo j\xe1 usado com um endere\xe7o n\xe3o \xe9 enviado a outro: para um destino novo, crie outro arquivo.',
+    'Escolha so se o certificado do destino foi emitido por uma autoridade interna da sua organizacao. Nesse caso, copie o certificado dessa autoridade para `{pasta}`. Com nenhum, valem as autoridades publicas ja instaladas no sistema. Com o certificado errado, nada e entregue, e o erro aparece na tela Exportacao.':
+        'Escolha s\xf3 se o certificado do destino foi emitido por uma autoridade interna da sua organiza\xe7\xe3o. Nesse caso, copie o certificado dessa autoridade para `{pasta}`. Com nenhum, valem as autoridades p\xfablicas j\xe1 instaladas no sistema. Com o certificado errado, nada \xe9 entregue, e o erro aparece na tela Exporta\xe7\xe3o.',
+    '`starttls` comeca a conexao e passa a cifrar em seguida; `tls` cifra desde o inicio. Use o que o servidor de e-mail pedir. Envio sem cifra nao e aceito.':
+        '`starttls` come\xe7a a conex\xe3o e passa a cifrar em seguida; `tls` cifra desde o in\xedcio. Use o que o servidor de e-mail pedir. Envio sem cifra n\xe3o \xe9 aceito.',
+    'A conta que envia, se o servidor de e-mail pedir login. Com ela, o arquivo do segredo passa a ser obrigatorio. Deixe vazio se o servidor aceita o envio sem login.':
+        'A conta que envia, se o servidor de e-mail pedir login. Com ela, o arquivo do segredo passa a ser obrigat\xf3rio. Deixe vazio se o servidor aceita o envio sem login.',
+    'O endereco que aparece como remetente, por exemplo `sys-inspector@example.org`. O servidor de e-mail precisa aceitar esse remetente.':
+        'O endere\xe7o que aparece como remetente, por exemplo `sys-inspector@example.org`. O servidor de e-mail precisa aceitar esse remetente.',
+    'Um ou mais enderecos, separados por virgula.':
+        'Um ou mais endere\xe7os, separados por v\xedrgula.',
+    'O indice que recebe os eventos, que precisa existir e estar liberado para o token. Vazio, vale o indice padrao do token.':
+        'O \xedndice que recebe os eventos, que precisa existir e estar liberado para o token. Vazio, vale o \xedndice padr\xe3o do token.',
+    'O indice ou fluxo de dados que recebe os eventos. Vazio, usa `logs-sys_inspector-default`.':
+        'O \xedndice ou fluxo de dados que recebe os eventos. Vazio, usa `logs-sys_inspector-default`.',
+    'O nome com que o Splunk classifica os eventos. Vazio, usa `sys_inspector:ocsf`. Mude so se ja existe uma regra sua para outro nome.':
+        'O nome com que o Splunk classifica os eventos. Vazio, usa `sys_inspector:ocsf`. Mude s\xf3 se j\xe1 existe uma regra sua para outro nome.',
+    'O cabecalho HTTP em que o conteudo do arquivo do segredo e enviado. Vazio, usa `Authorization`. Mude so se o coletor pedir outro, como `X-API-Key`.':
+        'O cabe\xe7alho HTTP em que o conte\xfado do arquivo do segredo \xe9 enviado. Vazio, usa `Authorization`. Mude s\xf3 se o coletor pedir outro, como `X-API-Key`.',
+    'Prefira `tls`, que cifra e confere o destino. `tcp` e `udp` seguem abertos na rede, e com `udp` nao ha como saber se o achado chegou.':
+        'Prefira `tls`, que cifra e confere o destino. `tcp` e `udp` seguem abertos na rede, e com `udp` n\xe3o h\xe1 como saber se o achado chegou.',
+    '`leef` e o formato do IBM QRadar. `cef` e lido por ArcSight e por varios outros SIEMs.':
+        '`leef` \xe9 o formato do IBM QRadar. `cef` \xe9 lido por ArcSight e por v\xe1rios outros SIEMs.',
+    'O nome com que a colecao aparece para quem a le. Vazio, usa `Sys-Inspector findings`.':
+        'O nome com que a cole\xe7\xe3o aparece para quem a l\xea. Vazio, usa `Sys-Inspector findings`.',
+    'Por quantos dias um achado fica na colecao depois de visto pela ultima vez. Vazio, usa 90. As capturas nao sao afetadas.':
+        'Por quantos dias um achado fica na cole\xe7\xe3o depois de visto pela \xfaltima vez. Vazio, usa 90. As capturas n\xe3o s\xe3o afetadas.',
+    'Manda um JSON assinado a um programa seu ou a uma ferramenta de automacao, um envio por captura. Quem recebe confere a assinatura com o mesmo segredo; o formato e um exemplo pronto estao no manual de API e integracoes, secao 2.2.':
+        'Manda um JSON assinado a um programa seu ou a uma ferramenta de automa\xe7\xe3o, um envio por captura. Quem recebe confere a assinatura com o mesmo segredo; o formato e um exemplo pronto est\xe3o no manual de API e integra\xe7\xf5es, se\xe7\xe3o 2.2.',
+    'O arquivo do segredo guarda uma frase secreta criada por voce e igual a configurada em quem recebe. Ela assina cada envio e nunca e enviada.':
+        'O arquivo do segredo guarda uma frase secreta criada por voc\xea e igual \xe0 configurada em quem recebe. Ela assina cada envio e nunca \xe9 enviada.',
+    'Manda os achados ao HTTP Event Collector (HEC) do Splunk. No Splunk, crie um token em Settings, Data inputs, HTTP Event Collector. O endereco e o do servidor com a porta do HEC, como `https://splunk.example.org:8088`; o resto do caminho e acrescentado sozinho.':
+        'Manda os achados ao HTTP Event Collector (HEC) do Splunk. No Splunk, crie um token em Settings, Data inputs, HTTP Event Collector. O endere\xe7o \xe9 o do servidor com a porta do HEC, como `https://splunk.example.org:8088`; o resto do caminho \xe9 acrescentado sozinho.',
+    'O arquivo do segredo guarda so o token do HEC.':
+        'O arquivo do segredo guarda s\xf3 o token do HEC.',
+    'Grava os achados num indice do Elasticsearch. O endereco e o do servidor com a porta, como `https://elastic.example.org:9200`; o resto do caminho e acrescentado sozinho.':
+        'Grava os achados num \xedndice do Elasticsearch. O endere\xe7o \xe9 o do servidor com a porta, como `https://elastic.example.org:9200`; o resto do caminho \xe9 acrescentado sozinho.',
+    'O arquivo do segredo guarda a chave de API no formato `encoded`, mostrado quando ela e criada. A chave precisa de `monitor` no cluster e de `auto_configure`, `create_doc` e `view_index_metadata` no indice.':
+        'O arquivo do segredo guarda a chave de API no formato `encoded`, mostrado quando ela \xe9 criada. A chave precisa de `monitor` no cluster e de `auto_configure`, `create_doc` e `view_index_metadata` no \xedndice.',
+    'Manda os achados como registros a um OpenTelemetry Collector, que os repassa a outros sistemas. O endereco e o do receptor OTLP por HTTP, como `https://otel.example.org:4318`; o resto do caminho e acrescentado sozinho.':
+        'Manda os achados como registros a um OpenTelemetry Collector, que os repassa a outros sistemas. O endere\xe7o \xe9 o do receptor OTLP por HTTP, como `https://otel.example.org:4318`; o resto do caminho \xe9 acrescentado sozinho.',
+    'O arquivo do segredo so e necessario se o coletor pedir autenticacao, e guarda o valor inteiro do cabecalho, por exemplo `Bearer` seguido do token.':
+        'O arquivo do segredo s\xf3 \xe9 necess\xe1rio se o coletor pedir autentica\xe7\xe3o, e guarda o valor inteiro do cabe\xe7alho, por exemplo `Bearer` seguido do token.',
+    'Manda os achados ao Graylog. No Graylog, crie uma entrada GELF HTTP com TLS e use o endereco dela, como `https://graylog.example.org:12201`; o resto do caminho e acrescentado sozinho. Nao usa segredo.':
+        'Manda os achados ao Graylog. No Graylog, crie uma entrada GELF HTTP com TLS e use o endere\xe7o dela, como `https://graylog.example.org:12201`; o resto do caminho \xe9 acrescentado sozinho. N\xe3o usa segredo.',
+    'Manda um resumo por captura, com o link para o relatorio. Peca a quem cuida do e-mail o servidor de envio, a protecao usada e uma conta para isso.':
+        'Manda um resumo por captura, com o link para o relat\xf3rio. Pe\xe7a a quem cuida do e-mail o servidor de envio, a prote\xe7\xe3o usada e uma conta para isso.',
+    'O arquivo do segredo guarda a senha dessa conta. Alguns servicos pedem uma senha de aplicativo no lugar da senha comum.':
+        'O arquivo do segredo guarda a senha dessa conta. Alguns servi\xe7os pedem uma senha de aplicativo no lugar da senha comum.',
+    'Manda os achados a um SIEM que recebe syslog, como o IBM QRadar. No SIEM, cadastre este servidor como origem e veja em que porta e protocolo ele escuta. Nao usa segredo.':
+        'Manda os achados a um SIEM que recebe syslog, como o IBM QRadar. No SIEM, cadastre este servidor como origem e veja em que porta e protocolo ele escuta. N\xe3o usa segredo.',
+    'Aqui nada e enviado: outro programa vem buscar os achados, em STIX 2.1, no endereco `/taxii2/` deste servidor. Ele entra com um token de API, criado no menu Conta. So uma colecao por servidor.':
+        'Aqui nada \xe9 enviado: outro programa vem buscar os achados, em STIX 2.1, no endere\xe7o `/taxii2/` deste servidor. Ele entra com um token de API, criado no menu Conta. S\xf3 uma cole\xe7\xe3o por servidor.',
+    'nao e autoridade':
+        'n\xe3o \xe9 autoridade',
+    'Falta o endereco da TSA, o servico que assina a hora. Para testar, use um servico publico, como https://freetsa.org/tsr. A explicacao completa esta no quadro do carimbo.':
+        'Falta o endere\xe7o da TSA, o servi\xe7o que assina a hora. Para testar, use um servi\xe7o p\xfablico, como https://freetsa.org/tsr. A explica\xe7\xe3o completa est\xe1 no quadro do carimbo.',
+    'API e integracoes':
+        'API e integra\xe7\xf5es',
+    'A ferramenta observa a PERMISSAO da regiao (escrita e execucao ao mesmo tempo) e preserva hash e '
+    'recorte dela, o que identifica o objeto e sustenta a leitura do padrao. O que ela nao faz, por escopo '
+    'declarado (D-032), e concluir O QUE aquele codigo executa: isso exige analise aprofundada do conteudo '
+    'integral, fora do host.':
+        'A ferramenta observa a PERMISS\xc3O da regi\xe3o (escrita e execu\xe7\xe3o ao mesmo tempo) e preserva '
+        'hash e recorte dela, o que identifica o objeto e sustenta a leitura do padr\xe3o. O que ela n\xe3o '
+        'faz, por escopo declarado (D-032), e concluir O QUE aquele c\xf3digo executa: isso exige an\xe1lise '
+        'aprofundada do conte\xfado integral, fora do host.',
+    'A ferramenta prova a DIVERGENCIA entre fontes, que e o indicio. Ela nao consegue ler o codigo do '
+    'modulo escondido: no nivel do kernel, quem esconde o modulo tambem controla as respostas que este '
+    'agente recebe.':
+        'A ferramenta prova a DIVERG\xcaNCIA entre fontes, que \xe9 o ind\xedcio. Ela n\xe3o consegue ler o '
+        'c\xf3digo do m\xf3dulo escondido: no n\xedvel do kernel, quem esconde o m\xf3dulo tamb\xe9m controla '
+        'as respostas que este agente recebe.',
+    'A ferramenta prova a TROCA (o inode mapeado difere do inode em disco) e preserva a identidade do '
+    'arquivo atual. Ela nao recupera o binario original nem determina o que a versao nova faz: o primeiro '
+    'exige reconstrucao a partir da memoria, o segundo exige analise do conteudo integral.':
+        'A ferramenta prova a TROCA (o inode mapeado difere do inode em disco) e preserva a identidade do '
+        'arquivo atual. Ela n\xe3o recupera o bin\xe1rio original nem determina o que a vers\xe3o nova faz: o '
+        'primeiro exige reconstru\xe7\xe3o a partir da mem\xf3ria, o segundo exige an\xe1lise do conte\xfado '
+        'integral.',
+    'A ferramenta prova que a biblioteca e carregada em todo processo e diz de onde ela veio. O que ela '
+    'esconde so se descobre lendo o codigo dela.':
+        'A ferramenta prova que a biblioteca \xe9 carregada em todo processo e diz de onde ela veio. O que ela '
+        'esconde s\xf3 se descobre lendo o c\xf3digo dela.',
+    'A ferramenta ve DE ONDE a biblioteca veio e quem pode escrever nela, e preserva hash e recorte. Dizer '
+    'se ela sequestra o processo depende do conteudo dela, que e analise aprofundada, fora do host.':
+        'A ferramenta v\xea DE ONDE a biblioteca veio e quem pode escrever nela, e preserva hash e recorte. '
+        'Dizer se ela sequestra o processo depende do conte\xfado dela, que \xe9 an\xe1lise aprofundada, fora '
+        'do host.',
+    'A mesma conexao se repetiu %d vezes, a cada %s s em media, com variacao de %s entre os intervalos. '
+    'Programa legitimo que consulta um servidor faz isso (atualizador, monitor); um canal de comando '
+    'tambem, e e o padrao classico do beacon.':
+        'A mesma conex\xe3o se repetiu %d vezes, a cada %s s em m\xe9dia, com varia\xe7\xe3o de %s entre os '
+        'intervalos. Programa leg\xedtimo que consulta um servidor faz isso (atualizador, monitor); um canal '
+        'de comando tamb\xe9m, e \xe9 o padr\xe3o cl\xe1ssico do beacon.',
+    'Adicionar uma chave publica ao authorized_keys da acesso remoto silencioso e sem senha, que sobrevive '
+    'a troca de senha.':
+        'Adicionar uma chave p\xfablica ao authorized_keys d\xe1 acesso remoto silencioso e sem senha, que '
+        'sobrevive a troca de senha.',
+    'Analise da amostra substituta (desmontagem, execucao em ambiente controlado, comparacao com a versao '
+    'legitima do pacote) e extracao do binario ORIGINAL, que so existe hoje mapeado na memoria do processo.':
+        'An\xe1lise da amostra substituta (desmontagem, execu\xe7\xe3o em ambiente controlado, '
+        'compara\xe7\xe3o com a vers\xe3o leg\xedtima do pacote) e extra\xe7\xe3o do bin\xe1rio ORIGINAL, que '
+        's\xf3 existe hoje mapeado na mem\xf3ria do processo.',
+    'Analise da biblioteca carregada: quais simbolos ela substitui, e se ela intercepta chamadas do '
+    'processo hospedeiro (rootkit de espaco de usuario).':
+        'An\xe1lise da biblioteca carregada: quais s\xedmbolos ela substitui, e se ela intercepta chamadas do '
+        'processo hospedeiro (rootkit de espa\xe7o de usu\xe1rio).',
+    'Analise da biblioteca: quais simbolos da libc ela substitui (readdir, open, stat, e as funcoes de '
+    'listagem de rede sao as classicas), e o que ela filtra.':
+        'An\xe1lise da biblioteca: quais s\xedmbolos da libc ela substitui (readdir, open, stat, e as '
+        'fun\xe7\xf5es de listagem de rede s\xe3o as cl\xe1ssicas), e o que ela filtra.',
+    'Apagar o proprio binario ou os artefatos depois de executar impede a analise do arquivo e e tecnica '
+    'corrente de anti-forense.':
+        'Apagar o pr\xf3prio bin\xe1rio ou os artefatos depois de executar impede a an\xe1lise do arquivo e '
+        '\xe9 t\xe9cnica corrente de anti-forense.',
+    'Aquisicao de memoria do kernel e analise do modulo carregado (extracao do codigo a partir da imagem, '
+    'comparacao com o .ko em disco se ele existir). Analise feita em outro host, nunca no proprio host '
+    'suspeito.':
+        'Aquisi\xe7\xe3o de mem\xf3ria do kernel e an\xe1lise do m\xf3dulo carregado (extra\xe7\xe3o do '
+        'c\xf3digo a partir da imagem, compara\xe7\xe3o com o .ko em disco se ele existir). Analise feita em '
+        'outro host, nunca no pr\xf3prio host suspeito.',
+    'Arquivo marcado como imutavel, o que impede remocao pelos meios comuns e e usado tanto por '
+    'endurecimento legitimo quanto por persistencia.':
+        'Arquivo marcado como imut\xe1vel, o que impede remo\xe7\xe3o pelos meios comuns e \xe9 usado tanto '
+        'por endurecimento leg\xedtimo quanto por persist\xeancia.',
+    'Cada cor e uma severidade, com a letra e a quantidade':
+        'Cada cor \xe9 uma severidade, com a letra e a quantidade',
+    'Cada linha e um':
+        'Cada linha \xe9 um',
+    'Como esta captura foi colhida e conferida, frente as normas':
+        'Como esta captura foi colhida e conferida, frente \xe0s normas',
+    'Copia e hash de cada arquivo com o bit, antes de qualquer correcao':
+        'C\xf3pia e hash de cada arquivo com o bit, antes de qualquer corre\xe7\xe3o',
+    'Desligar uma protecao do sistema, como a aleatorizacao de enderecos, torna a exploracao confiavel e e '
+    'passo comum antes de um exploit.':
+        'Desligar uma prote\xe7\xe3o do sistema, como a aleatoriza\xe7\xe3o de endere\xe7os, torna a '
+        'explora\xe7\xe3o confi\xe1vel e \xe9 passo comum antes de um exploit.',
+    'Desmontagem e analise do conteudo da regiao de memoria (engenharia reversa, ou comparacao contra '
+    'amostra conhecida). Se o processo ainda estiver vivo, dump completo do processo antes de encerra-lo.':
+        'Desmontagem e an\xe1lise do conte\xfado da regi\xe3o de mem\xf3ria (engenharia reversa, ou compara\xe7\xe3o contra amostra conhecida). Se o processo ainda estiver vivo, dump completo do processo antes de encerr\xe1-lo.',
+    'E (modulo NAO ASSINADO): Modulo sem assinatura valida entrou no kernel. Num host com Secure Boot isso '
+    'nao deveria ser possivel; nos demais, e o rastro mais direto de codigo de kernel de procedencia '
+    'desconhecida.':
+        'E (m\xf3dulo N\xc3O ASSINADO): M\xf3dulo sem assinatura v\xe1lida entrou no kernel. Num host com '
+        'Secure Boot isso n\xe3o deveria ser poss\xedvel; nos demais, \xe9 o rastro mais direto de c\xf3digo '
+        'de kernel de proced\xeancia desconhecida.',
+    'Encaminhamento para analise':
+        'Encaminhamento para an\xe1lise',
+    'Encerrar o processo apaga a memoria dele, que pode ser a unica copia do codigo injetado ou do binario '
+    'ja apagado do disco. Adquirir a memoria (e o /proc/<pid>/exe) antes de encerrar.':
+        'Encerrar o processo apaga a mem\xf3ria dele, que pode ser a \xfanica c\xf3pia do c\xf3digo injetado '
+        'ou do bin\xe1rio j\xe1 apagado do disco. Adquirir a mem\xf3ria (e o /proc/<pid>/exe) antes de '
+        'encerrar.',
+    'Este processo mais TODOS os descendentes. E este o numero que o badge da arvore exibe, somado.':
+        'Este processo mais TODOS os descendentes. \xc9 este o n\xfamero que o badge da \xe1rvore exibe, '
+        'somado.',
+    'F (modulo carregado a forca): Alguem usou insmod --force para carregar um modulo que o kernel '
+    'recusaria. E o contorno explicito de uma verificacao de seguranca.':
+        'F (m\xf3dulo carregado a for\xe7a): Algu\xe9m usou insmod --force para carregar um m\xf3dulo que o '
+        'kernel recusaria. \xc9 o contorno expl\xedcito de uma verifica\xe7\xe3o de seguran\xe7a.',
+    'Ha quanto tempo o AGENTE esta capturando (desde que subiu)':
+        'H\xe1 quanto tempo o AGENTE est\xe1 capturando (desde que subiu)',
+    'Ha quanto tempo o HOST esta ligado (desde o boot)':
+        'H\xe1 quanto tempo o HOST est\xe1 ligado (desde o boot)',
+    'Inode do binario que o processo esta executando em memoria.':
+        'Inode do bin\xe1rio que o processo est\xe1 executando em mem\xf3ria.',
+    'Ligar o bit setuid ou setgid num executavel faz ele rodar com o dono do arquivo, normalmente root: e '
+    'uma porta de volta ao privilegio que sobrevive a troca de senha.':
+        'Ligar o bit setuid ou setgid num execut\xe1vel faz ele rodar com o dono do arquivo, normalmente root: '
+        '\xe9 uma porta de volta ao privil\xe9gio que sobrevive a troca de senha.',
+    'MITRE ATT&CK e um catalogo publico de':
+        'MITRE ATT&CK \xe9 um cat\xe1logo p\xfablico de',
+    'Medida pelo OpenSCAP (oscap) no agente, quando o pacote esta instalado e uma rodada foi pedida: '
+    'resultado, regras violadas e deriva na tela Conformidade do host (F-%d).':
+        'Medida pelo OpenSCAP (oscap) no agente, quando o pacote est\xe1 instalado e uma rodada foi pedida: '
+        'resultado, regras violadas e deriva na tela Conformidade do host (F-%d).',
+    'Nenhuma vulnerabilidade desta captura esta ligada aos processos':
+        'Nenhuma vulnerabilidade desta captura est\xe1 ligada aos processos',
+    'Nivel de risco e, ao lado, o numero cru do anomaly score. O numero e um campo de bits: cada bit e um '
+    'sinal observado, nao uma magnitude. Veja o ? acima.':
+        'N\xedvel de risco e, ao lado, o n\xfamero cru do anomaly score. O n\xfamero \xe9 um campo de bits: '
+        'cada bit \xe9 um sinal observado, n\xe3o uma magnitude. Veja o ? acima.',
+    'O (modulo fora da arvore do kernel): Modulo que nao veio com o kernel da distribuicao. Legitimo em '
+    'host com DKMS ou driver de terceiro; e tambem o estado que TODO rootkit de modulo deixa para tras.':
+        'O (m\xf3dulo fora da \xe1rvore do kernel): M\xf3dulo que n\xe3o veio com o kernel da '
+        'distribui\xe7\xe3o. Leg\xedtimo em host com DKMS ou driver de terceiro; \xe9 tamb\xe9m o estado que '
+        'TODO rootkit de m\xf3dulo deixa para tras.',
+    'O AGENTE passou de dois ciclos sem falar com o servidor. O host pode estar de pe: isto e o estado do '
+    'AGENTE':
+        'O AGENTE passou de dois ciclos sem falar com o servidor. O host pode estar de p\xe9: isto \xe9 o estado do AGENTE',
+    'O mecanismo de persistencia foi criado %d segundo(s) depois de um processo suspeito iniciar. A '
+    'proximidade nao prova causa, mas a ordem inverte o onus: nesse intervalo, coincidencia e explicacao '
+    'menos economica que a sequencia. Nenhuma captura isolada mostraria isso, porque ordem nao e '
+    'propriedade de um retrato.':
+        'O mecanismo de persist\xeancia foi criado %d segundo(s) depois de um processo suspeito iniciar. A '
+        'proximidade n\xe3o prova causa, mas a ordem inverte o onus: nesse intervalo, coincid\xeancia \xe9 '
+        'explica\xe7\xe3o menos econ\xf4mica que a sequ\xeancia. Nenhuma captura isolada mostraria isso, '
+        'porque ordem n\xe3o \xe9 propriedade de um retrato.',
+    'O mesmo artefato aparece em maquinas diferentes. Um host comprometido e um incidente; varios com o '
+    'mesmo artefato sao uma campanha, e a resposta e outra: limpar as maquinas nao encerra nada enquanto o '
+    'vetor comum continuar de pe.':
+        'O mesmo artefato aparece em m\xe1quinas diferentes. Um host comprometido \xe9 um incidente; v\xe1rios com o mesmo artefato s\xe3o uma campanha, e a resposta \xe9 outra: limpar as m\xe1quinas n\xe3o encerra nada enquanto o vetor comum continuar de p\xe9.',
+    'O que e a matriz ATT&CK':
+        'O que \xe9 a matriz ATT&CK',
+    'Outros nomes pelos quais este host e conhecido (aliases e DNS reverso)':
+        'Outros nomes pelos quais este host \xe9 conhecido (aliases e DNS reverso)',
+    'P (modulo proprietario carregado): Sobe com qualquer driver de codigo fechado (nvidia, VirtualBox). '
+    'Sozinho nao e indicio de nada.':
+        'P (m\xf3dulo propriet\xe1rio carregado): Sobe com qualquer driver de c\xf3digo fechado (nvidia, '
+        'VirtualBox). Sozinho n\xe3o \xe9 ind\xedcio de nada.',
+    'R (modulo descarregado a forca): Descarga forcada de modulo. Fora de desenvolvimento de driver, e '
+    'manobra de quem esta mexendo no kernel em execucao.':
+        'R (m\xf3dulo descarregado a for\xe7a): Descarga forcada de m\xf3dulo. Fora de desenvolvimento de '
+        'driver, \xe9 manobra de quem est\xe1 mexendo no kernel em execu\xe7\xe3o.',
+    'Reiniciar o agente? Uma captura em andamento e interrompida.':
+        'Reiniciar o agente? Uma captura em andamento \xe9 interrompida.',
+    'Sinais de %d taticas distintas do ATT&CK aparecem no mesmo host, na ordem do kill chain: %s. Cada '
+    'achado, isolado, e uma observacao; atravessando varios estagios, eles descrevem uma progressao. '
+    'Quanto mais estagios cobertos, menos economica fica a hipotese de que sao achados independentes.':
+        'Sinais de %d t\xe1ticas distintas do ATT&CK aparecem no mesmo host, na ordem do kill chain: %s. Cada '
+        'achado, isolado, \xe9 uma observa\xe7\xe3o; atravessando v\xe1rios est\xe1gios, eles descrevem uma '
+        'progress\xe3o. Quanto mais est\xe1gios cobertos, menos econ\xf4mica fica a hip\xf3tese de que s\xe3o '
+        'achados independentes.',
+    'Sozinho e neutro (todo host cria processos o tempo todo). O valor forense esta em CRUZAR com o resto '
+    'da arvore: processo novo com caminho gravavel, ou novo direto sob PID %d sem passar por um '
+    'gerenciador de servico conhecido, pesa mais que o badge isolado.':
+        'Sozinho \xe9 neutro (todo host cria processos o tempo todo). O valor forense est\xe1 em CRUZAR com o '
+        'resto da \xe1rvore: processo novo com caminho grav\xe1vel, ou novo direto sob PID %d sem passar por '
+        'um gerenciador de servi\xe7o conhecido, pesa mais que o badge isolado.',
+    'Tecnica ainda sem verbete no catalogo local desta versao. O identificador e valido; o que falta e a '
+    'legenda.':
+        'T\xe9cnica ainda sem verbete no cat\xe1logo local desta vers\xe3o. O identificador \xe9 v\xe1lido; o que falta \xe9 a legenda.',
+    'Terminou e aguarda o pai recolher o status. E rotina de sistema; so informa quando acumula ou quando '
+    'o pai desapareceu.':
+        'Terminou e aguarda o pai recolher o status. \xc9 rotina de sistema; s\xf3 informa quando acumula ou '
+        'quando o pai desapareceu.',
+    'Troca do kernel em execucao por outro, sem reboot completo. Uso legitimo existe (kdump, atualizacao '
+    'ao vivo), mas e raro fora de boot e e o unico ponto que da a um atacante controle total do kernel sem '
+    'derrubar a maquina.':
+        'Troca do kernel em execu\xe7\xe3o por outro, sem reboot completo. Uso leg\xedtimo existe (kdump, '
+        'atualiza\xe7\xe3o ao vivo), mas \xe9 raro fora de boot e \xe9 o \xfanico ponto que d\xe1 a um '
+        'atacante controle total do kernel sem derrubar a m\xe1quina.',
+    'Um utilitario do sistema e copiado com outro nome e executado assim, para escapar de regras que '
+    'procuram o nome original do programa.':
+        'Um utilit\xe1rio do sistema \xe9 copiado com outro nome e executado assim, para escapar de regras que '
+        'procuram o nome original do programa.',
+    'Uma conta local utilizavel (sem senha, ou de servico com shell) e uma porta de entrada que nao '
+    'depende de malware.':
+        'Uma conta local utiliz\xe1vel (sem senha, ou de servi\xe7o com shell) \xe9 uma porta de entrada que '
+        'n\xe3o depende de malware.',
+    'Utilitario de transferencia ou tunel (netcat e similares). Comum em administracao, e tambem o '
+    'primeiro passo de exfiltracao.':
+        'Utilit\xe1rio de transfer\xeancia ou tunel (netcat e similares). Comum em administra\xe7\xe3o, \xe9 '
+        'tamb\xe9m o primeiro passo de exfiltra\xe7\xe3o.',
+    'a rodada falhou: o motivo esta no registro de comandos':
+        'a rodada falhou: o motivo est\xe1 no registro de comandos',
+    'ao lado dela modula tudo: uma heuristica critica pede confirmacao antes de conclusao.':
+        'ao lado dela modula tudo: uma heur\xedstica cr\xedtica pede confirma\xe7\xe3o antes de conclus\xe3o.',
+    'baixo. Info fica de fora: e inventario e aparece em toda captura. A borda do dia (ou da hora) tem a '
+    'cor da severidade mais alta presente.':
+        'baixo. Info fica de fora: \xe9 invent\xe1rio e aparece em toda captura. A borda do dia (ou da hora) '
+        'tem a cor da severidade mais alta presente.',
+    'bind() passou o socket a escutar. Rotina de qualquer servico, e tambem o primeiro passo de um shell '
+    'reverso ou backdoor com porta propria.':
+        'bind() passou o socket a escutar. Rotina de qualquer servi\xe7o, \xe9 tamb\xe9m o primeiro passo de '
+        'um shell reverso ou backdoor com porta pr\xf3pria.',
+    'chmod ou fchmodat com setuid ou setgid. O instalador de pacotes faz isso nos binarios dele; fora '
+    'dele, e o jeito de deixar uma porta de volta a root (T%d.%d).':
+        'chmod ou fchmodat com setuid ou setgid. O instalador de pacotes faz isso nos bin\xe1rios dele; fora '
+        'dele, \xe9 o jeito de deixar uma porta de volta a root (T%d.%d).',
+    'chmod ou fchmodat com setuid ou setgid. O instalador de pacotes faz isso nos binarios dele; fora '
+    'dele, e o jeito de deixar uma porta de volta a root (T1548.001).':
+        'chmod ou fchmodat com setuid ou setgid. O instalador de pacotes faz isso nos bin\xe1rios dele; fora '
+        'dele, \xe9 o jeito de deixar uma porta de volta a root (T1548.001).',
+    'conferida com a chave publica cadastrada do agente':
+        'conferida com a chave p\xfablica cadastrada do agente',
+    'execveat roda um programa a partir de um descritor aberto. Com um descritor de memfd_create e '
+    'AT_EMPTY_PATH, e a execucao que nunca toca o disco (fileless, T1620); fora disso, uso raro em '
+    'software comum.':
+        'execveat roda um programa a partir de um descritor aberto. Com um descritor de memfd_create e '
+        'AT_EMPTY_PATH, \xe9 a execu\xe7\xe3o que nunca toca o disco (fileless, T1620); fora disso, uso raro '
+        'em software comum.',
+    'io_uring_setup ou userfaultfd. Bancos de dados, QEMU e CRIU usam; o io_uring tambem faz E/S sem '
+    'passar pelas chamadas de sistema que as outras sondas veem, e o userfaultfd e primitiva conhecida de '
+    'exploracao de corrida no kernel.':
+        'io_uring_setup ou userfaultfd. Bancos de dados, QEMU e CRIU usam; o io_uring tamb\xe9m faz E/S sem '
+        'passar pelas chamadas de sistema que as outras sondas veem, e o userfaultfd \xe9 primitiva conhecida '
+        'de explora\xe7\xe3o de corrida no kernel.',
+    'memfd_create monta a base da execucao fileless, mas tambem e uso corrente de software legitimo '
+    '(systemd, navegadores, IPC via shared-memory). So vira execucao de fato quando o processo roda a '
+    'partir dai; esse caso mais forte ja tem sinal proprio (binario apagado/memfd em execucao).':
+        'memfd_create monta a base da execu\xe7\xe3o fileless, mas tamb\xe9m \xe9 uso corrente de software '
+        'leg\xedtimo (systemd, navegadores, IPC via shared-memory). S\xf3 vira execu\xe7\xe3o de fato quando o '
+        'processo roda a partir dai; esse caso mais forte j\xe1 tem sinal pr\xf3prio (bin\xe1rio apagado/memfd '
+        'em execu\xe7\xe3o).',
+    'metadado + hash + copia':
+        'metadado + hash + c\xf3pia',
+    'nao conferida (captura anterior a conferencia)':
+        'n\xe3o conferida (captura anterior \xe0 confer\xeancia)',
+    'numero MENOR e atendido primeiro':
+        'n\xfamero MENOR \xe9 atendido primeiro',
+    'o arquivo e a prova; remover o bit ou apagar perde o estado encontrado':
+        'o arquivo \xe9 a prova; remover o bit ou apagar perde o estado encontrado',
+    'o pedido esta na fila; o servidor NUNCA inicia conexao com o host inspecionado, quem busca e o agente.':
+        'o pedido est\xe1 na fila; o servidor NUNCA inicia conex\xe3o com o host inspecionado, quem busca \xe9 '
+        'o agente.',
+    'utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p '
+    'fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T%d.%d).':
+        'utimensat ou utimes: a data de acesso ou de modifica\xe7\xe3o de um arquivo foi trocada. \xc9 o que o touch -d '
+        'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
+        'T%d.%d).',
+    'utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi trocada. E o que o touch -d e o cp -p '
+    'fazem, e tambem o que se faz para esconder quando um arquivo foi plantado (timestomp, T1070.006).':
+        'utimensat ou utimes: a data de acesso ou de modifica\xe7\xe3o de um arquivo foi trocada. \xc9 o que o touch -d '
+        'e o cp -p fazem, e tamb\xe9m o que se faz para esconder quando um arquivo foi plantado (timestomp, '
+        'T1070.006).',
+    # [F-532]
+    'confianca no primeiro contato': 'confian\xe7a no primeiro contato',
+    'atualizado as': 'atualizado \xe0s',
+    'login da conta de emergencia': 'login da conta de emerg\xeancia',
+    "Rajada do plano de coleta: varias capturas seguidas no intervalo do plano.":
+        "Rajada do plano de coleta: v\xe1rias capturas seguidas no intervalo do plano.",
+    "Avaliacao do OpenSCAP no host, com o perfil pedido.":
+        "Avalia\xe7\xe3o do OpenSCAP no host, com o perfil pedido.",
+    'Processo de dentro de um conteiner que alcanca o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de modulo de kernel.':
+        'Processo de dentro de um cont\xeainer que alcan\xe7a o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de m\xf3dulo de kernel.',
+    'Comentario/identidade de cada chave, para reconhecer o dono.':
+        'Coment\xe1rio/identidade de cada chave, para reconhecer o dono.',
+    'Um mecanismo de agendamento relanca o payload sozinho, o que transforma uma execucao pontual em algo que volta.':
+        'Um mecanismo de agendamento relan\xe7a o payload sozinho, o que transforma uma execu\xe7\xe3o pontual em algo que volta.',
+    'Uma entrada de cron relanca o payload do atacante em horario marcado, restaurando o acesso mesmo depois de o processo ser morto.':
+        'Uma entrada de cron relan\xe7a o payload do atacante em hor\xe1rio marcado, restaurando o acesso mesmo depois de o processo ser morto.',
+    'integra nos registros existentes, com captura(s) sem registro de custodia':
+        '\xedntegra nos registros existentes, com captura(s) sem registro de cust\xf3dia',
+    'integra': '\xedntegra',
+    'Proxima / cadencia': 'Pr\xf3xima / cad\xeancia',
+    'Captura de trafego e da memoria do processo antes de encerra-lo':
+        'Captura de tr\xe1fego e da mem\xf3ria do processo antes de encerr\xe1-lo',
+    'integra, com perda declarada pelo agente':
+        '\xedntegra, com perda declarada pelo agente',
+    'captura de %ss concluida e entregue':
+        'captura de %ss conclu\xedda e entregue',
+    'sha256 indisponivel':
+        'sha256 indispon\xedvel',
+    'Interface em modo promiscuo recebe trafego destinado a outras maquinas: captura de rede (ATT&CK T1040), ou ponte e conteiner que precisam disso.':
+        'Interface em modo prom\xedscuo recebe tr\xe1fego destinado a outras m\xe1quinas: captura de rede (ATT&CK T1040), ou ponte e cont\xeainer que precisam disso.',
+    'Promiscuas virtuais (bridge/conteiner): %s':
+        'Prom\xedscuas virtuais (bridge/cont\xeainer): %s',
+    'Se o processo gera codigo por natureza (JIT), o que explica o W+X sem inocenta-lo.':
+        'Se o processo gera c\xf3digo por natureza (JIT), o que explica o W+X sem inocent\xe1-lo.',
+    'Fonte do catalogo':
+        'Fonte do cat\xe1logo',
+    'Uma interface em modo promiscuo recebe trafego destinado a outras maquinas, o que permite capturar credenciais e mapear a rede.':
+        'Uma interface em modo prom\xedscuo recebe tr\xe1fego destinado a outras m\xe1quinas, o que permite capturar credenciais e mapear a rede.',
+    'O trafego de comando e controle se esconde dentro de um protocolo comum, entao a conexao parece uso normal de aplicacao.':
+        'O tr\xe1fego de comando e controle se esconde dentro de um protocolo comum, ent\xe3o a conex\xe3o parece uso normal de aplica\xe7\xe3o.',
+    'Cada coluna e uma hora: quantas capturas houve, a faixa da pior delas e as marcas (':
+        'Cada coluna \xe9 uma hora: quantas capturas houve, a faixa da pior delas e as marcas (',
+    'fora do padrao, cen cenario de teste). Clique numa hora para listar so ela.':
+        'fora do padr\xe3o, cen cen\xe1rio de teste). Clique numa hora para listar s\xf3 ela.',
+    'Critico': 'Cr\xedtico',
+    'Medio': 'M\xe9dio',
+    'Critico: %d achado(s) no maximo do grupo':
+        'Cr\xedtico: %d achado(s) no m\xe1ximo do grupo',
+    'Alto: %d achado(s) no maximo do grupo':
+        'Alto: %d achado(s) no m\xe1ximo do grupo',
+    'Medio: %d achado(s) no maximo do grupo':
+        'M\xe9dio: %d achado(s) no m\xe1ximo do grupo',
+    'Baixo: %d achado(s) no maximo do grupo':
+        'Baixo: %d achado(s) no m\xe1ximo do grupo',
+    'Critico: %d achado(s) na pior captura desta hora':
+        'Cr\xedtico: %d achado(s) na pior captura desta hora',
+    'Medio: %d achado(s) na pior captura desta hora':
+        'M\xe9dio: %d achado(s) na pior captura desta hora',
+    '%d captura(s) com achados Medio ou acima diferentes da anterior':
+        '%d captura(s) com achados M\xe9dio ou acima diferentes da anterior',
+    '%d captura(s) fora do padrao do host':
+        '%d captura(s) fora do padr\xe3o do host',
+    '%d captura(s) de cenario de teste':
+        '%d captura(s) de cen\xe1rio de teste',
+    "%s, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de custodia.":
+        "%s, %d registro(s) de cust\u00f3dia, %d captura(s) s\u00f3 com l\u00e1pide (conte\u00fado removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de cust\u00f3dia.",
+    "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador.":
+        "a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprova\u00e7\u00e3o do administrador.",
+    "CWE nao informado":
+        "CWE n\u00e3o informado",
+    "Novas no conteudo: nenhuma":
+        "Novas no conte\u00fado: nenhuma",
+    "Removidas do conteudo: nenhuma":
+        "Removidas do conte\u00fado: nenhuma",
+    'Cada coluna e uma hora: quantos eventos houve, a faixa dos achados distintos daquela hora (o mesmo achado do mesmo host conta uma vez) e quantos achados apareceram pela primeira vez no dia. Clique numa hora para ver so ela.':
+        'Cada coluna \xe9 uma hora: quantos eventos houve, a faixa dos achados distintos daquela hora (o mesmo achado do mesmo host conta uma vez) e quantos achados apareceram pela primeira vez no dia. Clique numa hora para ver s\xf3 ela.',
+    'Critico: %d achado(s) distintos nesta hora':
+        'Cr\xedtico: %d achado(s) distintos nesta hora',
+    'Medio: %d achado(s) distintos nesta hora':
+        'M\xe9dio: %d achado(s) distintos nesta hora',
+    'Conformidade da ultima rodada':
+        'Conformidade da \xfaltima rodada',
+    'nao aplicaveis':
+        'n\xe3o aplic\xe1veis',
+    'Regras do conteudo SCAP que nao fazem parte do perfil avaliado':
+        'Regras do conte\xfado SCAP que n\xe3o fazem parte do perfil avaliado',
+    'Novas no conteudo: %s':
+        'Novas no conte\xfado: %s',
+    'Novas no conteudo':
+        'Novas no conte\xfado',
+    'Removidas do conteudo: %s':
+        'Removidas do conte\xfado: %s',
+    'Removidas do conteudo':
+        'Removidas do conte\xfado',
+    'Deriva: so ha uma rodada do perfil %s; a comparacao comeca na segunda.':
+        'Deriva: s\xf3 h\xe1 uma rodada do perfil %s; a compara\xe7\xe3o come\xe7a na segunda.',
+    'Regras violadas na ultima rodada (%d)':
+        'Regras violadas na \xfaltima rodada (%d)',
+    'Nao informada':
+        'N\xe3o informada',
+    'titulo nao guardado nesta rodada':
+        't\xedtulo n\xe3o guardado nesta rodada',
+    'Buscar regra ou titulo':
+        'Buscar regra ou t\xedtulo',
+    'Todos os dominios':
+        'Todos os dom\xednios',
+    'Dominio':
+        'Dom\xednio',
+    'Vista em execucao':
+        'Vista em execu\xe7\xe3o',
+    'Conteudo':
+        'Conte\xfado',
+    'Violadas e vistas em execucao':
+        'Violadas e vistas em execu\xe7\xe3o',
+    'Script de correcao do OpenSCAP':
+        'Script de corre\xe7\xe3o do OpenSCAP',
+    'Nenhuma regra violada (sem correcao necessaria)':
+        'Nenhuma regra violada (sem corre\xe7\xe3o necess\xe1ria)',
+    'a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprovacao do administrador':
+        'a captura foi assinada com chave diferente da cadastrada para o agente; a troca depende de aprova\xe7\xe3o do administrador',
+    'detectada, sem cenario que a prove: %d':
+        'detectada, sem cen\xe1rio que a prove: %d',
+    'detectada, sem cenario que a prove':
+        'detectada, sem cen\xe1rio que a prove',
+    'exercitada, sem deteccao (lacuna medida): %d':
+        'exercitada, sem detec\xe7\xe3o (lacuna medida): %d',
+    'exercitada, sem deteccao (lacuna medida)':
+        'exercitada, sem detec\xe7\xe3o (lacuna medida)',
+    'suggest: so sugere, o operador decide':
+        'suggest: s\xf3 sugere, o operador decide',
+    'Limiar de carga (media de 5 min por CPU)':
+        'Limiar de carga (m\xe9dia de 5 min por CPU)',
+    'sessao/autenticacao':
+        'sess\xe3o/autentica\xe7\xe3o',
+    'deteccao espera_por_inspetor v%d.%d: nao executado (falta: inspecao)':
+        'detec\xe7\xe3o espera_por_inspetor v%d.%d: n\xe3o executado (falta: inspe\xe7\xe3o)',
+    'deteccao disco_lento v%d.%d: nao executado (falta: discos)':
+        'detec\xe7\xe3o disco_lento v%d.%d: n\xe3o executado (falta: discos)',
+    'deteccao %s v%d.%d':
+        'detec\xe7\xe3o %s v%d.%d',
+    'coletor(es) nao executado(s): %s':
+        'coletor(es) n\xe3o executado(s): %s',
+    'mais de %s pastas nao lidas, entre elas: %s':
+        'mais de %s pastas n\xe3o lidas, entre elas: %s',
+    '%s arquivos fora de pacote, guardados so os primeiros %s':
+        '%s arquivos fora de pacote, guardados s\xf3 os primeiros %s',
+    '%s achados, no relatorio so os primeiros %s':
+        '%s achados, no relat\xf3rio s\xf3 os primeiros %s',
+    'arquivo(s) nao analisado(s) por inteiro: %s':
+        'arquivo(s) n\xe3o analisado(s) por inteiro: %s',
+    'contas de /etc/passwd lidas so ate %s bytes':
+        'contas de /etc/passwd lidas s\xf3 at\xe9 %s bytes',
+    'a busca de arquivos imutaveis parou no limite de %s segundos':
+        'a busca de arquivos imut\xe1veis parou no limite de %s segundos',
+    'a busca de arquivos imutaveis parou no limite de %s arquivos':
+        'a busca de arquivos imut\xe1veis parou no limite de %s arquivos',
+    'a busca de arquivos imutaveis parou no limite de %s achados':
+        'a busca de arquivos imut\xe1veis parou no limite de %s achados',
+    'arquivos imutaveis nao conferidos: o host nao tem o %s':
+        'arquivos imut\xe1veis n\xe3o conferidos: o host n\xe3o tem o %s',
+    'Tamanho do texto analisado, em caracteres; o trecho mostrado e o comeco dele.':
+        'Tamanho do texto analisado, em caracteres; o trecho mostrado \xe9 o come\xe7o dele.',
+    'A linha do achado, com o numero dela, quando ela vem depois do trecho mostrado.':
+        'A linha do achado, com o n\xfamero dela, quando ela vem depois do trecho mostrado.',
+    'Quantas regras do arquivo tem esse efeito; a lista mostra as primeiras.':
+        'Quantas regras do arquivo t\xeam esse efeito; a lista mostra as primeiras.',
+    'a captura anterior nao leu todas as contas: as criadas depois dela nao foram conferidas':
+        'a captura anterior n\xe3o leu todas as contas: as criadas depois dela n\xe3o foram conferidas',
+    'a listagem de /proc falhou: processos ocultos nao conferidos':
+        'a listagem de /proc falhou: processos ocultos n\xe3o conferidos',
+    '%s lido so ate %s bytes':
+        '%s lido s\xf3 at\xe9 %s bytes',
+    'regras YARA conferidas nos primeiros %s executaveis de %s':
+        'regras YARA conferidas nos primeiros %s execut\xe1veis de %s',
+    'a conferencia das regras YARA parou no limite de %s segundos: %s executavel(is) sem conferir':
+        'a confer\xeancia das regras YARA parou no limite de %s segundos: %s execut\xe1vel(is) sem conferir',
+    'a procura de utilitarios renomeados parou no limite de %s segundos':
+        'a procura de utilit\xe1rios renomeados parou no limite de %s segundos',
+    'namespace de usuario do host (%s) nao lido':
+        'namespace de usu\xe1rio do host (%s) n\xe3o lido',
+    'conexoes abertas lidas so nas primeiras %s redes':
+        'conex\xf5es abertas lidas s\xf3 nas primeiras %s redes',
+    'tabela de conexoes %s lida so ate %s linhas':
+        'tabela de conex\xf5es %s lida s\xf3 at\xe9 %s linhas',
+    'memoria acompanhada em %s programas de %s':
+        'mem\xf3ria acompanhada em %s programas de %s',
+    '%s arquivos com o bit sem conferir o pacote: ja havia %s fora de pacote':
+        '%s arquivos com o bit sem conferir o pacote: j\xe1 havia %s fora de pacote',
+    '%s pastas de usuario comum sem ler: a fila de pastas chegou ao limite':
+        '%s pastas de usu\xe1rio comum sem ler: a fila de pastas chegou ao limite',
+    'Mesmo processo: mesmo PID e mesmo inicio registrado pelo kernel, no mesmo boot.':
+        'Mesmo processo: mesmo PID e mesmo in\xedcio registrado pelo kernel, no mesmo boot.',
+    '%d processo(s) comparado(s) so pelo PID e pelo programa, porque uma das capturas nao tem o inicio registrado pelo kernel (captura anterior a 2.1.0, ou processo que terminou antes da leitura): um PID reutilizado pelo mesmo programa nao aparece como processo novo.':
+        '%d processo(s) comparado(s) s\xf3 pelo PID e pelo programa, porque uma das capturas n\xe3o tem o in\xedcio registrado pelo kernel (captura anterior \xe0 2.1.0, ou processo que terminou antes da leitura): um PID reutilizado pelo mesmo programa n\xe3o aparece como processo novo.',
+    'inicio nao conhecido: a data e a de quando o processo foi visto':
+        'in\xedcio n\xe3o conhecido: a data \xe9 a de quando o processo foi visto',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda nao registrou quem carregou modulo nesse intervalo.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda n\xe3o registrou quem carregou m\xf3dulo nesse intervalo.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo: a ligacao com este e provavel, nao confirmada.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda registrou carga de m\xf3dulo por %s, sem informar o nome do m\xf3dulo: a liga\xe7\xe3o com este \xe9 prov\xe1vel, n\xe3o confirmada.',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou carga de modulo por %s, sem informar o nome do modulo. Candidatos, os modulos novos do intervalo: %s.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda registrou carga de m\xf3dulo por %s, sem informar o nome do m\xf3dulo. Candidatos, os m\xf3dulos novos do intervalo: %s.',
+    'Cruzar o intervalo entre as duas capturas com o log de autenticacao e com o historico de comandos: quem estava no host nesse periodo.':
+        'Cruzar o intervalo entre as duas capturas com o log de autentica\xe7\xe3o e com o hist\xf3rico de comandos: quem estava no host nesse per\xedodo.',
+    'Modulo de kernel fora de pacote: %s':
+        'M\xf3dulo de kernel fora de pacote: %s',
+    'Modulos de kernel fora de pacote: %d':
+        'M\xf3dulos de kernel fora de pacote: %d',
+    'O modulo esta carregado e nao ha arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'O m\xf3dulo est\xe1 carregado e n\xe3o h\xe1 arquivo com o nome dele em /lib/modules: foi carregado de outro lugar, ou o arquivo foi apagado depois. M\xf3dulo fora de pacote \xe9 leg\xedtimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explica\xe7\xe3o, \xe9 c\xf3digo de origem desconhecida dentro do kernel.',
+    'O arquivo do modulo, %s, nao pertence a pacote nenhum instalado. Modulo fora de pacote e legitimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'O arquivo do m\xf3dulo, %s, n\xe3o pertence a pacote nenhum instalado. M\xf3dulo fora de pacote \xe9 leg\xedtimo quando o host usa aquele driver (DKMS, adicionais do VirtualBox, driver de terceiro). Sem essa explica\xe7\xe3o, \xe9 c\xf3digo de origem desconhecida dentro do kernel.',
+    'O modulo na memoria nao e o do arquivo %s: o srcversion dos dois difere. Acontece quando o pacote do modulo foi atualizado e o host ainda nao reiniciou. Sem essa explicacao, e codigo de origem desconhecida dentro do kernel.':
+        'O m\xf3dulo na mem\xf3ria n\xe3o \xe9 o do arquivo %s: o srcversion dos dois difere. Acontece quando o pacote do m\xf3dulo foi atualizado e o host ainda n\xe3o reiniciou. Sem essa explica\xe7\xe3o, \xe9 c\xf3digo de origem desconhecida dentro do kernel.',
+    'Confirmar a procedencia do modulo com quem administra o host. Se nao houver explicacao, preservar o arquivo e a memoria do kernel antes de descarregar o modulo ou reiniciar.':
+        'Confirmar a proced\xeancia do m\xf3dulo com quem administra o host. Se n\xe3o houver explica\xe7\xe3o, preservar o arquivo e a mem\xf3ria do kernel antes de descarregar o m\xf3dulo ou reiniciar.',
+    '%s [%s]; data compativel com o boot (%s, +%ds)':
+        '%s [%s]; data compat\xedvel com o boot (%s, +%ds)',
+    '%s [%s]; hora de carga nao conhecida':
+        '%s [%s]; hora de carga n\xe3o conhecida',
+    '%d dos %d modulos carregados nao conferem com arquivo de um pacote instalado. Sem arquivo em /lib/modules: %d; causa provavel, o pacote do kernel em uso foi removido e o host ainda nao reiniciou. Diferentes do arquivo em disco: %d; causa provavel, o pacote foi atualizado e o host ainda nao reiniciou. Com arquivo que nenhum pacote possui: %d; causa provavel, um kernel compilado neste host.':
+        '%d dos %d m\xf3dulos carregados n\xe3o conferem com arquivo de um pacote instalado. Sem arquivo em /lib/modules: %d; causa prov\xe1vel, o pacote do kernel em uso foi removido e o host ainda n\xe3o reiniciou. Diferentes do arquivo em disco: %d; causa prov\xe1vel, o pacote foi atualizado e o host ainda n\xe3o reiniciou. Com arquivo que nenhum pacote possui: %d; causa prov\xe1vel, um kernel compilado neste host.',
+    'Conferir no historico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os modulos da lista como de origem desconhecida.':
+        'Conferir no hist\xf3rico do gerenciador de pacotes se o kernel foi removido ou atualizado depois do boot, ou se foi compilado neste host. Se nada disso aconteceu, tratar os m\xf3dulos da lista como de origem desconhecida.',
+    'Nao calculado: arquivo de %s, acima do limite de %s por arquivo.':
+        'N\xe3o calculado: arquivo de %s, acima do limite de %s por arquivo.',
+    'Nao calculado: arquivo de %s; o limite de leitura desta captura para este usuario ja tinha sido usado. Se o programa continuar em execucao, a proxima captura tenta de novo.':
+        'N\xe3o calculado: arquivo de %s; o limite de leitura desta captura para este usu\xe1rio j\xe1 tinha sido usado. Se o programa continuar em execu\xe7\xe3o, a pr\xf3xima captura tenta de novo.',
+    'Nao calculado: o arquivo (%s) mudou durante a leitura.':
+        'N\xe3o calculado: o arquivo (%s) mudou durante a leitura.',
+    'Nao calculado: a montagem remota %s nao respondeu.':
+        'N\xe3o calculado: a montagem remota %s n\xe3o respondeu.',
+    'outros usuarios':
+        'outros usu\xe1rios',
+    'Capturas por regra em cada cadeia (o total da cadeia e o dobro)':
+        'Capturas por regra em cada cadeia (o total da cadeia \xe9 o dobro)',
+    'Nao calculado: a espera desta captura por montagens remotas para este usuario ja tinha sido usada (montagem %s).':
+        'N\xe3o calculado: a espera desta captura por montagens remotas para este usu\xe1rio j\xe1 tinha sido usada (montagem %s).',
+    '%s processos nao guardados, acima do limite por usuario (usuarios: %s)':
+        '%s processos n\xe3o guardados, acima do limite por usu\xe1rio (usu\xe1rios: %s)',
+    '%s registros nao guardados, acima do limite por processo ou por usuario (usuarios: %s)':
+        '%s registros n\xe3o guardados, acima do limite por processo ou por usu\xe1rio (usu\xe1rios: %s)',
+    '%s linhas de comando guardadas so no comeco (usuarios: %s)':
+        '%s linhas de comando guardadas s\xf3 no come\xe7o (usu\xe1rios: %s)',
+    'linhas de comando examinadas so em parte em %s processos, acima do limite por usuario (usuarios: %s)':
+        'linhas de comando examinadas s\xf3 em parte em %s processos, acima do limite por usu\xe1rio (usu\xe1rios: %s)',
+    'descritores nao lidos em %s processos, acima do limite (usuarios: %s)':
+        'descritores n\xe3o lidos em %s processos, acima do limite (usu\xe1rios: %s)',
+    '%s: %s registros nao guardados, acima do limite':
+        '%s: %s registros n\xe3o guardados, acima do limite',
+    'tentativa de carga de modulo por usuario comum, nao confirmada':
+        'tentativa de carga de m\xf3dulo por usu\xe1rio comum, n\xe3o confirmada',
+    'tentativa de troca do kernel (kexec) por usuario comum, nao confirmada':
+        'tentativa de troca do kernel (kexec) por usu\xe1rio comum, n\xe3o confirmada',
+    'modulo de kernel carregado, confirmado pela lista de modulos: %s':
+        'm\xf3dulo de kernel carregado, confirmado pela lista de m\xf3dulos: %s',
+    'usuario nao identificado':
+        'usu\xe1rio n\xe3o identificado',
+    '%d abertura(s) de arquivo acima do limite por processo, contadas e nao listadas':
+        '%d abertura(s) de arquivo acima do limite por processo, contadas e n\xe3o listadas',
+    '%d medida(s) de processos acima do limite de processos somados, nao guardadas':
+        '%d medida(s) de processos acima do limite de processos somados, n\xe3o guardadas',
+    '(nome ilegivel)':
+        '(nome ileg\xedvel)',
+    '(parametros ilegiveis)':
+        '(par\xe2metros ileg\xedveis)',
+    '(linha de comando ilegivel)':
+        '(linha de comando ileg\xedvel)',
+    '(endereco ilegivel)':
+        '(endere\xe7o ileg\xedvel)',
+    'processo filho com opcoes ilegiveis':
+        'processo filho com op\xe7\xf5es ileg\xedveis',
+    'argumentos: [?] esta no lugar do que nao pode ser lido da memoria do processo':
+        'argumentos: [?] est\xe1 no lugar do que n\xe3o p\xf4de ser lido da mem\xf3ria do processo',
+    '%d execucao(oes) sem os argumentos, que nao chegaram ao agente':
+        '%d execu\xe7\xe3o(\xf5es) sem os argumentos, que n\xe3o chegaram ao agente',
+    'Numero invalido no campo %s.':
+        'N\xfamero inv\xe1lido no campo %s.',
+    'argumentos de %d execucao(oes) sem o registro correspondente, descartados':
+        'argumentos de %d execu\xe7\xe3o(\xf5es) sem o registro correspondente, descartados',
+    '%d vezes, a ultima em':
+        '%d vezes, a \xfaltima em',
+    'agente parado de %s a %s: nada foi observado nesse periodo':
+        'agente parado de %s a %s: nada foi observado nesse per\xedodo',
+    'O agente deixou registros de execucao de fora; a conferencia nao conclui para: %s.':
+        'O agente deixou registros de execu\xe7\xe3o de fora; a confer\xeancia n\xe3o conclui para: %s.',
+    '%s achados de processos de usuarios comuns fora do relatorio, acima do limite por usuario: %s':
+        '%s achados de processos de usu\xe1rios comuns fora do relat\xf3rio, acima do limite por usu\xe1rio: %s',
+    '%s programas em memoria sem o SHA-256: a leitura passou de %s MiB por usuario':
+        '%s programas em mem\xf3ria sem o SHA-256: a leitura passou de %s MiB por usu\xe1rio',
+    '%s programas sem comparar com os utilitarios do sistema: limite de %s segundos por usuario':
+        '%s programas sem comparar com os utilit\xe1rios do sistema: limite de %s segundos por usu\xe1rio',
+    '%s processos sem a leitura dos descritores: limite de %s segundos por usuario':
+        '%s processos sem a leitura dos descritores: limite de %s segundos por usu\xe1rio',
+    'mensagens do journald acima do limite de %s: ficam as mais recentes, metade para root e o resto dividido entre os usuarios':
+        'mensagens do journald acima do limite de %s: ficam as mais recentes, metade para root e o resto dividido entre os usu\xe1rios',
+    'eventos do auditd acima do limite de %s: ficam os mais recentes, metade para root e o resto dividido entre os usuarios':
+        'eventos do auditd acima do limite de %s: ficam os mais recentes, metade para root e o resto dividido entre os usu\xe1rios',
+    'auditd lido so nos ultimos %s MiB do arquivo, que nao alcancam o inicio do intervalo':
+        'auditd lido s\xf3 nos \xfaltimos %s MiB do arquivo, que n\xe3o alcan\xe7am o in\xedcio do intervalo',
+    'unidades do systemd de %s lidas so ate %s':
+        'unidades do systemd de %s lidas s\xf3 at\xe9 %s',
+    'conexoes abertas sem ler em %s processos: limite de %s segundos por usuario':
+        'conex\xf5es abertas sem ler em %s processos: limite de %s segundos por usu\xe1rio',
+    'arquivos em uso: %d processos de usuarios comuns nao lidos, acima do limite por usuario':
+        'arquivos em uso: %d processos de usu\xe1rios comuns n\xe3o lidos, acima do limite por usu\xe1rio',
+    'modulos escondidos nao conferidos, lista ilegivel: %s':
+        'm\xf3dulos escondidos n\xe3o conferidos, lista ileg\xedvel: %s',
+    'mapa de memoria de %s processo(s) nao conferido: limite de linhas por usuario':
+        'mapa de mem\xf3ria de %s processo(s) n\xe3o conferido: limite de linhas por usu\xe1rio',
+    'Tecnica sem verbete no catalogo local desta versao: o formato e o do ATT&CK, e a existencia dela nao foi conferida.':
+        'T\xe9cnica sem verbete no cat\xe1logo local desta vers\xe3o: o formato \xe9 o do ATT&CK, e a exist\xeancia dela n\xe3o foi conferida.',
+    'Este identificador ainda nao esta no catalogo local desta versao. O formato e o do ATT&CK; a existencia dele nao foi conferida.':
+        'Este identificador ainda n\xe3o est\xe1 no cat\xe1logo local desta vers\xe3o. O formato \xe9 o do ATT&CK; a exist\xeancia dele n\xe3o foi conferida.',
+    '%d dado(s) desta captura vieram em tipo ou tamanho invalido e ficaram fora das telas. A ausencia deles nao significa nada encontrado. A captura guardada nao mudou. Dados:':
+        '%d dado(s) desta captura vieram em tipo ou tamanho inv\xe1lido e ficaram fora das telas. A aus\xeancia deles n\xe3o significa nada encontrado. A captura guardada n\xe3o mudou. Dados:',
+    '%d conexao(oes) fora da linha do tempo, alem das 10 primeiras de cada processo':
+        '%d conex\xe3o(\xf5es) fora da linha do tempo, al\xe9m das 10 primeiras de cada processo',
+    '%d diferenca(s) entre as duas capturas fora da linha do tempo, acima do teto do servidor; a comparacao das duas mostra todas':
+        '%d diferen\xe7a(s) entre as duas capturas fora da linha do tempo, acima do teto do servidor; a compara\xe7\xe3o das duas mostra todas',
+    'diferencas fora da linha do tempo':
+        'diferen\xe7as fora da linha do tempo',
+    'Ha outros processos acima deste na cadeia.':
+        'H\xe1 outros processos acima deste na cadeia.',
+    'Nenhum achado foi produzido nesta captura, e ela nao comprova que todos os coletores terminaram: a ausencia aqui pode ser falta de leitura.':
+        'Nenhum achado foi produzido nesta captura, e ela n\xe3o comprova que todos os coletores terminaram: a aus\xeancia aqui pode ser falta de leitura.',
+    'Ultima vez em que o agente falou com o servidor, com ou sem captura, hora local e UTC':
+        '\xdaltima vez em que o agente falou com o servidor, com ou sem captura, hora local e UTC',
+    'Baixar este relatorio como arquivo, para anexar. Vem sempre completo, com o detalhe de todos os processos, inclusive os que esta tela mostra sem detalhe.':
+        'Baixar este relat\xf3rio como arquivo, para anexar. Vem sempre completo, com o detalhe de todos os processos, inclusive os que esta tela mostra sem detalhe.',
+    'Exibindo as %d rodadas mais recentes; ha outras mais antigas.':
+        'Exibindo as %d rodadas mais recentes; h\xe1 outras mais antigas.',
+    'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persistencia ativa): compare o PID e o inicio dele entre duas capturas. Aparecer uma vez so sugere acao pontual.':
+        'As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca \xe9 uma captura em que o comando estava presente. Estar em todas pode ser um processo que nunca parou ou um que volta depois de encerrado (persist\xeancia ativa): compare o PID e o in\xedcio dele entre duas capturas. Aparecer uma vez s\xf3 sugere a\xe7\xe3o pontual.',
+    'nao da para dizer: a lista do outro lado foi cortada na captura':
+        'n\xe3o d\xe1 para dizer: a lista do outro lado foi cortada na captura',
+    'O filtro de periodo vale para os eventos; os achados sao os da ultima captura de cada host.':
+        'O filtro de per\xedodo vale para os eventos; os achados s\xe3o os da \xfaltima captura de cada host.',
+    'Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada so mais antiga que elas nao aparece.':
+        'Lidas as %d rodadas mais recentes do OpenSCAP: um host com rodada s\xf3 mais antiga que elas n\xe3o aparece.',
+    '%d host(s) nao foram lidos por causa do teto.':
+        '%d host(s) n\xe3o foram lidos por causa do teto.',
+    'Achados que nao tinham aparecido antes no mes exibido':
+        'Achados que n\xe3o tinham aparecido antes no m\xeas exibido',
+    'achados que nao tinham aparecido antes no mes exibido. Clique no dia para a lista completa de eventos.':
+        'achados que n\xe3o tinham aparecido antes no m\xeas exibido. Clique no dia para a lista completa de eventos.',
+    'Outra conferencia da cadeia inteira esta em andamento. Tente de novo em instantes.':
+        'Outra confer\xeancia da cadeia inteira est\xe1 em andamento. Tente de novo em instantes.',
+    'O filtro de usuario mostra as contas e os 500 primeiros nomes do registro. Para outro nome, use a busca.':
+        'O filtro de usu\xe1rio mostra as contas e os 500 primeiros nomes do registro. Para outro nome, use a busca.',
+    'Exibindo as 30 alteracoes mais recentes.':
+        'Exibindo as 30 altera\xe7\xf5es mais recentes.',
+    'Dos hosts com troca de chave esperando, %d com problema tambem na gravacao.':
+        'Dos hosts com troca de chave esperando, %d com problema tamb\xe9m na grava\xe7\xe3o.',
+    'Limite de %d tokens validos por usuario: revogue um que nao usa mais.':
+        'Limite de %d tokens v\xe1lidos por usu\xe1rio: revogue um que n\xe3o usa mais.',
+    'versao do coletor %s; nao registrado: caso e operador':
+        'vers\xe3o do coletor %s; n\xe3o registrado: caso e operador',
+    'versao do coletor %s; caso %s; nao registrado: operador':
+        'vers\xe3o do coletor %s; caso %s; n\xe3o registrado: operador',
+    'versao do coletor %s; operador %s; nao registrado: caso':
+        'vers\xe3o do coletor %s; operador %s; n\xe3o registrado: caso',
+    'versao do coletor %s; caso %s; operador %s':
+        'vers\xe3o do coletor %s; caso %s; operador %s',
+    'O horario ou o desvio de relogio informado pelo host nao era possivel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.':
+        'O hor\xe1rio ou o desvio de rel\xf3gio informado pelo host n\xe3o era poss\xedvel e foi recusado: o evento mostra a hora escrita pelo host, sem o desvio, ou a hora do recebimento.',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel':
+        'm\xf3dulo de kernel sem assinatura v\xe1lida ou fora da \xe1rvore do kernel',
+    'modulo de kernel sem assinatura valida ou fora da arvore do kernel: %s':
+        'm\xf3dulo de kernel sem assinatura v\xe1lida ou fora da \xe1rvore do kernel: %s',
+    'modulo de kernel carregado a pedido do proprio kernel':
+        'm\xf3dulo de kernel carregado a pedido do pr\xf3prio kernel',
+    'modulo de kernel carregado, sem assinatura valida ou fora da arvore do kernel':
+        'm\xf3dulo de kernel carregado, sem assinatura v\xe1lida ou fora da \xe1rvore do kernel',
+    'chamada de carga de modulo sem permissao, recusada pelo kernel':
+        'chamada de carga de m\xf3dulo sem permiss\xe3o, recusada pelo kernel',
+    'chamada de kexec sem permissao, recusada pelo kernel':
+        'chamada de kexec sem permiss\xe3o, recusada pelo kernel',
+    'carga automatica de modulo, pedida pelo kernel':
+        'carga autom\xe1tica de m\xf3dulo, pedida pelo kernel',
+    'pedido de carga de modulo de kernel':
+        'pedido de carga de m\xf3dulo de kernel',
+    'O modulo nao estava carregado na captura de %s e esta na de %s, no mesmo boot. Carga depois do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha nao acusa nada. Ela importa por ser o primeiro passo de todo rootkit de modulo. A sonda registrou a carga deste modulo por %s.':
+        'O m\xf3dulo n\xe3o estava carregado na captura de %s e est\xe1 na de %s, no mesmo boot. Carga depois do boot \xe9 rotina em muitos casos (automontagem de m\xeddia, sistema de arquivos usado pela primeira vez, DKMS) e sozinha n\xe3o acusa nada. Ela importa por ser o primeiro passo de todo rootkit de m\xf3dulo. A sonda registrou a carga deste m\xf3dulo por %s.',
+    'Parametros da carga: o texto entregue ao kernel no pedido de carga de um modulo. O pedido pode ter sido recusado; os modulos aceitos ficam em Kernel Modules Loaded.':
+        'Par\xe2metros da carga: o texto entregue ao kernel no pedido de carga de um m\xf3dulo. O pedido pode ter sido recusado; os m\xf3dulos aceitos ficam em Kernel Modules Loaded.',
+    'Chamada recusada: o processo pediu para carregar modulo ou trocar o kernel sem a permissao que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.':
+        'Chamada recusada: o processo pediu para carregar m\xf3dulo ou trocar o kernel sem a permiss\xe3o que o kernel exige. Nada foi carregado. Serve para mostrar a tentativa, nunca como prova de que houve carga.',
+    '%d linha(s) de comando examinada(s) so em parte entre as capturas, acima do limite por usuario':
+        '%d linha(s) de comando examinada(s) s\xf3 em parte entre as capturas, acima do limite por usu\xe1rio',
+    'linha de comando: %s caracteres; o resto nao foi lido, acima do limite por usuario':
+        'linha de comando: %s caracteres; o resto n\xe3o foi lido, acima do limite por usu\xe1rio',
+    '%d pedido(s) de execucao de programa sem execucao confirmada pelo kernel, contados e nao listados':
+        '%d pedido(s) de execu\xe7\xe3o de programa sem execu\xe7\xe3o confirmada pelo kernel, contados e n\xe3o listados',
+    'Programa pedido e nao executado: o processo pediu a execucao e o kernel nao a confirmou (arquivo inexistente, sem permissao ou formato invalido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH nao entra aqui.':
+        'Programa pedido e n\xe3o executado: o processo pediu a execu\xe7\xe3o e o kernel n\xe3o a confirmou (arquivo inexistente, sem permiss\xe3o ou formato inv\xe1lido). O processo continuou com o programa que tinha. A procura de um comando nas pastas do PATH n\xe3o entra aqui.',
+    '%d evento(s) acima da cota por segundo, contados e nao listados':
+        '%d evento(s) acima da cota por segundo, contados e n\xe3o listados',
+    'uid de arquivos (fsuid) passou a root sem programa setuid: le e grava como root':
+        'uid de arquivos (fsuid) passou a root sem programa setuid: l\xea e grava como root',
+    '%d pedido(s) de execucao sem resposta, com perda de eventos no intervalo: nao se sabe se foram executados':
+        '%d pedido(s) de execu\xe7\xe3o sem resposta, com perda de eventos no intervalo: n\xe3o se sabe se foram executados',
+    'pedidos de execucao':
+        'pedidos de execu\xe7\xe3o',
+    'arquivos, conexoes e outras chamadas':
+        'arquivos, conex\xf5es e outras chamadas',
+    'ptrace e memoria de outro processo':
+        'ptrace e mem\xf3ria de outro processo',
+    'trocas para root por programa setuid acima da cota do usuario, nao examinadas':
+        'trocas para root por programa setuid acima da cota do usu\xe1rio, n\xe3o examinadas',
+    'Este kernel nao conta as passagens por sondas que ele pula: nao se sabe se houve alguma.':
+        'Este kernel n\xe3o conta as passagens por sondas que ele pula: n\xe3o se sabe se houve alguma.',
+    '%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa na mesma CPU: o que passou ali nesse instante nao consta':
+        '%d passagem(ns) por sondas pulada(s) pelo kernel, com outro programa eBPF ou uma leitura de mapa na mesma CPU: o que passou ali nesse instante n\xe3o consta',
+    '%d medida(s) de leitura, gravacao, rede ou conexao aceita nao contada(s)':
+        '%d medida(s) de leitura, grava\xe7\xe3o, rede ou conex\xe3o aceita n\xe3o contada(s)',
+    'Funcoes com o limite de chamadas simultaneas do kernel: %s':
+        'Fun\xe7\xf5es com o limite de chamadas simult\xe2neas do kernel: %s',
+    'chamadas raras (memfd, bpf, namespaces, montagem, modulo recusado, acesso a outro processo)':
+        'chamadas raras (memfd, bpf, namespaces, montagem, m\xf3dulo recusado, acesso a outro processo)',
+    '%s -> pid %d (pid %d no espaco de PID de quem chamou)':
+        '%s -> pid %d (pid %d no espa\xe7o de PID de quem chamou)',
+    '%s -> pid %d no espaco de PID de quem chamou, sem o numero do host':
+        '%s -> pid %d no espa\xe7o de PID de quem chamou, sem o n\xfamero do host',
+    'pid %d (pid %d no espaco de PID de quem chamou)':
+        'pid %d (pid %d no espa\xe7o de PID de quem chamou)',
+    'pid %d no espaco de PID de quem chamou, sem o numero do host':
+        'pid %d no espa\xe7o de PID de quem chamou, sem o n\xfamero do host',
+    'troca ou criacao de namespace':
+        'troca ou cria\xe7\xe3o de namespace',
+    'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele.':
+        'clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo \xe9 o processo filho. O systemd, os runtimes de cont\xeainer, o bwrap e os navegadores fazem isso na rotina. O que importa \xe9 o que o filho faz depois: montagem, troca de raiz e m\xf3dulo t\xeam sinal pr\xf3prio nele.',
+    'mudou de namespace (tipo nao informado na chamada)':
+        'mudou de namespace (tipo n\xe3o informado na chamada)',
+    '(destino ilegivel)':
+        '(destino ileg\xedvel)',
+    '(destino ilegivel) (remontagem, fsconfig)':
+        '(destino ileg\xedvel) (remontagem, fsconfig)',
+    '(destino ilegivel) (%s)':
+        '(destino ileg\xedvel) (%s)',
+    '(destino nao informado na chamada, ou ilegivel) (%s)':
+        '(destino n\xe3o informado na chamada, ou ileg\xedvel) (%s)',
+    'pasta(s) nao lida(s): %s':
+        'pasta(s) n\xe3o lida(s): %s',
+    '%s: incompleto (pasta(s) nao lida(s): %s)':
+        '%s: incompleto (pasta(s) n\xe3o lida(s): %s)',
+    'achado nao conferido':
+        'achado n\xe3o conferido',
+    'achados nao conferidos':
+        'achados n\xe3o conferidos',
+    'Achados que nao puderam ser conferidos':
+        'Achados que n\xe3o puderam ser conferidos',
+    'O coletor nao terminou a leitura: %s':
+        'O coletor n\xe3o terminou a leitura: %s',
+    'Nao conferido na captura #%s: %s':
+        'N\xe3o conferido na captura #%s: %s',
+    'O coletor destes achados nao terminou a leitura em uma das duas capturas: nao da para dizer se '
+    'deixaram de aparecer nem se sao novos.':
+        'O coletor destes achados n\xe3o terminou a leitura em uma das duas capturas: n\xe3o d\xe1 para dizer se '
+        'deixaram de aparecer nem se s\xe3o novos.',
+    'coletor(es) sem conclusao: %s':
+        'coletor(es) sem conclus\xe3o: %s',
+    'Leva aos processos (PID %s) apontados pelos achados desta tecnica':
+        'Leva aos processos (PID %s) apontados pelos achados desta t\xe9cnica',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=ligado':
+        'cad\xeancia gravada em %s: capture_every=%ss, idle_mode=ligado',
+    'cadencia gravada em %s: capture_every=%ss, idle_mode=desligado':
+        'cad\xeancia gravada em %s: capture_every=%ss, idle_mode=desligado',
+    'usuario %s: %d': 'usu\xe1rio %s: %d',
+    'agente ja registrado; token sem vinculo ao uuid': 'agente j\xe1 registrado; token sem v\xednculo ao uuid',
+    'token invalido, vencido ou esgotado': 'token inv\xe1lido, vencido ou esgotado',
+    'baixou a configuracao sanitizada': 'baixou a configura\xe7\xe3o sanitizada',
+    'baixou correcao do OpenSCAP': 'baixou corre\xe7\xe3o do OpenSCAP',
+    'leu a colecao TAXII': 'leu a cole\xe7\xe3o TAXII',
+    'configuracao alterada': 'configura\xe7\xe3o alterada',
+    'configuracao nao aplicada': 'configura\xe7\xe3o n\xe3o aplicada',
+    'configuracao recusada na conferencia': 'configura\xe7\xe3o recusada na confer\xeancia',
+    'configuracao: alteracao em espera cancelada': 'configura\xe7\xe3o: altera\xe7\xe3o em espera cancelada',
+    'codigo errado': 'c\xf3digo errado',
+    'segundo fator ja ligado': 'segundo fator j\xe1 ligado',
+    'segundo fator ligado ou troca de senha pendente: so pela tela de login':
+        'segundo fator ligado ou troca de senha pendente: s\xf3 pela tela de login',
+    'usuario desativado': 'usu\xe1rio desativado',
+    'usuario reativado': 'usu\xe1rio reativado',
+    'serie %s': 's\xe9rie %s',
 }
+
+
+# [F-852] Errors of the timestamp token. Inside "carimbo nao obtido: %s" a value that is a whole key
+# would stay as data of the host, so each pair is a sentence of its own.
+_ERROS_DO_CARIMBO = (
+    "DER truncado",
+    "comprimento DER invalido",
+    "token sem SignedData",
+    "SignedData incompleto",
+    "o token nao traz TSTInfo",
+    "eContent fora do formato DER esperado",
+    "TSTInfo incompleto",
+    "messageImprint fora do formato DER esperado",
+    "messageImprint incompleto",
+    "algoritmo do messageImprint ausente",
+    "genTime fora do formato DER esperado",
+    "resposta nao e um TimeStampResp",
+    "resposta vazia",
+    "PKIStatusInfo sem status",
+    "o token da TSA nao cobre o digest pedido",
+    "o token da TSA nao traz o nonce do pedido",
+    "URL da TSA recusada",
+)
+for _inicio in ("carimbo nao obtido: ", "token ilegivel: "):
+    for _erro in _ERROS_DO_CARIMBO:
+        INGLES[_inicio + _erro] = INGLES[_inicio + "%s"] % INGLES[_erro]
+        if _erro in PORTUGUES:
+            PORTUGUES[_inicio + _erro] = acentuar(_inicio + "%s", PT) % PORTUGUES[_erro]

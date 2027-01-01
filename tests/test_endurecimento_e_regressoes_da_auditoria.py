@@ -159,7 +159,9 @@ def test_falha_de_decifragem_nao_vira_sem_chave():
     reg = {"digest": "d1", "previous_digest": C.GENESIS}
     falha = C.conferir_na_ingestao(reg, None, None, falha_decifragem=True)
     assert falha["conteudo"] == "falha ao decifrar"
-    assert any("nao conseguiu decifrar" in p for p in falha["problemas"])
+    # FAILS on 4a01a49: the sentence named only corruption and tampering.
+    assert any("nao conseguiu decifrar" in p and "chave publica do agente diferente" in p
+               for p in falha["problemas"])
     sem = C.conferir_na_ingestao(reg, None, None)
     assert sem["conteudo"].startswith("nao conferido") and not sem["problemas"]
 
@@ -298,7 +300,7 @@ def test_chave_privada_nasce_com_0600(tmp_path):
     assert alvo.read_bytes() == b"segredo"
 
 
-class _BancoDoLaudo(object):
+class _BancoDoRelatorio(object):
     def get_history(self, *a, **k):
         return [{"id": 7, "timestamp": time.time(), "agent_uuid": "ag"}]
 
@@ -322,7 +324,7 @@ def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
     import tempfile
 
     class _Ctl(object):
-        db = _BancoDoLaudo()
+        db = _BancoDoRelatorio()
 
         def decrypt(self, b):
             return {"processes": {}, "os": {"hostname": "h"}}
@@ -334,7 +336,7 @@ def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
     monkeypatch.setattr(srv, "generate_report", quebra)
     h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
     with pytest.raises(RuntimeError):
-        h._laudo_de(_Ctl(), "ag")
+        h._relatorio_de(_Ctl(), "ag")
     assert [n for n in os.listdir(str(tmp_path))
             if n.startswith("si-relatorio-")] == []
 
@@ -349,6 +351,9 @@ def test_diff_recusa_captura_de_outro_agente(srv):
     class _Db(object):
         def get_history(self, a, b, agent_filter=None):
             return [{"id": 1, "timestamp": 1.0}, {"id": 2, "timestamp": 2.0}]
+
+        def capture_times(self, agent_uuid, ids):
+            return dict((i, float(i)) for i in ids if i in (1, 2))
 
         def get_snapshot_details(self, i):
             decifradas.append(i)
@@ -503,7 +508,8 @@ def test_binario_apagado_sem_arquivo_novo_nao_e_substituicao(monkeypatch):
 def test_hash_de_objeto_sem_tamanho_que_estoura_o_teto_e_prefixo():
     from src.core.acquisition import Acquirer
     a = Acquirer.__new__(Acquirer)
-    a.cfg = {"hash_max_bytes": 1000, "excerpt_bytes": 100}
+    a.cfg = {"hash_max_bytes": 1000, "excerpt_bytes": 100, "read_max_bytes": 10 ** 6}
+    a._por_dono = {}
     dados = io.BytesIO(b"a" * 5000)
     _sha, escopo, _rec, lidos = a._digere(dados.read, 0)
     assert escopo == "prefix" and lidos == 1000
@@ -554,7 +560,7 @@ def test_estado_da_serie_nao_fica_verde_sem_medida(srv):
     assert srv.estado_da_serie(True, 0, 0, 0)[0] != "#6bcB77"
     assert srv.estado_da_serie(True, 5, 2, 0)[0] != "#6bcB77"
     assert srv.estado_da_serie(True, 5, 0, 1)[0] == "#ff4d4d"
-    assert srv.estado_da_serie(False, 5, 0, 0)[1] == "<b>com ruptura</b>"
+    assert srv.estado_da_serie(False, 5, 0, 0)[1] == "com ruptura"
     assert srv.estado_da_serie(True, 5, 0, 0) == ("#6bcB77", "integra")
 
 

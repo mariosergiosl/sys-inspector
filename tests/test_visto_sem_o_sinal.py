@@ -50,7 +50,7 @@ def test_render_nao_mostra_esperava_vazio():
 def test_bit_setid_vira_achado_e_gerenciador_fica_fora():
     procs = {"11": {"name": "chmod", "cmd": "chmod u+s /tmp/x", "ppid": 1,
                     "setid_changes": ["/tmp/x (modo 4644)"]},
-             "12": {"name": "rpm", "cmd": "rpm -i p.rpm", "ppid": 1,
+             "12": {"name": "rpm", "cmd": "rpm -i p.rpm", "exec_path": "/usr/bin/rpm", "ppid": 1,
                     "setid_changes": ["/usr/bin/su (modo 4755)"]},
              "13": {"name": "bash", "cmd": "bash", "ppid": 1}}
     achados = bit_setid.detectar(Contexto(processos=procs))

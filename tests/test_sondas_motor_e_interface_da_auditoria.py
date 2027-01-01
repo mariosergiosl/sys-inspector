@@ -42,16 +42,17 @@ def _corpo(fonte, assinatura):
 # ------------------------------------------------------------------------------
 def test_bind_le_o_sockaddr_como_memoria_de_usuario(fonte_c):
     """REPROVA a sonda anterior: SAFE_KREAD_N num ponteiro do processo."""
-    corpo = _corpo(fonte_c, "int syscall__bind(")
-    assert "SAFE_UREAD_N(&familia" in corpo
+    corpo = _corpo(fonte_c, "int si_c_bind(")
+    assert "si_endereco(data, endereco, 0)" in corpo            # 0: the memory of the program
     assert "SAFE_KREAD" not in corpo
+    assert re.search(r"si_le\(.*int do_kernel\) \{\s+return do_kernel \? SAFE_KREAD_N\(para, n, de\) : "
+                     r"SAFE_UREAD_N\(para, n, de\);", fonte_c)
     assert "bpf_probe_read_user(dst, n, src)" in fonte_c
 
 
 def test_latencia_de_io_por_thread_e_sem_o_proprio_agente(fonte_c):
-    assert "BPF_HASH(io_start, u64, u64);" in fonte_c
-    for funcao in ("int si_kp_vfs_read(", "int si_kr_vfs_read(",
-                   "int si_kp_vfs_write(", "int si_kr_vfs_write("):
+    assert "BPF_HASH(io_start, u64, u64, SI_POSICOES);" in fonte_c
+    for funcao in ("int si_inicio_de_io(", "int si_fim_de_io("):
         corpo = _corpo(fonte_c, funcao)
         assert "io_start." in corpo and "&id" in corpo
         assert "FILTER_PID" in corpo, funcao
@@ -60,7 +61,7 @@ def test_latencia_de_io_por_thread_e_sem_o_proprio_agente(fonte_c):
 def test_accept_distingue_ipv6(fonte_c):
     corpo = _corpo(fonte_c, "int si_kr_inet_csk_accept(")
     assert "skc_family" in corpo and "skc_v6_daddr" in corpo
-    assert "data.ip_ver = 6" in corpo
+    assert "data->ip_ver = 6" in corpo
 
 
 def test_sonda_fsnotify_vazia_saiu(fonte_c):
@@ -122,6 +123,10 @@ def test_stop_espera_a_thread_fora_do_lock():
     class _Arvore(object):
         def aggregate_stats(self):
             pass
+
+        def completa_linhas_cortadas(self):
+            return []
+
     eng.tree = _Arvore()
 
     def callback_que_precisa_do_lock():

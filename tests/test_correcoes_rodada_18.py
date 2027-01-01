@@ -7,6 +7,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import ctypes
 import errno
 import io
 import json
@@ -192,8 +193,11 @@ def test_contagem_da_comparacao_so_com_a_janela_aberta():
 
 
 def test_descritor_do_execveat_com_sinal():
-    E = pytest.importorskip("src.core.engine", reason="engine importa process_tree (Linux)")
-    assert E._com_sinal((1 << 64) - 100) == -100 and E._com_sinal(5) == 5
+    """AT_FDCWD is -100, not 2**32 - 100."""
+    from src.probes.backend_core import ArgsT
+    dado = bytearray(ctypes.sizeof(ArgsT))
+    dado[ArgsT.dirfd.offset:ArgsT.dirfd.offset + 4] = b"\x9c\xff\xff\xff"
+    assert ArgsT.from_buffer(dado).dirfd == -100
 
 
 def test_cenario_com_buffer_novo_e_arquivo_sem_execucao():

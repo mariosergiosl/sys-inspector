@@ -20,6 +20,9 @@ User=root
 # installed, and the server was started by hand. It loads no eBPF, so it does
 # not need LimitMEMLOCK. It refuses to start without TLS (D-033): the failure
 # shows in the journal.
+# Room above network.max_connections of both ports (one descriptor for each
+# connection, plus the database); the systemd default is 1024.
+LimitNOFILE=8192
 ExecStart=/usr/bin/sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml
 Restart=on-failure
 RestartSec=5s

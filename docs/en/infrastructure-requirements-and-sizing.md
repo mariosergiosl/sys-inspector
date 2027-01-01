@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.4` |
-| Date | 2026-12-18 |
-| Status | Published (`v2.0.3`) |
+| Codebase version | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
+| Document version | `2.7` |
+| Date | 2026-12-29 |
+| Status | Published (`v2.1.0`) |
 
 ## Version history
 
@@ -24,6 +24,9 @@
 | 2.2 | 2026-12-15 | Mario Luz | Distribution matrix: `chaos_maker.sh` ships in the `agent` package; the former `scenarios` package no longer exists. SLES `16.0` and `16.1`: OBS packages installed and measured. SLES `15 SP7`: own `15.7` repository. |
 | 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.5 | 2026-12-23 | Mario Luz | Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
+| 2.6 | 2026-12-24 | Mario Luz | Period of 365 days of the Timeline events and the space they take. |
+| 2.7 | 2026-12-29 | Mario Luz | Vulnerability sources of AlmaLinux 10, Fedora and Amazon Linux 2023; connection limits of the server; measurement of the 44 probes marked with its date. |
 
 ## Related documents
 
@@ -32,7 +35,7 @@ The table below guides navigation between this infrastructure reference and the 
 | Document | Relationship to this guide |
 | --- | --- |
 | [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | Details trust boundaries, TLS, mTLS, RBAC/TOTP/OIDC, nominal access trail, and STRIDE model justifying the network isolation and permissions described here. |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Describes the 44 eBPF probes (CO-RE and BCC), detection modules (`src/detections/`), targeted acquisition (`4 MiB`/capture), and cryptographic chain. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Describes the 85 eBPF probes (CO-RE and BCC), detection modules (`src/detections/`), targeted acquisition (`4 MiB`/capture), and cryptographic chain. |
 | [Standards, Frameworks, and Vulnerabilities Coverage Matrix](standards-compliance.md) | Explains how the server uses the OVAL, EPSS, KEV, CTID, NIST OLIR, MITRE D3FEND, and OpenSCAP/ARF databases whose addresses and directories are mapped in this document. |
 | [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) | Maps how SRE (Gray Team), DevSecOps (Green Team), SOC, Blue Team, DFIR, and Auditors consume the platform and split operational duties. |
 | [Public Architecture Decision Catalog (ADR)](architecture-decisions.md) | Records the decisions bounding passive scope (`D-024`), mandatory HTTPS (`D-033`), server-only downloads (`D-041`), no databases bundled in packages (`D-042`), and CO-RE as default engine (`D-051`). |
@@ -102,6 +105,9 @@ The table below lists all official domains and URLs defined in `src/core/vulndb.
 | --- | --- | --- | --- |
 | **SUSE / openSUSE OVAL** | `--vuln-baixar` | `ftp.suse.com` | `https://ftp.suse.com/pub/projects/security/oval/{produto}.xml.gz` |
 | **Red Hat OVAL v2** (RHEL 5 to 9, Rocky 9, AlmaLinux up to 9) | `--vuln-baixar` | `security.access.redhat.com` | `https://security.access.redhat.com/data/oval/v2/RHEL{versao}/rhel-{versao}.oval.xml.bz2` |
+| **Red Hat CSAF VEX** (RHEL, Rocky, and AlmaLinux 10) | `--vuln-baixar` | `security.access.redhat.com` | `https://security.access.redhat.com/data/csaf/v2/vex/csaf_vex_{date}.tar.zst`, named by `archive_latest.txt` and checked against `.sha256`: about 500 MB per download, read without being written; about 10 MB are kept |
+| **Fedora** (`updateinfo`) | `--vuln-baixar` | `dl.fedoraproject.org` | `https://dl.fedoraproject.org/pub/fedora/linux/updates/{version}/Everything/x86_64/repodata/` |
+| **Amazon Linux 2023** (`updateinfo`) | `--vuln-baixar` | `cdn.amazonlinux.com` | `https://cdn.amazonlinux.com/al2023/core/mirrors/latest/x86_64/mirror.list` and the repository it names |
 | **Oracle Linux OVAL** | `--vuln-baixar` | `linux.oracle.com` | `https://linux.oracle.com/security/oval/com.oracle.elsa-{versao}.xml.bz2` |
 | **Ubuntu OVAL** | `--vuln-baixar` | `security-metadata.canonical.com` | `https://security-metadata.canonical.com/oval/com.ubuntu.{codinome}.cve.oval.xml.bz2` |
 | **Debian OVAL** | `--vuln-baixar` | `www.debian.org` | `https://www.debian.org/security/oval/oval-definitions-{codinome}.xml.bz2` |
@@ -112,7 +118,7 @@ The table below lists all official domains and URLs defined in `src/core/vulndb.
 | **NIST OLIR (CSF 2.0 Reference Tool)** | `--controles-baixar` | `csrc.nist.gov` | `https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all` |
 | **MITRE D3FEND API** | `--controles-baixar` | `d3fend.mitre.org` | `https://d3fend.mitre.org/api/offensive-technique/attack/{tecnica}.json` |
 
-> **Note on OVAL coverage in v2.0.3:** Red Hat OVAL v2 covers RHEL 5 to 9 (and rebuilds such as Rocky 9). **AlmaLinux 10** (RHEL 10 has no Red Hat OVAL v2 feed), **Fedora 45**, and **Amazon Linux 2023** display *"no OVAL source mapped"* on the vulnerabilities tab (captures, eBPF, detections, custody, and SBOM work normally).
+> **Fedora and RHEL 10 need the `zstd` program on the server** (package `zstd`), used to open the `.zst` files. On a server without internet, the `oval-rhel-10.raw` file kept by another server, already reduced, or the Red Hat `.tar.zst` archive can be imported with `--vuln-importar`.
 
 ### 100% offline operation (air-gapped)
 
@@ -219,7 +225,7 @@ The table below collects measured sizes and hard caps enforced directly in code 
 | Component | Location | Typical usage / Code cap | Operational control |
 | --- | --- | --- | --- |
 | **CO-RE object + agent code** | Agent (`/usr/lib/sys-inspector`, `/usr/lib/python*`) | `< 15 MB` | Fixed by RPM package or container image. |
-| **Local SQLite queue (outbox)** | Agent (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` to `200 MB` (depending on offline duration) | Controlled by `storage.max_snapshots: 100` (circular buffer on the agent). |
+| **Local SQLite queue (outbox)** | Agent (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` to `200 MB` with the server answering; up to `1 GB` with the server down | A capture leaves when the server confirms it was stored. `storage.max_pending_mb: 1024` and `storage.min_free_mb: 512` limit the ones still waiting for delivery or for the confirmation; `storage.max_snapshots: 100` limits an agent without a server. |
 | **Targeted acquisition (`acquired/`)** | Agent (`/var/lib/sys-inspector/acquired/`) | `0 MB` by default (disabled); `4 MiB` cap per capture when enabled | `forensics.acquisition.capture_max_bytes: 4194304`, `copy_max_bytes: 262144`. |
 | **Local OpenSCAP ARFs (`scap/`)** | Agent (`/var/lib/sys-inspector/scap/`) | `7 MB` to `23 MB` per run (ARF `.xz`, measured on SLE 15) x `keep_arf: 3` = `~21` to `70 MB` | `daemon.scap.keep_arf: 3` (`0` disables local ARF retention). |
 | **Vulnerability databases (`vuln/`)** | Server (`/var/lib/sys-inspector/vuln/`) | `~50 MB` to `300 MB` compressed as `.idx.json.gz` (varies by distro count); streaming decompression capped at `2 GiB` (SLE 15 SP6 ~240 MB raw) | Updated on demand with `--vuln-baixar` / `--vuln-importar`. |
@@ -233,10 +239,12 @@ For initial disk planning and database selection on the central server (assuming
 | Environment size | Monitored hosts | Recommended database | Server disk (`/var/lib/sys-inspector` or PG) | Additional disk for `--backup` and `--archive-cold` |
 | --- | :---: | --- | --- | --- |
 | **Small / Lab** | Up to 20 hosts | SQLite (`storage.type: sqlite`) | `10 GiB` to `20 GiB` | `10 GiB` (separate volume or external storage) |
-| **Medium** | 20 to 100 hosts | PostgreSQL 16 (`storage.type: postgresql`) | `40 GiB` to `100 GiB` | `50 GiB` to `100 GiB` (or internal WORM/S3 repository) |
+| **Medium** | 20 to 100 hosts | SQLite or PostgreSQL 16 (`storage.type: postgresql`) | `40 GiB` to `100 GiB` | `50 GiB` to `100 GiB` (or internal WORM/S3 repository) |
 | **Large** | 100 to 500+ hosts | Dedicated PostgreSQL 16 (with `pg_dump` and weekly `--archive-cold`) | `150 GiB` to `500 GiB+` | Size according to legal retention window (1 to 5 years in `.tar.gz` cold archives) |
 
 **Recommendation for long forensic retention (`retention.mode: forensic`):** rather than keeping years of encrypted payloads inside the operational database, schedule `sys-inspector --mode server --archive-cold <DIR> --archive-older-than 90` to move older encrypted content into `.tar.gz` (`0600`) files on cold or WORM storage. The database retains only the tombstone with the custody record (`digest`, `previous_digest`, signature, and `archive_sha256`), keeping database queries fast without breaking end-to-end chain verifiability.
+
+**What changes between the two databases.** In speed, both serve 500 hosts on a single server (section 6.4). PostgreSQL is recommended above 100 hosts because reads and writes do not wait for each other, backups use the tools of the database itself, and it can run on another machine.
 
 ### 6.3 Measured consumption in the lab (agent and server)
 
@@ -262,13 +270,41 @@ The agent runs 2 threads; in the 10 s sample its CPU stayed between 0 % and 8 % 
 
 **Server database** (SQLite, 29,673 captures and 2,955,361 events from 13 agents): 3.18 GB, of which captures 1,695 MB, events 891 MB, event indexes about 350 MB, ingestion queue 46 MB, SCAP 20 MB and heartbeats 20 MB. Size of each encrypted capture: full from 31 to 118 KB per host, escalation from 55 to 174 KB, test scenario from 116 to 270 KB. Each event takes about 420 bytes, counting the indexes.
 
+**Period of the events:** `retention.events_max_age_days` (365 days by default) limits the growth of the Timeline. The space of the events, once stable, is the number of events per day times the period times 420 bytes: 100 thousand events per day give about 15 GB in 365 days and 3.8 GB in 90. The first cleanup of an old database goes little by little, at most 5 seconds per round, so that the captures that arrive are not delayed. The database reuses the space set free.
+
 **Estimates** (computed from the measurements above, not measured over a whole day): at the lab cadence, about 80 MB of captures and 50 MB of events per agent per day. At the default cadence (`capture_every: 3600`, 24 full captures per day), from 0.7 to 2.8 MB of captures per agent per day, from the measured size range; the event volume depends on host activity, not on the cadence. Check the consumption of each environment on the `/retencao` screen after the first 7 days.
+
+### 6.4 Measured capacity of one server
+
+Measured on 2026-12-22 with `tools/simulate_agents.py`, which sends synthetic captures, encrypted and signed, of 45 KB and 130 processes each. The simulator ran on another machine. The server was in a 6-vCPU, 8 GB VM, with the agent and a server in use beside it, and PostgreSQL 16 in the same VM. Each measurement took 60 seconds. The 37-second cycle is that of the agent in continuous mode (`idle_mode: false`), the heaviest one: 1.6 captures per minute per host.
+
+| Hosts | Database | Captures per minute | Delivered and stored | Largest queue | Server CPU (% of one core) | PostgreSQL CPU (% of one core) | Server memory (MB) |
+| :---: | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 100 | SQLite | 156 | all | 12 | 12 | | 60 |
+| 100 | PostgreSQL | 167 | all | 12 | 10 | 4 | 56 |
+| 250 | SQLite | 396 | all | 29 | 40 | | 83 |
+| 250 | PostgreSQL | 417 | all | 31 | 42 | 16 | 124 |
+| 500 | SQLite | 788 | all | 51 | 63 | | 119 |
+| 500 | PostgreSQL | 790 | all | 57 | 53 | 19 | 117 |
+
+- **Limit:** with 500 hosts sending every 12 seconds (2,490 per minute), the server with PostgreSQL stored 1,062 captures in one minute, at 81 % of one core. The excess waits on the agent, which tries again in 15 to 30 seconds; no capture was lost.
+- **Scheduled mode** (`idle_mode: true`, `capture_every: 3600`): 500 hosts send about 8 captures per minute, 1 % of the load above.
+- **History:** writing to SQLite gets slower over time. The events of one capture took 11 ms in an empty database and 25 ms in one with 690 thousand events.
+- **Outside these measurements:** several people using the dashboard during the load, databases with months of history, and PostgreSQL on another machine.
+
+**Host with 10 thousand processes.** The agent took 151 seconds to build the capture, limited to half a core by the `CPUQuota` of the service, and reached 380 MB of memory, within the `MemoryMax` of 768 MB. The encrypted capture has 1.2 MB. On the server, ten of these hosts sending every 37 seconds used 52 % to 54 % of one core and up to 400 MB, and the report of the capture opened in 2 seconds. On this kind of host, prefer the scheduled mode.
+
+To measure your server, prepare a test database and run, from another machine, with its token and public key:
+
+```bash
+python3 tools/simulate_agents.py --host server.example --port 8080 --token-file token --public-key public_key.pem --agents 100 --cycle 37 --duration 60
+```
 
 ---
 
 ## 7. Illustrated topologies by deployment scenario
 
-The three scenarios below illustrate the physical and logical layout of servers, workstations, databases, network boundaries, and configuration managers for the most common deployment sizes, incorporating the Linux distributions validated with the eBPF CO-RE engine (`44` probes with no compiler or kernel headers on monitored hosts).
+The three scenarios below illustrate the physical and logical layout of servers, workstations, databases, network boundaries, and configuration managers for the most common deployment sizes, incorporating the Linux distributions validated with the eBPF CO-RE engine (`80` probes with no compiler or kernel headers on monitored hosts).
 
 ### 7.1 Scenario 1: Lab and small scale (up to 20 hosts)
 
@@ -294,19 +330,19 @@ The table below summarizes the **13 Linux distributions on which the agent ran i
 | 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server` (RPM, `15.3` repo) | BCC (`python3-bcc`, kernel without BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
 | 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server` (RPM, `SLE_15_SP6` repo) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
 | 4 | **SUSE Linux Enterprise Server** | `15 SP7` | `base`, `agent`, `server` (RPM, `15.7` repo) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
-| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS agent package installed and measured on 2026-12-14) | CO-RE (`44/44` probes) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
-| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS agent and server packages installed and agent measured on 2026-12-14) | CO-RE (`44/44` probes, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS agent package installed and measured on 2026-12-14) | CO-RE (historical measurement of 2026-12-14: `44/44` probes of version 2.0.0) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS agent and server packages installed and agent measured on 2026-12-14) | CO-RE (historical measurement of 2026-12-14: `44/44` probes of version 2.0.0, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
 | 7 | **Debian** | `13.8` (Trixie) | `base`, `agent` (DEB `Debian_13`; install `curl gpg` first on minimal Debian) | CO-RE (`dpkg --verify`) | AppArmor | Debian OVAL (`www.debian.org`) |
 | 8 | **Ubuntu LTS** | `24.04.3` (Noble) | `base`, `agent` (DEB `xUbuntu_24.04`) | CO-RE (`dpkg --verify`) | AppArmor | Ubuntu OVAL (`security-metadata.canonical.com`) |
 | 9 | **Rocky Linux** | `9.9` | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (`rhel-9`) |
 | 10 | **Oracle Linux** | `9.5` (UEK7) | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=ol9_codeready_builder`) | CO-RE (no `kernel-uek-devel` needed) | SELinux | Oracle Linux OVAL (`linux.oracle.com`) |
-| 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (RHEL family) |
-| 12 | **Fedora** | `45` | `base`, `agent` (RPM `Fedora_45`) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
-| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM `AmazonLinux_2023`) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
+| 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat CSAF VEX, reduced to RHEL 10 (`security.access.redhat.com`) |
+| 12 | **Fedora** | `45` | `base`, `agent` (RPM `Fedora_45`) | CO-RE | SELinux | Advisories of the updates repository (`updateinfo.xml`) |
+| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM `AmazonLinux_2023`) | CO-RE | SELinux | Advisories of the distribution repository (`updateinfo.xml`) |
 
 ### 7.3 Scenario 3: Isolated environment without internet access (Air-Gapped)
 
-In classified, industrial, or highly restricted networks where no internal server has an internet route, Sys-Inspector operates fully offline. An external workstation downloads the official feeds, validates their `SHA-256` digests, and transfers them via approved media or internal repository for import via `--vuln-importar` and `--controles-importar`. The embedded `34`-technique MITRE ATT&CK catalog, `SHA-256` / `RSA-PSS` chain of custody, and standalone HTML reports operate with zero external dependency, as shown in Figure 5.
+In classified, industrial, or highly restricted networks where no internal server has an internet route, Sys-Inspector operates fully offline. An external workstation downloads the official feeds, validates their `SHA-256` digests, and transfers them via approved media or internal repository for import via `--vuln-importar` and `--controles-importar`. The embedded `35`-technique MITRE ATT&CK catalog, `SHA-256` / `RSA-PSS` chain of custody, and standalone HTML reports operate with zero external dependency, as shown in Figure 5.
 
 ![Illustrated Topology: Air-Gapped Isolated Network](../assets/diagrams/en/28_vis_topologia_cenario_airgapped.svg)
 

@@ -103,7 +103,8 @@ def test_sugestoes_devolvidas_com_teto():
         e.pedir({"regra": "r%d" % i})
     devolvidas = [{"gatilho": {"regra": "v%d" % i}} for i in range(15)]
     e.devolver_sugestoes(devolvidas)
-    assert len(e.sugestoes) == 20 and e.sugestoes[-1]["gatilho"]["regra"] == "r14"
+    regras = [s["gatilho"]["regra"] for s in e.sugestoes]
+    assert len(regras) == 20 == len(set(regras)) and regras[:15] == ["v%d" % i for i in range(15)]
 
 
 def test_base_e_reboot_sobrevivem_ao_primeiro_checkin_falho(tmp_path):

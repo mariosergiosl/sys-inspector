@@ -43,6 +43,7 @@ import time
 from contextlib import closing
 
 from src.core import sqldb
+from src.core.entrada_do_agente import inteiro_do_texto
 
 LOG = logging.getLogger("Autenticacao")
 
@@ -73,10 +74,11 @@ PERMISSOES = {
 # Routes that require more than VIEW. The first match wins.
 ROTAS_DE_RISCO = ('/cmd/chaos/', '/cmd/restart/', '/cmdretencao')
 ROTAS_DE_COMANDO = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/', '/cmdcadencia/',
-                    '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/',
+                    '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/', '/cmdreferencia/',
+                    '/cmdplano/', '/planos/confirmar',
                     # [AUD-167] The labels form only serves those who write.
                     '/etiquetas/')
-ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados')
+ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados', '/admin/chaves-agentes', '/configuracoes')
 ROTAS_DE_ACESSOS = ('/admin/acessos',)
 ROTAS_DA_CONTA = ('/conta',)
 # Open without a session: the login itself.
@@ -87,6 +89,7 @@ SENHA_MINIMA = 12
 PREFIXO_TOKEN_API = "si_"
 TOKEN_API_DIAS = 90
 TOKEN_API_DIAS_MAXIMO = 365
+TOKENS_API_POR_USUARIO = 20   # valid ones at the same time (F-783)
 PASSO_TOTP = 30
 # Hash of any password, only to spend the same time on a user that
 # does not exist (computed once, the first time it is needed).
@@ -206,7 +209,7 @@ def passo_do_codigo(segredo, codigo, ultimo_passo, agora=None, janela=1):
     used: the same code does not get in twice (RFC 6238, section 5.2).
     """
     codigo = str(codigo or "").strip()
-    if not segredo or len(codigo) != 6 or not codigo.isdigit():
+    if not segredo or len(codigo) != 6 or inteiro_do_texto(codigo) is None:
         return None
     atual = int((time.time() if agora is None else agora) // PASSO_TOTP)
     for passo in range(atual - janela, atual + janela + 1):
@@ -271,6 +274,94 @@ _COLUNAS_USUARIO = ("id", "nome", "exibicao", "email", "origem", "sub_externo", 
                     "criado", "atualizado", "ultimo_login")
 
 
+class TentativasPorEndereco(object):
+    """
+    Password checks an address may cause in a window, in memory.
+
+    The check costs CPU on purpose (PBKDF2). The place is taken before it, so
+    requests sent at the same time do not pass together, and a correct login gives
+    it back.
+    """
+
+    def __init__(self, maximo, janela=60):
+        self.maximo = maximo
+        self.janela = janela
+        self._trava = threading.Lock()
+        self._feitas = {}
+
+    def _vivas(self, endereco, agora):
+        return [m for m in self._feitas.get(endereco, ()) if agora - m < self.janela]
+
+    def tomar(self, endereco):
+        """(mark, None) when the attempt may go on; (None, True when it is the first refusal)."""
+        if not self.maximo:
+            return 0, None
+        agora = time.monotonic()
+        with self._trava:
+            for outro in [e for e, m in self._feitas.items() if agora - m[-1] >= self.janela]:
+                del self._feitas[outro]
+            vivas = self._vivas(endereco, agora)
+            if len(vivas) > self.maximo:
+                return None, False
+            # One mark above the limit records that the refusal was already told.
+            self._feitas[endereco] = vivas + [agora]
+            return (None, True) if len(vivas) == self.maximo else (agora, None)
+
+    def devolver(self, endereco, marca):
+        with self._trava:
+            marcas = self._feitas.get(endereco) or []
+            if marca in marcas:
+                marcas.remove(marca)
+                if not marcas:
+                    del self._feitas[endereco]
+
+
+class ErrosPorNome(object):
+    """
+    Wrong logins of each user name in a window, adding up the addresses, in memory.
+
+    The lock is by address, so many addresses can try the same account: above the
+    limit, every answer of that name takes longer, the correct one included, and
+    nobody is kept out. A name that does not exist counts the same, or the wait
+    would tell which names exist.
+    """
+    NOMES = 10000
+    ESPERA_MAXIMA = 5.0
+
+    def __init__(self, limite, janela):
+        self.limite = max(1, limite)
+        self.janela = janela
+        self._trava = threading.Lock()
+        self._erros = {}
+
+    def _vivos(self, nome, agora):
+        return [m for m in self._erros.get(nome, ()) if agora - m < self.janela]
+
+    def espera(self, nome):
+        """Seconds the answer of this name has to wait: 0, 1, 2, 4 and then 5."""
+        with self._trava:
+            n = len(self._vivos(nome, time.monotonic()))
+        return min(self.ESPERA_MAXIMA, 2.0 ** (n // self.limite - 1)) if n >= self.limite else 0.0
+
+    def errou(self, nome):
+        """Counts one; True when this one started the wait."""
+        agora = time.monotonic()
+        with self._trava:
+            if nome not in self._erros and len(self._erros) >= self.NOMES:
+                for outro in [n for n, m in self._erros.items() if agora - m[-1] >= self.janela]:
+                    del self._erros[outro]
+                if len(self._erros) >= self.NOMES:
+                    # The one with fewest errors leaves; the attacked names stay.
+                    del self._erros[min(self._erros, key=lambda n: len(self._erros[n]))]
+            # What is above four times the limit no longer changes the wait.
+            self._erros[nome] = (self._vivos(nome, agora) + [agora])[-4 * self.limite:]
+            return len(self._erros[nome]) == self.limite
+
+    def esquecer(self, nome):
+        with self._trava:
+            self._erros.pop(nome, None)
+
+
 class Autenticacao(object):
     """Users, sessions and panel login, in the server database."""
 
@@ -283,6 +374,8 @@ class Autenticacao(object):
         self.validade = int(op.get("session_max_hours", 8)) * 3600
         self.max_tentativas = max(1, int(op.get("max_attempts", 5)))
         self.trava = int(op.get("lockout_minutes", 15)) * 60
+        self.por_nome = ErrosPorNome(4 * self.max_tentativas, self.trava)
+        self.por_endereco = TentativasPorEndereco(max(0, int(op.get("max_attempts_per_address", 20))))
         self.senha_minima = max(SENHA_MINIMA, int(op.get("min_password_length", SENHA_MINIMA)))
         self.analista_com_risco = bool(op.get("analyst_can_run_destructive", False))
         self._trava = threading.Lock()
@@ -332,7 +425,8 @@ class Autenticacao(object):
                     motivo TEXT NOT NULL DEFAULT ''
                 )
             """))
-            # [F-450, point 4] Emergency account attempts per address.
+            # Attempts of each account per address. travado_ate is the end of the lock
+            # or, with no lock, the time of the last wrong attempt.
             conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS painel_tentativas (
                     usuario_id INTEGER NOT NULL,
@@ -535,7 +629,9 @@ class Autenticacao(object):
             # [AUD-164] Deactivating or reactivating invalidates the API tokens: a
             # reactivated account does not get back tokens issued before.
             self._revogar_tokens_api(conn, usuario_id)
+            conn.execute("DELETE FROM painel_tentativas WHERE usuario_id = ?", (int(usuario_id),))
             conn.commit()
+        self.por_nome.esquecer(alvo["nome"])
         self._registrar(quem, "usuario %s" % ("desativado" if desativado else "reativado"),
                         "ok", detalhe=alvo["nome"])
 
@@ -552,6 +648,7 @@ class Autenticacao(object):
             self._revogar_do_usuario(conn, usuario_id, "senha redefinida")
             conn.execute("DELETE FROM painel_tentativas WHERE usuario_id = ?", (int(usuario_id),))
             conn.commit()
+        self.por_nome.esquecer(alvo["nome"])
         self._registrar(quem, "usuario senha redefinida", "ok", detalhe=alvo["nome"])
         return senha
 
@@ -637,43 +734,60 @@ class Autenticacao(object):
 
     # ------------------------------------------------------------------- login
     def _travado(self, conn, alvo, endereco, agora):
-        if alvo["emergencia"]:
-            linha = conn.execute("SELECT travado_ate FROM painel_tentativas WHERE usuario_id = ? "
-                                 "AND endereco = ?", (alvo["id"], endereco)).fetchone()
-            return bool(linha and float(linha[0]) > agora)
-        return float(alvo["travado_ate"] or 0) > agora
+        """
+        The lock is of the account for one address. Until 2026-12-29 it was of the whole
+        account, and whoever knew a user name could keep that person out.
+        """
+        linha = conn.execute("SELECT travado_ate FROM painel_tentativas WHERE usuario_id = ? "
+                             "AND endereco = ?", (alvo["id"], endereco)).fetchone()
+        return bool(linha and float(linha[0]) > agora)
+
+    def enderecos_travados(self, agora=None):
+        """{user id: number of addresses locked now}, for the users screen."""
+        agora = time.time() if agora is None else agora
+        with closing(self._conn()) as conn:
+            return {int(l[0]): int(l[1]) for l in conn.execute(
+                "SELECT usuario_id, COUNT(*) FROM painel_tentativas WHERE travado_ate > ? "
+                "GROUP BY usuario_id", (agora,)).fetchall()}
 
     def _falhou(self, conn, alvo, endereco, agora):
         """Counts the wrong attempt; returns True when the lock was armed now."""
-        if alvo["emergencia"]:
-            linha = conn.execute("SELECT tentativas FROM painel_tentativas WHERE usuario_id = ? "
-                                 "AND endereco = ?", (alvo["id"], endereco)).fetchone()
-            n = (int(linha[0]) if linha else 0) + 1
-            ate = agora + self.trava if n >= self.max_tentativas else 0
-            if linha:
-                conn.execute("UPDATE painel_tentativas SET tentativas = ?, travado_ate = ? "
-                             "WHERE usuario_id = ? AND endereco = ?",
-                             (0 if ate else n, ate, alvo["id"], endereco))
-            else:
-                conn.execute("INSERT INTO painel_tentativas (usuario_id, endereco, tentativas, "
-                             "travado_ate) VALUES (?, ?, ?, ?)",
-                             (alvo["id"], endereco, 0 if ate else n, ate))
-            return bool(ate)
-        n = int(alvo["tentativas"] or 0) + 1
-        ate = agora + self.trava if n >= self.max_tentativas else 0
-        conn.execute("UPDATE painel_usuarios SET tentativas = ?, travado_ate = ? WHERE id = ?",
-                     (0 if ate else n, ate, alvo["id"]))
-        return bool(ate)
+        linha = conn.execute("SELECT tentativas, travado_ate FROM painel_tentativas WHERE usuario_id = ? "
+                             "AND endereco = ?", (alvo["id"], endereco)).fetchone()
+        recente = linha and agora - float(linha[1] or 0) < self.trava
+        n = (int(linha[0]) if recente else 0) + 1
+        travou = n >= self.max_tentativas
+        valores = (0 if travou else n, agora + self.trava if travou else agora, alvo["id"], endereco)
+        if linha:
+            conn.execute("UPDATE painel_tentativas SET tentativas = ?, travado_ate = ? "
+                         "WHERE usuario_id = ? AND endereco = ?", valores)
+        else:
+            conn.execute("INSERT INTO painel_tentativas (tentativas, travado_ate, usuario_id, "
+                         "endereco) VALUES (?, ?, ?, ?)", valores)
+        return travou
 
-    def entrar(self, nome, senha, codigo="", endereco="", navegador="", agora=None):
+    def entrar(self, nome, senha, codigo="", endereco="", navegador="", agora=None, confirmar=""):
         """
         Local login. Returns (user, reason): user (dict) when logged in, or
         None with the reason ("credencial", "travado", "segundo_fator",
-        "desativado"). The screen shows a single sentence for all reasons.
+        "desativado", "limite": too many attempts from the address in the last
+        minute, refused before any password computation). The screen shows a single sentence for all reasons.
+        PARAMETER confirmar: [F-513] action confirmed by someone already logged in; the same
+                             checks and lock, recorded with that name instead of "login".
         """
         agora = time.time() if agora is None else agora
         nome = str(nome or "").strip()[:64]
         endereco = str(endereco or "")[:64]
+        marca, primeira = self.por_endereco.tomar(endereco)
+        if marca is None:
+            if primeira:
+                # One line in the access record per window, not one per attempt.
+                self._registrar(nome or "vazio", confirmar or "login", "recusado", endereco, navegador,
+                                detalhe="limite de tentativas do endereco")
+            return None, "limite"
+        espera = self.por_nome.espera(nome)
+        if espera:
+            time.sleep(espera)
         # [AUD-142] The hash (PBKDF2, 600 thousand iterations) is computed outside the lock
         # and with no open connection: simultaneous attempts do not queue the other
         # logins. A nonexistent or deactivated user costs the same computation.
@@ -714,17 +828,22 @@ class Autenticacao(object):
             if motivo is None:
                 conn.execute("UPDATE painel_usuarios SET tentativas = 0, travado_ate = 0, "
                              "ultimo_login = ? WHERE id = ?", (agora, alvo["id"]))
-                if alvo["emergencia"]:
-                    conn.execute("DELETE FROM painel_tentativas WHERE usuario_id = ? AND "
-                                 "endereco = ?", (alvo["id"], endereco))
+                conn.execute("DELETE FROM painel_tentativas WHERE usuario_id = ? AND "
+                             "endereco = ?", (alvo["id"], endereco))
             conn.commit()
         if motivo is None:
-            acao = "login da conta de emergencia" if alvo["emergencia"] else "login"
+            self.por_endereco.devolver(endereco, marca)
+            acao = confirmar or ("login da conta de emergencia" if alvo["emergencia"] else "login")
             self._registrar(alvo["nome"], acao, "ok", endereco, navegador, perfil=alvo["perfil"])
-            if alvo["emergencia"]:
+            if alvo["emergencia"] and not confirmar:
                 LOG.warning("[AUTH] Login da conta de emergencia %s de %s", alvo["nome"], endereco)
             return alvo, None
-        self._registrar(nome or "vazio", "login", "recusado", endereco, navegador, detalhe=motivo)
+        self._registrar(nome or "vazio", confirmar or "login", "recusado", endereco, navegador, detalhe=motivo)
+        if self.por_nome.errou(nome):
+            LOG.warning("[AUTH] %d wrong logins of %r in the last %d minutes: every login of this name "
+                        "now waits before the answer", self.por_nome.limite, nome, self.trava // 60)
+            self._registrar(nome or "vazio", confirmar or "login", "recusado", endereco, navegador,
+                            detalhe="muitas senhas erradas para este usuario: respostas atrasadas")
         return None, motivo
 
     def entrar_federado(self, origem, sub, nome, perfil, exibicao="", email="", endereco="",
@@ -773,8 +892,8 @@ class Autenticacao(object):
             # [AUD-149] Purge of sessions expired more than a day ago and of
             # attempts from addresses with no lock in force.
             conn.execute("DELETE FROM painel_sessoes WHERE expira < ?", (agora - 86400,))
-            conn.execute("DELETE FROM painel_tentativas WHERE travado_ate < ? AND tentativas = 0",
-                         (agora,))
+            conn.execute("DELETE FROM painel_tentativas WHERE travado_ate < ?",
+                         (agora - self.trava,))
             sqldb.inserir(
                 conn, "INSERT INTO painel_sessoes (hash, usuario_id, perfil, origem, endereco, "
                 "navegador, criada, vista, expira) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -865,6 +984,11 @@ class Autenticacao(object):
         agora = time.time() if agora is None else agora
         valor = PREFIXO_TOKEN_API + secrets.token_urlsafe(32)
         with closing(self._conn()) as conn:
+            n = conn.execute("SELECT COUNT(*) FROM painel_tokens_api WHERE usuario_id = ? AND revogado = 0 "
+                             "AND expira > ?", (int(usuario_id), agora)).fetchone()[0]
+            if int(n) >= TOKENS_API_POR_USUARIO:
+                raise ValueError("Limite de %d tokens validos por usuario: revogue um que nao usa mais."
+                                 % TOKENS_API_POR_USUARIO)
             conn.execute("INSERT INTO painel_tokens_api (hash, usuario_id, nome, criado, expira) "
                          "VALUES (?, ?, ?, ?, ?)",
                          (hashlib.sha256(valor.encode("utf-8")).hexdigest(), int(usuario_id),
@@ -875,12 +999,13 @@ class Autenticacao(object):
         return valor
 
     def tokens_api(self, usuario_id, agora=None):
-        """Tokens of the user (without the value), newest to oldest."""
+        """Tokens of the user (without the value): the valid ones first, then the 50 newest of the others."""
         agora = time.time() if agora is None else agora
         with closing(self._conn()) as conn:
             linhas = conn.execute(
                 "SELECT id, nome, criado, expira, ultimo_uso, revogado FROM painel_tokens_api "
-                "WHERE usuario_id = ? ORDER BY id DESC", (int(usuario_id),)).fetchall()
+                "WHERE usuario_id = ? ORDER BY CASE WHEN revogado = 0 AND expira > ? THEN 0 ELSE 1 END, id DESC "
+                "LIMIT ?", (int(usuario_id), agora, TOKENS_API_POR_USUARIO + 50)).fetchall()
         return [{"id": int(r[0]), "nome": r[1], "criado": float(r[2]), "expira": float(r[3]),
                  "ultimo_uso": float(r[4]) if r[4] is not None else None,
                  "valido": not int(r[5]) and float(r[3]) > agora,

@@ -25,7 +25,7 @@ import os
 import re
 import logging
 from src.collectors.persistence import collect_persistence
-from src.core.findings import sort_findings, dedupe_findings
+from src.core.findings import desfecho_da_leitura, do_coletor, sort_findings, dedupe_findings
 
 
 def summarize_metrics(processes):
@@ -70,7 +70,7 @@ def summarize_metrics(processes):
     mem_used = 0
     try:
         info = {}
-        with open("/proc/meminfo", "r") as f:
+        with open("/proc/meminfo", "r", errors="replace") as f:
             for line in f:
                 parts = line.split(":")
                 if len(parts) == 2:
@@ -84,7 +84,7 @@ def summarize_metrics(processes):
 
 
 # Target of a finding that points to a process: "pid:1234".
-_ALVO_PID = re.compile(r'^pid:(\d+)$')
+_ALVO_PID = re.compile(r'^pid:(\d+)\Z')
 
 
 def _pid_declarado(finding):
@@ -144,6 +144,12 @@ def correlate_findings_with_processes(findings, processes):
         except (TypeError, ValueError):
             continue
 
+    # [F-674] By executable, and one search per reference in the command lines: the cost was
+    # the number of findings times the number of processes.
+    por_exe, por_referencia = {}, {}
+    for pid, proc in por_pid.items():
+        por_exe.setdefault(str(proc.get("exe_path") or ""), []).append(pid)
+
     for finding in findings:
         matches = []
 
@@ -154,21 +160,13 @@ def correlate_findings_with_processes(findings, processes):
 
         # --- 2. Reported path, executed by someone ---------------------------
         evidence = finding.get("evidence") or {}
-        candidates = []
-        reference = evidence.get("reference")
-        if reference:
-            candidates.append(str(reference))
-
-        if candidates:
-            for pid, proc in por_pid.items():
-                exe = str(proc.get("exe_path") or "")
-                cmd = str(proc.get("cmd") or "")
-                for path in candidates:
-                    if not path or len(path) < 4:
-                        continue
-                    if exe == path or path in cmd:
-                        matches.append(pid)
-                        break
+        reference = str(evidence.get("reference") or "")
+        if len(reference) >= 4:
+            if reference not in por_referencia:
+                por_referencia[reference] = [
+                    pid for pid, proc in por_pid.items()
+                    if str(proc.get("exe_path") or "") == reference or reference in str(proc.get("cmd") or "")]
+            matches.extend(por_referencia[reference])
 
         # --- 3. The target itself is the running executable --------------------
         # Until 2026-11-23 the finding target was ignored (AUD-021): a finding
@@ -178,9 +176,7 @@ def correlate_findings_with_processes(findings, processes):
         # would link a configuration file to any editor that opened it.
         alvo = str(finding.get("target") or "")
         if alvo.startswith("/") and len(alvo) >= 4:
-            for pid, proc in por_pid.items():
-                if str(proc.get("exe_path") or "") == alvo:
-                    matches.append(pid)
+            matches.extend(por_exe.get(alvo, []))
 
         if matches:
             finding["related_pids"] = sorted(set(matches))
@@ -198,7 +194,23 @@ def _registra(desfecho, coletor, situacao, motivo=None):
     desfecho.append(item)
 
 
-def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
+def _pasta_de_estado(config):
+    """Folder of the agent where the detections keep their state, or None."""
+    banco = ((config or {}).get("storage") or {}).get("sqlite_path") or ""
+    return os.path.dirname(os.path.abspath(banco)) if banco else None
+
+
+def _contexto_dos_modulos(processos, config):
+    """State between captures for the kernel module layers of the rootkit collector."""
+    from src.collectors.process_tree import conteiner_deste_processo
+    from src.detections import Contexto
+    pasta = _pasta_de_estado(config)
+    return Contexto(processos=processos, config=config, estado_dir=pasta if pasta and os.path.isdir(pasta) else None,
+                    conteiner_do_agente=conteiner_deste_processo())
+
+
+def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, janela=None,
+                     entre_capturas=None):
     """
     Runs the static finding collectors and returns the normalized list,
     deduplicated and sorted by severity (most severe first).
@@ -212,6 +224,8 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
               byte budget is per capture. A long-lived object would accumulate
               spending across captures and turn acquisition off on its own after
               a few hours, without warning (the agent failure that goes silent, D-015).
+    PARAMETER janela: measures of the whole window (disks, waits for an inspector).
+    PARAMETER entre_capturas: what the probes saw since the previous capture.
     """
     # [F-282] desfecho: list that receives, per collector, completed, failed (with
     # the reason) or not executed. Without it, a collector that failed and one that
@@ -233,8 +247,9 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
         _registra(desfecho, "persistence", "falhou", exc)
     try:
         from src.collectors.hidden import collect_hidden
-        findings.extend(collect_hidden())
-        _registra(desfecho, "hidden processes", "concluido")
+        falhas = []
+        findings.extend(do_coletor(collect_hidden(falhas), "hidden processes"))
+        _registra(desfecho, "hidden processes", "falhou" if falhas else "concluido", "; ".join(falhas))
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Hidden scan failed: {exc}")
         _registra(desfecho, "hidden processes", "falhou", exc)
@@ -244,8 +259,10 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     # collectors and not one.
     try:
         from src.collectors.rootkit import collect_rootkit
-        findings.extend(collect_rootkit(acquirer=acquirer))
-        _registra(desfecho, "rootkit", "concluido")
+        falhas = []
+        findings.extend(do_coletor(collect_rootkit(acquirer=acquirer, entre_capturas=entre_capturas, falhas=falhas,
+                                                   contexto=_contexto_dos_modulos(processos, config)), "rootkit"))
+        _registra(desfecho, "rootkit", "incompleto" if falhas else "concluido", "; ".join(falhas))
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Rootkit scan failed: {exc}")
         _registra(desfecho, "rootkit", "falhou", exc)
@@ -254,8 +271,10 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     if processos:
         try:
             from src.collectors.memory_forensics import collect_memory_forensics
-            findings.extend(collect_memory_forensics(processos, acquirer))
-            _registra(desfecho, "memory forensics", "concluido")
+            limites = []
+            findings.extend(do_coletor(collect_memory_forensics(processos, acquirer, limites), "memory forensics"))
+            if desfecho is not None:
+                desfecho.append(dict({"coletor": "memory forensics"}, **desfecho_da_leitura([], limites)))
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
                 f"[COLLECT] Memory forensics failed: {exc}")
@@ -269,8 +288,11 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
                              ("kernel posture",
                               host_posture.collect_kernel_posture)):
         try:
-            findings.extend(carregar())
-            _registra(desfecho, rotulo, "concluido")
+            nao_lidas, limites = [], []
+            partes = (nao_lidas, limites) if rotulo == "accounts" else ()
+            findings.extend(do_coletor(carregar(*partes), rotulo))
+            if desfecho is not None:
+                desfecho.append(dict({"coletor": rotulo}, **desfecho_da_leitura(nao_lidas, limites)))
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
                 f"[COLLECT] {rotulo} failed: {exc}")
@@ -278,7 +300,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     if processos:
         try:
             from src.collectors.process_security import collect_process_security
-            findings.extend(collect_process_security(processos))
+            findings.extend(do_coletor(collect_process_security(processos), "process privileges"))
             _registra(desfecho, "process privileges", "concluido")
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
@@ -292,11 +314,12 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     # (version of the set and of each module) that goes in the capture.
     try:
         from src import detections
-        banco = ((config or {}).get("storage") or {}).get("sqlite_path") or ""
-        estado = os.path.dirname(os.path.abspath(banco)) if banco else None
+        from src.collectors.process_tree import conteiner_deste_processo
+        estado = _pasta_de_estado(config)
         novos, inventario = detections.executar(
             detections.Contexto(processos=processos, config=config, estado_dir=estado,
-                                acquirer=acquirer), desfecho)
+                                acquirer=acquirer, conteiner_do_agente=conteiner_deste_processo(),
+                                janela=janela), desfecho)
         findings.extend(novos)
         if deteccao is not None:
             deteccao.update({"versao": detections.VERSAO_DOS_MECANISMOS,

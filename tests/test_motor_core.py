@@ -156,14 +156,16 @@ def test_bcc_entrega_o_evento_decodificado():
         def event(self, dados):
             return ("decodificado", dados)
 
-        def open_perf_buffer(self, cb, lost_cb=None):
+        def open_perf_buffer(self, cb, page_cnt=64, lost_cb=None):
             self.cb = cb
     b = BackendBcc(log=lambda *_a: None)
-    b.bpf = dict((c, _Tabela()) for c in ("events", "dns_events", "tls_events", "args_events"))
+    b.bpf = dict((c, _Tabela()) for c in ("events", "events_raros", "dns_events", "tls_events", "args_events",
+                                          "events_de_root", "args_de_root"))
     recebidos = []
-    b.abrir_canais({"events": recebidos.append}, lambda n: None)
+    b.abrir_canais({"events": recebidos.append}, lambda *_a: None)
     b.bpf["events"].cb(3, b"cru", 3)
-    assert recebidos == [("decodificado", b"cru")]
+    b.bpf["events_raros"].cb(3, b"raro", 4)         # [F-695] the same handler
+    assert recebidos == [("decodificado", b"cru"), ("decodificado", b"raro")]
 
 
 def _motor_sem_init():
@@ -242,11 +244,13 @@ def test_mesmas_sondas_nos_dois_motores():
     assert bcc == core
     assert {"execveat", "process_vm_writev", "kexec_file_load", "chmod", "fchmodat",
             "io_uring_setup", "userfaultfd"} <= bcc
-    from src.probes.backend_core import PROGRAMAS
-    nomes_core = set(re.findall(r"int BPF_\w+\((si_\w+)|^int (si_tp_\w+)",
+    from src.probes.backend_core import PROGRAMAS, SEM_LIMITE
+    nomes_core = set(re.findall(r"int BPF_\w+\((si_\w+)|^int (si_(?:tp|fx)_\w+)",
                                 _fonte("src/probes/core/base_trace.bpf.c"), re.M))
     nomes_core = set(a or b for a, b in nomes_core)
-    assert set(p for p, *_ in PROGRAMAS) == nomes_core
+    variantes = set(fexit for fexit, _funcao in SEM_LIMITE.values())
+    assert set(p for p, *_ in PROGRAMAS) == nomes_core - variantes
+    assert variantes <= nomes_core and set(SEM_LIMITE) <= nomes_core
     assert "filter_pid" not in _fonte("src/probes/core/base_trace.bpf.c")
     assert "BPF_MAP_TYPE_PERF_EVENT_ARRAY" not in _fonte("src/probes/core/base_trace.bpf.c")
 
@@ -267,10 +271,11 @@ def test_motor_trata_as_sondas_novas():
     m.tree = pt.ProcessTree()
     m.em_janela = True
     m.secundario = None
-    m._args_pendentes = {}
+    m._execucoes = E.Execucoes()
     pid = os.getpid() + 100000
     base = dict(pid=pid, ppid=1, uid=0, comm=b"teste", prio=120)
-    m._trata_evento_bpf(_evento(type_id=b"E", filename=b"/bin/true", proto=1, valor=5, **base))
+    m._execucoes.pedido(E.Pedido(pid, 0, 0, "/bin/true", "", True, 5))
+    m._trata_evento_bpf(_evento(type_id=b"E", filename=b"/bin/true", **base))
     m._trata_evento_bpf(_evento(type_id=b"F", filename=b"/tmp/x", valor=0o4755, **base))
     m._trata_evento_bpf(_evento(type_id=b"I", valor=4, **dict(base, prio=0)))
     m._trata_evento_bpf(_evento(type_id=b"I", valor=0x80000, **dict(base, prio=1)))
@@ -284,6 +289,33 @@ def test_motor_trata_as_sondas_novas():
     m.tree.aggregate_stats()
     for tag in ("EXECVEAT", "SETID_BIT", "KERNEL_PRIMITIVE"):
         assert tag in n.context_tags
+
+
+def test_chamada_recusada_nao_vira_carga_na_janela(monkeypatch):
+    """[F-797, F-594] FAILS on 8be973e: a refused finit_module counted as a module loaded."""
+    E = pytest.importorskip("src.core.engine", reason="engine importa process_tree (Linux)")
+    pt = pytest.importorskip("src.collectors.process_tree")
+    from src.core import vigilancia as V
+    monkeypatch.setattr(V, "_setuid_do_host", {(0, 5, 0): "/usr/bin/sudo"})
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    m.lock, m.tree, m.em_janela, m.secundario = threading.RLock(), pt.ProcessTree(), True, None
+    m._probes_opcionais = {"module_load": True}
+    pid = os.getpid() + 100000
+    base = dict(pid=pid, ppid=1, uid=1000, comm=b"teste", prio=120)
+    m._trata_evento_bpf(_evento(type_id=b"M", **base))
+    m._trata_evento_bpf(_evento(type_id=b"K", **base))
+    m._trata_evento_bpf(_evento(type_id=b"S", new_uid=1000, new_euid=0, marcas=V.M_PROG_SETUID, exe_ino=5, **base))
+    no = m.tree.nodes[pid]
+    assert (no.kernel_module_loads, no.kexec_calls, no.cred_changes) == (0, 0, [])
+    assert len(no.refused_calls) == 2
+    m._trata_evento_bpf(_evento(type_id=b"S", new_uid=1000, new_euid=0, exe_ino=6, **base))
+    assert no.cred_changes == ["1000->1000 (euid 0)"]
+    m._trata_evento_bpf(_evento(type_id=b"M", filename=b"p=1", marcas=V.M_PERMITIDO, **base))
+    m._trata_evento_bpf(_evento(type_id=b"M", filename=b"mau", valor=1 << 13,
+                                marcas=V.M_PERMITIDO | V.M_ACEITO, **base))
+    assert (no.kernel_module_loads, no.module_args, no.modules_loaded) == (1, ["p=1"], ["mau (E)"])
+    m._trata_evento_bpf(_evento(type_id=b"K", marcas=V.M_PERMITIDO, **base))
+    assert no.kexec_calls == 1
 
 
 def test_motor_registrado_no_relatorio():
@@ -335,7 +367,10 @@ def test_core_carrega_ve_execucao_e_solta():
         import platform
         sem = [k for k, v in b.opcionais.items() if not v]
         if platform.machine() != "x86_64":
-            sem = [k for k in sem if not k.endswith(("sys_chmod", "sys_mknod"))]
+            sem = [k for k in sem if not k.endswith(("sys_chmod", "sys_mknod", "sys_open",
+                                                     "sys_creat"))]
+        # fchmodat2 exists since kernel 6.6.
+        sem = [k for k in sem if not k.endswith("sys_fchmodat2")]
         assert sem == [], sem
         b.definir_filtro(os.getpid())
         b.ajustar(1, 1)
@@ -344,7 +379,7 @@ def test_core_carrega_ve_execucao_e_solta():
         b.abrir_canais({"events": lambda ev: vistos.append(
             (ev.type_id, ev.filename.decode(errors="replace"), int(ev.proto))),
             "args_events": lambda ev: args.append(bytes(ev.args).split(b"\0")[0])},
-            lambda n: None)
+            lambda *_a: None)
         subprocess.call(["/bin/true", "marca_si_core"])
         fim = time.time() + 3
         while time.time() < fim and not any(f == "/bin/true" for _t, f, _p in vistos):

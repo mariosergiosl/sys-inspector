@@ -20,13 +20,13 @@
 # ==============================================================================
 
 import datetime
-import html
 import json
 import re
 import time
 
 from src.core.detection_check import (check_detection, OK, NAO_GERADO,
                                       NAO_VISTO, SEM_ROTULO)
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 
 # Request WITHOUT a recorded duration: it is a run from before 2026-11-23, when the
 # server did not send the duration and the agent used 300 s. A new request always
@@ -58,8 +58,10 @@ SIGNIFICADO_DA_COR = (
 
 def dica_das_cores():
     """Hint text (title) of the bar, one line per color."""
-    return "Cores da faixa:\n" + "\n".join(
-        "%s: %s" % (nome, texto) for _e, nome, texto in SIGNIFICADO_DA_COR)
+    # [F-486] Translated here: the title is one attribute with line breaks, which
+    # no catalogue key matches whole.
+    return t("Cores da faixa:") + "\n" + "\n".join(
+        "%s: %s" % (t(nome), t(texto)) for _e, nome, texto in SIGNIFICADO_DA_COR)
 
 
 def legenda_das_cores():
@@ -68,7 +70,7 @@ def legenda_das_cores():
         "<span style='display:inline-flex;align-items:center;gap:4px;"
         "margin-right:12px'><span style='width:10px;height:10px;border-radius:2px;"
         "background:%s;display:inline-block'></span>%s</span>"
-        % (_COR[e], _esc(texto)) for e, _nome, texto in SIGNIFICADO_DA_COR)
+        % (_COR[e], _rot(texto)) for e, _nome, texto in SIGNIFICADO_DA_COR)
     return ("<div class='legenda-cores' style='font-size:11px;color:#aaa;"
             "margin:4px 0 10px'><b style='color:#ccc'>Cores da faixa:</b> %s</div>"
             % itens)
@@ -86,11 +88,6 @@ MODULOS = {
     "GPU": "mineracao",
     "ROOTKIT": "rootkit de kernel (modulo escondido)",
 }
-
-
-def _esc(valor):
-    """Escapes for HTML."""
-    return html.escape("" if valor is None else str(valor), quote=True)
 
 
 def duracao_do_pedido(params):
@@ -224,31 +221,33 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
     """
     e = est["estado"]
     cor = _COR.get(e, "#888")
-    quem = (" em <b>%s</b>" % _esc(host)) if host else ""
+    # [F-486] Each sentence goes through t() whole: the host and the times split it
+    # into pieces that no catalogue key matches.
+    quem = (t(" em <b>%s</b>") % _esc(host)) if host else ""
     # Accepts the capture as a dict (id, timestamp) or just the id.
     captura_id = captura.get("id") if isinstance(captura, dict) else captura
     captura_ts = captura.get("timestamp") if isinstance(captura, dict) else None
     # A run delivered with no recorded delivery time: say so instead of
     # breaking the page (AUD-053).
     if e in (MONTANDO, ATIVO, ENCERRADO) and not est.get("inicio"):
-        texto = ("&#9760; Cenario%s: entregue ao agente, hora de entrega nao "
-                 "registrada" % quem)
+        texto = t("&#9760; Cenario%s: entregue ao agente, hora de entrega nao "
+                  "registrada") % quem
         e = "sem_hora"
     if e == AGUARDANDO:
-        texto = ("&#9760; Cenario pedido%s: aguardando o agente buscar o "
-                 "pedido (pedido ha <span data-cen-desde='%d'>%s</span>)"
+        texto = (t("&#9760; Cenario pedido%s: aguardando o agente buscar o "
+                   "pedido (pedido ha <span data-cen-desde='%d'>%s</span>)")
                  % (quem, int(est["pedido_em"] or 0),
                     _dur(time.time() - float(est["pedido_em"] or 0))))
     elif e == "sem_hora":
         pass
     elif e == MONTANDO:
-        texto = ("&#9760; Cenario%s MONTANDO e capturando: ha "
-                 "<span data-cen-desde='%d'>%s</span>"
+        texto = (t("&#9760; Cenario%s MONTANDO e capturando: ha "
+                   "<span data-cen-desde='%d'>%s</span>")
                  % (quem, int(est["inicio"]), _dur(est["decorrido"])))
     elif e == ATIVO:
-        texto = ("&#9760; CENARIO ATIVO%s: rodando ha "
-                 "<span data-cen-desde='%d'>%s</span> de %s, faltam "
-                 "<b><span data-cen-ate='%d'>%s</span></b> (termina as %s)"
+        texto = (t("&#9760; CENARIO ATIVO%s: rodando ha "
+                   "<span data-cen-desde='%d'>%s</span> de %s, faltam "
+                   "<b><span data-cen-ate='%d'>%s</span></b> (termina as %s)")
                  % (quem, int(est["inicio"]), _dur(est["decorrido"]),
                     _dur(est["duracao"]), int(est["fim_previsto"]),
                     _dur(est["restante"]), _hora(est["fim_previsto"])))
@@ -256,24 +255,24 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
         # comes up; the scenario stays up until the end, with no other capture. Without this
         # sentence, "faltam 1m48s" next to a finished report was confusing.
         if captura_ts:
-            texto += (" &middot; captura ja feita as %s (unica da rodada)"
+            texto += (t(" &middot; captura ja feita as %s (unica da rodada)")
                       % _hora(captura_ts))
     elif e == ENCERRADO:
-        texto = ("&#9760; Ultimo cenario%s: %s a %s (%s), encerrado"
+        texto = (t("&#9760; Ultimo cenario%s: %s a %s (%s), encerrado")
                  % (quem, _hora(est["inicio"]), _hora(est["fim_previsto"]),
                     _dur(est["duracao"])))
     elif e == FALHOU:
-        texto = "&#9760; Cenario%s FALHOU: ver o registro de comandos" % quem
+        texto = t("&#9760; Cenario%s FALHOU: ver o registro de comandos") % quem
     else:
-        texto = "&#9760; Cenario%s cancelado" % quem
+        texto = t("&#9760; Cenario%s cancelado") % quem
     if captura_id and e != "sem_hora":
         texto += (" &middot; <a href='/agent/%s?capture=%s' style='color:%s;"
-                  "font-weight:bold'>abrir o relatorio do cenario</a>"
-                  % (_esc(agent_uuid), _esc(captura_id), cor))
+                  "font-weight:bold'>%s</a>"
+                  % (_esc(agent_uuid), _esc(captura_id), cor, t("abrir o relatorio do cenario")))
     elif e in (MONTANDO, ATIVO):
-        texto += " &middot; relatorio assim que a captura chegar"
-    texto += (" &middot; <a href='/log?agent=%s' style='color:#888'>registro "
-              "de comandos</a>" % _esc(agent_uuid))
+        texto += t(" &middot; relatorio assim que a captura chegar")
+    texto += (" &middot; <a href='/log?agent=%s' style='color:#888'>%s</a>"
+              % (_esc(agent_uuid), t("registro de comandos")))
     cor = _COR.get(e, cor)
     destaque = e in (AGUARDANDO, MONTANDO, ATIVO)
     # [UX-026] Frame only with the scenario running; a finished one becomes a
@@ -291,7 +290,7 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
     # The animation comes from JS_CONTAGEM, once per page: one <style> per bar
     # repeated the same @keyframes (AUD-060).
     return ("<span class='faixa-cenario' style='%s' title='%s'>%s</span>%s"
-            % (estilo, _esc(dica_das_cores()), texto, JS_CONTAGEM))
+            % (estilo, _rot(dica_das_cores()), texto, JS_CONTAGEM))
 
 
 # ------------------------------------------------------------------------------
@@ -395,14 +394,14 @@ def motivo_nao_gerado(linha, afericao, idioma=None):
     [UX-043] Why the artifact was not produced, for the row itself: missing
     tool, error or skipped module (from the run log), or out of the window.
     """
-    from src.core.i18n import t
+    from src.core.i18n import t, traduzir_frase
     if linha.get("tool_missing") and linha.get("requires"):
         return t("sem %s no host", idioma) % linha["requires"]
     modulo = modulo_do_artefato(linha.get("artifact"))
     erros = afericao.get("erros") or {}
     pulados = afericao.get("pulados") or {}
     if modulo and modulo in erros:
-        return t("erro no modulo: %s", idioma) % erros[modulo]
+        return t("erro no modulo: %s", idioma) % traduzir_frase(erros[modulo], idioma)
     if modulo and modulo in pulados:
         motivo = pulados[modulo]
         if motivo and motivo != "pulado":
@@ -423,32 +422,32 @@ def render_aferimento(afericao):
     """Gauge block in the report of a scenario capture."""
     if afericao is None:
         return ""
+    from src.core.i18n import t, traduzir_frase
     simbolo = {OK: ("detectado", "#6bcB77"),
                NAO_GERADO: ("nao gerado", "#ababab"),
                NAO_VISTO: ("NAO DETECTADO", "#ff4d4d"),
                SEM_ROTULO: ("visto sem o sinal esperado", "#ffd166")}
     linhas = ""
     for l in afericao["linhas"]:
-        rot, cor = simbolo.get(l["state"], (_esc(l["state"]), "#949494"))
+        rot, cor = simbolo.get(l["state"], (_rot(l["state"]), "#949494"))
         if l["state"] == NAO_GERADO:
-            rot = "%s (%s)" % (rot, _esc(motivo_nao_gerado(l, afericao)))
-        obs = l["description"]
+            rot = "%s (%s)" % (rot, _rot(motivo_nao_gerado(l, afericao)))
+        obs = t(l["description"])
         if l["state"] == SEM_ROTULO:
             # [UX-043] Says what was missing; before, "(esperava )" when the
             # expectation was the technique and not the mark.
             from src.core.detection_check import o_que_faltou
-            from src.core.i18n import t
             obs += " (%s %s)" % (t("esperava"), o_que_faltou(l))
         linhas += ("<tr><td><code>%s</code></td><td style='color:%s;"
                    "font-weight:bold'>%s</td><td>%s</td></tr>"
-                   % (_esc(l["artifact"]), cor, rot, _esc(obs)))
+                   % (_rot(l["artifact"]), cor, rot, _rot(obs)))
     fora = ""
     for mod, motivo in sorted(afericao["pulados"].items()):
         fora += ("<li><b>%s</b>: pulado (%s)</li>"
-                 % (_esc(MODULOS.get(mod, mod)), _esc(motivo)))
+                 % (_rot(MODULOS.get(mod, mod)), _rot(motivo)))
     for mod, msg in sorted(afericao["erros"].items()):
         fora += ("<li><b>%s</b>: <span style='color:#ff4d4d'>erro</span> "
-                 "(%s)</li>" % (_esc(MODULOS.get(mod, mod)), _esc(msg)))
+                 "(%s)</li>" % (_rot(MODULOS.get(mod, mod)), _esc(traduzir_frase(msg))))
     n_ok = sum(1 for l in afericao["linhas"] if l["state"] == OK)
     n_ger = sum(1 for l in afericao["linhas"] if l["state"] != NAO_GERADO)
     if afericao["falhas"]:

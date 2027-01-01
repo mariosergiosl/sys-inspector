@@ -33,11 +33,14 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
+import heapq
 import time
 import logging
+import threading
 from contextlib import closing
 
-from src.core import sqldb
+from src.core import events_summary, screen_data, sqldb
 
 from src.core.database import TOMBSTONE, HAS_PAYLOAD, apagar_detalhe_do_indice
 
@@ -54,7 +57,14 @@ MODE_SECURITY = "security"
 DEFAULT_MAX_AGE_DAYS = 90        # maximum payload age
 DEFAULT_MAX_TOTAL_MB = 10240     # disk ceiling for the captures (10 GB)
 DEFAULT_MAX_PER_AGENT = 500      # ceiling per agent, so a chatty host does not push the others out
-DEFAULT_VACUUM_EVERY = 500       # every N removals, gives space back to the system
+DEFAULT_VACUUM_EVERY = 500       # every N removals, looks at the space that can go back to the system
+FREE_TO_COMPACT = 64 * 1024 * 1024   # and below this much free, or below half of the file, it stays in the file
+DEFAULT_EVENTS_MAX_AGE_DAYS = 365   # events of the timeline; 0 keeps them all
+# [F-538] The first cleanup of an old database has millions of events to remove. Each
+# command holds the write lock for a moment, and each round stops after this time: the
+# next rounds go on from there, and the captures that arrive do not wait.
+EVENTOS_POR_LOTE = 2000
+SEGUNDOS_POR_RODADA = 5.0
 
 # [C-116] Policy per capture type. "full" and "chaos" are costly, probative
 # evidence: automatic cleanup OFF by default, because deleting evidence
@@ -80,6 +90,31 @@ FILTRO_DO_TIPO = {
 }
 
 
+def saem_por_tamanho(linhas, sobra):
+    """
+    [F-688] Ids that leave to free `sobra` bytes: always the oldest one of the agent that takes
+    the most at that point, so the large captures of one agent do not push out those of another.
+
+    PARAMETER linhas: (id, agent, bytes), oldest first.
+    """
+    por_agente = {}
+    for ident, agente, peso in linhas:
+        dele = por_agente.setdefault(agente, [0, collections.deque()])
+        dele[0] += peso or 0
+        dele[1].append((ident, peso or 0))
+    fila = [(-dele[0], str(agente), agente) for agente, dele in por_agente.items()]
+    heapq.heapify(fila)
+    saem = []
+    while fila and sobra > 0:
+        negativo, texto, agente = heapq.heappop(fila)
+        ident, peso = por_agente[agente][1].popleft()
+        saem.append(ident)
+        sobra -= peso
+        if por_agente[agente][1]:
+            heapq.heappush(fila, (negativo + peso, texto, agente))
+    return saem
+
+
 class RetentionPolicy(object):
     """
     Retention policy applied to the final storage.
@@ -92,14 +127,31 @@ class RetentionPolicy(object):
     """
 
     def __init__(self, db_path, config=None):
-        cfg = (config or {}).get("retention", {}) or {}
         self.db_path = db_path
+        self._since_vacuum = 0
+        # A cleanup works with one set of limits from start to end, and a change of them
+        # waits for it: after the change, nothing is removed by the previous ones.
+        self._trava = threading.RLock()
+        self.configurar(config)
+
+    def configurar(self, config):
+        """[F-513] Reads the retention section; used again when the Settings screen changes it."""
+        with self._trava:
+            self._configurar(config)
+
+    def _configurar(self, config):
+        cfg = (config or {}).get("retention", {}) or {}
         self.mode = cfg.get("mode", MODE_SECURITY)
         self.max_age_days = int(cfg.get("max_age_days", DEFAULT_MAX_AGE_DAYS))
         self.max_total_mb = int(cfg.get("max_total_mb", DEFAULT_MAX_TOTAL_MB))
         self.max_per_agent = int(cfg.get("max_per_agent", DEFAULT_MAX_PER_AGENT))
         self.vacuum_every = int(cfg.get("vacuum_every", DEFAULT_VACUUM_EVERY))
-        self._since_vacuum = 0
+        try:
+            self.events_max_age_days = max(0, int(cfg.get("events_max_age_days", DEFAULT_EVENTS_MAX_AGE_DAYS)))
+        except (TypeError, ValueError):
+            LOG.error("[RETENTION] events_max_age_days is not a number: %r. No event is removed.",
+                      cfg.get("events_max_age_days"))
+            self.events_max_age_days = 0
         # [C-116] Policy of each type. Without a by_type block, limits written at the
         # top level (previous format) apply to full and chaos and stay
         # automatic, as they were: whoever wrote them asked for them to be applied.
@@ -199,6 +251,18 @@ class RetentionPolicy(object):
         Nothing is removed before the capture is actually stored; this
         method runs after ingestion, never during it.
         """
+        with self._trava:
+            feito = self._aplicar()
+            feito["events"] = self._limpar_eventos()
+        # Removed heartbeat rows also free pages (AUD-118). Outside the lock: a VACUUM takes long.
+        self._since_vacuum += feito["purged"] + feito.get("heartbeats", 0)
+        if self._since_vacuum >= self.vacuum_every and "error" not in feito:
+            if self._worth_compacting():
+                self.reclaim_space()
+            self._since_vacuum = 0
+        return feito
+
+    def _aplicar(self):
         if self.preserves_everything:
             return {"mode": self.mode, "purged": 0, "reason": "forensic mode"}
 
@@ -216,12 +280,6 @@ class RetentionPolicy(object):
         except Exception as exc:
             LOG.error("Applying retention failed: %s", exc)
             return {"mode": self.mode, "purged": 0, "error": str(exc)}
-
-        # Removed heartbeat rows also free pages (AUD-118).
-        self._since_vacuum += removidos + heartbeats
-        if self._since_vacuum >= self.vacuum_every:
-            self.reclaim_space()
-            self._since_vacuum = 0
 
         return {"mode": self.mode, "purged": removidos, "heartbeats": heartbeats}
 
@@ -245,12 +303,137 @@ class RetentionPolicy(object):
         except Exception:
             return 0          # server without the table (never received a heartbeat)
 
+    def _corte_dos_eventos(self):
+        """Instant before which the events leave, at an edge of the summary; None keeps them all."""
+        if self.preserves_everything or self.events_max_age_days <= 0:
+            return None
+        passo = events_summary.INTERVALO_S
+        return (time.time() - self.events_max_age_days * 86400) // passo * passo
+
+    def _limpar_eventos(self, segundos=SEGUNDOS_POR_RODADA):
+        """
+        [F-538] Events past the age leave, oldest first, with their part of the summary.
+
+        The newest event stored never leaves: the summary recognizes itself by the id of
+        it, and without that row it would be made again at each start of the server. The
+        space goes back to the database, which uses it for the next events; the file is
+        compacted by the removals of captures and heartbeats, never by this one.
+        """
+        corte, total = self._corte_dos_eventos(), 0
+        if corte is None:
+            return 0
+        fim = time.monotonic() + segundos
+        try:
+            with closing(self._conn()) as conn:
+                if "events" not in sqldb.tabelas(conn):
+                    return 0
+                com_resumo = "events_summary" in sqldb.tabelas(conn)
+                partes = self._vencidos(conn)
+                while partes:
+                    onde, coluna = partes[0]
+                    sqldb.travar_para_escrita(conn, "events")
+                    lote = [tuple(r) for r in conn.execute(
+                        "SELECT id, corrected_ts, agent_uuid, type, subject, severity FROM events WHERE "
+                        + onde + " ORDER BY " + coluna + " LIMIT ?", (corte, EVENTOS_POR_LOTE))]
+                    n = len(lote)
+                    for i in range(0, n, 500):
+                        ids = [r[0] for r in lote[i:i + 500]]
+                        conn.execute("DELETE FROM events WHERE id IN (%s)" % ", ".join("?" * len(ids)), ids)
+                    if com_resumo:
+                        events_summary.subtrair(conn, lote)
+                    conn.commit()
+                    total += n
+                    if n < EVENTOS_POR_LOTE:
+                        partes.pop(0)
+                    if time.monotonic() >= fim:
+                        break
+        except Exception as exc:
+            LOG.error("[RETENTION] Removing old events failed: %s", exc)
+        if total:
+            LOG.info("[RETENTION] %d event(s) received more than %d days ago removed", total, self.events_max_age_days)
+        return total
+
+    @staticmethod
+    def _vencidos(conn):
+        """
+        [F-679] [(condition, column of its order)] of the events past the age, each with the cut
+        once. The age counts from the reception, by the clock of the server: the date of the event is
+        written by the host, and one in 1868 was removed in the next cleanup. Rows of earlier
+        versions only have that date.
+
+        [F-838] One query for each column, so that each one uses its index: together, with the order
+        by id, they read the whole table, with the writes of the server waiting. The + sign keeps
+        SQLite from choosing the index of that column (https://www.sqlite.org/optoverview.html).
+        """
+        fora_o_ultimo = " AND +id < (SELECT MAX(id) FROM events)"
+        if "received_at" not in sqldb.colunas(conn, "events"):
+            return [("corrected_ts < ?" + fora_o_ultimo, "corrected_ts")]
+        return [("received_at < ?" + fora_o_ultimo, "received_at"),
+                ("corrected_ts < ? AND +received_at IS NULL" + fora_o_ultimo, "corrected_ts")]
+
+    def _eventos_previstos(self, conn):
+        corte = self._corte_dos_eventos()
+        if corte is None or "events" not in sqldb.tabelas(conn):
+            return 0
+        return sum(conn.execute("SELECT COUNT(*) FROM events WHERE " + onde, (corte,)).fetchone()[0]
+                   for onde, _coluna in self._vencidos(conn))
+
+    def previsao(self):
+        """
+        [F-513] {type: captures that the next automatic cleanup would take}, without removing
+        anything. A type with the automatic cleanup off takes none. "events": the events
+        of the timeline past their age.
+        """
+        saida = dict.fromkeys(TIPOS_DE_CAPTURA + ("events",), 0)
+        if self.preserves_everything:
+            return saida
+        with closing(self._conn()) as conn:
+            self._ensure_schema(conn)
+            saida["events"] = self._eventos_previstos(conn)
+            for tipo in ("full", "escalation", "chaos"):
+                if self.automatico(conn, tipo)[0]:
+                    saida[tipo] = self._previstas(conn, tipo)
+            dias = self.por_tipo["idle"]["max_age_days"]
+            if dias > 0 and self.automatico(conn, "idle")[0]:
+                try:
+                    saida["idle"] = conn.execute("SELECT COUNT(*) FROM heartbeats WHERE received_at < ?",
+                                                 (time.time() - dias * 86400,)).fetchone()[0]
+                except Exception:
+                    saida["idle"] = 0        # server that never received a heartbeat
+        return saida
+
+    def _previstas(self, conn, tipo):
+        """The three limits of _aplicar_tipo, in the same order, over the list of captures."""
+        cfg, filtro = self.por_tipo[tipo], FILTRO_DO_TIPO[tipo]
+        linhas = conn.execute("SELECT id, agent_uuid, timestamp, LENGTH(json_blob) FROM snapshots WHERE "
+                              + HAS_PAYLOAD + " AND " + filtro + " ORDER BY id").fetchall()
+        lapides = conn.execute("SELECT COALESCE(SUM(LENGTH(json_blob)), 0) FROM snapshots WHERE NOT ("
+                               + HAS_PAYLOAD + ") AND " + filtro).fetchone()[0]
+        ficam = [r for r in linhas if cfg["max_age_days"] <= 0
+                 or (r[2] or 0) >= time.time() - cfg["max_age_days"] * 86400]
+        if cfg["max_per_agent"] > 0:
+            quantas, novas = {}, []
+            for r in reversed(ficam):
+                quantas[r[1]] = quantas.get(r[1], 0) + 1
+                if quantas[r[1]] <= cfg["max_per_agent"]:
+                    novas.append(r)
+            ficam = novas[::-1]
+        if cfg["max_total_mb"] > 0:
+            sobra = lapides + sum(r[3] or 0 for r in ficam) - cfg["max_total_mb"] * 1048576
+            saem = set(saem_por_tamanho([(r[0], r[1], r[3]) for r in ficam], sobra))
+            ficam = [r for r in ficam if r[0] not in saem]
+        return len(linhas) - len(ficam)
+
     def limpar_agora(self, tipo, dias=None, quem="dashboard"):
         """
         [C-118] Manual cleanup requested on the screen, even with automatic
         off. With `dias`, only what is older than that age; without it, the limits of the
         type. In forensic mode nothing is deleted.
         """
+        with self._trava:
+            return self._limpar_agora(tipo, dias, quem)
+
+    def _limpar_agora(self, tipo, dias, quem):
         if tipo not in TIPOS_DE_CAPTURA:
             return {"purged": 0, "error": "tipo desconhecido"}
         if self.preserves_everything:
@@ -305,7 +488,7 @@ class RetentionPolicy(object):
 
     def _por_tamanho(self, conn, teto_mb, filtro):
         """
-        Disk ceiling, applied from the oldest to the newest.
+        Disk ceiling: the oldest capture of the agent that takes the most, one at a time.
 
         It is the limit that actually protects the server: age and count can be
         satisfied and still a peak of large captures fills the volume.
@@ -318,17 +501,31 @@ class RetentionPolicy(object):
         if total <= teto:
             return 0
 
-        removidos = []
-        for linha in conn.execute(
-                "SELECT id, LENGTH(json_blob) AS peso FROM snapshots "
-                "WHERE " + HAS_PAYLOAD + " AND " + filtro + " ORDER BY id ASC"):
-            if total <= teto:
-                break
-            removidos.append(linha["id"])
-            total -= linha["peso"] or 0
+        removidos = saem_por_tamanho(conn.execute(
+            "SELECT id, agent_uuid, LENGTH(json_blob) FROM snapshots WHERE " + HAS_PAYLOAD + " AND " + filtro
+            + " ORDER BY id ASC"), total - teto)
         if removidos:
             self._tombstone(conn, removidos)
         return len(removidos)
+
+    # --------------------------------------------------------------------------
+    def _worth_compacting(self):
+        """
+        [F-837] True when at least half of the SQLite file is free pages.
+
+        VACUUM writes the whole database again, and nothing is stored meanwhile: with 14 GB,
+        seven minutes without a heartbeat, to give back what the next captures would use. On
+        PostgreSQL it does not stop the writes, and always runs.
+        """
+        try:
+            with closing(self._conn()) as conn:
+                if sqldb.motor_da_conexao(conn) == sqldb.MOTOR_POSTGRESQL:
+                    return True
+                total, free = sqldb.tamanho(conn)
+            return free >= FREE_TO_COMPACT and free * 2 >= total
+        except Exception as exc:
+            LOG.error("Reading the free space of the database failed: %s", exc)
+            return False
 
     # --------------------------------------------------------------------------
     def reclaim_space(self):
@@ -338,9 +535,17 @@ class RetentionPolicy(object):
         SQLite marks the page as free and reuses it, but NEVER shrinks the
         file on its own. Without this, deleting captures frees no disk byte and
         the retention policy seems not to work.
+
+        Without room on the disk for the copy that this makes, nothing is done: the free pages
+        stay in the file and the next captures use them.
         """
         try:
             with closing(self._conn()) as conn:
+                falta = sqldb.falta_para_compactar(conn)
+                if falta:
+                    LOG.warning("[RETENTION] Database not compacted: %d MB more of free disk space needed",
+                                falta // 1048576 + 1)
+                    return False
                 sqldb.compactar(conn)
             LOG.info("[RETENTION] Space reclaimed from the database")
             return True
@@ -353,34 +558,60 @@ class RetentionPolicy(object):
         """Current state, for the panel and to decide whether the policy is enough."""
         try:
             with closing(self._conn()) as conn:
-                dados = conn.execute(
-                    "SELECT COUNT(*) AS n, "
-                    "COALESCE(SUM(LENGTH(json_blob)), 0) AS peso, "
-                    "SUM(CASE WHEN json_blob IS NULL OR json_blob = ? "
-                    "THEN 1 ELSE 0 END) AS lapides "
-                    "FROM snapshots", (TOMBSTONE,)).fetchone()
+                por_tipo = self._somas_por_tipo(conn)
                 ocupado, recuperavel = sqldb.tamanho(conn)
                 return {"mode": self.mode,
-                        "snapshots": dados["n"],
-                        "tombstones": dados["lapides"] or 0,
-                        "payload_mb": round((dados["peso"] or 0) / 1048576.0, 1),
+                        "snapshots": sum(d["n"] for d in por_tipo.values()),
+                        "tombstones": sum(d["lapides"] for d in por_tipo.values()),
+                        "payload_mb": round(sum(d["peso"] for d in por_tipo.values()) / 1048576.0, 1),
                         "file_mb": round(ocupado / 1048576.0, 1),
                         "reclaimable_mb": round(recuperavel / 1048576.0, 1),
-                        "por_tipo": self._uso_por_tipo(conn)}
+                        "por_tipo": self._uso_por_tipo(conn, por_tipo),
+                        "eventos": self._uso_dos_eventos(conn)}
         except Exception as exc:
             LOG.error("Reading usage failed: %s", exc)
             return {}
 
-    def _uso_por_tipo(self, conn):
+    def _uso_dos_eventos(self, conn):
+        """[F-538] Age limit, count (from the summary, when complete) and oldest event."""
+        quantos = mais_antigo = None
+        existentes = sqldb.tabelas(conn)
+        if "events" in existentes:
+            mais_antigo = conn.execute("SELECT MIN(corrected_ts) FROM events").fetchone()[0]
+            if "events_summary_state" in existentes:
+                contagem = events_summary.por_tipo(conn)
+                quantos = None if contagem is None else sum(contagem.values())
+        return {"dias": self.events_max_age_days, "quantos": quantos, "mais_antigo": mais_antigo}
+
+    @staticmethod
+    def _somas_por_tipo(conn):
+        """
+        [F-530] Count, size, tombstones and oldest capture of each type, in one
+        reading. There were four readings of the whole content. The tombstone is
+        known by its size, which the index has; an encrypted content is far longer.
+        """
+        tamanho = screen_data.tamanho_do_texto(conn, "json_blob")
+        somas = {}
+        for r in conn.execute(
+                "SELECT capture_type AS tipo, COUNT(*) AS n, COALESCE(SUM(%s), 0) AS peso, "
+                "SUM(CASE WHEN COALESCE(%s, %d) = %d THEN 1 ELSE 0 END) AS lapides, "
+                "MIN(timestamp) AS mais_antiga FROM snapshots GROUP BY capture_type"
+                % (tamanho, tamanho, len(TOMBSTONE), len(TOMBSTONE))):
+            # A capture without a type is a full one (FILTRO_DO_TIPO).
+            tipo = r["tipo"] if r["tipo"] in ("chaos", "idle", "escalation") else "full"
+            d = somas.setdefault(tipo, {"n": 0, "peso": 0, "lapides": 0, "mais_antiga": r["mais_antiga"]})
+            d["n"] += r["n"]
+            d["peso"] += r["peso"]
+            d["lapides"] += r["lapides"] or 0
+            d["mais_antiga"] = min(d["mais_antiga"], r["mais_antiga"])
+        return somas
+
+    def _uso_por_tipo(self, conn, somas):
         """[C-118] Count, weight, tombstones and automatic setting of each type."""
         self._ensure_schema(conn)
         saida = {}
         for tipo in ("full", "escalation", "chaos"):
-            d = conn.execute(
-                "SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(json_blob)), 0) AS peso, "
-                "SUM(CASE WHEN json_blob = ? THEN 1 ELSE 0 END) AS lapides, "
-                "MIN(timestamp) AS mais_antiga FROM snapshots WHERE "
-                + FILTRO_DO_TIPO[tipo], (TOMBSTONE,)).fetchone()
+            d = somas.get(tipo) or {"n": 0, "peso": 0, "lapides": 0, "mais_antiga": None}
             auto, origem = self.automatico(conn, tipo)
             saida[tipo] = {"capturas": d["n"], "lapides": d["lapides"] or 0,
                            "payload_mb": round((d["peso"] or 0) / 1048576.0, 1),
@@ -389,8 +620,8 @@ class RetentionPolicy(object):
                            "politica": dict(self.por_tipo[tipo])}
         try:
             d = conn.execute("SELECT COUNT(*) AS n, MIN(received_at) AS mais_antiga, "
-                             "COALESCE(SUM(LENGTH(data)), 0) AS peso FROM heartbeats"
-                             ).fetchone()
+                             "COALESCE(SUM(%s), 0) AS peso FROM heartbeats"
+                             % screen_data.tamanho_do_texto(conn, "data")).fetchone()
             n, antigo, peso = d["n"], d["mais_antiga"], d["peso"]
         except Exception:
             n, antigo, peso = 0, None, 0

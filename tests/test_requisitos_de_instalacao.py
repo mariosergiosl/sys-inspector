@@ -63,7 +63,7 @@ def test_conformidade_mostra_requisitos_e_falha_destacada():
     assert "dnf install scap-security-guide" in corpo
     assert "class='scap-falha'" in corpo and "Motivo exato: avaliacao nao executada" in corpo
     assert "Como resolver: <code>" in corpo
-    sem_falha = srv.corpo_da_conformidade("u-1", [], "stig", scap, [], "")
+    sem_falha = sem_acento(srv.corpo_da_conformidade("u-1", [], "stig", scap, [], ""))
     assert "scap-falha" not in sem_falha and "distribuicao nao informada" in sem_falha
 
 
@@ -308,7 +308,7 @@ def test_tela_de_um_host_sem_titulo_repetido_e_com_link():
     import inspect
     fonte = inspect.getsource(srv.ServerHTTPHandler._pagina)
     # On 2026-12-07 the repeated title left every screen, not only the per-host ones.
-    assert 'cabeca = ""' in fonte and "<h2 style='margin-top:16px'>%s</h2>" not in fonte
+    assert "cabeca = botao_exportar(self.path)" in fonte and "<h2 style='margin-top:16px'>%s</h2>" not in fonte
     faixa = srv.faixa_do_host({"uuid": "u", "hostname": "h"}, "u")
     assert "href='/agent/u'" in faixa
 

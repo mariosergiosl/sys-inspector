@@ -13,7 +13,7 @@
 
 import time
 
-from src.core.i18n import t
+from src.core.i18n import esc as _esc, esc_rotulo as _rot, t
 from src.core.heartbeat import AJUSTES_DA_ESCALADA, efetivos
 
 VERDE, AMBAR, VERMELHO, CINZA = "#6bcb77", "#ffd166", "#ff4d4d", "#949494"
@@ -26,11 +26,12 @@ ROTULO_DO_AJUSTE = {
     "enabled": "Escalada ligada",
     "mode": "Modo",
     "min_interval": "Intervalo minimo entre capturas de escalada (s)",
-    "max_chain": "Capturas por cadeia",
+    "max_chain": "Capturas por regra em cada cadeia (o total da cadeia e o dobro)",
     "capture_duration": "Duracao de cada captura de escalada (s)",
     "recipe": "Receita",
     "load_per_cpu": "Limiar de carga (media de 5 min por CPU)",
     "disk_percent": "Limiar de ocupacao de /var (%)",
+    "systemd_exemption": "Isencao do systemd na troca para root",
 }
 
 ROTULO_DA_ESCOLHA = {
@@ -38,17 +39,15 @@ ROTULO_DA_ESCOLHA = {
     "suggest": "suggest: so sugere, o operador decide",
     "agora": "agora: uma captura",
     "rajada": "rajada: 10 capturas de 20 s",
+    "pid1": "pid1: so enquanto roda o programa do PID 1",
+    "name": "name: pelo nome, mais frouxa",
+    "none": "none: nenhuma isencao",
 }
 
 AVISO_SUGGEST = ("Modo suggest: o agente nao captura sozinho. Cada gatilho vira "
                  "sugestao nesta tela, e a captura so acontece se alguem pedir. "
                  "Use apenas com operador acompanhando o console o tempo todo: "
                  "sem isso, o incidente das tres da manha nao gera coleta.")
-
-
-def _esc(texto):
-    return (str(texto).replace("&", "&amp;").replace("<", "&lt;")
-            .replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;"))
 
 
 def _quando(ts):
@@ -116,7 +115,7 @@ def selo_do_ocioso(agente, agora=None):
             "style='color:%s;font-size:10px;text-decoration:none'>&#128147; %s%s</a>"
             % (_esc(agente.get("uuid")),
                _esc(t("Vitais, alarmes de arquivo, rede e escalada deste agente")),
-               cor, _esc(texto), ""))
+               cor, _rot(texto), ""))
 
 
 def _idade(segundos):
@@ -146,7 +145,7 @@ def bloco_alarmes(alarmes, agora=None):
                    "height:10px;border-radius:2px;background:%s'></span></td>"
                    "<td><code>%s</code></td><td style='color:%s'>%s</td>"
                    "<td style='color:#999;font-size:11px'>%s</td></tr>"
-                   % (cor, _esc(caminho), cor, _esc(texto), ultima))
+                   % (cor, _esc(caminho), cor, _rot(texto), ultima))
     legenda = _esc(t("Verde: inalterado desde a base. Ambar: o arquivo mudou nas "
                      "ultimas 24 h. Vermelho: apareceu ou sumiu nas ultimas 24 h. "
                      "Cinza: nao existe neste host. So o que muda vai ao servidor."))
@@ -180,6 +179,8 @@ def bloco_vitais(hb):
                        if hb["boot"] == "reboot_inesperado" else t("reinicio com parada limpa")))
     linhas += [
         (t("Fila local nao entregue"), _ou_traco(s.get("fila_pendente"))),
+        (t("Captura mais antiga a entregar, ha"), _ou_traco(s.get("atraso_da_entrega"), " s")),
+        (t("Capturas perdidas antes da entrega"), _ou_traco(s.get("capturas_perdidas"))),
         (t("Banco local"), _ou_traco(s.get("banco_mb"), " MB")),
         (t("Ultima captura pesada ha"), _ou_traco(s.get("idade_ultima_captura"), " s")),
         (t("Memoria do agente (RSS)"), _ou_traco(None if s.get("rss_kb") is None
@@ -189,7 +190,7 @@ def bloco_vitais(hb):
     ]
     return "<table>%s</table>" % "".join(
         "<tr class='item'><td style='color:#a0a0a0;width:40%%'>%s</td><td>%s</td></tr>"
-        % (_esc(a), _esc(b)) for a, b in linhas)
+        % (_rot(a), _rot(b)) for a, b in linhas)
 
 
 def bloco_rede(serie):
@@ -224,13 +225,21 @@ def bloco_rede(serie):
                        len(pontos)))))
 
 
+def _vezes(sugestao):
+    """[F-598] How many times the rule asked for it, and the last one."""
+    if not _numero(sugestao.get("quantos")):
+        return ""
+    return " <span style='color:#999'>(%s %s)</span>" % (
+        _esc(t("%d vezes, a ultima em") % int(sugestao["quantos"])), _quando(sugestao.get("ultima")))
+
+
 def bloco_sugestoes(uuid, sugestoes):
     """Capture suggestions of the suggest mode (C-113), with the capture request."""
     if not sugestoes:
         return "<p style='color:#999'>%s</p>" % _esc(t("Nenhuma sugestao pendente."))
     linhas = "".join(
         "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%s</td></tr>"
-        % (_quando(s.get("quando")), _esc(s.get("regra")), _esc(s.get("descricao")))
+        % (_quando(s.get("quando")), _rot(s.get("regra")), _rot(s.get("descricao")) + _vezes(s))
         for s in reversed(sugestoes))
     return ("<table>%s</table><div style='display:flex;gap:10px;margin-top:8px'>"
             "<form method='post' action='/cmd/collect/%s'><button class='btn' "
@@ -255,7 +264,7 @@ def _campo(chave, info):
             atual = (("1" if valor else "0") if tipo == "bool" else str(valor))
             escolhido = " selected" if origem == "agente" and atual == op else ""
             html += "<option value='%s'%s>%s</option>" % (
-                _esc(op), escolhido, _esc(rotulos.get(op) or t(ROTULO_DA_ESCOLHA.get(op, op))))
+                _esc(op), escolhido, _rot(rotulos.get(op) or t(ROTULO_DA_ESCOLHA.get(op, op))))
         entrada = "<select name='%s'>%s</select>" % (chave, html)
     else:
         entrada = ("<input name='%s' type='number' step='any' placeholder='%s' value='%s' "
@@ -268,7 +277,7 @@ def _campo(chave, info):
         mostrado = t(ROTULO_DA_ESCOLHA.get(str(valor), str(valor)))
     return ("<tr class='item'><td style='width:40%%'>%s</td><td>%s</td>"
             "<td><b>%s</b> <span style='color:#999;font-size:11px'>(%s)</span></td></tr>"
-            % (_esc(t(ROTULO_DO_AJUSTE[chave])), entrada, _esc(mostrado), _esc(marca)))
+            % (_esc(t(ROTULO_DO_AJUSTE[chave])), entrada, _rot(mostrado), _rot(marca)))
 
 
 def bloco_ajustes(uuid, global_cfg, por_agente):
@@ -307,7 +316,7 @@ def corpo_do_agente_ocioso(agente, estado, serie, global_cfg, por_agente, agora=
     topo = ("<p style='color:#ccc'>Host <b>%s</b> (<code>%s</code>)</p>"
             % (_esc(agente.get("hostname") or uuid), _esc(uuid)))
     return topo + "".join("<h3 style='font-weight:400;margin:22px 0 8px'>%s</h3>%s"
-                          % (_esc(titulo), corpo) for titulo, corpo in secoes)
+                          % (_rot(titulo), corpo) for titulo, corpo in secoes)
 
 
 # ------------------------------------------------------------------------------
@@ -343,6 +352,22 @@ ESTILO_DA_RETENCAO = (
     "color:#4ec9b0;border-color:#2f4f4a}.ret button:hover{border-color:#4ec9b0}"
     ".ret-intro{background:#1a1a1a;border-left:3px solid #4ec9b0;padding:8px 14px;"
     "color:#bbb;font-size:12px;line-height:1.6;margin-bottom:12px}</style>")
+
+
+def _linha_dos_eventos(ev, modo):
+    """[F-538] Row of the timeline events: the age is changed in Settings, and there is no manual cleanup."""
+    dias = ev.get("dias") or 0
+    sai = bool(dias) and modo != "forensic"
+    quantos = ev.get("quantos")
+    return ("<tr class='item'><td><b>%s</b><br><code>events</code></td><td>%s<br>"
+            "<span style='color:#999;font-size:11px'>%s %s</span></td>"
+            "<td><span style='color:%s'>%s</span></td><td><span style='color:#999;font-size:11px'>%s</span></td></tr>"
+            % (_esc(t("Eventos da Linha do tempo")),
+               _esc("%s %s" % (quantos, t("registros")) if quantos is not None else t("contagem em andamento")),
+               _esc(t("mais antigo:")), _esc(_quando(ev.get("mais_antigo"))),
+               VERDE if sai else AMBAR, _esc(t("automatico ligado") if sai else t("automatico desligado")),
+               _esc(t("Saem os que passam de %d dias. O prazo muda em Configuracoes.") % dias if sai
+                    else t("Nenhum evento sai. O prazo muda em Configuracoes."))))
 
 
 def corpo_da_retencao(uso):
@@ -402,6 +427,7 @@ def corpo_da_retencao(uso):
                _esc(t("Limpar agora? Capturas viram lapide (o conteudo sai, digest e "
                       "assinatura ficam); heartbeats saem de vez.")),
                _esc(t("limpar"))))
+    linhas += _linha_dos_eventos((uso or {}).get("eventos") or {}, modo)
     return ("%s<p style='color:#999;font-size:11px'>%s</p><table class='ret si-ordenavel'><tr><th>%s</th>"
             "<th>%s</th><th>%s</th><th>%s</th></tr>%s</table>"
             % (topo, nota, _esc(t("Tipo")), _esc(t("Uso")), _esc(t("Automatico")),

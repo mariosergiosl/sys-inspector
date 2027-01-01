@@ -24,18 +24,29 @@
 # ==============================================================================
 
 import bz2
+import contextlib
 import gzip
 import hashlib
 import io
 import json
+import logging
+import lzma
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+
+try:
+    import fcntl
+except ImportError:         # the tests of the readers also run outside Linux
+    fcntl = None
+
+LOG = logging.getLogger("Fontes")
 
 # Address of each source. {produto} is the OVAL file name without extension.
 FONTES_PADRAO = {
@@ -315,18 +326,48 @@ class _LeitorLimitado(io.RawIOBase):
             super(_LeitorLimitado, self).close()
 
 
-def _abrir(caminho, xml=False, teto=None):
+SEM_ZSTD = "programa zstd ausente neste servidor: instale o pacote zstd"
+
+
+class _LeitorZstd(object):
+    """[F-476] Zstandard through the zstd program: the Python standard library only reads it from 3.14 on."""
+
+    def __init__(self, caminho):
+        try:
+            self._proc = subprocess.Popen(["zstd", "-dcq", "--", caminho], stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            raise FonteInvalida(SEM_ZSTD)
+
+    def read(self, n):
+        dados = self._proc.stdout.read(n)
+        if not dados and self._proc.wait() != 0:
+            raise FonteInvalida("arquivo zstd ilegivel ou incompleto")
+        return dados
+
+    def close(self):
+        if self._proc.poll() is None:
+            self._proc.kill()
+        self._proc.stdout.close()
+        self._proc.wait()
+
+
+def abrir_fonte(caminho, xml=False, teto=None):
     """
-    Raw or gzip-compressed file, by the header and not by the name, read
-    with a ceiling on the decompressed content (AUD-092).
+    Raw or compressed file (gzip, bzip2, xz, zstd), by the header and not by the name,
+    read with a ceiling on the decompressed content (AUD-092).
     """
     with open(caminho, "rb") as arq:
-        cabeca = arq.read(3)
+        cabeca = arq.read(6)
     if cabeca[:2] == b"\x1f\x8b":
         bruto = gzip.open(caminho, "rb")
-    elif cabeca == b"BZh":
+    elif cabeca[:3] == b"BZh":
         # [F-442] Red Hat, Oracle, Debian and Ubuntu publish OVAL in bzip2.
         bruto = bz2.open(caminho, "rb")
+    elif cabeca == b"\xfd7zXZ\x00":
+        bruto = lzma.open(caminho, "rb")
+    elif cabeca[:4] == b"\x28\xb5\x2f\xfd":
+        bruto = _LeitorZstd(caminho)
     else:
         bruto = open(caminho, "rb")
     return io.BufferedReader(_LeitorLimitado(bruto, teto or TETO_DESCOMPACTADO, xml))
@@ -366,9 +407,10 @@ def ler_oval(caminho):
     decompressed.
     """
     testes_por_id, objetos, estados, arquivos, variaveis = {}, {}, {}, {}, {}
+    do_kernel, estados_kernel = {}, {}        # [F-468] uname and calculated variables
     defs = []
     meta = {"generated": None, "product_name": None, "schema": None}
-    origem = _abrir(caminho, xml=True)
+    origem = abrir_fonte(caminho, xml=True)
     try:
         pilha = []
         for evento, el in ET.iterparse(origem, events=("start", "end")):
@@ -421,8 +463,16 @@ def ler_oval(caminho):
                     obj = next((f.get("object_ref") for f in el
                                 if _local(f.tag) == "object"), None)
                     testes_por_id[el.get("id")] = {"plataforma": t, "obj": obj}
+                elif t in ("uname_test", "variable_test"):
+                    testes_por_id[el.get("id")] = _teste_do_kernel(el, t)
                 else:
                     testes_por_id[el.get("id")] = None
+                _soltar(el, pilha)
+            elif t in ("uname_object", "variable_object", "local_variable") and el.get("id"):
+                do_kernel[el.get("id")] = _objeto_do_kernel(el, t)
+                _soltar(el, pilha)
+            elif t in ("uname_state", "variable_state") and el.get("id"):
+                estados_kernel[el.get("id")] = _estado_do_kernel(el, t)
                 _soltar(el, pilha)
             elif t == "constant_variable" and el.get("id"):
                 # [F-442] Ubuntu: the package name comes from a variable with one
@@ -496,6 +546,8 @@ def ler_oval(caminho):
     for ident, teste in testes_por_id.items():
         if teste is None:
             compacto = None
+        elif "kernel" in teste:
+            compacto = _compacto_do_kernel(teste, do_kernel, estados_kernel)
         elif "plataforma" in teste:
             # [F-442] Family or system version file: met, because the
             # OVAL was chosen by the host system. Any other file: not evaluated.
@@ -525,6 +577,81 @@ def ler_oval(caminho):
         d["arvore"] = _numerar(d.pop("criterios"), numero)
     meta["definitions"] = len(defs)
     return {"meta": meta, "testes": testes, "defs": defs}
+
+
+def _teste_do_kernel(el, tipo):
+    """[F-468] uname_test or variable_test with one object and one state; None otherwise."""
+    objetos = [f.get("object_ref") for f in el if _local(f.tag) == "object"]
+    estados = [f.get("state_ref") for f in el if _local(f.tag) == "state"]
+    if len(objetos) != 1 or len(estados) != 1:
+        return None
+    if (el.get("check") or "all") not in ("all", "at least one"):
+        return None        # a single kernel runs: both mean "it satisfies"
+    if el.get("check_existence") not in (None, "at_least_one_exists", "all_exist"):
+        return None
+    return {"kernel": tipo, "obj": objetos[0], "est": estados[0]}
+
+
+def _objeto_do_kernel(el, tipo):
+    """
+    ["uname"], ["var", id] or ["montada", prefix, pattern, uname object id]; None for any
+    other form. The only calculated variable known is the one of Ubuntu: a literal
+    ("0:") joined to the part of the running kernel release a pattern captures.
+    """
+    filhos = list(el)
+    if tipo == "uname_object":
+        return ["uname"] if not filhos else None
+    if tipo == "variable_object":
+        if len(filhos) == 1 and _local(filhos[0].tag) == "var_ref":
+            return ["var", (filhos[0].text or "").strip()]
+        return None
+    if len(filhos) != 1 or _local(filhos[0].tag) != "concat":
+        return None
+    partes = list(filhos[0])
+    if [_local(p.tag) for p in partes] != ["literal_component", "regex_capture"]:
+        return None
+    alvo = list(partes[1])
+    if (len(alvo) != 1 or _local(alvo[0].tag) != "object_component"
+            or alvo[0].get("item_field") != "os_release"):
+        return None
+    return ["montada", (partes[0].text or "").strip(), partes[1].get("pattern") or "", alvo[0].get("object_ref")]
+
+
+def _estado_do_kernel(el, tipo):
+    """
+    [operation, value] of the condition of the state, plus the machine when uname_state
+    asks for it too (the riscv64 kernels of Ubuntu); None for any other form.
+    """
+    filhos = list(el)
+    if tipo == "uname_state" and len(filhos) == 2 and _local(filhos[0].tag) == "machine_class":
+        maquina, filhos = filhos[0], filhos[1:]
+        if (maquina.get("operation") or "equals") != "equals" or _local(filhos[0].tag) != "os_release":
+            return None
+        resto = _estado_do_kernel(filhos, tipo)
+        return resto and resto + [(maquina.text or "").strip()]
+    if len(filhos) != 1:
+        return None
+    f = filhos[0]
+    op, valor = f.get("operation") or "equals", (f.text or "").strip()
+    if tipo == "uname_state":
+        return [op, valor] if _local(f.tag) == "os_release" and op in ("pattern match", "equals") else None
+    if (_local(f.tag) == "value" and f.get("datatype") == "debian_evr_string"
+            and op in ("less than", "greater than or equal", "equals")):
+        return [op, valor]
+    return None
+
+
+def _compacto_do_kernel(teste, objetos, estados):
+    """Stored form of a test of the running kernel; None when some part is not evaluated."""
+    objeto, estado = objetos.get(teste["obj"]), estados.get(teste["est"])
+    if not objeto or not estado:
+        return None
+    if teste["kernel"] == "uname_test":
+        return [KERNEL_EM_EXECUCAO, "", {"release": estado}] if objeto == ["uname"] else None
+    montada = objetos.get(objeto[1]) if objeto[0] == "var" else None
+    if not montada or montada[0] != "montada" or objetos.get(montada[3]) != ["uname"]:
+        return None
+    return [VERSAO_DO_KERNEL, "", {"evr": estado, "prefixo": montada[1], "captura": montada[2]}]
 
 
 def _ler_criterios(el, nivel=0):
@@ -584,6 +711,9 @@ def _ler_definicao(el):
                 elif tm == "reference" and m.get("source") == "CVE" and not d["cve"]:
                     ref = (m.get("ref_id") or "").split()
                     d["cve"] = ref[-1] if ref else None
+                elif tm == "cve" and (m.get("cvss_vector") or "").startswith("CVSS:3"):
+                    # [F-468] Ubuntu: score and vector in attributes of their own.
+                    d["cvss3"], d["cvss3_vetor"] = _cvss("%s/%s" % (m.get("cvss_score"), m.get("cvss_vector")))
                 elif tm == "cve" and "suse.com" in (m.get("href") or ""):
                     if m.get("cvss3"):
                         d["cvss3"], d["cvss3_vetor"] = _cvss(m.get("cvss3"))
@@ -600,7 +730,7 @@ def ler_epss(caminho):
     """{"meta": {model_version, score_date}, "scores": {cve: [epss, percentil]}}."""
     meta, scores = {}, {}
     try:
-        with io.TextIOWrapper(_abrir(caminho), encoding="utf-8") as arq:
+        with io.TextIOWrapper(abrir_fonte(caminho), encoding="utf-8") as arq:
             for linha in arq:
                 linha = linha.strip()
                 if not linha:
@@ -628,7 +758,7 @@ def ler_epss(caminho):
 def ler_kev(caminho):
     """{"meta": {...}, "cves": {cve: {dateAdded, dueDate, ransomware, nome}}}."""
     try:
-        with io.TextIOWrapper(_abrir(caminho), encoding="utf-8") as arq:
+        with io.TextIOWrapper(abrir_fonte(caminho), encoding="utf-8") as arq:
             dados = json.load(arq)
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         raise FonteInvalida("KEV ilegivel: %s" % exc)
@@ -652,7 +782,28 @@ def ler_kev(caminho):
             "cves": cves}
 
 
-LEITORES = {"oval": ler_oval, "epss": ler_epss, "kev": ler_kev}
+def ler_base_do_produto(caminho):
+    """
+    [F-476] Index of the vulnerability base of a product, whatever the vendor publishes:
+    OVAL, updateinfo.xml (Fedora, Amazon Linux) or the reduced Red Hat file. The
+    choice is by the content, never by the name.
+    """
+    from src.core import avisos_rpm         # it reads with the functions of this module
+    origem = abrir_fonte(caminho)
+    try:
+        inicio = origem.read(4096)
+    except (OSError, EOFError) as exc:
+        raise FonteInvalida("arquivo ilegivel: %s" % exc)
+    finally:
+        origem.close()
+    if avisos_rpm.FORMATO.encode("ascii") in inicio:
+        return avisos_rpm.ler_reduzido(caminho)
+    if b"<updates" in inicio:
+        return avisos_rpm.ler_updateinfo(caminho)
+    return ler_oval(caminho)
+
+
+LEITORES = {"oval": ler_base_do_produto, "epss": ler_epss, "kev": ler_kev}
 
 
 # ------------------------------------------------------------------------------
@@ -754,7 +905,11 @@ class Fontes(object):
                               size, date obtained and content date.
 
     The key is the type, or "oval-<produto>" for OVAL, which is one per product.
-    Replacing a source replaces the three parts together.
+    Replacing a source replaces the three parts together (F-533): the new files
+    are written under temporary names, <pasta>/.troca-<chave>.json records the
+    replacement, and only then the names change. A stop in the middle is
+    finished by the next reading. A lock on the folder keeps two processes (daily
+    update and import by command) from writing the manifest at the same time.
 
     Types, readers, addresses and attribution come from the class attributes, so
     another base kept the same way (src/core/controls.py) reuses
@@ -776,7 +931,74 @@ class Fontes(object):
     def _manifesto_caminho(self):
         return os.path.join(self.pasta, "fontes.json")
 
+    @contextlib.contextmanager
+    def _so_um_grava(self):
+        """[F-533] Lock on the folder, between processes and threads; each call opens its own descriptor."""
+        if fcntl is None:
+            yield
+            return
+        fd = os.open(self.pasta, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def _trocas_paradas(self):
+        try:
+            return sorted(n for n in os.listdir(self.pasta) if n.startswith(".troca-") and n.endswith(".json"))
+        except OSError:
+            return []
+
+    @staticmethod
+    def _conferir_registro(nome, troca):
+        """Raises ValueError when the record cannot be finished: a field missing or of another type."""
+        chave = troca.get("chave") if isinstance(troca, dict) else None
+        if not isinstance(chave, str) or nome != ".troca-%s.json" % chave:
+            raise ValueError("sem a chave da base")
+        if not isinstance(troca.get("entrada"), dict):
+            raise ValueError("sem a entrada do manifesto")
+        arquivos = troca.get("arquivos")
+        if not isinstance(arquivos, list) or sorted(
+                par[1] if isinstance(par, list) and len(par) == 2 and isinstance(par[0], str) else ""
+                for par in arquivos) != [chave + ".idx.json.gz", chave + ".raw"]:
+            raise ValueError("sem a lista dos dois arquivos da base")
+
+    def _terminar_trocas(self):
+        """Finishes the replacements recorded and not finished. Called with the lock held."""
+        for nome in self._trocas_paradas():
+            registro = os.path.join(self.pasta, nome)
+            try:
+                with open(registro, "r", encoding="utf-8") as arq:
+                    troca = json.load(arq)
+                self._conferir_registro(nome, troca)
+            except (ValueError, TypeError) as exc:
+                # A record that cannot be finished would refuse every later import.
+                LOG.error("Registro de troca de base ilegivel ou incompleto, descartado: %s: %s. "
+                          "Importe a base de novo.", registro, exc)
+                os.unlink(registro)
+                continue
+            for temporario, destino in troca["arquivos"]:
+                temporario = os.path.join(self.pasta, os.path.basename(temporario))
+                # Absent: this name had already changed before the stop.
+                if os.path.exists(temporario):
+                    os.replace(temporario, os.path.join(self.pasta, os.path.basename(destino)))
+            manifesto = self._ler_manifesto()
+            manifesto[troca["chave"]] = troca["entrada"]
+            self._gravar_manifesto(manifesto)
+            os.unlink(registro)
+
     def manifesto(self):
+        """Manifest of the sources; finishes first a replacement that stopped in the middle."""
+        if self._trocas_paradas():
+            try:
+                with self._so_um_grava():
+                    self._terminar_trocas()
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                LOG.error("Troca de base parada no meio nao pode ser terminada em %s: %s", self.pasta, exc)
+        return self._ler_manifesto()
+
+    def _ler_manifesto(self):
         try:
             with open(self._manifesto_caminho(), "r", encoding="utf-8") as arq:
                 dados = json.load(arq)
@@ -795,11 +1017,16 @@ class Fontes(object):
 
     def _gravar_manifesto(self, dados):
         os.makedirs(self.pasta, exist_ok=True)
+        self._gravar_json(self._manifesto_caminho(), dados)
+
+    def _gravar_json(self, caminho, dados):
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as arq:
                 json.dump(dados, arq, indent=1, sort_keys=True)
-            os.replace(tmp, self._manifesto_caminho())
+                arq.flush()
+                os.fsync(arq.fileno())
+            os.replace(tmp, caminho)
         finally:
             # [AUD-098] A failure before replace leaves no .tmp-* behind.
             if os.path.exists(tmp):
@@ -827,19 +1054,39 @@ class Fontes(object):
             raise FonteInvalida("arquivo de %d bytes, acima do teto de %d"
                                 % (tamanho, TAMANHO_MAXIMO))
         indice = self.LEITORES[tipo](arquivo)
-        destino_raw = os.path.join(self.pasta, chave + ".raw")
-        fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
+        fd, novo_raw = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
         os.close(fd)
+        novo_indice = novo_raw + ".idx"
+        registro = os.path.join(self.pasta, ".troca-%s.json" % chave)
         try:
-            shutil.copyfile(arquivo, tmp)
-            os.replace(tmp, destino_raw)
+            shutil.copyfile(arquivo, novo_raw)
+            _gravar_json_gz(novo_indice, indice)
+            for caminho in (novo_raw, novo_indice):
+                with open(caminho, "rb+") as arq:
+                    os.fsync(arq.fileno())
+            entrada = self._entrada(tipo, produto, origem, indice, novo_raw, tamanho)
+            with self._so_um_grava():
+                self._terminar_trocas()
+                self._gravar_json(registro, {"chave": chave, "entrada": entrada, "arquivos": [
+                    [os.path.basename(novo_raw), chave + ".raw"],
+                    [os.path.basename(novo_indice), chave + ".idx.json.gz"]]})
+                self._terminar_trocas()
         finally:
-            if os.path.exists(tmp):        # [AUD-098]
-                os.unlink(tmp)
-        _gravar_json_gz(os.path.join(self.pasta, chave + ".idx.json.gz"), indice)
+            # [AUD-098] Before the record, a failure leaves nothing behind; after it, the files belong
+            # to the replacement, which the next reading finishes.
+            if not os.path.exists(registro):
+                for caminho in (novo_raw, novo_indice):
+                    if os.path.exists(caminho):
+                        os.unlink(caminho)
+        with self._trava:
+            self._cache.pop(chave, None)
+        return entrada
+
+    def _entrada(self, tipo, produto, origem, indice, arquivo, tamanho):
+        """Manifest entry of a source."""
         meta = indice.get("meta", {})
         entrada = {"tipo": tipo, "produto": produto, "origem": origem,
-                   "sha256": _sha256(destino_raw), "tamanho": tamanho,
+                   "sha256": _sha256(arquivo), "tamanho": tamanho,
                    "obtido_em": time.time(),
                    "atribuicao": (atribuicao(tipo, produto) if tipo == "oval"
                                   else self.ATRIBUICAO[tipo]),
@@ -851,17 +1098,28 @@ class Fontes(object):
                              or len(indice.get("scores", {}))
                              or len(indice.get("cves", {}))
                              or meta.get("itens"))}
-        manifesto = self.manifesto()
-        manifesto[chave] = entrada
-        self._gravar_manifesto(manifesto)
-        with self._trava:
-            self._cache.pop(chave, None)
+        if meta.get("sha256_do_acervo"):
+            entrada["sha256_do_acervo"] = meta["sha256_do_acervo"]
         return entrada
 
     def importar(self, tipo, arquivo, produto=None):
-        """Manual import (D-041): the recorded origin is the file."""
-        return self.guardar(tipo, arquivo, "importado de %s" % os.path.abspath(arquivo),
-                            produto)
+        """
+        Manual import (D-041): the recorded origin is the file. The whole Red Hat archive
+        (tar.zst) is reduced first; what is stored is the reduced file (F-476).
+        """
+        origem = "importado de %s" % os.path.abspath(arquivo)
+        if tipo == "oval" and produto == "rhel-10":
+            from src.core import avisos_rpm
+            with open(arquivo, "rb") as arq:
+                acervo = arq.read(4) == avisos_rpm.MAGIA_ZSTD
+            if acervo:
+                os.makedirs(self.pasta, exist_ok=True)
+                reduzido = avisos_rpm.importar_acervo(arquivo, self.pasta)
+                try:
+                    return self.guardar(tipo, reduzido, origem, produto)
+                finally:
+                    os.unlink(reduzido)
+        return self.guardar(tipo, arquivo, origem, produto)
 
     def baixar(self, tipo, produto=None, url=None, abrir_url=None):
         """
@@ -869,6 +1127,8 @@ class Fontes(object):
         (https_proxy), with a deadline; the file goes through the same check as the
         import.
         """
+        from src.core import avisos_rpm
+        por_partes = url is None and tipo == "oval" and avisos_rpm.endereco(produto)
         if url is None:
             # Only OVAL has a product in the address; EPSS and KEV are a single file.
             if tipo == "oval":
@@ -883,7 +1143,20 @@ class Fontes(object):
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".dl-")
         try:
             with os.fdopen(fd, "wb") as destino:
-                ler_resposta(abrir_url(url, timeout=PRAZO_DOWNLOAD_S), destino)
+                if por_partes:
+                    atual = self.manifesto().get(self.chave(tipo, produto)) or {}
+                    url = avisos_rpm.baixar(produto, destino, tmp, abrir_url, atual.get("sha256_do_acervo"))
+                else:
+                    ler_resposta(abrir_url(url, timeout=PRAZO_DOWNLOAD_S), destino)
+            if url is None:
+                # [F-476] Same archive as the one stored: only the date of the check changes.
+                with self._so_um_grava():
+                    self._terminar_trocas()
+                    manifesto = self._ler_manifesto()
+                    atual = manifesto[self.chave(tipo, produto)]
+                    atual["obtido_em"] = time.time()
+                    self._gravar_manifesto(manifesto)
+                return atual
             return self.guardar(tipo, tmp, "baixado de %s" % url, produto)
         finally:
             if os.path.exists(tmp):
@@ -926,6 +1199,10 @@ CODINOMES_UBUNTU = {"20.04": "focal", "22.04": "jammy", "24.04": "noble"}
 
 
 FORNECEDOR_DO_OVAL = (
+    ("rhel-10", "CSAF VEX data provided by Red Hat under CC-BY-4.0 "
+                "(https://security.access.redhat.com/data/csaf/v2/vex/), reduced to RHEL 10"),
+    ("amzn-", "Security advisories provided by Amazon (https://alas.aws.amazon.com/alas2023.html)"),
+    ("fedora-", "Security updates provided by the Fedora Project (https://bodhi.fedoraproject.org/)"),
     ("rhel-", "OVAL data provided by Red Hat (https://security.access.redhat.com/data/oval/v2/)"),
     ("ol", "OVAL data provided by Oracle (https://linux.oracle.com/security/oval/)"),
     ("debian-", "OVAL data provided by the Debian Security Team "
@@ -942,7 +1219,7 @@ def atribuicao(tipo, produto=None):
     if tipo == "oval" and produto:
         for prefixo, texto in FORNECEDOR_DO_OVAL:
             if str(produto).startswith(prefixo) and (prefixo != "ol"
-                                                     or re.match(r"^ol\d+$", str(produto))):
+                                                     or re.match(r"^ol\d+\Z", str(produto))):
                 return texto
     return ATRIBUICAO[tipo]
 
@@ -991,12 +1268,15 @@ def produtos_a_baixar(pedidos, hosts, manifesto):
 
 def url_do_oval(produto):
     """OVAL address of the product (name returned by produto_oval)."""
+    from src.core import avisos_rpm
     produto = str(produto or "")
+    if avisos_rpm.endereco(produto):
+        return avisos_rpm.endereco(produto)
     if produto.startswith("rhel-"):
         n = produto[5:]
         return ("https://security.access.redhat.com/data/oval/v2/RHEL%s/rhel-%s.oval.xml.bz2"
                 % (n, n))
-    if re.match(r"^ol\d+$", produto):
+    if re.match(r"^ol\d+\Z", produto):
         return "https://linux.oracle.com/security/oval/com.oracle.elsa-%s.xml.bz2" % produto
     if produto.startswith("debian-") and produto[7:] in CODINOMES_DEBIAN:
         return ("https://www.debian.org/security/oval/oval-definitions-%s.xml.bz2"
@@ -1020,7 +1300,7 @@ def produto_oval(os_release):
     """
     ident = (os_release or {}).get("id", "")
     versao = (os_release or {}).get("version_id", "")
-    if not re.match(r"^\d+(\.\d+)?$", versao):
+    if not re.match(r"^\d+(\.\d+)?\Z", versao):
         return None
     if ident == "opensuse-leap":
         return "opensuse.leap." + versao
@@ -1031,17 +1311,26 @@ def produto_oval(os_release):
     if ident in ("rhel", "rocky", "almalinux", "centos"):
         # Red Hat publishes OVAL v2 only up to RHEL 9: on 2026-12-09 the folder
         # https://security.access.redhat.com/data/oval/v2/ listed RHEL5 to
-        # RHEL9, and RHEL10/ answered 404.
-        return "rhel-" + principal if principal in RHEL_COM_OVAL else None
+        # RHEL9, and RHEL10/ answered 404. RHEL 10 comes from the CSAF VEX (F-476).
+        return "rhel-" + principal if principal in RHEL_COM_OVAL + ("10",) else None
+    if ident == "fedora" and re.match(r"^\d{2}\Z", versao):
+        return "fedora-" + versao
+    if ident == "amzn" and versao == "2023":
+        return "amzn-2023"
     if ident == "ol":
         return "ol" + principal
     if ident == "debian":
         return "debian-" + principal
-    if ident == "ubuntu" and re.match(r"^\d{2}\.\d{2}$", versao):
+    if ident == "ubuntu" and re.match(r"^\d{2}\.\d{2}\Z", versao):
         return "ubuntu-" + versao
-    if ident in ("sles", "sled", "sles_sap", "sle_hpc", "sle-micro", "sl-micro"):
-        if ident in ("sle-micro", "sl-micro"):
-            return None   # SLE Micro has its own file, not mapped yet
+    # [F-476] Files listed on 2026-12-22 in https://ftp.suse.com/pub/projects/security/oval/.
+    if ident == "sle-micro" and principal in ("5", "6"):
+        return "suse.linux.enterprise.micro." + versao
+    if ident == "sl-micro" and principal == "6":
+        return "suse.linux.micro." + versao
+    if ident == "opensuse-leap-micro" and principal == "5":
+        return "opensuse.leap.micro." + versao
+    if ident in ("sles", "sled", "sles_sap", "sle_hpc"):
         principal, _, menor = versao.partition(".")
         if principal == "15":
             return "suse.linux.enterprise.15" + ("-sp" + menor if menor and menor != "0" else "")
@@ -1081,8 +1370,48 @@ def padrao_seguro(texto):
 
 PLATAFORMA = "__plataforma__"
 NAO_PLATAFORMA = "__nao_plataforma__"
+KERNEL_EM_EXECUCAO = "__kernel_em_execucao__"
+VERSAO_DO_KERNEL = "__versao_do_kernel__"
 ARQUIVOS_DE_VERSAO = ("/etc/debian_version", "/etc/lsb-release", "/etc/os-release",
                       "/etc/redhat-release", "/etc/oracle-release", "/etc/system-release")
+
+
+_MENOR_DO_PACOTE = re.compile(r"\.el\d+_(\d+)")
+
+
+def _menor_do_pacote(item):
+    """Minor version of the distribution the package was built for (el10_3: 3), or None."""
+    achado = _MENOR_DO_PACOTE.search(item[3] or "")
+    return int(achado.group(1)) if achado else None
+
+
+def _menor_do_host(por_nome):
+    """Minor version of the host: the highest among its packages, or None without any."""
+    menores = [m for itens in por_nome.values() for m in map(_menor_do_pacote, itens) if m is not None]
+    return max(menores) if menores else None
+
+
+def _avaliar_por_menor(teste, por_nome, menor):
+    """
+    [F-476] The same package fixed in several minor versions, each with its own number.
+    The fix that applies is the one of the minor version of the host; without one there,
+    the last before it, which the host already includes; only then the first after it. A
+    package of an earlier minor version, kept by the host, also counts as fixed when it
+    reached the fix of its own. Returns (value, items, fixed version).
+    """
+    nome, _check, estado = teste
+    itens = por_nome.get(nome) or []
+    linhas = estado["evr_por_menor"]
+    por_linha = dict((int(m), evr) for m, evr in linhas)
+    ate_o_host = [m for m in por_linha if menor is None or m <= menor]
+    aplicavel = por_linha[max(ate_o_host) if ate_o_host else min(por_linha)]
+    for item in itens:
+        evr = evr_do_pacote(item)
+        do_pacote = por_linha.get(_menor_do_pacote(item))
+        if comparar_evr(evr, ler_evr(aplicavel)) >= 0 or (
+                do_pacote and comparar_evr(evr, ler_evr(do_pacote)) >= 0):
+            return False, [], None
+    return bool(itens), itens, aplicavel
 
 
 def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
@@ -1128,6 +1457,53 @@ def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
         # are the evidence (AUD-096, kernel pattern in the SUSE OVAL).
         return not satisfazem, ([] if satisfazem else itens)
     return None, []
+
+
+# Name uname -m gives to the native architecture of dpkg.
+MAQUINA_DO_DPKG = {"amd64": "x86_64", "arm64": "aarch64", "riscv64": "riscv64", "ppc64el": "ppc64le",
+                   "s390x": "s390x", "armhf": "armv7l", "i386": "i686"}
+
+
+def _maquina(por_nome):
+    """Machine of the host by the architecture of its own dpkg package; None without it."""
+    itens = por_nome.get("dpkg") or []
+    return MAQUINA_DO_DPKG.get(itens[0][4]) if len(itens) == 1 else None
+
+
+def _avaliar_kernel(teste, kernel, maquina=None):
+    """
+    [F-468] Test over the running kernel (uname -r of the capture): the release against
+    the pattern of the package, or its version against the fixed one. Without the
+    release, or with a release the pattern does not read, not evaluated.
+    """
+    if not kernel:
+        return None
+    estado = teste[2]
+    if teste[0] == KERNEL_EM_EXECUCAO:
+        op, valor = estado["release"][:2]
+        padrao = padrao_seguro(valor) if op == "pattern match" else None
+        if op == "pattern match" and padrao is None:
+            return None
+        casa = bool(padrao.search(kernel)) if padrao else kernel == valor
+        if casa and len(estado["release"]) > 2:
+            return None if maquina is None else maquina == estado["release"][2]
+        return casa
+    padrao = padrao_seguro(estado["captura"])
+    achado = padrao.search(kernel) if padrao else None
+    if not achado or not achado.groups():
+        return None
+    op, valor = estado["evr"]
+    r = debvercmp(estado["prefixo"] + (achado.group(1) or ""), valor)
+    return {"less than": r < 0, "greater than or equal": r >= 0, "equals": r == 0}[op]
+
+
+def _item_do_kernel(kernel, por_nome):
+    """Inventory line of the running kernel image; without it, a line with the release only."""
+    for nome in ("linux-image-" + kernel, "linux-image-unsigned-" + kernel):
+        if por_nome.get(nome):
+            return por_nome[nome][0]
+    versao, _, resto = kernel.partition("-")
+    return ["linux-image-" + kernel, "", versao, resto, ""]
 
 
 def _satisfaz(item, estado):
@@ -1177,6 +1553,18 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
             valor, itens = None, []
         elif idx in memo:
             valor, itens = memo[idx]
+        elif testes[idx] and testes[idx][0] in (KERNEL_EM_EXECUCAO, VERSAO_DO_KERNEL):
+            kernel = memo.get("__kernel__")
+            valor = _avaliar_kernel(testes[idx], kernel, _maquina(por_nome))
+            itens = [_item_do_kernel(kernel, por_nome)] if valor else []
+            memo[idx] = (valor, itens)
+        elif testes[idx] and "evr_por_menor" in testes[idx][2]:
+            if "__menor__" not in memo:
+                memo["__menor__"] = _menor_do_host(por_nome)
+            valor, itens, corrigido = _avaliar_por_menor(testes[idx], por_nome, memo["__menor__"])
+            if valor and not negar:
+                evidencia.append((testes[idx][0], itens, corrigido))
+            return (not valor) if negar else valor
         else:
             valor, itens = _avaliar_teste(testes[idx], por_nome, relaxar)
             memo[idx] = (valor, itens)
@@ -1187,6 +1575,11 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
                 op_evr == "less than"
                 or (testes[idx][1] == "none satisfy" and op_evr == "greater than or equal")):
             evidencia.append((testes[idx][0], itens, testes[idx][2]["evr"][1]))
+        elif valor is True and not negar and itens and (
+                testes[idx][0] == KERNEL_EM_EXECUCAO or testes[idx][2] in ({"deb": True}, {"sem_correcao": True})):
+            # Ubuntu and Debian: affected with no fixed version cited, by the kernel that
+            # runs or by the package just being installed.
+            evidencia.append((testes[idx][0], itens, None))
         if valor is None:
             return None
         return (not valor) if negar else valor
@@ -1211,7 +1604,8 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
             return None
         return (not valor) if arvore[2] else valor
     operador, negar, filhos = arvore
-    valores = [_avaliar(f, testes, por_nome, memo, evidencia, relaxar, nivel + 1)
+    do_ramo = []
+    valores = [_avaliar(f, testes, por_nome, memo, do_ramo, relaxar, nivel + 1)
                for f in filhos]
     if operador == "OR":
         r = True if True in valores else (None if None in valores else False)
@@ -1222,6 +1616,10 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
         return None
     if r is None:
         return None
+    if r and not negar:
+        # [F-468] Evidence only of the branch that is true: the version test of another
+        # kernel variant is met alone, and gave the fixed version of that variant.
+        evidencia.extend(do_ramo)
     return (not r) if negar else r
 
 
@@ -1237,7 +1635,7 @@ def _usa_assinatura(arvore, testes):
     return any(_usa_assinatura(f, testes) for f in arvore[2])
 
 
-def avaliar_oval(indice, itens):
+def avaliar_oval(indice, itens, kernel=None):
     """
     True definitions (vulnerability present) for the inventory.
 
@@ -1249,14 +1647,18 @@ def avaliar_oval(indice, itens):
 
     Returns (findings, not_evaluated): finding = {definition, category, packages:
     [{name, arch, installed, fixed_in}]}; not_evaluated counts the
-    definitions that not even the second evaluation resolved.
+    definitions that not even the second evaluation resolved. fixed_in is "" when the
+    OVAL cites no fixed version.
+
+    kernel: release of the running kernel (uname -r), for the Ubuntu tests (F-468).
     """
     por_nome = {}
     for item in itens:
         por_nome.setdefault(item[0], []).append(item)
     testes = indice["testes"]
     referencias = dict((d.get("id"), d.get("arvore")) for d in indice["defs"] if d.get("id"))
-    memo, memo_relaxado = {"__defs__": referencias}, {"__defs__": referencias}
+    memo, memo_relaxado = ({"__defs__": referencias, "__kernel__": kernel},
+                           {"__defs__": referencias, "__kernel__": kernel})
     achados, nao_avaliadas = [], 0
     # Inventory with no key at all (agent older than 2026-11-25): the second
     # evaluation does not know whether the key is another one, only that it was not checked.
@@ -1281,15 +1683,15 @@ def avaliar_oval(indice, itens):
         elif r:
             pacotes = []
             vistos = set()
-            for _nome, casados, corrigido in evidencia:
+            for _nome, casados, corrigido in sorted(evidencia, key=lambda e: e[2] is None):
                 for item in casados:
-                    chave = (item[0], item[4])
+                    chave = (item[0], item[4], evr_do_pacote(item))   # [F-742] several versions installed
                     if chave in vistos:
                         continue
                     vistos.add(chave)
                     pacotes.append({"nome": item[0], "arch": item[4],
                                     "instalado": texto_evr(evr_do_pacote(item)),
-                                    "corrigido_em": texto_evr(ler_evr(corrigido))})
+                                    "corrigido_em": texto_evr(ler_evr(corrigido)) if corrigido else ""})
             achados.append({"definicao": d, "categoria": categoria,
                             "pacotes": pacotes})
     return achados, nao_avaliadas
@@ -1301,15 +1703,20 @@ def prioridade(linha, epss_provavel=EPSS_PROVAVEL, cvss_alto=CVSS_ALTO):
 
     imediata   in use (binary or loaded library) and with exploitation
                recorded in KEV or EPSS >= epss_provavel;
-    alta       in use and CVSS >= cvss_alto, or in KEV even without use;
-    planejar   the rest, which already has a published fix.
+    alta       in use and CVSS >= cvss_alto (without a score, severity critical,
+               important or high), or in KEV even without use;
+    planejar   the rest, with or without a published fix.
     """
     em_uso = bool(linha.get("em_uso"))
     explorada = bool(linha.get("kev")) or (linha.get("epss") or 0) >= epss_provavel
     nota = max(linha.get("cvss4") or 0, linha.get("cvss3") or 0)
+    grave = nota >= cvss_alto
+    if linha.get("cvss4") is None and linha.get("cvss3") is None:
+        # [F-476] Fedora and Amazon Linux publish the severity, and no score.
+        grave = str(linha.get("gravidade") or "").strip().lower() in ("critical", "important", "high")
     if em_uso and explorada:
         return "imediata"
-    if (em_uso and nota >= cvss_alto) or linha.get("kev"):
+    if (em_uso and grave) or linha.get("kev"):
         return "alta"
     return "planejar"
 
@@ -1317,7 +1724,7 @@ def prioridade(linha, epss_provavel=EPSS_PROVAVEL, cvss_alto=CVSS_ALTO):
 ORDEM_PRIORIDADE = {"imediata": 0, "alta": 1, "planejar": 2, "conferir": 3}
 
 
-def cruzar(bloco_pacotes, fontes, config=None):
+def cruzar(bloco_pacotes, fontes, config=None, kernel=None):
     """
     Vulnerabilities of the capture: product OVAL x inventory, with EPSS, KEV,
     use and priority. It also says what was missing to evaluate, without assuming.
@@ -1359,7 +1766,7 @@ def cruzar(bloco_pacotes, fontes, config=None):
     kev = fontes.indice("kev")
     resposta["fonte_epss"] = manifesto.get("epss") if epss else None
     resposta["fonte_kev"] = manifesto.get("kev") if kev else None
-    achados, nao_avaliadas = avaliar_oval(indice, itens)
+    achados, nao_avaliadas = avaliar_oval(indice, itens, kernel)
     resposta["nao_avaliadas"] = nao_avaliadas
     for achado in achados:
         d = achado["definicao"]
@@ -1375,8 +1782,13 @@ def cruzar(bloco_pacotes, fontes, config=None):
         escuta = sorted(set(e for u in uso_def for p in u.get("pids", [])
                             for e in escutando.get(str(p), []))
                         | set(e for u in uso_def for e in (u.get("escuta") or [])))
+        categoria = achado.get("categoria", "vulneravel")
+        if produto == "rhel-10" and (bloco.get("os") or {}).get("id") != "rhel" and categoria == "vulneravel":
+            # Rocky and AlmaLinux 10 with the Red Hat data, which has no key test: the
+            # same category their version 9 gets from the OVAL (D-043).
+            categoria = "assinatura_diferente"
         linha = {"cve": cve, "titulo": d.get("titulo"),
-                 "categoria": achado.get("categoria", "vulneravel"),
+                 "categoria": categoria,
                  "gravidade": d.get("gravidade"),
                  "cvss3": d.get("cvss3"), "cvss3_vetor": d.get("cvss3_vetor"),
                  "cvss4": d.get("cvss4"), "cvss4_vetor": d.get("cvss4_vetor"),

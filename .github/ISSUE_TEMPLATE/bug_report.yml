@@ -49,13 +49,11 @@ body:
   - type: dropdown
     id: mode
     attributes:
-      label: Run mode
+      label: Where it happens
       options:
-        - snapshot
-        - daemon
-        - server
-        - live
-        - local-live
+        - agent (daemon)
+        - server (dashboard)
+        - both
         - Not sure
     validations:
       required: true
@@ -72,13 +70,32 @@ body:
     id: kernel
     attributes:
       label: Kernel version
-      description: Output of `uname -r`. Only relevant for eBPF-related bugs (daemon/live modes).
+      description: Output of `uname -r` on the host of the agent.
+
+  - type: input
+    id: engine
+    attributes:
+      label: Probe engine
+      description: CO-RE or BCC, as shown in the "Probe engine" block of the capture report.
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome of each collector
+      description: >-
+        For a missing or wrong finding, copy the block "Outcome of each collector and limits of the
+        acquisition" of the capture report. Do not paste process lists, findings or other capture
+        content here: a capture is evidence, and this issue is public.
+      render: text
 
   - type: textarea
     id: logs
     attributes:
       label: Relevant log output
-      description: Paste the relevant lines. This will be rendered as a code block, no need to add fences yourself.
+      description: >-
+        Output of `journalctl -u sys-inspector` (agent) or `journalctl -u sys-inspector-server`
+        (server) around the problem. Remove tokens, passwords and host names you do not want public.
+        This will be rendered as a code block, no need to add fences yourself.
       render: shell
 
   - type: textarea

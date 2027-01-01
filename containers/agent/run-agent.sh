@@ -14,16 +14,17 @@
 #               this host is skipped (Debian has no /var/lib/rpm, SUSE no
 #               /var/lib/dpkg). Nothing of the host is mounted read-write.
 # AUTHOR:       Mario Luz
-# VERSION:      1.1
+# VERSION:      1.2
 # CREATED:      2026-12-01
 # REVISION:     2026-12-02 1.1: capabilities instead of --privileged (-P
 #               keeps it), BTF read-only, label=disable for the bundle
 #               copy under SELinux, arguments in an array (AUD-137, AUD-140)
+#               2026-12-31 1.2: limit of open files, as in the systemd unit
 #=======================================================================
 
 set -e
 
-SCRIPT_VERSION="1.1"
+SCRIPT_VERSION="1.2"
 ENGINE="podman"
 IMAGE="sys-inspector-agent"
 NAME="sys-inspector-agent"
@@ -113,7 +114,8 @@ if [ -n "${BUNDLE}" ]; then
 fi
 
 echo "--- Starting the agent container ---"
-ARGS=(run -d --name "${NAME}" --pid=host --network=host --restart=unless-stopped)
+ARGS=(run -d --name "${NAME}" --pid=host --network=host --restart=unless-stopped
+      --ulimit nofile=65536:65536)
 if [ "${PRIVILEGE_MODE}" = "privileged" ]; then
     ARGS+=(--privileged)
 else

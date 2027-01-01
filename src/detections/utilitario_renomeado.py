@@ -16,13 +16,14 @@
 import hashlib
 import os
 import stat
+import time
 
 from src.core.findings import Finding, SEV_MEDIUM, SRC_HEURISTIC, CONF_CONFIRMED, make_referral
-from src.detections._comum import (caminho, descricao_do_processo, DIRS_DE_PROGRAMA_INSTALADO)
+from src.detections._comum import caminho, descricao_do_processo, DIRS_DE_PROGRAMA_INSTALADO, root_primeiro
 
 META = {
     "nome": "utilitario_renomeado",
-    "versao": "1.0",
+    "versao": "1.2",
     "descricao": "Binario do sistema copiado com outro nome e executado fora dos diretorios "
                  "de programa",
     "custo": "captura",
@@ -33,36 +34,42 @@ META = {
 
 # Where the utilities compared with the process executable live.
 DIRS_DO_SISTEMA = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-# Ceilings: a binary larger than this is not read, and per size at most this many
-# candidates are compared by hash (the cost stays bounded on any host).
-MAX_BYTES = 64 * 1024 * 1024
-MAX_CANDIDATOS = 8
+# Ceilings: the size of the binary and the time of the whole module. [F-501] Eight
+# candidates per size missed a renamed copy: Debian has 20 utilities with the same size.
+# [F-571] And a total of 64 MB read, with binaries above it left out, missed others with
+# nothing saying so; only files of the same size are read, so the time limit is enough.
+MAX_BYTES = 1024 * 1024 * 1024
+TETO_S = 30.0
+TETO_POR_USUARIO_S = 10.0
+MOTIVO_USUARIO = "%s programas sem comparar com os utilitarios do sistema: limite de %s segundos por usuario"
+MOTIVO_TEMPO = "a procura de utilitarios renomeados parou no limite de %s segundos"
 
 
-def _sha256(arquivo):
+def _sha256(arquivo, teto=None):
     """
     [AUD-204] Opens without blocking (a FIFO does not hang), checks on the open
     descriptor that it is a regular file (no window between stat and open) and reads
-    at most MAX_BYTES. Raises OSError otherwise.
+    at most the ceiling. Raises OSError otherwise.
     """
+    teto = MAX_BYTES if teto is None else teto
     fd = os.open(arquivo, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise OSError("nao e arquivo regular: %s" % arquivo)
-        if st.st_size > MAX_BYTES:
-            raise OSError("maior que %d bytes: %s" % (MAX_BYTES, arquivo))
+        if st.st_size > teto:
+            raise OSError("maior que %d bytes: %s" % (teto, arquivo))
         h, lidos = hashlib.sha256(), 0
         with os.fdopen(fd, "rb") as arq:
             fd = None
-            while lidos < MAX_BYTES:
-                bloco = arq.read(min(1024 * 1024, MAX_BYTES - lidos))
+            while lidos < teto:
+                bloco = arq.read(min(1024 * 1024, teto - lidos))
                 if not bloco:
                     break
                 h.update(bloco)
                 lidos += len(bloco)
             if arq.read(1):
-                raise OSError("cresceu alem de %d bytes: %s" % (MAX_BYTES, arquivo))
+                raise OSError("cresceu alem de %d bytes: %s" % (teto, arquivo))
         return h.hexdigest()
     finally:
         if fd is not None:
@@ -84,7 +91,7 @@ def indice_do_sistema(contexto):
                 st = os.stat(arquivo)
             except OSError:
                 continue
-            if not stat.S_ISREG(st.st_mode) or st.st_size == 0 or st.st_size > MAX_BYTES:
+            if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
                 continue
             # /bin may be a link to /usr/bin: the same file is counted once.
             chave = (st.st_dev, st.st_ino)
@@ -108,9 +115,12 @@ def _executavel(contexto, pid, no):
 
 def detectar(contexto):
     achados = []
-    indice, hashes = None, {}
-    for pid, no in (contexto.processos or {}).items():
-        if not isinstance(no, dict) or no.get("exited"):
+    indice, hashes, prazo = None, {}, time.time() + TETO_S
+    # [F-623] The hash of each file once, whatever the number of processes that run it, and a
+    # part of the time for each common user.
+    proprios, gasto, fora = {}, {}, 0
+    for pid, no in root_primeiro(contexto.processos):
+        if no.get("exited"):
             continue
         exe = (no.get("exe_path") or "").replace(" (deleted)", "")
         if not exe or exe.startswith(DIRS_DE_PROGRAMA_INSTALADO):
@@ -120,22 +130,39 @@ def detectar(contexto):
             continue
         exibido, ler = alvo
         try:
-            tamanho = os.stat(ler).st_size
+            st = os.stat(ler)
         except OSError:
             continue
-        if not tamanho or tamanho > MAX_BYTES:
+        tamanho, marca = st.st_size, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        if not tamanho:
             continue
         if indice is None:
             indice = indice_do_sistema(contexto)
         candidatos = indice.get(tamanho) or []
         if not candidatos:
             continue
-        try:
-            proprio = _sha256(ler)
-        except OSError:
+        if tamanho > MAX_BYTES:
+            contexto.cortados.append(exe)
+            continue
+        if time.time() > prazo:
+            contexto.limites.append((MOTIVO_TEMPO, ["%g" % TETO_S]))
+            break
+        if marca not in proprios:
+            dono = contexto.tetos.dono(no.get("uid"))
+            if dono != 0 and gasto.get(dono, 0.0) > TETO_POR_USUARIO_S:
+                fora += 1
+                continue
+            inicio = time.time()
+            try:
+                proprios[marca] = _sha256(ler)
+            except OSError:
+                proprios[marca] = None
+            gasto[dono] = gasto.get(dono, 0.0) + time.time() - inicio
+        proprio = proprios[marca]
+        if proprio is None:
             continue
         nome = os.path.basename(exe)
-        for mostrado, arquivo in candidatos[:MAX_CANDIDATOS]:
+        for mostrado, arquivo in candidatos:
             if arquivo not in hashes:
                 try:
                     hashes[arquivo] = _sha256(arquivo)
@@ -162,4 +189,6 @@ def detectar(contexto):
                     "o nome e o diretorio da copia dizem a intencao de quem a criou",
                     "pid %s" % pid)))
             break
+    if fora:
+        contexto.limites.append((MOTIVO_USUARIO, [fora, "%g" % TETO_POR_USUARIO_S]))
     return achados

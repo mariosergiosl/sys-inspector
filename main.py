@@ -16,7 +16,7 @@
 #              one-off run still fits in one line, with --once.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: 2.0.3 (single source in src/version.py; this header only mirrors it)
+# VERSION: 2.1.0 (single source in src/version.py; this header only mirrors it)
 # ==============================================================================
 
 import sys
@@ -446,7 +446,7 @@ def _decifrador_do_servidor(config):
 
 def executar_chaves_dos_agentes(args, config):
     """
-    --register-agent-key, --approve-agent-key and --list-agent-keys: the
+    --register-agent-key, --approve-agent-key, --refuse-agent-key and --list-agent-keys: the
     public signing key of each agent, used by the server to verify the
     signature of the custody record. Returns the exit code.
     """
@@ -467,6 +467,10 @@ def executar_chaves_dos_agentes(args, config):
             impressao = chaves.aprovar_pendente(args.approve_agent_key, "linha de comando")
             print("Troca aprovada para %s: %s" % (args.approve_agent_key, impressao))
             return 0
+        if args.refuse_agent_key:
+            impressao = chaves.recusar_pendente(args.refuse_agent_key, "linha de comando")
+            print("Troca recusada para %s: %s" % (args.refuse_agent_key, impressao))
+            return 0
         for c in chaves.listar():
             print("%s %s %s%s" % (c["agent_uuid"], c["impressao"], c["origem"],
                                   (" (troca pendente: %s)" % c["pendente_impressao"])
@@ -475,6 +479,38 @@ def executar_chaves_dos_agentes(args, config):
     except (ErroDeChave, OSError) as exc:
         logging.critical("[KEYS] %s", exc)
         return 2
+
+
+def conferir_chave_do_agente(args, config, db):
+    """
+    [C-190] Signing key of the agent, before the first capture. With
+    --new-agent-key, creates another one. An agent told to keep the key in the
+    TPM does not start without it: the alternative would be captures with no
+    signature, or signed by a file key nobody chose. Returns None to go on, or
+    the exit code.
+    """
+    from src.core import identidade_agente
+    from src.core.requisitos import SAIDA_HOST_SEM_SUPORTE
+    try:
+        if args.new_agent_key:
+            nova = identidade_agente.nova_chave(db, config)
+            print("New signing key: %s (%s)" % (nova.impressao, nova.guarda))
+            troca = nova.troca or {}
+            if troca:
+                print("Change signed by the previous key.")
+            if not troca or troca.get("from_store") == identidade_agente.GUARDA_TPM:
+                # From a TPM the server waits even for a signed change.
+                print("The server waits for the approval of this key: --approve-agent-key %s"
+                      % getattr(db, "agent_id", ""))
+            return 0
+        if identidade_agente.em_uso_fora_do_padrao(db, config):
+            identidade_agente.abrir(db, config).assinar(b"sys-inspector")
+        return None
+    except Exception as exc:
+        texto = "Agent signing key: %s" % exc
+        print(texto)
+        logging.critical("[KEYS] %s", texto)
+        return SAIDA_HOST_SEM_SUPORTE
 
 
 def executar_arquivo_frio(args, config):
@@ -654,6 +690,13 @@ def main():
                              "com outra chave ja cadastrada, so com --force")
     parser.add_argument("--approve-agent-key", metavar="UUID",
                         help="aprova a troca de chave pendente do agente (servidor)")
+    parser.add_argument("--refuse-agent-key", metavar="UUID",
+                        help="recusa a troca de chave pendente do agente (servidor); a chave "
+                             "recusada nao volta a ficar pendente")
+    parser.add_argument("--new-agent-key", action="store_true",
+                        help="Agent: create another signing key, in the place given by "
+                             "security.agent_key_store. Use it after a TPM clear or a copied "
+                             "virtual machine")
     parser.add_argument("--list-agent-keys", action="store_true",
                         help="list the registered agent signing keys (server)")
     parser.add_argument("--regen-tls-cert", action="store_true",
@@ -732,7 +775,8 @@ def main():
 
     if not os.path.exists(config_path):
         logging.critical("Config file not found. Tried local 'conf/config.yaml' and global "
-                         "'/etc/sys-inspector/config-agent.yaml', 'config-server.yaml' and 'config.yaml'")
+                         "'/etc/sys-inspector/config-agent.yaml', 'config-server.yaml' and 'config.yaml'. "
+                         "An installation by pip brings no configuration: give the file with --config")
         sys.exit(1)
 
     config = load_config(config_path)
@@ -749,7 +793,7 @@ def main():
         sys.exit(executar_copia_de_seguranca(args, config, config_path))
     if args.archive_cold or args.archive_check or args.archive_restore:
         sys.exit(executar_arquivo_frio(args, config))
-    if args.register_agent_key or args.approve_agent_key or args.list_agent_keys:
+    if args.register_agent_key or args.approve_agent_key or args.refuse_agent_key or args.list_agent_keys:
         sys.exit(executar_chaves_dos_agentes(args, config))
 
     # [F-263] The agent checks the host BEFORE generating a key or database:
@@ -763,7 +807,7 @@ def main():
                       or args.vuln_baixar is not None or args.vuln_importar
                       or args.vuln_situacao or args.controles_baixar
                       or args.controles_importar or args.controles_situacao
-                      or args.report or args.report_list or args.report_index)
+                      or args.new_agent_key or args.report or args.report_list or args.report_index)
     if (not utilitario
             and (args.mode or (config.get('general') or {}).get('mode')) == 'daemon'):
         from src.core.requisitos import (SAIDA_HOST_SEM_SUPORTE, conferir_host,
@@ -868,6 +912,11 @@ def main():
 
     if args.report or args.report_list or args.report_index:
         sys.exit(executar_relatorio(args, config, db))
+
+    if args.new_agent_key or (not utilitario and config['general'].get('mode') == 'daemon'):
+        saida = conferir_chave_do_agente(args, config, db)
+        if saida is not None:
+            sys.exit(saida)
 
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI

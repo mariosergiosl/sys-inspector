@@ -123,7 +123,7 @@ def test_sobrescrever_so_com_forcar_e_a_versao_atual_fica_guardada(tmp_path):
     assert (etc / "private_key.pem").read_text() == "PRIVADA"
     guarda = str(etc / "private_key.pem") + ".antes-restauracao-20261130-005320Z"
     assert guarda in r["guardados"] and open(guarda).read() == "CHAVE-NOVA"
-    assert len(r["guardados"]) == 8
+    assert len([g for g in r["guardados"] if not g.endswith(("-wal", "-shm"))]) == 8
 
 
 def _copia_que_cita_outra_pasta(tmp_path):

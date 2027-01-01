@@ -88,3 +88,117 @@ def test_texto_marcado_com_palavra_acentuavel_tem_entrada_pt_br():
         if SEM_ACENTO & set(w.lower() for w in re.findall(r"[A-Za-z]+", x))
         and x not in i18n.PORTUGUES)
     assert faltando == []
+
+
+# ------------------------------------------------------------------------------
+# [F-514] Every sentence of the catalogue, not only the ones passed to t()
+# ------------------------------------------------------------------------------
+# Words with two spellings, where the sentence tells which one it is. Each pattern is a wrong reading.
+ERRADAS = re.compile(
+    r"\b(?:isso|isto|n\u00e3o|tamb\u00e9m|sozinho|o que|e|cada (?!ciclo)\w+) e (?:o|a|um|uma|ind\u00edcio|raro|neutro|t\u00e9cnica)\b"
+    r"|\banalise d|\bchave publica\b|\bassinatura valida\b|\bem media\b|\bunica\b|\bfrente as\b"
+    r"|\b(?:processo|pacote|host|motivo|pedido|forense|valor|que) esta (?:em|n\w|execut\w+|inst\w+|lig\w+|obs\w+)\b", re.I)
+
+
+def _em_portugues():
+    chaves = set(i18n.INGLES) | set(i18n.PORTUGUES)
+    return [i18n.t(k, i18n.PT) for k in chaves] + [i18n.traduzir_frase(k, i18n.PT) for k in i18n.FRASES_EM_INGLES]
+
+
+def test_catalogo_inteiro_sai_acentuado():
+    """242 texts of a report came without accents: the check only knew 43 words, in the texts of t()."""
+    faltam = []
+    for texto in _em_portugues():
+        palavras = set(re.findall(r"(?<![\w./-])[a-z]+(?![\w/-]|\.\w)", texto.lower()))
+        ruins = palavras & set(i18n._ACENTOS_DO_CATALOGO)
+        if ruins:
+            faltam.append((sorted(ruins), texto[:90]))
+    assert not faltam, faltam[:10]
+
+
+def test_palavras_de_duas_grafias_na_frase_certa():
+    assert [t for t in _em_portugues() if ERRADAS.search(t)] == []
+    assert i18n.t("O que e a matriz ATT&CK", i18n.PT) == "O que \u00e9 a matriz ATT&CK"
+
+
+def test_acento_do_catalogo_nao_alcanca_o_dado_do_host():
+    """A value inside a template, and a text that is no key, stay as they came."""
+    chave = next(k for k in i18n.INGLES if k.count("%s") == 1 and "nao" in k and len(k) > 40)
+    saida = i18n.traduzir_frase(chave % "execucao-memoria nao", i18n.PT)
+    assert "execucao-memoria nao" in saida and "n\u00e3o" in saida
+    assert i18n.traduzir_frase("servico memoria", i18n.PT) == "servico memoria"
+    assert i18n.t("memoria do servico", i18n.EN) == "memoria do servico"
+
+
+def test_resultado_do_pedido_na_lista_de_comandos():
+    """The list of commands showed the answer of the agent as stored, in Portuguese on both languages."""
+    from src.controllers import server_controller as sc
+    falhou = {"command": "scap", "result": "avaliacao nao executada: oscap ausente no host"}
+    antes = i18n.atual()
+    try:
+        i18n.definir(i18n.EN)
+        assert sc._resultado_do_comando(falhou).startswith("evaluation not run: ")
+        i18n.definir(i18n.PT)
+        assert sc._resultado_do_comando(falhou).startswith("avalia\u00e7\u00e3o n\u00e3o executada: ")
+        assert sc._resultado_do_comando({"command": "capture", "result": None}) == ""
+    finally:
+        i18n.definir(antes)
+
+
+def test_textos_que_ficavam_fora_do_catalogo():
+    for texto in ("a base nao cita esta tecnica", "CPU media", "remover o adversario da rede ou do sistema",
+                  "20 subcategoria(s) do CSF 2.0, 79 item(ns) da ISO/IEC 27001:2022, 71 requisito(s) do PCI DSS",
+                  "Cr\u00edtica: 3 achado(s) na ultima captura"):
+        pagina = "<p>%s</p>" % texto
+        assert i18n.traduzir_html(pagina, i18n.EN) != pagina
+        assert not re.search(r"\b(nao|tecnica|media|adversario|ultima)\b", i18n.traduzir_html(pagina, i18n.PT))
+
+
+def test_dado_do_host_mantem_o_acento_que_tem():
+    """A sentence already accented matched the template without accents, and the host data lost them."""
+    chave = "Referencia: %s, captura #%s, escolhida por %s em %s; %s."
+    selo = i18n.t("resumo e custodia da captura de referencia conferidos", i18n.PT)
+    pronto = i18n.t(chave, i18n.PT) % ("esta\u00e7\u00e3o-jo\u00e3o", 7, "jos\u00e9", "2026-12-23", selo)
+    assert i18n.traduzir_html("<p>%s</p>" % pronto, i18n.PT) == "<p>%s</p>" % pronto
+    ingles = i18n.traduzir_html("<p>%s</p>" % pronto, i18n.EN)
+    assert "esta\u00e7\u00e3o-jo\u00e3o" in ingles and "jos\u00e9" in ingles and "chosen by" in ingles
+
+
+def test_descricao_com_a_frase_do_pacote_sai_em_portugues():
+    """The collector joins the sentence about the package to the description; the pair stayed in English."""
+    import ast
+    import os
+    from src.collectors import persistence
+    from src.core.findings import SEV_HIGH, SRC_PERSISTENCE, Finding
+    casos = [{"package": None}, {"package": "cron", "packaged": True, "verified": None},
+             {"package": "cron", "packaged": True, "verified": True},
+             {"package": "cron", "packaged": True, "verified": False, "issues": ["size", "digest"]}]
+    base = "Baseline count of systemd units outside package directories."
+    antigo = persistence.describe_provenance
+    try:
+        for caso in casos:
+            persistence.describe_provenance = lambda _p, c=caso: c
+            achado = persistence._apply_provenance(
+                Finding("x", SEV_HIGH, SRC_PERSISTENCE, description=base), "/etc/x")
+            tela = i18n.traduzir_html("<p>%s</p>" % achado.description, i18n.PT)
+            assert "This " not in tela and "Contagem" in tela and "pacote" in tela, tela
+            assert caso["package"] is None or "cron" in tela
+            assert i18n.traduzir_html("<p>%s</p>" % achado.description, i18n.EN) == "<p>%s</p>" % achado.description
+    finally:
+        persistence.describe_provenance = antigo
+    # Every fixed description of this collector has its Portuguese text, or the pair would not change.
+    fonte = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "src", "collectors", "persistence.py")
+    with io.open(fonte, encoding="utf-8") as f:
+        arvore = ast.parse(f.read())
+    for no in ast.walk(arvore):
+        if isinstance(no, ast.keyword) and no.arg == "description":
+            texto = getattr(no.value, "value", getattr(no.value, "s", None))
+            if isinstance(texto, str) and texto:
+                assert i18n.traduzir_frase(texto, i18n.PT) != texto, texto
+
+
+def test_como_resolver_traduz_para_que_serve_o_pacote():
+    frase = "oscap (avaliacao de conformidade (OpenSCAP)): instalar no host com 'zypper install openscap-utils'."
+    assert "avalia\u00e7\u00e3o de conformidade" in i18n.traduzir_frase(frase, i18n.PT)
+    assert "compliance evaluation" in i18n.traduzir_frase(frase, i18n.EN)

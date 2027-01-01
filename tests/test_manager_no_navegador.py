@@ -49,7 +49,7 @@ def test_faixa_do_pedido_na_fila_e_no_agente():
     for status, cor in (("PENDING", "#7fb3d5"), ("SENT", "#ffd166")):
         faixa = sc.faixa_do_pedido(_pedido(status), "alma103.lab", agora=1000.0)
         assert "class='faixa-pedido'" in faixa and "alma103.lab" in faixa
-        assert "data-status='%s'" % status in faixa and cor in faixa
+        assert "data-status='%s'" % status in html.unescape(faixa) and cor in faixa
         assert "scap" in faixa and "cmd-step" in faixa
 
 
@@ -227,3 +227,29 @@ def test_resultado_do_scap_no_idioma_da_tela():
 def test_grupo_de_pedidos_recolhido_fica_recolhido_na_atualizacao(medido):
     """The 30 s refresh redoes the open HTML; the script reapplies the choice."""
     assert medido["grupo_guardado"] == "1" and medido["grupo_apos_atualizar"] is False
+
+
+# ------------------------------------------------------------------------------
+# Result of the last request on the host row
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("texto,visivel", [
+    ("a" * 70, "a" * 70),
+    ("a" * 71, "a" * 70 + "..."),
+    ("a" * 69 + " " + "b" * 9, "a" * 69 + "..."),
+    ("<" * 71, "&lt;" * 70 + "...")])
+def test_resultado_do_ultimo_pedido_diz_que_foi_cortado(texto, visivel):
+    pedido = dict(_pedido("DONE", comando="chaos", fim=995.0), result=texto)
+    bloco = sc._selo_comando(pedido)
+    assert "font-size:10px'>%s</div>" % visivel in bloco
+    assert "title='%s'" % html.escape(texto) in bloco          # the whole text stays in the tooltip
+
+
+def test_caminho_do_log_do_cenario_nao_parece_inteiro_na_lista():
+    """On 2026-12-30 the row showed '(log /tmp/si_chaos_1798677833' as if the path ended there."""
+    log = "/tmp/si_chaos_1798677833-124744-1yyewegs.log"
+    pedido = dict(_pedido("DONE", comando="chaos", fim=995.0),
+                  result="chaos rodando por 60s; pronto para captura (log %s); captura de 20s entregue" % log)
+    bloco = sc._selo_comando(pedido)
+    linha = re.search(r"font-size:10px'>([^<]*)</div>", bloco).group(1)
+    assert log not in linha and linha.endswith("...")
+    assert log in re.search(r"title='([^']*)'", bloco).group(1)

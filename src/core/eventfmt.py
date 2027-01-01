@@ -107,6 +107,35 @@ _DNS_CABECALHO = 12
 _MAX_ROTULOS = 40
 
 
+# [F-639] What the probes copy of each send. A name that goes past the end of the copy is kept
+# with this mark at the end: a long name is just what a tunnel over DNS uses, and it used to
+# vanish. The mark keeps the piece from passing for a whole name.
+TRECHO_DNS = 127
+TRECHO_TLS = 511 * 4        # SI_TLS_MAX: the pieces of a connection, joined (F-701)
+MARCA_DE_CORTE = "..."
+
+
+def nomes_dns(payload, tamanho, segmento=0, total=0):
+    """
+    [F-832] (names, queries not read) of one call.
+
+    With UDP_SEGMENT one call sends several datagrams of `segmento` bytes, the last one maybe
+    shorter, and each one is a query. Only the beginning of the call is copied: the queries
+    after it, or cut by its end, are counted. 0xffff: the kernel had more control messages
+    than the probe reads, so the call may have other queries.
+    """
+    primeiro = nome_dns(payload, tamanho)
+    if segmento == 0xffff:
+        return ([primeiro] if primeiro else []), 1
+    if not segmento or total <= segmento:
+        return ([primeiro] if primeiro else []), 0
+    dados = bytes(bytearray(payload))[:int(tamanho)]
+    nomes = [nome_dns(dados[i:i + segmento]) for i in range(0, len(dados), segmento)]
+    nomes = [n for n in nomes if n]
+    # The kernel refuses more than 128 datagrams in one call (UDP_MAX_SEGMENTS).
+    return nomes, max(min((total + segmento - 1) // segmento, 128) - len(nomes), 0)
+
+
 def nome_dns(payload, tamanho=None):
     """
     Extracts the queried name from a DNS datagram.
@@ -114,7 +143,8 @@ def nome_dns(payload, tamanho=None):
     Receives the RAW piece copied by the probe and returns the name, or None when the
     packet is not a readable query. Parsing happens here, and not in eBPF:
     in user space there is no verifier limiting loops, and a truncated name
-    results in None instead of hanging the kernel (D-030).
+    does not hang the kernel (D-030). A name longer than the copy of the probe
+    ends in MARCA_DE_CORTE; a malformed datagram results in None.
 
     Only reads the QUESTION section, where the name appears uncompressed. Label
     compression only happens in responses, which are not collected.
@@ -137,18 +167,20 @@ def nome_dns(payload, tamanho=None):
     if ((dados[4] << 8) | dados[5]) < 1:
         return None
 
+    copia_cheia = len(dados) >= TRECHO_DNS
     partes = []
     i = _DNS_CABECALHO
     for _ in range(_MAX_ROTULOS):
-        if i >= len(dados):
-            return None            # datagram cut before the end of the name
+        if i >= len(dados):        # datagram cut before the end of the name
+            return ".".join(partes) + "." + MARCA_DE_CORTE if copia_cheia and partes else None
         tam = dados[i]
         if tam == 0:
             break                  # fim do nome
         if tam & 0xC0:
             return None            # compression pointer: does not occur in a question
         i += 1
-        if i + tam > len(dados):
+        cortado = i + tam > len(dados)
+        if cortado and not copia_cheia:
             return None
         # [C-136] Strict, like SNI: a byte outside printable ASCII refuses the
         # whole name. Until 2026-11-24 the label fell into a tolerant decode and
@@ -158,10 +190,12 @@ def nome_dns(payload, tamanho=None):
         if any(b < 0x21 or b > 0x7e for b in bytearray(rotulo)):
             return None
         try:
-            partes.append(rotulo.decode("idna"))
+            partes.append(rotulo.decode("ascii" if cortado else "idna"))
         except Exception:
             return None
         i += tam
+        if cortado:
+            return ".".join(partes) + MARCA_DE_CORTE
     else:
         return None                # exceeded the label ceiling
 
@@ -215,6 +249,16 @@ def _u16(dados, i):
     return (dados[i] << 8) | dados[i + 1]
 
 
+def _junta_registros(dados):
+    """[F-701] A handshake message can come in several TLS records: only the header of the first stays."""
+    junto, i = dados[:5], 0
+    while i + 5 <= len(dados) and dados[i] == _TLS_HANDSHAKE:
+        tamanho = _u16(dados, i + 3)
+        junto += dados[i + 5:i + 5 + tamanho]
+        i += 5 + tamanho
+    return junto
+
+
 def nome_sni(payload, tamanho=None):
     """
     Extracts the SNI (server name) from a TLS ClientHello.
@@ -238,6 +282,7 @@ def nome_sni(payload, tamanho=None):
     if tamanho is not None:
         dados = dados[:int(tamanho)]
 
+    dados = _junta_registros(dados)
     # Record header (5) + handshake header (4) + version (2) +
     # random (32) + session_id size (1) = 44 bytes minimum.
     if len(dados) < 44:
@@ -290,24 +335,24 @@ def nome_sni(payload, tamanho=None):
         if tam_nome is None:
             return None
         j += 3
-        if tam_nome <= 0 or j + tam_nome > len(dados):
-            # The name started inside the copied excerpt and ended outside it.
-            # Returning the piece would be worse than returning nothing: a truncated
-            # domain looks like a valid domain and enters the report as a fact.
+        cortado = j + tam_nome > len(dados)
+        if tam_nome <= 0 or (cortado and len(dados) < TRECHO_TLS):
             return None
         bruto = dados[j:j + tam_nome]
         if not _hostname_valido(bruto):
             return None
-        return bruto.decode("ascii")
+        # The name started inside the copied excerpt and ended outside it: without the mark
+        # the piece would look like a valid domain and enter the report as a fact.
+        return bruto.decode("ascii") + (MARCA_DE_CORTE if cortado else "")
     return None
 
 
 # ------------------------------------------------------------------------------
 # [C-168, F-202, C-170] Fields of the new events
 # ------------------------------------------------------------------------------
-TAMANHO_DA_PASTA = 64      # SI_PASTA do base_trace.c
+TAMANHO_DO_NOME = 128      # SI_NOME of common.h
+PASTAS_DA_REMOCAO = 4      # SI_PAIS
 TAMANHO_DO_ARGUMENTO = 48  # SI_ARG do base_trace.c
-MAX_NOMES_POR_PROCESSO = 50
 
 
 def _texto_c(bruto):
@@ -318,26 +363,94 @@ def _texto_c(bruto):
     return dados.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
-def junta_argumentos(args, mais=0):
-    """argv[1..4] of execve in one line; ellipsis when there were more."""
-    partes = [_texto_c(a) for a in (args or [])]
+def _com_corte(bruto, espaco):
+    """
+    [F-658] The text, with the mark when it filled the space the probe has for it. A text of
+    exactly that size gets the mark too: the probe does not tell the two apart.
+    """
+    texto = _texto_c(bruto)
+    cheio = bruto is not None and len(bytes(bytearray(bruto)).split(b"\0", 1)[0]) >= espaco - 1
+    return texto + MARCA_DE_CORTE if cheio else texto
+
+
+ARGUMENTO_NAO_LIDO = "[?]"      # in the place of an argument the probe could not read (F-889)
+FALHA_CAMINHO, FALHA_VETOR = 0x100, 0x200       # SI_FALHA_*, after one bit for each argument
+VIA_EXECVEAT, VIA_EXECUTADO, VIA_SCRIPT, VIA_TALVEZ_SCRIPT = 1, 2, 3, 4     # SI_VIA_*
+
+
+class Argumentos(str):
+    """[F-892] The line of arguments, with each of them apart in `lista`: one may have spaces, or be empty."""
+    lista = ()
+
+
+def junta_argumentos(args, mais=0, falhas=0):
+    """
+    Arguments of a program in one line; ellipsis when there were more, or when one was cut.
+
+    PARAMETER falhas: bit i when args[i] was not read, FALHA_VETOR when it is not known how many there are.
+    """
+    partes = [ARGUMENTO_NAO_LIDO if falhas >> i & 1 else _com_corte(a, TAMANHO_DO_ARGUMENTO)
+              for i, a in enumerate(args or [])]
+    while partes and not partes[-1]:
+        partes.pop()
+    lista = list(partes)
     partes = [p for p in partes if p]
+    if falhas & FALHA_VETOR:
+        partes.append(ARGUMENTO_NAO_LIDO)
+        lista.append(ARGUMENTO_NAO_LIDO)
+        mais = 1
     texto = " ".join(partes)
     if texto and mais:
         texto += " ..."
+        lista.append(MARCA_DE_CORTE)
+    texto = Argumentos(texto)
+    texto.lista = lista
     return texto
 
 
-def pasta_e_nome(filename_bruto):
-    """Event U: the first TAMANHO_DA_PASTA bytes are the folder, the rest the name."""
+def argumentos_executados(args, mais, falhas, via, caminho):
+    """
+    (line of arguments, whether all of them were read) of a program the kernel executed (F-889).
+
+    Of a script, the kernel puts the options of its first line and its path before the arguments
+    it was given: they are taken out up to the path. Without the path among them, all are shown:
+    nothing is left out by guess.
+    """
+    args = [bytes(bytearray(a)) for a in args]
+    if via == VIA_SCRIPT:
+        procurado = caminho.encode("utf-8", "replace")[:TAMANHO_DO_ARGUMENTO - 1]
+        achado = [i for i, a in enumerate(args) if a.split(b"\0", 1)[0] == procurado]
+        if achado:
+            args = args[achado[0] + 1:]
+            falhas = (falhas & 0xff) >> (achado[0] + 1) | falhas & FALHA_VETOR
+    return junta_argumentos(args, mais, falhas), not falhas
+
+
+def caminho_da_remocao(filename_bruto, marcas, no_host):
+    """
+    [F-700] Path of the file removed or renamed: its name and the folders above it.
+
+    PARAMETER no_host: function that gives the path in the host from the path in the file system.
+    The path that ended at the root of the host is already the one of the host. With more folders
+    than the probe reads, the path begins with "...", and so does the one whose
+    mount point is not known.
+    """
     dados = bytes(bytearray(filename_bruto or b""))
-    pasta = _texto_c(dados[:TAMANHO_DA_PASTA])
-    nome = _texto_c(dados[TAMANHO_DA_PASTA:])
+    nome = _com_corte(dados[:TAMANHO_DO_NOME], TAMANHO_DO_NOME)
     if not nome:
         return ""
-    if pasta in ("", "/"):
-        return "/" + nome if pasta == "/" else nome
-    return "%s/%s" % (pasta, nome)
+    partes = [nome]
+    for i in range(PASTAS_DA_REMOCAO):
+        inicio = TAMANHO_DO_NOME + i * TAMANHO_DO_SEGMENTO
+        pasta = _com_corte(dados[inicio:inicio + TAMANHO_DO_SEGMENTO], TAMANHO_DO_SEGMENTO)
+        if not pasta:
+            break
+        partes.append(pasta)
+    caminho = "/" + "/".join(reversed(partes))
+    marcas = int(marcas or 0)
+    if marcas & MARCA_CAMINHO_DO_HOST:
+        return caminho
+    return "..." + caminho if marcas & MARCA_CAMINHO_CORTADO else no_host(caminho)
 
 
 _TIPOS_MKNOD = ((0o140000, "socket"), (0o060000, "dispositivo de bloco"),
@@ -355,11 +468,38 @@ def descreve_mknod(caminho, modo):
     return "%s (%s)" % (caminho or "?", tipo)
 
 
+SEGMENTOS_DO_DESCRITOR = 8      # SI_FD_SEGS of common.h
+TAMANHO_DO_SEGMENTO = 32        # SI_FD_SEG_LEN
+MARCA_CAMINHO_DO_FD = 2         # SI_FD_PATH, in proto
+MARCA_CAMINHO_CORTADO = 4       # SI_FD_PATH_CUT
+MARCA_CAMINHO_DO_HOST = 8       # SI_FD_PATH_HOST
+
+
+def caminho_do_descritor(filename_bruto, marcas):
+    """
+    [F-402] Path read by the probe from a descriptor: segments of 32 bytes, the
+    name first and each parent after it; an empty segment is a mount point
+    crossed. When the walk did not reach the root, the path starts with "...".
+    Empty when the probe sent no segment.
+    """
+    dados = bytes(bytearray(filename_bruto or b""))
+    partes = []
+    for i in range(SEGMENTOS_DO_DESCRITOR):
+        nome = _com_corte(dados[i * TAMANHO_DO_SEGMENTO:(i + 1) * TAMANHO_DO_SEGMENTO], TAMANHO_DO_SEGMENTO)
+        if nome and nome != "/":
+            partes.append(nome)
+    if not partes:
+        return ""
+    caminho = "/".join(reversed(partes))
+    return (".../" if int(marcas or 0) & MARCA_CAMINHO_CORTADO else "/") + caminho
+
+
 def descreve_truncate(caminho, tamanho, fd=None):
     """File emptied or cut: path, or descriptor, and the final size."""
     alvo = caminho or ("descritor %s" % fd if fd is not None else "?")
     try:
         tam = int(tamanho)
+        tam -= 2 ** 64 if tam >= 2 ** 63 else 0         # a negative size, that the kernel refuses
     except (TypeError, ValueError):
         tam = -1
     return "%s (%s)" % (alvo, "zerado" if tam == 0 else "cortado para %d bytes" % tam)

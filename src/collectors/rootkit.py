@@ -36,6 +36,7 @@
 # FALSE POS:   Stated up front, because each layer has its own:
 #              - S1: a module loaded by automount (usb, a new
 #                    filesystem) is routine, not an attack. That is why it is LOW and carries the name.
+#                    Proved only by two captures of the same boot, never by a date (F-579).
 #              - S2: DKMS, VirtualBox, nvidia and drivers built on the host do not
 #                    belong to a package and are legitimate.
 #              - S4: the "proprietary" bit rises with any closed driver.
@@ -64,8 +65,9 @@ import logging
 import shutil
 import subprocess
 
+from src.collectors import modulos_do_kernel
 from src.core.findings import (Finding, SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM,
-                               SEV_LOW, SEV_INFO, SRC_HEURISTIC,
+                               SEV_INFO, SRC_HEURISTIC,
                                CONF_CONFIRMED, CONF_PROBABLE, CONF_HEURISTIC,
                                CUSTODY_NONE, CUSTODY_METADATA, make_referral)
 
@@ -102,7 +104,7 @@ TAINT_BITS = {
 def _ler(caminho):
     """Content of a file, or None. Absence is not an error in this analysis."""
     try:
-        with open(caminho, "r") as fh:
+        with open(caminho, "r", errors="replace") as fh:
             return fh.read()
     except (IOError, OSError):
         return None
@@ -155,10 +157,11 @@ def modulos_em_sysfs(raiz=""):
         if estado is None:
             continue                      # built into the kernel, not loaded
         try:
-            carga = int(os.stat(caminho).st_mtime)
+            data = int(os.stat(caminho).st_mtime)
         except OSError:
-            carga = 0
-        achados[nome] = {"initstate": estado.strip(), "loaded_at": carga}
+            data = 0
+        # Not the load time: see src/collectors/modulos_do_kernel.py.
+        achados[nome] = {"initstate": estado.strip(), "data_da_pasta": data}
     return achados
 
 
@@ -267,7 +270,7 @@ def _pacote_dono(caminho):
             r = subprocess.run(["rpm", "-qf", "--qf", "%{NAME}-%{VERSION}\\n",
                                 caminho], stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, universal_newlines=True,
-                               timeout=10)
+                               timeout=10, errors="replace")
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode == 0:
@@ -287,8 +290,11 @@ def _dono_dpkg(caminho):
     """
     if not shutil.which("dpkg"):
         return None
-    from src.collectors.integrity import _dpkg_owner
-    return _dpkg_owner(caminho) or False
+    from src.collectors.integrity import _dpkg_owner, sem_resposta
+    antes = sem_resposta()
+    dono = _dpkg_owner(caminho)
+    # [F-541] dpkg that did not answer is "could not be asked", not "no package".
+    return dono or (False if sem_resposta() == antes else None)
 
 
 def _modinfo(campo, alvo):
@@ -297,7 +303,7 @@ def _modinfo(campo, alvo):
     try:
         r = subprocess.run(["modinfo", "-F", campo, alvo],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           universal_newlines=True, timeout=10)
+                           universal_newlines=True, timeout=10, errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -344,26 +350,22 @@ def _sha256(caminho):
 
 
 def _quando_carregou(nome, raiz=""):
-    """Load instant (date of the folder in /sys/module) and distance from
-    boot. A documented approximation: it is the same source as the detector of a module
-    loaded outside boot."""
-    info = modulos_em_sysfs(raiz).get(nome) or {}
-    carga = info.get("loaded_at") or 0
-    if not carga:
-        return "instante de carga nao disponivel"
-    boot = _boot_time(raiz)
-    quando = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(carga))
-    if boot and carga - boot <= FOLGA_DE_BOOT_S:
-        return "carregado no boot (%s, +%ds)" % (quando, carga - boot)
-    if boot:
-        return ("carregado DEPOIS do boot (%s, %.1fh apos o boot)"
-                % (quando, (carga - boot) / 3600.0))
-    return "carregado em %s" % quando
-
-
-def _descreve_modulo(nome, letras, raiz=""):
     """
-    One row per module, with what post-analysis needs: mark, when it
+    What the date of the folder in /sys/module allows to say, and no more: near the boot it
+    is compatible with it, and otherwise the load time is not known. The kernel gives the
+    folder a new date when it drops its cache, and root can set any (F-579).
+    """
+    data = (modulos_em_sysfs(raiz).get(nome) or {}).get("data_da_pasta") or 0
+    boot = _boot_time(raiz)
+    if data and boot and data - boot <= FOLGA_DE_BOOT_S:
+        return "data compativel com o boot (%s, +%ds)" % (
+            time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(data)), max(0, data - boot))
+    return "hora de carga nao conhecida"
+
+
+def _descreve_modulo(nome, letras, raiz="", prova=None):
+    """
+    One row per module, with what post-analysis needs: mark, what is known of when it
     loaded, from which file (checked against memory), hash, owning package and
     signature. Added because the earlier rows added information but still did
     not help post-analysis.
@@ -372,7 +374,7 @@ def _descreve_modulo(nome, letras, raiz=""):
     to ask modinfo or rpm about.
     """
     partes = ["%s [%s]" % (nome, ", ".join(letras)),
-              _quando_carregou(nome, raiz)]
+              modulos_do_kernel.texto_da_prova(prova) if prova else _quando_carregou(nome, raiz)]
     if raiz:
         return "; ".join(partes)
     caminho, confere = arquivo_do_modulo(nome)
@@ -429,6 +431,42 @@ def _tem_pacote(caminho):
 # ------------------------------------------------------------------------------
 # COMPOSICAO
 # ------------------------------------------------------------------------------
+MOTIVO_LISTA_ILEGIVEL = "modulos escondidos nao conferidos, lista ilegivel: %s"
+
+
+def _listas_ilegiveis(raiz=""):
+    """Which of the two lists of modules could not be read."""
+    fora = []
+    if _ler(os.path.join(raiz, "proc/modules") if raiz else "/proc/modules") is None:
+        fora.append("/proc/modules")
+    if not os.access(os.path.join(raiz, "sys/module") if raiz else "/sys/module", os.R_OK | os.X_OK):
+        fora.append("/sys/module")
+    return fora
+
+
+def _uma_leitura(raiz):
+    """(symbols of no module, objects outside the list, listed without object) of one reading."""
+    kallsyms, proc, sysfs = modulos_em_kallsyms(raiz), modulos_em_proc(raiz), modulos_em_sysfs(raiz)
+    return (kallsyms - set(proc) - set(sysfs),
+            dict((n, d) for n, d in sysfs.items() if n not in proc),
+            set(proc) - set(sysfs))
+
+
+def _divergencias(raiz=""):
+    """
+    What differs among the lists in two readings in a row.
+
+    [F-667] A module loaded or unloaded between the reading of one list and of the other
+    differs once; what hides goes on differing.
+    """
+    primeira = _uma_leitura(raiz)
+    if not any(primeira):
+        return primeira
+    segunda = _uma_leitura(raiz)
+    return (primeira[0] & segunda[0], dict((n, d) for n, d in segunda[1].items() if n in primeira[1]),
+            primeira[2] & segunda[2])
+
+
 def _finding_modulo_escondido(nome, onde_aparece, onde_falta, confianca):
     """Divergence finding between the module lists (layer S5)."""
     return Finding(
@@ -469,7 +507,7 @@ def _finding_modulo_escondido(nome, onde_aparece, onde_falta, confianca):
             obj="modulo de kernel '%s' no host inspecionado" % nome))
 
 
-def collect_rootkit(raiz="", agora=None, acquirer=None):
+def collect_rootkit(raiz="", agora=None, acquirer=None, contexto=None, entre_capturas=None, falhas=None):
     """
     Runs the five layers and returns the Findings.
 
@@ -480,6 +518,10 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
     PARAMETER acquirer: core.acquisition.Acquirer (C-043), or None. It serves
               layer S3: the preloaded library IS the sample, and until then the
               finding said to preserve it without preserving anything.
+    PARAMETER contexto: detections.Contexto, for the state between captures (S1). Without
+              it there is no previous capture, and no module is said to be loaded late.
+    PARAMETER entre_capturas: what the probes saw since the previous capture.
+    PARAMETER falhas: list that receives what could not be checked.
     """
     # .ko index rebuilt at each capture: kept for the agent lifetime, an
     # updated kernel or a module installed later did not get in (AUD-061).
@@ -487,30 +529,29 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
     achados = []
     agora = int(agora if agora is not None else time.time())
 
-    proc = modulos_em_proc(raiz)
     sysfs = modulos_em_sysfs(raiz)
-    kallsyms = modulos_em_kallsyms(raiz)
-    btime = _boot_time(raiz)
 
     # --- S5: divergence between the sources (the strongest indicator) ---------------
-    if proc or sysfs:
-        for nome in sorted(kallsyms - set(proc)):
-            # Symbols of a module the module list does not know. Filters
-            # against sysfs so as not to flag a module that was just unloaded
-            # and still has a residual symbol.
-            if nome in sysfs or not kallsyms:
-                continue
+    ilegiveis = _listas_ilegiveis(raiz)
+    if ilegiveis:
+        # [F-665] One list without the other says nothing: every module looked hidden.
+        if falhas is not None:
+            falhas.append(MOTIVO_LISTA_ILEGIVEL % ", ".join(ilegiveis))
+    else:
+        proc = modulos_em_proc(raiz)
+        de_simbolo, de_objeto, de_lista = _divergencias(raiz)
+        for nome in sorted(de_simbolo):
             achados.append(_finding_modulo_escondido(
                 nome, "/proc/kallsyms (simbolos do modulo)",
                 "/proc/modules e /sys/module", CONF_PROBABLE))
 
-        for nome in sorted(set(sysfs) - set(proc)):
+        for nome in sorted(de_objeto):
             achados.append(_finding_modulo_escondido(
                 nome, "/sys/module (com initstate=%s)"
-                      % sysfs[nome].get("initstate", "?"),
+                      % de_objeto[nome].get("initstate", "?"),
                 "/proc/modules", CONF_CONFIRMED))
 
-        for nome in sorted(set(proc) - set(sysfs)):
+        for nome in sorted(de_lista):
             achados.append(Finding(
                 title="Modulo em /proc/modules sem objeto em /sys/module: %s" % nome,
                 severity=SEV_HIGH,
@@ -534,54 +575,14 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
                     "tratamento de um modulo escondido.")))
 
     # --- S1 and S2: load outside boot, and package provenance -----------------
-    for nome, dados in sorted(sysfs.items()):
-        carga = dados.get("loaded_at") or 0
-        if not (btime and carga and carga > btime + FOLGA_DE_BOOT_S):
-            continue
-        pertence = None
-        if not raiz:
-            # Only queries the package manager when running outside tests: inside a
-            # synthetic test tree the question makes no sense.
-            caminho_ko = _caminho_do_ko(nome)
-            pertence = _tem_pacote(caminho_ko) if caminho_ko else None
-
-        grave = SEV_MEDIUM if pertence is False else SEV_LOW
-        achados.append(Finding(
-            title="Modulo de kernel carregado fora do boot: %s" % nome,
-            severity=grave,
-            source=SRC_HEURISTIC,
-            category="rootkit",
-            target="kmod:%s" % nome,
-            description=(
-                "O modulo entrou no kernel %d segundos apos o boot. Carga fora "
-                "do boot e rotina em muitos casos (automontagem de midia, "
-                "sistema de arquivos usado pela primeira vez, DKMS), e por isso "
-                "sozinha nao acusa nada. Ela importa por ser o PRIMEIRO passo "
-                "obrigatorio de todo rootkit de modulo: nao existe rootkit de "
-                "kernel que nao tenha sido carregado em algum momento.%s"
-                % (carga - btime,
-                   " Este nao pertence a pacote nenhum instalado, o que estreita "
-                   "bastante o conjunto de explicacoes legitimas."
-                   if pertence is False else
-                   "" if pertence is None else
-                   " Pertence a um pacote instalado, o que e a explicacao "
-                   "legitima mais comum.")),
-            evidence={"module": nome, "loaded_at": carga, "boot_time": btime,
-                      "seconds_after_boot": carga - btime,
-                      "owned_by_package": pertence,
-                      "initstate": dados.get("initstate")},
-            technique="T1547.006",
-            confidence=CONF_CONFIRMED,
-            custody={"level": CUSTODY_METADATA},
-            recommendation=(
-                "Cruzar o horario da carga com o log de autenticacao e com o "
-                "historico de comandos: quem estava no host naquele minuto.")))
+    novos, provas = _camadas_de_modulo(sysfs, raiz, agora, contexto, entre_capturas, falhas)
+    achados.extend(novos)
 
     # --- S3: library hijacking in user space ----------------------------------
     achados.extend(_camada_preload(raiz, acquirer))
 
     # --- S4: taint do kernel --------------------------------------------------
-    achados.extend(_camada_taint(raiz))
+    achados.extend(_camada_taint(raiz, provas))
 
     return achados
 
@@ -626,6 +627,92 @@ def _caminho_do_ko(nome, base=None):
         except AttributeError:
             return None
     return indice_de_modulos(base).get(_nome_de_modulo(nome))
+
+
+def _longe_do_boot(raiz, agora):
+    """True after the slack of the boot, by the uptime: the clock of the host may be adjusted."""
+    try:
+        ligado = float((_ler(os.path.join(raiz, "proc/uptime") if raiz else "/proc/uptime") or "").split()[0])
+    except (ValueError, IndexError):
+        boot = _boot_time(raiz)
+        ligado = agora - boot if boot else 0
+    return ligado > FOLGA_DE_BOOT_S
+
+
+def _boot_id(raiz=""):
+    caminho = "proc/sys/kernel/random/boot_id"
+    return (_ler(os.path.join(raiz, caminho) if raiz else "/" + caminho) or "").strip()
+
+
+def _modinfo_de_todos(nomes):
+    """Output of one modinfo for all the modules, "" when it found none; None when it did not run."""
+    try:
+        r = subprocess.run(["modinfo"] + list(nomes), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # A module it does not find gives another return code, and the others are still answered.
+    return r.stdout.decode("utf-8", "replace")
+
+
+def _donos(arquivos):
+    """{file: owner, None when no package owns it, False when it could not be asked}."""
+    from src.collectors.integrity import package_owner, preparar_donos, sem_resposta
+    if not (shutil.which("rpm") or shutil.which("dpkg")):
+        return dict((a, False) for a in arquivos)
+    preparar_donos(arquivos)
+    donos = {}
+    for arquivo in arquivos:
+        antes = sem_resposta()
+        donos[arquivo] = package_owner(arquivo) or (None if sem_resposta() == antes else False)
+    return donos
+
+
+def _fora_de_pacote(sysfs, raiz, conhecidos, falhas):
+    """S2: (findings, modules a package owns). It does not depend on any date."""
+    nomes = sorted(sysfs)
+    texto = _modinfo_de_todos(nomes) if nomes else ""
+    if texto is None:
+        falhas.append("sem resposta de: modinfo (/lib/modules/%s)" % os.uname()[2])
+        return [], conhecidos
+    em_disco = modulos_do_kernel.fichas(texto)
+    # A file put in the tree without depmod is not found by modinfo.
+    perdidos = dict((n, _caminho_do_ko(n)) for n in nomes if n not in em_disco)
+    perdidos = dict((n, c) for n, c in perdidos.items() if c)
+    if perdidos:
+        # The file exists even if modinfo says nothing about it: its package is still asked.
+        em_disco.update((n, {"arquivo": c, "srcversion": "", "signer": ""}) for n, c in perdidos.items())
+        em_disco.update(modulos_do_kernel.fichas(_modinfo_de_todos(sorted(perdidos.values()))))
+    base = os.path.join(raiz, "sys/module")
+    na_memoria = dict((n, (_ler(os.path.join("/", base, n, "srcversion")) or "").strip()) for n in nomes)
+    situacao, conhecidos = modulos_do_kernel.procedencia(nomes, na_memoria, em_disco, conhecidos, _donos)
+    calados = sorted(n for n, s in situacao.items() if s == "sem_resposta")
+    if calados:
+        falhas.append("sem resposta de: rpm/dpkg (%s)" % ", ".join(calados[:5]))
+    return modulos_do_kernel.achados_fora_de_pacote(situacao, em_disco, _sha256), conhecidos
+
+
+def _camadas_de_modulo(sysfs, raiz, agora, contexto, entre_capturas, falhas):
+    """S1 and S2: (findings, {module: proof of the load after the boot})."""
+    from src.detections._comum import gravar_estado, ler_estado
+    estado = ler_estado(contexto, modulos_do_kernel.ESTADO, {}) if contexto else {}
+    eventos = modulos_do_kernel.eventos_de_carga(contexto.processos if contexto else {}, entre_capturas, agora)
+    novo, provas = modulos_do_kernel.cargas_tardias(estado, sysfs, agora, _boot_id(raiz),
+                                                    _longe_do_boot(raiz, agora), eventos)
+    novo = dict(novo)
+    achados = [modulos_do_kernel.achado_de_carga(n, p, sysfs[n].get("initstate")) for n, p in sorted(provas.items())]
+    # Inside a synthetic test tree, or in a container, the packages are not the ones of this kernel.
+    if not raiz and not (contexto and contexto.conteiner_do_agente):
+        # After a load, the file a package owned before is asked again.
+        conhecidos = {} if eventos else estado.get("de_pacote") or {}
+        fora, novo["de_pacote"] = _fora_de_pacote(sysfs, raiz, conhecidos, falhas if falhas is not None else [])
+        achados.extend(fora)
+    if contexto:
+        try:
+            gravar_estado(contexto, modulos_do_kernel.ESTADO, novo)
+        except OSError as exc:
+            # Without the state the next capture has nothing to compare with; what this one found stays.
+            LOG.error("[RK] Estado dos modulos nao gravado: %s", exc)
+    return achados, provas
 
 
 def _camada_preload(raiz="", acquirer=None):
@@ -709,7 +796,7 @@ def _camada_preload(raiz="", acquirer=None):
     return achados
 
 
-def _camada_taint(raiz=""):
+def _camada_taint(raiz="", provas=None):
     """
     S4: the kernel itself declaring that it accepted outside code.
 
@@ -758,7 +845,7 @@ def _camada_taint(raiz=""):
             "para carregar modulos nesse instante.")
     evidencia = {"taint_bits": [{"bit": b[0], "flag": b[1], "meaning": b[2]}
                                 for b in bits],
-                 "modulos_com_a_marca": ([_descreve_modulo(n, l, raiz)
+                 "modulos_com_a_marca": ([_descreve_modulo(n, l, raiz, (provas or {}).get(n))
                                           for n, l in culpados]
                                          or ["nenhum modulo carregado agora "
                                              "leva a marca"])}

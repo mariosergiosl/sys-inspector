@@ -350,7 +350,7 @@ def test_resumo_da_tela_de_custodia(par):
     texto = _resumo_valor_probatorio({"impressao": "sha256:abc", "origem": "tofu",
                                       "registrada_em": 1.0, "pendente_impressao": "sha256:def"},
                                      vivas, {"enabled": False})
-    assert "sha256:abc" in texto and "sha256:def" in texto and "--approve-agent-key" in texto
+    assert "sha256:abc" in texto and "sha256:def" in texto and "--approve-agent-key" not in texto
     assert "1 de 2" in texto or "1 of 2" in texto
     assert "#ff4d4d" in _selo_assinatura(custody.SIG_CHAVE_DIVERGENTE)
     assert "#6bcB77" in _selo_assinatura(custody.SIG_VERIFICADA)

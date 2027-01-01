@@ -110,12 +110,14 @@ def test_dpkg_consultado_em_lote(monkeypatch):
     """It was one "dpkg -S" subprocess per path."""
     chamadas = []
 
-    def rodar(cmd, prazo=None):
+    from src.collectors import integrity
+
+    def rodar(cmd, ambiente=None):
         chamadas.append(cmd)
         return 1, ("libc6:amd64: /usr/lib/x86_64-linux-gnu/libc.so.6\n"
                    "diversion by dash from: /bin/sh\n"
                    "openssh-server, outro: /usr/sbin/sshd\n")
-    monkeypatch.setattr(packages, "_rodar", rodar)
+    monkeypatch.setattr(integrity, "_run", rodar)
     donos = packages._consultar_donos_dpkg(["/usr/lib/x86_64-linux-gnu/libc.so.6",
                                             "/usr/sbin/sshd", "/opt/nada"])
     assert len(chamadas) == 1 and chamadas[0][:2] == ["dpkg", "-S"]
@@ -272,7 +274,7 @@ def test_cache_de_cruzamentos_respeita_o_teto(monkeypatch, tmp_path):
 
     class Ctl(object):
         db = Db()
-    monkeypatch.setattr(srv.vulndb, "cruzar", lambda *a: {"linhas": [], "situacao": "x"})
+    monkeypatch.setattr(srv.vulndb, "cruzar", lambda *a, **k: {"linhas": [], "situacao": "x"})
     ctl = Ctl()
     for snap in range(srv.MAX_CRUZAMENTOS_GUARDADOS + 5):
         assert srv.vulnerabilidades_da_captura(ctl, snap, {})["situacao"] == "x"

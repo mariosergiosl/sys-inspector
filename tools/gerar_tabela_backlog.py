@@ -3,8 +3,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tools/gerar_tabela_backlog.py
-# USAGE: gerar_tabela_backlog.py [--stamp] [--backlog CAMINHO] [--saida CAMINHO]
-# DESCRIPTION: Generates the linear tracking table from the backlog.
+# USAGE: gerar_tabela_backlog.py [--stamp] [--backlog CAMINHO]... [--saida CAMINHO]
+# DESCRIPTION: Generates the tracking table, by version, from the item files.
+#
+#              Since 2026-12-24 the items live in three files, one per question:
+#              what is missing in 2.1, the scope of 3.0, and what was already
+#              released. In all three, the level 2 title is the version (or
+#              group) and the level 3 title is the section the item came from.
 #
 # WHY:         The detailed backlog is the SOURCE; the table is a VIEW.
 #              Keeping both by hand would recreate the silent divergence this
@@ -34,15 +39,18 @@ import re
 import sys
 import datetime
 
-BACKLOG = "docs/internal/backlog-completo.md"
-SAIDA = "docs/internal/TABELA-acompanhamento.md"
+PASTA = "../sys-inspector-internal/planejamento/"
+BACKLOG = [PASTA + "backlog-2.1.md", PASTA + "escopo-3.0-premium.md",
+           PASTA + "historico-de-itens.md"]
+SAIDA = PASTA + "tabela-acompanhamento.md"
 
 # Recognized states, from done to not started. This order is also the display
 # order within each theme.
-ESTADOS = ["OK", "PARC", "DIREC", "ADIADO", "FORA", "--", "REGRA"]
+ESTADOS = ["OK", "PRONTO", "PARC", "DIREC", "ADIADO", "FORA", "--", "REGRA"]
 
 ROTULO = {
     "OK": "concluido",
+    "PRONTO": "pronto, a espera da publicacao",
     "PARC": "parcial",
     "DIREC": "so direcionar",
     "ADIADO": "adiado",
@@ -145,14 +153,21 @@ ROTULO_INTERNO = re.compile(
     r"argumento|proposta|ressalva|dire[cç][aã]o|a[cç][aã]o aqui|consequ|"
     r"padr[aã]o definido|antes de implementar|verificado|status)", re.I)
 
-ITEM = re.compile(r"^(\s*)-\s+\*\*\[(OK|PARC|DIREC|ADIADO|FORA|REGRA|--)\]\*\*\s+(.*)$")
-ID_JA = re.compile(r"^`([A-Z]{1,2}-\d{3})`\s+")
+ITEM = re.compile(r"^(\s*)-\s+\*\*\[(OK|PRONTO|PARC|DIREC|ADIADO|FORA|REGRA|--)\]\*\*\s+(.*)$")
+ID_JA = re.compile(r"^`([A-Z]{1,3}-\d{3})`\s+")
 SECAO = re.compile(r"^##\s+(.*)$")
 SUBSECAO = re.compile(r"^###\s+(.*)$")
 # Dependency declared in the item itself: "(dep: C-001, F-014)". It stays in
 # the backlog, next to the item, because a dependency is a property OF the
 # item: kept in a separate list, it would go stale without anyone noticing.
 DEP = re.compile(r"\(dep:\s*([A-Z]{1,2}-\d{3}(?:\s*,\s*[A-Z]{1,2}-\d{3})*)\)")
+
+# Where a fix was found, once the code of a version is approved and the work on
+# the next one starts: "(nasceu na 3.0: 2026-12-30, grupos de hosts)". The item
+# still belongs to the version it is written under; the mark only says that it
+# appeared later, during the work on the other one.
+NASCEU = re.compile(r"\(nasceu na (\d+\.\d+)([^)]*)\)", re.I)
+NASCEU_COM_DATA = re.compile(r"^: \d{4}-\d{2}-\d{2}, \S")
 
 
 LEGENDA = """## Legenda
@@ -251,7 +266,7 @@ def limpa(texto):
     """Readable text in a cell: no markup and without breaking the column."""
     # The dependency has its own column; repeating it in the text only wastes
     # space.
-    t = DEP.sub("", texto)
+    t = NASCEU.sub("", DEP.sub("", texto))
     t = re.sub(r"\*\*|~~", "", t)
     t = t.replace("`", "").replace("|", "/").replace("\n", " ")
     return re.sub(r"\s+", " ", t).strip()
@@ -268,6 +283,7 @@ def ler_itens(caminho):
     """
     itens = []
     soltos = []
+    grupo = ""
     secao = ""
     subsecao = ""
     with io.open(caminho, encoding="utf-8") as fh:
@@ -276,27 +292,28 @@ def ler_itens(caminho):
     for n, linha in enumerate(linhas):
         m = SECAO.match(linha)
         if m:
-            secao = m.group(1).strip()
-            subsecao = ""
+            grupo = m.group(1).strip()
+            secao = ""
             continue
         m = SUBSECAO.match(linha)
         if m:
-            subsecao = m.group(1).strip()
+            secao = m.group(1).strip()
             continue
         m = ITEM.match(linha.rstrip("\n"))
         if not m:
-            # Loose block: only in the numbered sections. The appendices (A to
-            # I) are decision records and project notes, not a work queue.
+            # Loose block: only in the numbered sections.
             b = BLOCO_SOLTO.match(linha.rstrip("\n"))
             if b and secao and secao[0].isdigit():
                 titulo = b.group(1).strip()
                 if not ROTULO_INTERNO.match(titulo):
                     soltos.append({"linha": n + 1, "texto": titulo,
+                                   "arquivo": caminho,
                                    "secao": secao, "subsecao": subsecao})
             continue
         corpo = m.group(3)
         existente = ID_JA.match(corpo)
         deps = DEP.search(corpo)
+        nasceu = NASCEU.search(corpo)
         # Continuation of the item, for the theme CLASSIFICATION only. A
         # multi-line item often states its subject only from the second line
         # on, and classifying by the first line sent those items to "Sem tema
@@ -310,6 +327,8 @@ def ler_itens(caminho):
             corpo_todo.append(texto_adiante)
         itens.append({
             "corpo_todo": " ".join(corpo_todo),
+            "arquivo": caminho,
+            "grupo": grupo,
             "linha": n,
             "indent": m.group(1),
             "estado": m.group(2),
@@ -318,54 +337,84 @@ def ler_itens(caminho):
             "secao": secao,
             "subsecao": subsecao,
             "dep": [d.strip() for d in deps.group(1).split(",")] if deps else [],
+            "nasceu": nasceu.group(1) + nasceu.group(2) if nasceu else "",
+            "marca_errada": bool(nasceu) and not NASCEU_COM_DATA.match(nasceu.group(2)),
         })
     return itens, soltos, linhas
 
 
-def carimbar(itens, linhas, caminho):
-    """Write the IDs back into the backlog, keeping the existing ones."""
+def ler_todos(caminhos):
+    """Items and loose blocks of every file, in the given order, and the lines of each file."""
+    itens, soltos, linhas = [], [], {}
+    for caminho in caminhos:
+        dele, soltos_dele, linhas[caminho] = ler_itens(caminho)
+        itens += dele
+        soltos += soltos_dele
+    return itens, soltos, linhas
+
+
+def repetidos(itens):
+    """IDs written in more than one item: the item was copied to another file instead of moved."""
+    vistos, duas = set(), []
+    for i in itens:
+        if i["id"] and i["id"] in vistos:
+            duas.append(i["id"])
+        vistos.add(i["id"])
+    return duas
+
+
+def carimbar(itens, linhas):
+    """Write the IDs back into the files. The number continues from the highest one of all files."""
     contador = {}
     for item in itens:
         if item["id"]:
             g, num = item["id"].split("-")
             contador[g] = max(contador.get(g, 0), int(num))
 
+    mudou = set()
     novos = 0
     for item in itens:
-        if item["id"]:
+        # A released item without an ID is an old record: numbering it now
+        # would spend a number and say nothing.
+        if item["id"] or item["estado"] == "OK":
             continue
         g = gaveta(item["secao"])
         contador[g] = contador.get(g, 0) + 1
         item["id"] = "%s-%03d" % (g, contador[g])
-        linhas[item["linha"]] = "%s- **[%s]** `%s` %s\n" % (
+        linhas[item["arquivo"]][item["linha"]] = "%s- **[%s]** `%s` %s\n" % (
             item["indent"], item["estado"], item["id"], item["texto"].rstrip())
+        mudou.add(item["arquivo"])
         novos += 1
 
-    if novos:
-        with io.open(caminho, "w", encoding="utf-8") as fh:
-            fh.writelines(linhas)
+    for caminho in mudou:
+        with io.open(caminho, "w", encoding="utf-8", newline="\n") as fh:
+            fh.writelines(linhas[caminho])
     return novos
 
 
-def gerar(itens, soltos, saida, origem):
-    """
-    Write the tracking table: ONE queue, in execution order.
+def _linha_da_fila(pos, i, destrava):
+    """One row of the queue: what the item waits for and what it unblocks."""
+    return "| %d | `%s` | %s | %s | %s | %s | %s | %s |\n" % (
+        pos, i["id"] or "-", ROTULO[i["estado"]], i["tema"], limpa(i["texto"])[:110], i["nasceu"] or "-",
+        ", ".join("`%s`" % d for d in i["espera"]) or "-",
+        ", ".join("`%s`" % a for a in destrava.get(i["id"], [])) or "-")
 
-    [2026-08-20] The previous version had a long legend, an overview,
-    progress bars per theme, a "logical order" list split by theme, another of
-    blocked items, and then one table per theme. The same item showed in three
-    places, and finding one required knowing which section it had fallen
-    into. The request was direct: one large table, in the order of the next
-    to run, saying what it depends on and what it unblocks. That is all a
-    queue needs to answer.
+
+def gerar(itens, soltos, saida, origens):
+    """
+    Write the tracking table: one queue per version, then what was released.
+
+    [2026-08-20] A single queue in execution order replaced the long legend
+    and the repeated lists. [2026-12-24] The queue is split by version,
+    because items of 2.1 and of 3.0 in the same list hid what is missing to
+    release.
     """
     hoje = datetime.date.today().isoformat()
+    grupos = []
     for i in itens:
         i["tema"] = tema(i)
-
-    total = dict((e, 0) for e in ESTADOS)
-    for i in itens:
-        total[i["estado"]] += 1
+        if i["grupo"] not in grupos:
+            grupos.append(i["grupo"])
 
     # What each item unblocks. An item with many dependents blocks others,
     # and a small blocking item deserves priority over a large isolated one.
@@ -374,113 +423,76 @@ def gerar(itens, soltos, saida, origem):
     for i in itens:
         for d in i["dep"]:
             destrava.setdefault(d, []).append(i["id"])
+    for i in itens:
+        i["espera"] = [d for d in i["dep"]
+                       if d in por_id and por_id[d]["estado"] in ("--", "PARC")]
 
-    abertos = [i for i in itens if i["estado"] in ("--", "PARC")]
-    prontos, travados = [], []
-    for i in abertos:
-        pendentes = [d for d in i["dep"]
-                     if d in por_id and por_id[d]["estado"] in ("--", "PARC")]
-        i["espera"] = pendentes
-        (travados if pendentes else prontos).append(i)
+    fila = [i for i in itens if i["estado"] in ("--", "PRONTO", "PARC", "ADIADO", "REGRA", "DIREC")]
+    feitos = [i for i in itens if i["estado"] in ("OK", "FORA")]
+
+    out = ["# Tabela de acompanhamento\n\n",
+           "> **GERADO AUTOMATICAMENTE em %s. Nao editar a mao.**\n" % hoje,
+           "> Fonte: %s\n" % ", ".join("`%s`" % os.path.basename(o) for o in origens),
+           "> Regenerar: `python3 tools/gerar_tabela_backlog.py`\n\n",
+           "Letra do ID: `F` ferramenta, `C` capacidade, `AM` ameaca (D-023). \"Depende de\" vazio\n",
+           "significa dependencia nao declarada: so entra aqui a que foi escrita como `(dep: ...)`.\n\n",
+           "\"Nasceu na\": versao em cujo trabalho a correcao apareceu, depois de aprovado o codigo da versao do grupo.\n\n",
+           "## Resumo\n\n| Grupo | Abertos ou em parte | Outros | Concluidos | Nasceram em outra versao |\n"
+           "|---|---:|---:|---:|---:|\n"]
+    for g in grupos:
+        deles = [i for i in itens if i["grupo"] == g]
+        ab = len([i for i in deles if i["estado"] in ("--", "PARC")])
+        ok = len([i for i in deles if i["estado"] == "OK"])
+        out.append("| %s | %d | %d | %d | %d |\n" % (
+            g, ab, len(deles) - ab - ok, ok, len([i for i in deles if i["nasceu"]])))
+    out.append("| **Total** | %d | %d | %d | %d |\n\n" % (
+        len([i for i in itens if i["estado"] in ("--", "PARC")]),
+        len([i for i in itens if i["estado"] not in ("--", "PARC", "OK")]),
+        len([i for i in itens if i["estado"] == "OK"]), len([i for i in itens if i["nasceu"]])))
 
     # Queue order: first what can already start, and within it what unblocks
-    # most. Then what waits on something, which only enters the queue when
-    # the dependency is done.
-    prontos.sort(key=lambda i: (-len(destrava.get(i["id"], [])),
-                                ORDEM_TEMA.index(i["tema"])
-                                if i["tema"] in ORDEM_TEMA else 99,
-                                i["linha"]))
-    travados.sort(key=lambda i: (len(i["espera"]), i["linha"]))
+    # most. Then what waits on something.
+    for g in grupos:
+        deles = [i for i in fila if i["grupo"] == g]
+        if not deles:
+            continue
+        deles.sort(key=lambda i: (len(i["espera"]), -len(destrava.get(i["id"], [])),
+                                  ORDEM_TEMA.index(i["tema"]), i["linha"]))
+        out.append("## %s\n\n" % g)
+        out.append("| # | ID | Estado | Tema | Item | Nasceu na | Depende de | Libera |\n"
+                   "|---:|---|---|---|---|---|---|---|\n")
+        for pos, i in enumerate(deles, 1):
+            out.append(_linha_da_fila(pos, i, destrava))
+        out.append("\n")
 
-    out = []
-    out.append("# Tabela de acompanhamento\n\n")
-    out.append("> **GERADO AUTOMATICAMENTE em %s. Nao editar a mao.**\n" % hoje)
-    out.append("> Fonte: `%s`\n" % origem)
-    out.append("> Regenerar: `python3 tools/gerar_tabela_backlog.py`\n>\n")
-    out.append("> O backlog detalhado e a FONTE; esta tabela e uma vista dele.\n")
-    out.append("> Editar aqui cria duas versoes do mesmo fato.\n\n")
-
-    out.append("**Aberto: %d** (%d prontos para comecar, %d esperando outro "
-               "item)  |  **Concluido: %d**  |  **Total: %d**\n\n"
-               % (len(abertos), len(prontos), len(travados),
-                  total["OK"], len(itens)))
-
-    out.append("Letra do ID: `F` ferramenta, `C` capacidade, `AM` ameaca "
-               "(D-023). Tema: onde o trabalho acontece.\n\n")
-
-    # ------------------------------------------------------------------
-    # THE QUEUE
-    # ------------------------------------------------------------------
-    out.append("## A fila: proximo a executar primeiro\n\n")
-    out.append("Ordenado por quanto cada item DESTRAVA. Os que esperam outro\n")
-    out.append("item vem no fim, e so entram na fila quando a espera sair.\n\n")
-    out.append("> **Cuidado ao ler:** \"depende de\" vazio significa dependencia\n")
-    out.append("> **nao declarada**, e nao dependencia inexistente. So o que foi\n")
-    out.append("> escrito como `(dep: ...)` no backlog e conhecido.\n\n")
-    out.append("| # | ID | Tema | Item | Depende de | Libera |\n"
-               "|---:|---|---|---|---|---|\n")
-    pos = 0
-    for i in prontos:
-        pos += 1
-        alvo = destrava.get(i["id"], [])
-        out.append("| %d | `%s` | %s | %s | - | %s |\n"
-                   % (pos, i["id"] or "-", i["tema"], limpa(i["texto"])[:110],
-                      ", ".join("`%s`" % a for a in alvo) or "-"))
-    for i in travados:
-        pos += 1
-        alvo = destrava.get(i["id"], [])
-        out.append("| %d | `%s` | %s | %s | %s | %s |\n"
-                   % (pos, i["id"] or "-", i["tema"], limpa(i["texto"])[:110],
-                      ", ".join("`%s`" % d for d in i["espera"]),
-                      ", ".join("`%s`" % a for a in alvo) or "-"))
-    out.append("\n")
-
-    # ------------------------------------------------------------------
-    # UNCLASSIFIED: what the generator saw but could not count
-    # ------------------------------------------------------------------
     if soltos:
-        out.append("## Fora da fila: blocos sem ID\n\n")
-        out.append("Escrito no backlog em bloco de negrito, **sem o formato de\n")
-        out.append("item**, e por isso fora da fila acima. Ate 2026-08-20 estes\n")
-        out.append("blocos eram ignorados, e decisao registrada podia nunca\n")
-        out.append("aparecer aqui.\n\n")
-        out.append("> **Para trazer um para a fila:** reescrever no backlog como\n")
-        out.append("> `- **[--]** texto` e rodar `--stamp`, que atribui o ID.\n\n")
-        out.append("**Total: %d blocos.**\n\n" % len(soltos))
-        out.append("| Linha | Bloco | Secao de origem |\n|---:|---|---|\n")
-        for b in sorted(soltos, key=lambda x: x["linha"]):
-            out.append("| %d | %s | %s |\n"
-                       % (b["linha"], limpa(b["texto"])[:96],
-                          rotulo_secao(b["secao"])))
+        out.append("## Blocos sem ID\n\nPara trazer um para a fila: reescrever como `- **[--]** texto` e rodar\n"
+                   "`--stamp`, que atribui o ID.\n\n| Arquivo | Linha | Bloco |\n|---|---:|---|\n")
+        for b in soltos:
+            out.append("| %s | %d | %s |\n" % (os.path.basename(b["arquivo"]), b["linha"], limpa(b["texto"])[:96]))
         out.append("\n")
 
-    # ------------------------------------------------------------------
-    # DONE: out of the way, but not deleted
-    # ------------------------------------------------------------------
-    feitos = [i for i in itens if i["estado"] not in ("--", "PARC")]
-    if feitos:
-        out.append("## Fechados\n\n")
-        out.append("Fora da fila de propriedade: quem dirige o projeto olha o\n")
-        out.append("que falta. Ficam aqui porque apagar o registro do que foi\n")
-        out.append("feito e como perder o historico.\n\n")
-        out.append("| ID | Tema | Estado | Item |\n|---|---|---|---|\n")
-        for i in sorted(feitos, key=lambda i: (ESTADOS.index(i["estado"]),
-                                               i["linha"])):
-            out.append("| `%s` | %s | %s | %s |\n"
-                       % (i["id"] or "-", i["tema"], ROTULO[i["estado"]],
-                          limpa(i["texto"])[:110]))
+    for g in grupos:
+        deles = [i for i in feitos if i["grupo"] == g]
+        if not deles:
+            continue
+        out.append("## Concluidos: %s\n\n| ID | Tema | Estado | Item | Nasceu na |\n"
+                   "|---|---|---|---|---|\n" % g)
+        for i in deles:
+            out.append("| `%s` | %s | %s | %s | %s |\n" % (
+                i["id"] or "-", i["tema"], ROTULO[i["estado"]], limpa(i["texto"])[:110], i["nasceu"] or "-"))
         out.append("\n")
 
-    with io.open(saida, "w", encoding="utf-8") as fh:
-        fh.write("".join(out))
+    with io.open(saida, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("".join(out).rstrip("\n") + "\n")
     return len(itens)
 
 
 def usage():
     """Show the usage help."""
-    print("Uso: gerar_tabela_backlog.py [--stamp] [--backlog X] [--saida Y]")
-    print("  --stamp    escreve os IDs de volta no backlog (uma vez)")
-    print("  --backlog  caminho do backlog (padrao: %s)" % BACKLOG)
+    print("Uso: gerar_tabela_backlog.py [--stamp] [--backlog X]... [--saida Y]")
+    print("  --stamp    escreve os IDs de volta nos arquivos (uma vez)")
+    print("  --backlog  arquivo de itens, pode repetir (padrao: %s)" % ", ".join(BACKLOG))
     print("  --saida    caminho da tabela (padrao: %s)" % SAIDA)
     print("  --version  mostra a versao")
     sys.exit(0)
@@ -488,7 +500,7 @@ def usage():
 
 def main():
     """Main flow."""
-    backlog = BACKLOG
+    backlog = []
     saida = SAIDA
     stamp = False
 
@@ -498,27 +510,38 @@ def main():
         if a == "--stamp":
             stamp = True
         elif a == "--backlog":
-            backlog = args.pop(0)
+            backlog.append(args.pop(0))
         elif a == "--saida":
             saida = args.pop(0)
         elif a in ("--help", "-h"):
             usage()
         elif a in ("--version", "-v"):
-            print("gerar_tabela_backlog.py versao 1.0")
+            print("gerar_tabela_backlog.py versao 2.1")
             sys.exit(0)
         else:
             print("Opcao desconhecida: %s" % a)
             sys.exit(2)
 
-    if not os.path.exists(backlog):
-        print("Backlog nao encontrado: %s" % backlog)
-        sys.exit(1)
+    backlog = backlog or BACKLOG
+    for caminho in backlog:
+        if not os.path.exists(caminho):
+            print("Arquivo de itens nao encontrado: %s" % caminho)
+            sys.exit(1)
 
-    itens, soltos, linhas = ler_itens(backlog)
+    itens, soltos, linhas = ler_todos(backlog)
+    duas = repetidos(itens)
+    if duas:
+        print("ID em mais de um item: %s" % ", ".join(duas))
+        sys.exit(1)
+    erradas = [i["id"] or "linha %d" % (i["linha"] + 1) for i in itens if i["marca_errada"]]
+    if erradas:
+        print("Marca de origem sem data ou sem o trabalho em que apareceu: %s" % ", ".join(erradas))
+        print("Forma: (nasceu na 3.0: AAAA-MM-DD, trabalho em que apareceu)")
+        sys.exit(1)
     if stamp:
-        novos = carimbar(itens, linhas, backlog)
-        print("IDs novos carimbados no backlog: %d" % novos)
-        itens, soltos, linhas = ler_itens(backlog)
+        novos = carimbar(itens, linhas)
+        print("IDs novos carimbados: %d" % novos)
+        itens, soltos, linhas = ler_todos(backlog)
 
     n = gerar(itens, soltos, saida, backlog)
     print("Tabela gerada: %s (%d itens)" % (saida, n))

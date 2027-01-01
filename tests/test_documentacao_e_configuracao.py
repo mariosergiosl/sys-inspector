@@ -297,6 +297,20 @@ def test_site_columns_shrink_to_the_phone_width(selector):
         assert "1fr" not in valor.replace("minmax(0, 1fr)", ""), valor
 
 
+def test_site_top_bar_leaves_room_at_320():
+    """
+    F-487: at 320 the top bar filled the width to the last point (measured in the browser:
+    the GitHub button ended at 320) and went past the edge when a scrollbar took 16. Measured
+    after the change: it ends at 304 with a 304 viewport. The narrow rule must come after the
+    640 one, or the 640 padding wins.
+    """
+    css = _ler("website/styles.css")
+    estreita = css.index("@media (max-width: 360px)")
+    assert estreita > css.index("@media (max-width: 640px)")
+    bloco = css[estreita:css.index("\n}\n", estreita)]
+    assert ".topbar-cta" in bloco and "padding: 0 6px;" in bloco
+
+
 def test_site_manuals_wrap_long_addresses():
     """[2026-12-22] Long URLs and image names in the manuals did not wrap and were cut on a phone."""
     css = _ler("website/styles.css")

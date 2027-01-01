@@ -19,11 +19,12 @@
 # ==============================================================================
 
 from src.core.attack import describe
-from src.core.i18n import t, traduzir_frase
+from src.core.i18n import esc_rotulo as _rot
+from src.core.i18n import t, frase_com_dado, traduzir_frase
 from src.core.findings import SEVERITY_ORDER
 from src.exporters.html_report import (SEVERITY_COLORS, _COR_ESTADO_COLETA,
-                                       _COR_PRIORIDADE, _esc, _pids_do_achado,
-                                       _pilula)
+                                       _esc, _pids_do_achado, _pilula,
+                                       _pilula_prioridade)
 
 # Vulnerabilities shown per layer; the rest stays in the report tab.
 MAX_VULNERABILIDADES = 40
@@ -68,7 +69,7 @@ def _item(chaves, corpo):
 
 def _estado(texto):
     """State sentence (D-020): what was not evaluated or does not exist."""
-    return "<div class='tc-estado'>%s</div>" % _esc(texto)
+    return "<div class='tc-estado'>%s</div>" % _rot(texto)
 
 
 def _nome_tecnica(tid):
@@ -97,14 +98,14 @@ def _camada_fato(findings, vulns):
         tid = f.get("technique") or ""
         pids = _pids_do_achado(f)
         tec = ("<div class='tc-sub'>ATT&amp;CK %s %s</div>"
-               % (_esc(tid), _esc(_nome_tecnica(tid))) if tid else
+               % (_esc(tid), _rot(_nome_tecnica(tid))) if tid else
                "<div class='tc-sub'>sem tecnica ATT&amp;CK</div>")
         proc = ("<div class='tc-sub'>PID %s</div>" % _esc(", ".join(str(p) for p in pids))
                 if pids else "")
         partes.append(_item(_chaves(tid, pids, achado=i),
                             "%s %s%s%s" % (_pilula(f.get("severity") or "?",
                                                    SEVERITY_COLORS.get(f.get("severity"), "#888")),
-                                           _esc(f.get("title") or ""), tec, proc)))
+                                           _rot(f.get("title") or ""), tec, proc)))
     partes.append("<h3>Vulnerabilidades com acao</h3>")
     if not isinstance(vulns, dict):
         partes.append(_estado("Nao avaliadas: o servidor nao guarda as fontes de "
@@ -120,12 +121,11 @@ def _camada_fato(findings, vulns):
             pacotes = ", ".join(p.get("nome") or "?" for p in (l.get("pacotes") or []))
             partes.append(_item(_chaves(pids=pids, cve=l.get("cve")),
                                 "%s %s<div class='tc-sub'>%s%s%s</div>"
-                                % (_pilula(l.get("prioridade"),
-                                           _COR_PRIORIDADE.get(l.get("prioridade"), "#a0a0a0")),
+                                % (_pilula_prioridade(l.get("prioridade")),
                                    _esc(l.get("cve") or ""), _esc(pacotes),
                                    (" | CWE " + _esc(", ".join(cwes))) if cwes else
-                                   " | CWE nao informado",
-                                   (" | em uso, PID " + _esc(", ".join(str(p) for p in pids)))
+                                   " | " + _esc(t("CWE nao informado")),
+                                   (" | " + _esc(t("em uso, PID %s") % ", ".join(str(p) for p in pids)))
                                    if pids else "")))
         if resto:
             partes.append(_estado("e mais %d na aba Vulnerabilidades do relatorio." % resto))
@@ -159,11 +159,11 @@ def _camada_resposta(findings, vulns, controles):
                 nomes.append(d[1])
         if por_tatica:
             corpo = "".join("<div class='tc-sub'><b>%s</b>: %s</div>"
-                            % (_esc(t), _esc(", ".join(n))) for t, n in sorted(por_tatica.items()))
+                            % (_rot(t), _esc(", ".join(n))) for t, n in sorted(por_tatica.items()))
         else:
-            corpo = "<div class='tc-sub'>%s</div>" % _esc(linha.get("d3fend_estado") or
+            corpo = "<div class='tc-sub'>%s</div>" % _rot(linha.get("d3fend_estado") or
                                                           "nao avaliado")
-        cabeca = "%s %s" % (_esc(tid), _esc(_nome_tecnica(tid)))
+        cabeca = "%s %s" % (_esc(tid), _rot(_nome_tecnica(tid)))
         partes.append(_item(_chaves(tid), cabeca + corpo))
     partes.append("<h3>Acao forense dos achados</h3>")
     com_acao = 0
@@ -196,30 +196,35 @@ def _camada_resposta(findings, vulns, controles):
         enc = ("<div class='tc-sub'>%s</div>"
                % _esc(t("Encaminhar: %s (%s), objeto %s")
                       % (traduzir_frase(ref.get("analysis")), traduzir_frase(ref.get("reason")),
-                         ", ".join(g["objetos"])))
+                         ", ".join(frase_com_dado(x) for x in g["objetos"])))
                if ref.get("analysis") else "")
         varios = ("<div class='tc-sub'>%d achado(s)%s</div>"
                   % (len(g["achados"]), (", PID " + _esc(", ".join(str(p) for p in g["pids"])))
                      if g["pids"] else "")) if len(g["achados"]) > 1 else ""
         partes.append(_item(_chaves(g["tid"], g["pids"], achado=g["achados"]),
-                            "%s%s%s%s" % (_esc("; ".join(g["titulos"])), varios,
-                                          ("<div class='tc-sub'>%s</div>" % _esc(g["rec"]))
+                            "%s%s%s%s" % (_esc("; ".join(traduzir_frase(x) for x in g["titulos"])), varios,
+                                          ("<div class='tc-sub'>%s</div>" % _rot(g["rec"]))
                                           if g["rec"] else "", enc)))
     if not com_acao:
         partes.append(_estado("Nenhum achado traz recomendacao ou encaminhamento."))
     partes.append("<h3>Correcao das vulnerabilidades</h3>")
     if isinstance(vulns, dict):
-        linhas, _resto = _vulns_de_acao(vulns)
+        linhas, resto = _vulns_de_acao(vulns)
         for l in linhas:
-            corr = "; ".join("%s: de %s para %s"
-                             % (p.get("nome") or "?", p.get("instalado") or "?",
-                                p.get("corrigido_em") or "?")
-                             for p in (l.get("pacotes") or []))
+            corr = "; ".join(
+                "%s: de %s para %s" % (p.get("nome") or "?", p.get("instalado") or "?", p["corrigido_em"])
+                if p.get("corrigido_em") else
+                "%s %s: %s" % (p.get("nome") or "?", p.get("instalado") or "?", t("sem versao corrigida"))
+                for p in (l.get("pacotes") or []))
             partes.append(_item(_chaves(pids=_pids_vuln(l), cve=l.get("cve")),
-                                "%s<div class='tc-sub'>Atualizar %s</div>"
-                                % (_esc(l.get("cve") or ""), _esc(corr))))
+                                "%s<div class='tc-sub'>%s%s</div>"
+                                % (_esc(l.get("cve") or ""),
+                                   "Atualizar " if any(p.get("corrigido_em") for p in l.get("pacotes") or []) else "",
+                                   _rot(corr))))
         if not linhas:
             partes.append(_estado("Nenhuma correcao com prioridade de acao."))
+        if resto:
+            partes.append(_estado("e mais %d na aba Vulnerabilidades do relatorio." % resto))
     else:
         partes.append(_estado("Nao avaliada (sem fontes de vulnerabilidade)."))
     partes.append("<h3>NIST SP 800-61</h3>")
@@ -266,14 +271,14 @@ def _camada_governanca(inventory, controles):
         partes.append(_item(_chaves(tid),
                             "%s<div class='tc-sub'>800-53: %s</div><div class='tc-sub'>CIS: %s"
                             "</div><div class='tc-sub'>CSF 2.0: %s</div>"
-                            % (_esc(tid), _esc(nist), _esc(cis), _esc(csf_txt))))
+                            % (_esc(tid), _rot(nist), _rot(cis), _rot(csf_txt))))
     coleta = standards.avaliar_coleta(inventory)
     contagem = {}
     for l in coleta:
         contagem[l["estado"]] = contagem.get(l["estado"], 0) + 1
     itens = "".join(_item("", "%s %s<div class='tc-sub'>%s</div>"
                           % (_pilula(l["estado"], _COR_ESTADO_COLETA.get(l["estado"], "#a0a0a0")),
-                             _esc(l["fato"]),
+                             _rot(l["fato"]),
                              _esc(", ".join(sorted(set(r["nome"] for r in l["refs"]))))))
                     for l in coleta)
     partes.append("<details class='tc-det'><summary>Coleta e custodia desta captura (%s)"
@@ -286,7 +291,7 @@ def _camada_governanca(inventory, controles):
 
 _CSS = (
     "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;margin:0;"
-    "padding:20px}h1{font-weight:300;margin:0 0 4px}"
+    "padding:20px}h1{font-weight:300;margin:0 0 4px}body>.si-menu{width:auto;margin:-20px -20px 14px}"
     "h2{font-weight:400;font-size:15px;color:#4ec9b0;margin:0 0 6px;text-transform:uppercase;"
     "letter-spacing:1px}h3{font-size:12px;color:#9a9a9a;margin:14px 0 6px;"
     "text-transform:uppercase;letter-spacing:1px}"
@@ -300,7 +305,7 @@ _CSS = (
     # [UX-024] A single page scroll: the three inner bars per column
     # (UX-022) got in the way; with "So ligados" turned on by itself on click, the
     # columns shrink to the linked items and stay aligned at the top.
-    ".tc-barra{position:sticky;top:0;z-index:5;background:#1e1e1e;border-bottom:1px solid #3a3a3a;"
+    ".tc-barra{position:sticky;top:var(--si-menu-altura,0px);z-index:5;background:#1e1e1e;border-bottom:1px solid #3a3a3a;"
     "padding:6px 0;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"
     "font-size:12px}#tc-sel{color:#ddd}#tc-contas{color:#a0a0a0}"
     ".tc-barra label{color:#ddd;cursor:pointer}"

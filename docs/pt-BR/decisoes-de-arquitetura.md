@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Versão do documento | `2.2` |
-| Data | 2026-12-18 |
-| Status | Publicado (`v2.0.3`) |
+| Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
+| Versão do documento | `2.3` |
+| Data | 2026-12-23 |
+| Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
 
@@ -22,6 +22,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Atualização para `v2.0.0` (`a887d8a`): inclusão das decisões públicas de foco exclusivo em Linux, entrega exclusiva de arquivos personalizados via gerenciador de configuração, motor eBPF CO-RE padrão (`D-051`), verificação de assinatura do agente + carimbo RFC 3161 opcional e licenciamento `AGPL-3.0-only` / eBPF duplo / Open Core em próximas versões (Open Core). |
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
+| 2.3 | 2026-12-23 | Mario Luz | Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 
 ---
 
@@ -204,4 +205,4 @@ A partir da `v2.0.0`, cinco decisões estruturais adicionais regem o produto, o 
 - **Motor eBPF CO-RE como padrão com BCC de reserva (`D-051`):** em kernels Linux `>= 5.8` com BTF (`/sys/kernel/btf/vmlinux`), o agente carrega o objeto pré-compilado `base_trace.bpf.o` via `libbpf1`, dispensando `clang`, `llvm` e cabeçalhos de kernel no host monitorado; em kernels mais antigos sem BTF (como openSUSE Leap `15.3`), utiliza `python3-bcc`.
 - **Entrega exclusiva de arquivos personalizados via gerenciador de configuração:** o servidor central nunca envia arquivos arbitrários para os agentes; regras YARA locais (`forensics.yara.rules_dir`), datastreams SCAP personalizados (`/usr/share/xml/scap/ssg/content/`), `config.yaml`, chaves públicas e certificados são entregues exclusivamente via RPM/DEB, Ansible, Salt ou Uyuni ([Guia de Infraestrutura](infraestrutura-requisitos-e-dimensionamento.md#1-regra-de-entrega-de-arquivos-personalizados-sem-envio-pelo-servidor)).
 - **Verificação de assinatura do agente no servidor e carimbo RFC 3161 opcional:** o servidor mantém `agent_signing_keys` (`src/core/chaves_agentes.py`, TOFU com prova de posse e bloqueio de `key_mismatch`) para validar `rsa-pss-sha256`, e oferece carimbo de tempo externo RFC 3161 assíncrono (`src/core/carimbo_tempo.py`, desligado por padrão para preservar ambientes isolados).
-- **Licenciamento `AGPL-3.0-only`, sondas eBPF duplas e Open Core em próximas versões (Open Core):** o núcleo da `v2.0.3` permanece integralmente aberto sob `AGPL-3.0-only` (com sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`), acompanhado de `CLA.md`, `TRADEMARK.md` e `SECURITY.md` (`sys-inspector@nordico.club`); módulos corporativos opcionais de grande escala (alta disponibilidade multi-nó, multi-tenancy e conectores bidirecionais) em próximas versões (Open Core) seguem modelo Open Core / licença comercial.
+- **Licenciamento `AGPL-3.0-only`, sondas eBPF duplas e núcleo aberto com módulos premium:** o núcleo da `v2.1.0` permanece integralmente aberto sob `AGPL-3.0-only` (com sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`), acompanhado de `CLA.md`, `TRADEMARK.md` e `SECURITY.md` (`sys-inspector@nordico.club`); o núcleo aberto continua na 3.x com a mesma licença, e os módulos comerciais opcionais (alta disponibilidade, campos e grupos de hosts e saída completa de dados) serão instalados sobre a mesma versão do núcleo aberto.

@@ -16,6 +16,18 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import re
+
+# [F-708] Shape of an identifier of the public catalogue. The agent sends the technique as
+# text, and it becomes an address and a label on the screens.
+FORMA_DA_TECNICA = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?\Z")
+
+
+def tecnica_valida(technique_id):
+    """True only for text in the shape of an ATT&CK identifier."""
+    return isinstance(technique_id, str) and bool(FORMA_DA_TECNICA.match(technique_id))
+
+
 # id -> (name, tactic, short one-sentence description)
 #
 # NAME and TACTIC keep the official MITRE terms (in English): they are the taxonomy,
@@ -102,6 +114,12 @@ TECHNIQUES = {
         "Credential Access",
         "Leitura do banco de senhas salvas pelo navegador, que guarda o login de "
         "sites e sistemas internos do usuario."),
+    # [C-202] Root of a user session with no mediator (AM-001-L1).
+    "T1068": (
+        "Exploitation for Privilege Escalation",
+        "Privilege Escalation",
+        "Falha explorada no kernel ou num programa privilegiado para virar root "
+        "sem passar por um mecanismo legitimo de elevacao, como sudo ou su."),
     "T1611": (
         "Escape to Host",
         "Privilege Escalation",
@@ -214,7 +232,7 @@ def describe(technique_id):
     Returns (name, tactic, description) of the technique, or None if unknown.
     It never raises: a new id simply gets no caption.
     """
-    if not technique_id:
+    if not tecnica_valida(technique_id):
         return None
     return TECHNIQUES.get(technique_id)
 
@@ -224,7 +242,7 @@ def technique_url(technique_id):
     Builds the technique URL on the MITRE site. Sub-techniques use a slash:
     T1053.003 -> https://attack.mitre.org/techniques/T1053/003/
     """
-    if not technique_id:
+    if not tecnica_valida(technique_id):
         return ""
     return MITRE_URL + technique_id.replace(".", "/") + "/"
 
@@ -237,6 +255,6 @@ def used_techniques(findings):
     ids = set()
     for finding in findings or []:
         tech = finding.get("technique") if isinstance(finding, dict) else None
-        if tech:
+        if tecnica_valida(tech):
             ids.add(tech)
     return sorted(ids)

@@ -40,12 +40,14 @@ from collections import Counter, defaultdict, deque
 
 from src.core.findings import (SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL)
 from src.core.risk import CORES
-from src.core.i18n import t
+from src.core import i18n
+from src.core.i18n import esc, t
 
 # Display order of the bar, from most to least severe. Info is out on
 # purpose: it is inventory, shows in every capture and separates nothing.
 SEVERIDADES = (SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM, SEV_LOW)
 SIGLA = {SEV_CRITICAL: "C", SEV_HIGH: "A", SEV_MEDIUM: "M", SEV_LOW: "B"}
+SIGLA_EN = {SEV_CRITICAL: "C", SEV_HIGH: "H", SEV_MEDIUM: "M", SEV_LOW: "L"}
 NOME = {SEV_CRITICAL: "Critico", SEV_HIGH: "Alto", SEV_MEDIUM: "Medio",
         SEV_LOW: "Baixo"}
 
@@ -96,6 +98,19 @@ TIPO_CENARIO = "chaos"
 NOMES_MES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho",
              "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
 DIAS_SEMANA = ("seg", "ter", "qua", "qui", "sex", "sab", "dom")
+
+
+def _local(ts):
+    """[F-775] Local time of an instant; one the system cannot represent goes to the start of the epoch."""
+    try:
+        return datetime.datetime.fromtimestamp(ts)
+    except (OverflowError, OSError, ValueError, TypeError):
+        return datetime.datetime.fromtimestamp(0)
+
+
+def _end(url):
+    """[F-768] Address ready for an attribute, whatever the function that built it received."""
+    return html.escape(str(url), quote=True)
 
 
 def _num(valor):
@@ -197,7 +212,7 @@ def preparar(linhas, nomes=None):
 
 
 def _dia(ts):
-    return datetime.datetime.fromtimestamp(ts).date()
+    return _local(ts).date()
 
 
 def resumir_dias(itens):
@@ -260,13 +275,13 @@ def _faixa(composicao, largura=100, contexto=""):
                           "achado(s)%s'>%s%d</span>"
                           % (n, CORES[s], NOME[s], n,
                              (" " + contexto) if contexto else "",
-                             SIGLA[s], n))
+                             siglas()[s], n))
     return ("<div class='cal-faixa' style='width:%d%%'>%s</div>"
             % (largura, "".join(partes)))
 
 
 def _fmt_hora(ts):
-    return datetime.datetime.fromtimestamp(ts).strftime("%H:%M:%S")
+    return _local(ts).strftime("%H:%M:%S")
 
 
 def fmt_atraso(seg):
@@ -301,15 +316,20 @@ CSS = (
     ".cal-delta{color:#4ec9b0}.cal-desvio{color:#ffd166}"
     ".cal-lacuna{color:#ff6b6b}"
     ".cal-legenda{font-size:11px;color:#888;margin:4px 0 8px;line-height:1.7}"
-    ".cal-horas{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;"
+    # [F-532] A busy hour needs some 90 px for the four severities: 24 in a single row went past
+    # the window, and the whole page scrolled sideways. Two rows of 12 fit in 1280.
+    ".cal-horas{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;"
     "margin:10px 0}"
+    "@media (min-width:2200px){.cal-horas{grid-template-columns:repeat(24,minmax(0,1fr))}}"
+    "@media (max-width:760px){.cal-horas{grid-template-columns:repeat(4,minmax(0,1fr))}}"
     ".cal-hora{background:var(--drk);border:1px solid #333;border-top-width:4px;"
     "border-radius:3px;padding:3px;font-size:10px;color:#bbb;"
     "text-decoration:none;text-align:center;display:block}"
     # [F-276] In the hour cell the narrow piece shrank until it cut the
     # letter ("C1" became a dash). Each piece takes at least its own
-    # text; if the cell does not fit, what gets cut is the end of the bar,
-    # Low, and not Critical, which comes first.
+    # text. [F-532] What does not fit goes to a second row: a number cut at the
+    # edge of the cell (373 shown as 37) reads as another number.
+    ".cal-hora .cal-faixa{flex-wrap:wrap;height:auto}.cal-hora .cal-faixa span{height:14px}"
     ".cal-hora .cal-faixa span{min-width:max-content;flex-shrink:0}"
     ".cal-hora.sel{outline:2px solid var(--cyn)}"
     # Buttons drawn like those of the Manager screen, and not underlined links.
@@ -345,13 +365,27 @@ def bolha(titulo, conteudo):
             % (html.escape(titulo), conteudo))
 
 
-AJUDA_FAIXA = (
-    "Cada cor e uma severidade, com a letra e a quantidade: "
-    "<b style='color:%s'>C</b> critico, <b style='color:%s'>A</b> alto, "
-    "<b style='color:%s'>M</b> medio, <b style='color:%s'>B</b> baixo. Info "
-    "fica de fora: e inventario e aparece em toda captura. A borda do dia (ou "
-    "da hora) tem a cor da severidade mais alta presente."
-    % (CORES[SEV_CRITICAL], CORES[SEV_HIGH], CORES[SEV_MEDIUM], CORES[SEV_LOW]))
+def siglas():
+    """[F-532] Letter of each severity in the language of the screen."""
+    return SIGLA_EN if i18n.atual() == i18n.EN else SIGLA
+
+
+def _cores_e_letras():
+    """Color and letter of each severity, in the order of the legends."""
+    letras = siglas()
+    return tuple(v for s in (SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM, SEV_LOW) for v in (CORES[s], letras[s]))
+
+
+def ajuda_faixa():
+    """Text of the "?" that explains the strip."""
+    return (
+        "Cada cor e uma severidade, com a letra e a quantidade: "
+        "<b style='color:%s'>%s</b> critico, <b style='color:%s'>%s</b> alto, "
+        "<b style='color:%s'>%s</b> medio, <b style='color:%s'>%s</b> baixo. Info "
+        "fica de fora: e inventario e aparece em toda captura. A borda do dia (ou "
+        "da hora) tem a cor da severidade mais alta presente."
+        % _cores_e_letras())
+
 
 AJUDA_MARCAS = (
     "<b class='cal-delta'>mudou</b>: a captura tem achados Medio ou acima "
@@ -378,8 +412,8 @@ def resumo_das_siglas():
         "#4ec9b0;padding:8px 14px;color:#bbb;font-size:12px;line-height:1.6;"
         "margin:8px 0 12px'><b style='color:#ddd'>Como ler:</b> cada dia mostra as "
         "capturas e os achados delas por severidade, com a letra e a quantidade "
-        "(<b style='color:%s'>C</b> critico, <b style='color:%s'>A</b> alto, "
-        "<b style='color:%s'>M</b> medio, <b style='color:%s'>B</b> baixo; A15 sao 15 "
+        "(<b style='color:%s'>%s</b> critico, <b style='color:%s'>%s</b> alto, "
+        "<b style='color:%s'>%s</b> medio, <b style='color:%s'>%s</b> baixo; A15 sao 15 "
         "achados altos). <b>cen</b> marca captura do cenario de teste. "
         "<span class='cal-delta'>mudou</span>: achados Medio ou acima diferentes da "
         "captura anterior do mesmo host. <span class='cal-desvio'>&ne; fora do "
@@ -387,7 +421,7 @@ def resumo_das_siglas():
         "<span class='cal-lacuna'>lacuna</span>: intervalo bem maior que o tipico. "
         "<b>Capturado</b> e o instante no agente; <b>Coletado</b>, quando o servidor "
         "recebeu.</div>"
-        % (CORES[SEV_CRITICAL], CORES[SEV_HIGH], CORES[SEV_MEDIUM], CORES[SEV_LOW]))
+        % _cores_e_letras())
 
 
 def _marcas(r):
@@ -420,17 +454,17 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
     anterior = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
     proximo = (ano + 1, 1) if mes == 12 else (ano, mes + 1)
     saida = ("<div class='cal-nav'><a href='%s'>&#9664;</a>"
-             "<b style='font-size:15px'>%s de %d</b>"
+             "<b style='font-size:15px'>%s</b>"
              "<a href='%s'>&#9654;</a></div>"
-             % (link_mes(*anterior), NOMES_MES[mes - 1], ano,
-                link_mes(*proximo)))
+             % (_end(link_mes(*anterior)), t("%s de %d") % (t(NOMES_MES[mes - 1]), ano),
+                _end(link_mes(*proximo))))
     # [UX-037] Legend and help above the grid: in the footer the help balloon
     # was cut by the bottom edge of the window.
     ajuda = bolha("Como ler o calendario",
-                  AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
-    saida += ("<div class='cal-legenda cal-titulo'>%s %s</div>" % (ajuda, legenda))
+                  ajuda_faixa() + "<br><br>" + AJUDA_MARCAS)
+    saida += ("<div class='cal-legenda cal-titulo'>%s<span>%s</span></div>" % (ajuda, legenda))
     saida += "<div class='cal-grade'>"
-    saida += "".join("<div class='cal-sem'>%s</div>" % d for d in DIAS_SEMANA)
+    saida += "".join("<div class='cal-sem'>%s</div>" % t(d) for d in DIAS_SEMANA)
     for semana in calendar.Calendar(firstweekday=0).monthdatescalendar(ano, mes):
         for d in semana:
             r = dias.get(d)
@@ -445,7 +479,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
             cor, url, interno, dica = celula(d, r)
             saida += ("<a class='%s' href='%s' style='border-left-color:%s' "
                       "title='%s'><div class='cal-num'>%d</div>%s</a>"
-                      % (classes, url, cor, dica, d.day, interno))
+                      % (classes, _end(url), cor, dica, d.day, interno))
     saida += "</div>"
     return saida
 
@@ -503,7 +537,8 @@ def _resumir_achados(eventos, chave_tempo):
     Aggregates events by a time key (day or hour) for the findings
     calendar: distinct findings by severity, new ones, other events,
     captures and hosts. "New" is the first time, in the received sequence, that
-    that host shows that finding.
+    that host shows that finding. A row of the summary ([F-529]) stands for
+    "quantos" events; an event stands for one.
     """
     ordem = {sv: i for i, sv in enumerate(reversed(SEVERIDADES))}
     ja_visto = set()
@@ -513,14 +548,15 @@ def _resumir_achados(eventos, chave_tempo):
         r = saida.setdefault(k, {"achados": {}, "novos": 0, "descobertas": 0,
                                  "capturas": 0, "eventos": 0, "hosts": set(),
                                  "hosts_atencao": set()})
-        r["eventos"] += 1
+        quantos = ev.get("quantos", 1)
+        r["eventos"] += quantos
         r["hosts"].add(ev.get("agent_uuid"))
         tipo = ev.get("type")
         if tipo == EV_CAPTURA:
-            r["capturas"] += 1
+            r["capturas"] += quantos
             continue
         if tipo != EV_ACHADO:
-            r["descobertas"] += 1
+            r["descobertas"] += quantos
             continue
         sev = ev.get("severity")
         if sev not in SEVERIDADES:
@@ -549,11 +585,11 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
     .161 had 3140 events, 1367 of them the same finding re-emitted at every
     capture. Grouping the repeated event in the list is what solves it (F-266).
 
-    PARAMETER eventos_do_dia: dicts of EventStore.daily_rows of the day.
+    PARAMETER eventos_do_dia: dicts of EventStore.rows_for_calendar of the day.
     PARAMETER link_hora: function(hour or None) -> URL; None goes back to the whole day.
     """
     horas = _resumir_achados(
-        eventos_do_dia, lambda ts: datetime.datetime.fromtimestamp(ts).hour)
+        eventos_do_dia, lambda ts: _local(ts).hour)
     saida = ("<div class='cal-titulo' style='margin-top:6px'><b>Horas do "
              "dia</b> %s</div><div class='cal-horas'>"
              % bolha("Horas do dia", "Cada coluna e uma hora: quantos eventos "
@@ -561,7 +597,7 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
                      "mesmo achado do mesmo host conta uma vez) e quantos "
                      "achados apareceram pela primeira vez no dia. Clique numa "
                      "hora para ver so ela.<br><br>"
-                     + AJUDA_FAIXA))
+                     + ajuda_faixa()))
     for h in range(24):
         r = horas.get(h)
         sel = " sel" if h == hora_sel else ""
@@ -577,14 +613,14 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
                   "title='Clique para listar so esta hora'><b>%02dh</b>"
                   "<div title='%d evento(s) nesta hora'>%d</div>%s"
                   "<div style='font-size:9px'>%s</div></a>"
-                  % (sel, link_hora(h), _cor_borda(r["composicao"]), h,
+                  % (sel, _end(link_hora(h)), _cor_borda(r["composicao"]), h,
                      r["eventos"], r["eventos"],
                      _faixa(r["composicao"],
                             contexto="distintos nesta hora"), novos))
     saida += "</div>"
     if hora_sel is not None:
         saida += ("<p><a class='cal-btn' href='%s'>&larr; dia inteiro</a></p>"
-                  % link_hora(None))
+                  % _end(link_hora(None)))
     return saida
 
 
@@ -598,7 +634,7 @@ def resumir_dias_achados(eventos):
     finding in the loaded window), discoveries (the other events, except the
     record of the capture itself), captures and hosts.
 
-    PARAMETER eventos: dicts of EventStore.daily_rows, in time order.
+    PARAMETER eventos: dicts of EventStore.rows_for_calendar, in time order.
     """
     return _resumir_achados(eventos, _dia)
 
@@ -612,8 +648,8 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                  % len(r["hosts"])) if geral else ""
         marcas = ""
         if r["novos"]:
-            marcas += ("<span class='cal-marca cal-delta' title='Achados que "
-                       "apareceram pela primeira vez neste dia'>novos %d"
+            marcas += ("<span class='cal-marca cal-delta' title='Achados que nao "
+                       "tinham aparecido antes no mes exibido'>novos %d"
                        "</span>" % r["novos"])
         if r["descobertas"]:
             marcas += ("<span class='cal-marca' style='color:#888' "
@@ -632,8 +668,8 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                 "eventos do dia")
     legenda = (LEGENDA_CORES + "Aqui a faixa conta os achados distintos do "
                "dia (o mesmo achado do mesmo host conta uma vez). "
-               "<span class='cal-delta'>novos</span> achados vistos pela "
-               "primeira vez. Clique no dia para a lista completa de eventos.")
+               "<span class='cal-delta'>novos</span> achados que nao "
+               "tinham aparecido antes no mes exibido. Clique no dia para a lista completa de eventos.")
     # The Timeline counts EVENTS: a day without events may have had a capture
     # (idle, nothing new), and "no capture" there asserted what was not
     # measured (pointed out on 2026-11-20). Captures stay on the other screen.
@@ -642,7 +678,7 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
 
 
 def _hora(ts):
-    return datetime.datetime.fromtimestamp(ts).hour
+    return _local(ts).hour
 
 
 def render_horas(do_dia, link_hora, hora_sel=None):
@@ -662,9 +698,9 @@ def render_horas(do_dia, link_hora, hora_sel=None):
     saida = ("<div class='cal-titulo' style='margin-top:10px'><b>Horas do "
              "dia</b> %s</div><div class='cal-horas'>"
              % bolha("Horas do dia", "Cada coluna e uma hora: quantas capturas "
-                     "houve, a faixa da pior delas e as marcas (&Delta; mudaram, "
-                     "&ne; fora do padrao, cen cenario de teste). Clique numa "
-                     "hora para listar so ela.<br><br>" + AJUDA_FAIXA))
+                     "houve, a faixa da pior delas e as marcas (<b>&Delta;</b> mudaram, "
+                     "<b>&ne;</b> fora do padrao, cen cenario de teste). Clique numa "
+                     "hora para listar so ela.<br><br>" + ajuda_faixa()))
     for h in range(24):
         caps = por_hora.get(h)
         sel = " sel" if h == hora_sel else ""
@@ -691,18 +727,62 @@ def render_horas(do_dia, link_hora, hora_sel=None):
         saida += ("<a class='cal-hora%s' href='%s' style='border-top-color:%s' "
                   "title='Clique para listar so esta hora'><b>%02dh</b>"
                   "<div>%d</div>%s<div style='font-size:9px'>%s</div></a>"
-                  % (sel, link_hora(h), _cor_borda(pior), h, len(caps),
+                  % (sel, _end(link_hora(h)), _cor_borda(pior), h, len(caps),
                      _faixa(pior, contexto="na pior captura desta hora"),
                      extra))
     saida += "</div>"
     if hora_sel is not None:
         saida += ("<p><a href='%s'>&larr; dia inteiro</a></p>"
-                  % link_hora(None))
+                  % _end(link_hora(None)))
     return saida
 
 
+def _peso(c):
+    """Order of severity of a capture: critical first, then high, medium, low."""
+    return tuple(c["sev"][sv] for sv in SEVERIDADES)
+
+
+def destaques_do_dia(do_dia, selo, link_captura, link_diff=None):
+    """
+    [F-253] (D-070) The most severe capture of the day, at the top, and each test
+    scenario of the day, with its report and the comparison with the capture
+    before it. do_dia: the captures of the day, in capture order.
+    """
+    if not do_dia:
+        return ""
+    pior = max(do_dia, key=_peso)
+    partes = []
+    if any(_peso(pior)):
+        partes.append("<div class='cal-mais-grave'><b>Captura mais grave do dia:</b> %s, %s %s %s "
+                      "<a class='cal-btn' href='%s'>relatorio</a></div>"
+                      % (esc(pior["host"]), _fmt_hora(pior["captured_at"]), _faixa(pior["sev"]),
+                         selo(pior["capture_type"]), _end(link_captura(pior["agent_uuid"], pior["id"]))))
+    for c in do_dia:
+        if c["capture_type"] != "chaos":
+            continue
+        antes = [x for x in do_dia if x["agent_uuid"] == c["agent_uuid"] and x["capture_type"] != "chaos"
+                 and x["captured_at"] < c["captured_at"]]
+        comparar = ""
+        if antes and link_diff:
+            comparar = ("<a class='cal-btn' href='%s'>comparar com antes do cenario</a>"
+                        % _end(link_diff(c["agent_uuid"], antes[-1]["id"], c["id"])))
+        partes.append("<div class='cal-cenario-do-dia'><b>Cenario de teste neste dia:</b> %s, %s %s "
+                      "<a class='cal-btn' href='%s'>relatorio do cenario</a>%s</div>"
+                      % (esc(c["host"]), _fmt_hora(c["captured_at"]), _faixa(c["sev"]),
+                         _end(link_captura(c["agent_uuid"], c["id"])), comparar))
+    if not partes:
+        return ""
+    return ("<div class='cal-destaques' style='background:#1e1e1e;border-left:3px solid #ff9f43;"
+            "padding:8px 14px;margin:8px 0;font-size:12px'>%s</div>" % "".join(partes))
+
+
+# [F-532] Captures each group of the whole day opens in full. With 16,875 captures on one
+# day the hidden rows were 14 of the 14.5 MB of the page; the chosen hour lists all.
+CAPTURAS_POR_GRUPO = 20
+
+
 def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
-                        link_hora=None, link_eventos=None):
+                        link_hora=None, link_eventos=None, link_diff=None):
     """
     Captures of a day, grouped by host, with the hour bar at the top.
 
@@ -712,11 +792,20 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
     PARAMETER link_hora: function(hour or None) -> URL; without it, there is no bar.
     PARAMETER link_eventos: function(agent_uuid, id) -> URL of the event list
               of that capture in the Timeline.
+    PARAMETER link_diff: function(agent_uuid, id_a, id_b) -> URL of the comparison;
+              with it, each row gets "comparar com a anterior" (F-495).
     """
     do_dia = [i for i in itens if _dia(i["captured_at"]) == dia]
     if not do_dia:
         return "<p style='color:#888'>Nenhuma captura em %s.</p>" % dia
+    do_dia.sort(key=lambda i: i["captured_at"])
+    anterior_de = {}
+    ultima_do_host = {}
+    for it in do_dia:
+        anterior_de[it["id"]] = ultima_do_host.get(it["agent_uuid"])
+        ultima_do_host[it["agent_uuid"]] = it["id"]
     faixa_horas = render_horas(do_dia, link_hora, hora) if link_hora else ""
+    faixa_horas += destaques_do_dia(do_dia, selo, link_captura, link_diff)
     if hora is not None:
         do_dia = [i for i in do_dia if _hora(i["captured_at"]) == hora]
     por_host = defaultdict(list)
@@ -731,7 +820,7 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
         saida += ("<h4 style='margin:14px 0 4px;color:#4ec9b0'>%s "
                   "<span style='color:#949494;font-weight:normal'>(%d capturas em "
                   "%d grupos)</span></h4>"
-                  % (html.escape(str(host)), len(caps), len(grupos)))
+                  % (esc(host), len(caps), len(grupos)))
         saida += ("<table><tr><th>Capturado</th><th>Coletado</th>"
                   "<th title='Coletado menos capturado: quanto a captura levou "
                   "para chegar ao servidor'>Atraso da coleta</th>"
@@ -741,7 +830,7 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
         for grupo in grupos:
             if len(grupo) == 1:
                 saida += _linha_captura(grupo[0], selo, link_captura,
-                                        link_eventos)
+                                        link_eventos, link_diff, anterior_de.get(grupo[0]["id"]))
                 continue
             primeira, ultima = grupo[0], grupo[-1]
             atrasos = [c["atraso"] for c in grupo if c["atraso"] is not None]
@@ -751,21 +840,27 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
                         "<div class='cal-detalhe'>Baixo de %d a %d</div>"
                         % (min(baixos), max(baixos)))
             saida += ("<tr class='item cal-grupo'><td>%s a %s</td><td>varios</td>"
-                      "<td>ate %s</td><td>%s</td><td style='width:220px'>%s</td>"
+                      "<td>%s</td><td>%s</td><td style='width:220px'>%s</td>"
                       "<td>%s<b>%d capturas iguais</b>%s</td>"
                       "<td style='white-space:nowrap'>"
                       "<a class='cal-btn' href='%s'>primeira</a>"
                       "<a class='cal-btn' href='%s'>ultima</a></td></tr>"
                       % (_fmt_hora(primeira["captured_at"]),
                          _fmt_hora(ultima["captured_at"]),
-                         fmt_atraso(max(atrasos)) if atrasos else "nao medido",
+                         "&le; %s" % fmt_atraso(max(atrasos)) if atrasos else "nao medido",
                          selo(primeira["capture_type"]),
                          _faixa(pior, contexto="no maximo do grupo"),
                          _marcas_captura(primeira), len(grupo), variacao,
-                         link_captura(primeira["agent_uuid"], primeira["id"]),
-                         link_captura(ultima["agent_uuid"], ultima["id"])))
+                         _end(link_captura(primeira["agent_uuid"], primeira["id"])),
+                         _end(link_captura(ultima["agent_uuid"], ultima["id"]))))
+            listadas = grupo if hora is not None or not link_hora else grupo[:CAPTURAS_POR_GRUPO]
             internas = "".join(_linha_captura(c, selo, link_captura,
-                                              link_eventos) for c in grupo)
+                                              link_eventos, link_diff, anterior_de.get(c["id"]))
+                               for c in listadas)
+            if len(listadas) < len(grupo):
+                internas += ("<tr><td colspan='7' style='color:#949494'>%s</td></tr>"
+                             % html.escape(t("Mais %d captura(s) neste grupo: escolha uma hora na faixa de horas "
+                                             "para listar todas.") % (len(grupo) - len(listadas))))
             saida += ("<tr><td colspan='7' style='padding:0 10px 6px'>"
                       "<details><summary style='cursor:pointer;color:#888;"
                       "font-size:11px'>ver as %d capturas</summary>"
@@ -809,7 +904,7 @@ def _diferenca(antes, depois):
     for sv in RELEVANTES:
         a, d = (antes or {}).get(sv, 0), depois.get(sv, 0)
         if a != d:
-            partes.append("%s %d&rarr;%d" % (NOME[sv], a, d))
+            partes.append("%s %d&rarr;%d" % (t(NOME[sv]), a, d))
     return ", ".join(partes)
 
 
@@ -821,9 +916,9 @@ def _marcas_captura(c):
     """
     marcas = ""
     if c["mudou"]:
-        marcas += ("<div><span class='cal-marca cal-delta'>&Delta; mudou</span>"
+        marcas += ("<div><span class='cal-marca cal-delta'>&Delta; %s</span>"
                    "<span class='cal-detalhe'>%s</span></div>"
-                   % _diferenca(c["anterior_sev"], c["sev"]))
+                   % (t("mudou"), _diferenca(c["anterior_sev"], c["sev"])))
     if c["fora_do_padrao"]:
         marcas += ("<div><span class='cal-marca cal-desvio'>&ne; fora do "
                    "padrao</span><span class='cal-detalhe'>%d achado(s) Medio ou "
@@ -837,8 +932,8 @@ def _marcas_captura(c):
     return marcas
 
 
-def _linha_captura(c, selo, link_captura, link_eventos):
-    """One row of the list: one capture."""
+def _linha_captura(c, selo, link_captura, link_eventos, link_diff=None, anterior=None):
+    """One row of the list: one capture; with link_diff, the comparison with the previous one."""
     capt = _fmt_hora(c["captured_at"])
     if c["captura_estimada"]:
         capt = ("<span title='Captura sem data na custodia: usada a "
@@ -846,14 +941,17 @@ def _linha_captura(c, selo, link_captura, link_eventos):
     return ("<tr class='item'><td>%s</td><td>%s</td><td>%s</td>"
             "<td>%s</td><td style='width:220px'>%s</td><td>%s</td>"
             "<td style='white-space:nowrap'><a class='cal-btn' href='%s'>"
-            "relatorio</a>%s</td></tr>"
+            "relatorio</a>%s%s</td></tr>"
             % (capt, _fmt_hora(c["collected_at"]),
                fmt_atraso(c["atraso"]), selo(c["capture_type"]),
                _faixa(c["sev"]), _marcas_captura(c) or "nenhuma",
-               link_captura(c["agent_uuid"], c["id"]),
+               _end(link_captura(c["agent_uuid"], c["id"])),
                ("<a class='cal-btn' href='%s'>eventos</a>"
-                % link_eventos(c["agent_uuid"], c["id"]))
-               if link_eventos else ""))
+                % _end(link_eventos(c["agent_uuid"], c["id"])))
+               if link_eventos else "",
+               ("<a class='cal-btn atalho-comparar' href='%s'>comparar com a anterior</a>"
+                % _end(link_diff(c["agent_uuid"], anterior, c["id"])))
+               if link_diff and anterior else ""))
 
 
 # [F-266] How many occurrences of a repeated event the row opens in full.
@@ -877,18 +975,19 @@ def render_repeticao(grupo, link_captura=None):
     for ev in grupo[:REPETICOES_LISTADAS]:
         hora = _fmt_hora(ev["corrected_ts"])
         url = link_captura(ev) if link_captura else None
-        itens.append("<a class='cal-btn' href='%s'>%s</a>" % (url, hora)
+        itens.append("<a class='cal-btn' href='%s'>%s</a>" % (_end(url), hora)
                      if url else "<span style='margin-right:8px'>%s</span>"
                      % hora)
     resto = len(grupo) - REPETICOES_LISTADAS
     if resto > 0:
-        itens.append("<span style='color:#949494'>e mais %d</span>" % resto)
+        itens.append("<span style='color:#949494'>%s</span>" % t("e mais %d") % resto)
+    # [F-508] Title and summary through the catalogue: they were Portuguese on the English screen.
     return ("<details class='ev-repete' style='margin-top:3px'>"
-            "<summary style='color:#ffd166;font-size:11px;cursor:pointer' "
-            "title='O mesmo evento (tipo, host, assunto, severidade e PID) "
-            "apareceu %d vezes; a linha mostra a primeira. Clique para ver "
-            "quando, e a captura de cada vez.'>visto %d vezes, de %s a %s"
+            "<summary style='color:#ffd166;font-size:11px;cursor:pointer' title='%s'>%s"
             "</summary><div style='margin-top:4px;line-height:2'>%s</div>"
             "</details>"
-            % (len(grupo), len(grupo), _fmt_hora(grupo[0]["corrected_ts"]),
-               _fmt_hora(grupo[-1]["corrected_ts"]), "".join(itens)))
+            % (t("O mesmo evento (tipo, host, assunto, severidade e PID) apareceu %d vezes; a linha mostra a "
+                 "primeira. Clique para ver quando, e a captura de cada vez.") % len(grupo),
+               t("visto %d vezes, de %s a %s") % (len(grupo), _fmt_hora(grupo[0]["corrected_ts"]),
+                                                  _fmt_hora(grupo[-1]["corrected_ts"])),
+               "".join(itens)))

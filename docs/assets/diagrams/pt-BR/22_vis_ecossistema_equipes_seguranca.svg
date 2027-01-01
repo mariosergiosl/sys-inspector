@@ -5,7 +5,7 @@
   <rect x="28" y="20" width="174" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
   <text x="115.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">ECOSSISTEMA DE EQUIPES</text>
   <text x="214" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Ecossistema de Equipes de Segurança Atendidas pelo Sys-Inspector</text>
-  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Conexão entre os quatro núcleos técnicos do Sys-Inspector (v2.0.3) e os oito perfis organizacionais</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Conexão entre os quatro núcleos técnicos do Sys-Inspector (v2.1.0) e os oito perfis organizacionais</text>
   <line x1="28" y1="68" x2="1192" y2="68" stroke="#94a3b8" stroke-width="1" />
   <rect x="24" y="92" width="278" height="104" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.4" />
   <rect x="24" y="92" width="278" height="26" rx="5" fill="#e0f2fe" stroke="#0f4c81" stroke-width="1.2" />
@@ -18,7 +18,7 @@
   <rect x="322" y="92" width="278" height="104" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.4" />
   <rect x="322" y="92" width="278" height="26" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
   <text x="461.0" y="109" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">Blue Team</text>
-  <text x="332" y="137" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- 44 sondas eBPF + 8 módulos de detecção</text>
+  <text x="332" y="137" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- 85 sondas eBPF + 18 módulos de detecção</text>
   <text x="332" y="154" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- Regras YARA e árvore de processos</text>
   <text x="332" y="171" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- Contramedidas MITRE D3FEND</text>
   <line x1="461.0" y1="196" x2="461.0" y2="232" stroke="#1565c0" stroke-width="1.4" />
@@ -34,7 +34,7 @@
   <rect x="918" y="92" width="278" height="104" rx="6" fill="#ffffff" stroke="#6a1b9a" stroke-width="1.4" />
   <rect x="918" y="92" width="278" height="26" rx="5" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
   <text x="1057.0" y="109" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">Purple Team</text>
-  <text x="928" y="137" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- Matriz de cobertura (34 técnicas ATT&amp;CK)</text>
+  <text x="928" y="137" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- Matriz de cobertura (35 técnicas ATT&amp;CK)</text>
   <text x="928" y="154" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- Validação com Atomic Red Team</text>
   <text x="928" y="171" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">- Calibração de detecções e YARA</text>
   <line x1="1057.0" y1="196" x2="1057.0" y2="232" stroke="#6a1b9a" stroke-width="1.4" />
@@ -46,8 +46,8 @@
   <rect x="40" y="270" width="272" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />
   <text x="176.0" y="287" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">1. Telemetria e Detecção</text>
   <text x="50" y="315" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- eBPF CO-RE (padrão) / BCC</text>
-  <text x="50" y="332" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 44 sondas + 31 bits de risco</text>
-  <text x="50" y="349" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 8 módulos (src/detections/) + YARA</text>
+  <text x="50" y="332" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 85 sondas + 32 bits de risco</text>
+  <text x="50" y="349" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 18 módulos (src/detections/) + YARA</text>
   <rect x="328" y="270" width="272" height="102" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.4" />
   <rect x="328" y="270" width="272" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />
   <text x="464.0" y="287" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">2. Custódia e Acesso</text>
@@ -57,7 +57,7 @@
   <rect x="616" y="270" width="272" height="102" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.4" />
   <rect x="616" y="270" width="272" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />
   <text x="752.0" y="287" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">3. Normas e Controles</text>
-  <text x="626" y="315" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 34 técnicas MITRE ATT&amp;CK</text>
+  <text x="626" y="315" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- 35 técnicas MITRE ATT&amp;CK</text>
   <text x="626" y="332" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- D3FEND, 800-53r5, CIS, OLIR</text>
   <text x="626" y="349" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- CSF 2.0, ISO 27001, PCI DSS, LGPD</text>
   <rect x="904" y="270" width="272" height="102" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.4" />

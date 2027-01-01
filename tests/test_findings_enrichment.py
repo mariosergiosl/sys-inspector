@@ -30,7 +30,7 @@ def _dict(**kw):
 def test_confidence_badge_appears_when_declared():
     """Declared confidence becomes a badge with the PT label."""
     html = render_findings_panel([_dict(confidence=CONF_PROBABLE)])
-    assert "provavel" in html
+    assert "prov\xe1vel" in html
     assert "fnd-conf" in html
 
 
@@ -43,7 +43,7 @@ def test_confidence_absent_when_not_declared():
 def test_heuristic_confidence_is_labelled():
     """Heuristic appears named, so it is not read as fact."""
     html = render_findings_panel([_dict(confidence=CONF_HEURISTIC)])
-    assert "heuristico" in html
+    assert "heur\xedstico" in html
 
 
 # ------------------------------------------------------------------------------
@@ -54,7 +54,7 @@ def test_custody_line_shows_level():
     html = render_findings_panel(
         [_dict(custody={"level": CUSTODY_METADATA})])
     assert "Custodia" in html
-    assert "so metadado" in html
+    assert "s\xf3 metadado" in html
 
 
 def test_custody_none_warns_nothing_preserved():

@@ -167,7 +167,9 @@ def test_fuga_de_conteiner(tmp_path):
     from src.detections import fuga_de_conteiner
     procs = {"5": {"container_id": "abc", "ns_changes": 1, "mount_ops": ["/host (flags 0x1000)"]},
              "6": {"container_id": "", "ns_changes": 2},
-             "7": {"container_id": "def"}}
+             "7": {"container_id": "def"},
+             # [F-820] A browser or a nested container: whoever creates the child does not leave its namespace.
+             "8": {"container_id": "ghi", "ns_children": ["processo filho em namespace novo: user, mnt"]}}
     achados = fuga_de_conteiner.detectar(_ctx(tmp_path, procs))
     assert len(achados) == 1 and achados[0].technique == "T1611"
 
@@ -195,7 +197,7 @@ def test_leitura_de_proc_mem_e_acesso_a_memoria_alheia():
     m.tree = pt.ProcessTree()
     m.em_janela = True
     m.secundario = None
-    m._args_pendentes = {}
+    m._execucoes = E.Execucoes()
     pid = os.getpid() + 200000
     for nome in (b"/proc/1/mem", b"/proc/%d/mem" % pid, b"/proc/1/status"):
         ev = EventoT()
@@ -219,4 +221,4 @@ def test_relatorio_mostra_a_versao_dos_mecanismos():
     html = render_mecanismos({"versao": "2026.12.1", "modulos": [
         {"nome": "shell_reverso", "versao": "1.0", "situacao": "concluido"},
         {"nome": "yara_arquivos", "versao": "1.0", "situacao": "nao executado"}]})
-    assert "2026.12.1" in html and "yara_arquivos 1.0 (nao executado)" in html
+    assert "2026.12.1" in html and "yara_arquivos 1.0 (n\u00e3o executado)" in html

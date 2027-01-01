@@ -95,7 +95,7 @@ def test_integridade_nao_afirma_assinatura_conferida():
     cap["custody_capture"]["check"]["assinatura"] = ASSINATURA_NAO_CONFERIDA
     d = dict((l["id"], l["detalhe"]) for l in st.avaliar_coleta(cap))["integridade"]
     assert "assinado pela chave" not in d and "conferido na gravacao" not in d
-    assert "assinatura: nao conferida" in d and "elo com a anterior: ok" in d
+    assert "assinatura: n\u00e3o conferida" in d and "elo com a anterior: ok" in d
 
 
 def test_detalhe_diz_o_que_foi_medido():

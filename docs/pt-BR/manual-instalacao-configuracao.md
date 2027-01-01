@@ -1,6 +1,6 @@
 # Manual de Instalação, Configuração e Operação
 
-> Guia completo de implantação, configuração por papel, provisionamento de chaves e certificados (TLS, mTLS e assinatura de agentes), carimbo de tempo RFC 3161, atualização de bases externas, backup, arquivamento frio e manutenção do Sys-Inspector `v2.0.3`.
+> Guia completo de implantação, configuração por papel, provisionamento de chaves e certificados (TLS, mTLS e assinatura de agentes), carimbo de tempo RFC 3161, atualização de bases externas, backup, arquivamento frio e manutenção do Sys-Inspector `v2.1.0`.
 
 **Language / Idioma:** [English](../en/installation-configuration-guide.md) | Português
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Versão do documento | `2.4` |
-| Data | 2026-12-18 |
-| Status | Publicado (`v2.0.3`) |
+| Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
+| Versão do documento | `2.8` |
+| Data | 2026-12-31 |
+| Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
 
@@ -22,6 +22,10 @@
 | 2.2 | 2026-12-15 | Mario Luz | O SLES 15 SP7 instala pelo repositório próprio `15.7` do OBS. |
 | 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS com o teste de cada um, as imagens de contêiner e os arquivos da release; cadastro de agentes com o contêiner do servidor (`SI_TLS_SAN`, `--bundle-out`) na seção 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161, com roteiros da FreeTSA e da DigiCert, e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.6 | 2026-12-24 | Mario Luz | Seção 8.1: prazo dos eventos da Linha do tempo. |
+| 2.7 | 2026-12-29 | Mario Luz | Seção 4.3: mTLS recomendado, renovação, revogação e CA dos agentes. Seção 8: restauração com banco em uso recusada e arquivo frio gravado no disco antes do banco. |
+| 2.8 | 2026-12-31 | Mario Luz | Seção 3: criação dos índices na primeira partida do servidor depois da atualização. |
 
 ## Documentos relacionados
 
@@ -92,7 +96,7 @@ Todos os pacotes RPM e DEB publicados no **openSUSE Build Service (OBS)** são a
 | `Fedora_45` | Fedora 45 | dnf | x86_64 | instalação do pacote; agente em VM |
 | `AmazonLinux_2023` | Amazon Linux 2023 | dnf | x86_64 | instalação do pacote; agente em VM |
 
-"Instalação do pacote" são os pacotes do repositório instalados num contêiner da distribuição com os comandos abaixo (agente e servidor nos repositórios do zypper, agente nos demais), com `sys-inspector --version` executado depois; a assinatura dos RPM foi conferida contra a chave do projeto, e no Debian e no Ubuntu o apt conferiu a assinatura do repositório (18/12/2026, pacotes 2.0.3). As linhas "em VM" são as execuções da [Matriz de Testes](matriz-de-testes.md).
+"Instalação do pacote" são os pacotes do repositório instalados num contêiner da distribuição com os comandos abaixo (agente e servidor nos repositórios do zypper, agente nos demais), com `sys-inspector --version` executado depois; a assinatura dos RPM foi conferida contra a chave do projeto, e no Debian e no Ubuntu o apt conferiu a assinatura do repositório (18/12/2026, pacotes 2.1.0). As linhas "em VM" são as execuções da [Matriz de Testes](matriz-de-testes.md).
 
 ### 2.1 SUSE / openSUSE (zypper)
 
@@ -173,8 +177,8 @@ Cada release publica as imagens do servidor e do agente no **GHCR** e no **Docke
 
 | Imagem | GHCR | Docker Hub |
 | --- | --- | --- |
-| Servidor | `ghcr.io/mariosergiosl/sys-inspector-server:2.0.3` | `docker.io/mariosergiosl/sys-inspector-server:2.0.3` |
-| Agente | `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3` | `docker.io/mariosergiosl/sys-inspector-agent:2.0.3` |
+| Servidor | `ghcr.io/mariosergiosl/sys-inspector-server:2.1.0` | `docker.io/mariosergiosl/sys-inspector-server:2.1.0` |
+| Agente | `ghcr.io/mariosergiosl/sys-inspector-agent:2.1.0` | `docker.io/mariosergiosl/sys-inspector-agent:2.1.0` |
 
 As duas imagens são construídas a partir de `containers/server/Containerfile` e `containers/agent/Containerfile` (base `opensuse/leap:15.6`) e podem ser construídas localmente a partir do repositório, em vez de baixadas. Rodam com **`podman`** ou **`docker`**.
 
@@ -187,8 +191,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))" > segredo/pg_passw
 chmod 0644 segredo/pg_password.txt
 
 # Imagem publicada:
-podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.0.3
-podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.0.3 sys-inspector-server
+podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.1.0
+podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.1.0 sys-inspector-server
 podman compose up -d
 
 # Ou construção local a partir do repositório:
@@ -211,7 +215,7 @@ podman cp "$C":/var/lib/sys-inspector/agent-bundle.tar.gz /root/agent-bundle.tar
 
 ```bash
 # Imagem publicada:
-containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3 -b /root/agent-bundle.tar.gz
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.1.0 -b /root/agent-bundle.tar.gz
 
 # Ou construção local, na raiz do repositório, e execução com o nome padrão da imagem:
 podman build -f containers/agent/Containerfile -t sys-inspector-agent .
@@ -226,14 +230,22 @@ Para testes ou ambientes com Python `3.6+`:
 pip install sys-inspector
 ```
 
+O `pip` instala só o programa: nenhum arquivo de configuração nem unit do systemd chega ao `/etc`. Baixe o
+`conf/config.yaml` da tag da versão instalada e informe-o com `--config`. Para agente ou servidor permanente, use os
+pacotes das seções 2.1 a 2.4.
+
+```bash
+sys-inspector --config /root/sys-inspector/config.yaml --mode daemon --once
+```
+
 Cada **GitHub Release** traz estes arquivos:
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `sys_inspector-2.0.3.tar.gz` | Distribuição de código-fonte, o mesmo arquivo publicado no PyPI |
-| `sys_inspector-2.0.3-py3-none-any.whl` | Pacote wheel do Python, o mesmo arquivo publicado no PyPI |
-| `sys-inspector-2.0.3-sbom.cdx.json` | SBOM CycloneDX gerado pelo fluxo de segurança da tag da release |
-| `sys-inspector-2.0.3-manuals-en.zip`, `sys-inspector-2.0.3-manuals-pt-BR.zip` | Os manuais em PDF |
+| `sys_inspector-2.1.0.tar.gz` | Distribuição de código-fonte, o mesmo arquivo publicado no PyPI |
+| `sys_inspector-2.1.0-py3-none-any.whl` | Pacote wheel do Python, o mesmo arquivo publicado no PyPI |
+| `sys-inspector-2.1.0-sbom.cdx.json` | SBOM CycloneDX gerado pelo fluxo de segurança da tag da release |
+| `sys-inspector-2.1.0-manuals-en.zip`, `sys-inspector-2.1.0-manuals-pt-BR.zip` | Os manuais em PDF |
 | `sys-inspector-release-signing-key.asc` | Chave pública que assina o `SHA256SUMS` |
 | `SHA256SUMS`, `SHA256SUMS.asc` | SHA-256 de cada arquivo acima e a assinatura GPG separada |
 
@@ -301,6 +313,8 @@ sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml 
 Em servidores sem acesso à internet (*air-gapped*), desative o temporizador (`sudo systemctl disable --now sys-inspector-feeds.timer`) e importe os arquivos offline conforme [Infraestrutura, Requisitos e Dimensionamento](infraestrutura-requisitos-e-dimensionamento.md).
 
 > **Migração a partir da `v1.4.1`:** na `v2.0.0`, agente e servidor passaram a ler arquivos e bancos separados (`/etc/sys-inspector/config-agent.yaml` com `agent.db` e `/etc/sys-inspector/config-server.yaml` com `server.db`). Ao atualizar um pacote `1.4.1`, o `/etc/sys-inspector/config.yaml` anterior é preservado pelo gerenciador de pacotes (`.rpmsave` ou `.dpkg-old`) e deve ter seus parâmetros personalizados transferidos para o arquivo do papel correspondente.
+
+> **Primeira partida do servidor depois da atualização para a `v2.1.0`:** o servidor cria em segundo plano os índices que faltam no banco. Num banco SQLite de 22 GB, com 116 mil capturas, a criação levou 3 minutos e 28 segundos, perto de 10 segundos por GB. Nesse período o banco não aceita gravação. O login no painel e a página aberta depois de 30 segundos sem uso gravam a sessão: podem demorar até 30 segundos e terminar em erro; entre de novo quando a criação acabar. A captura que o agente não consegue entregar fica guardada nele e segue na tentativa seguinte. Reiniciar o servidor no meio não perde dados; ele recomeça pelo índice que faltou. Outro comando que grave no mesmo banco durante a criação pode terminar com `database is locked`; repita-o depois.
 
 ---
 
@@ -394,31 +408,59 @@ Para integrar um provedor corporativo (**Keycloak**, **Dex** ou **Microsoft Entr
 
 ### 4.3 Autenticação mútua de agentes (mTLS)
 
+Recomendado sempre que um host monitorado não confia no outro. O token é o mesmo em todos os agentes e o servidor não tem como ligar o `agent_uuid` a quem envia: quem lê o token em um host pode entregar capturas e retirar comandos em nome de outro. Com mTLS, o servidor confere o `agent_uuid` com o certificado de cada agente.
+
 Para migrar do token compartilhado para certificados individuais por agente (`90` dias, renovação automática `30` dias antes de vencer):
 
 1. No servidor, defina `server.agent_auth_mode: hibrido` (durante a migração) e `server.agent_port` (porta dedicada distinta de `network.bind_port`, para não pedir certificado de cliente aos navegadores).
 2. Emita um token de registro de uso único na tela `/admin/certificados` e deposite-o no agente no caminho `daemon.enroll_token_file` (`0600`). Recomenda-se amarrar o token ao UUID do agente: o token sem amarração é aceito para qualquer UUID novo enquanto for válido, e um agente que já tem certificado ativo só é registrado de novo com token amarrado ao próprio UUID.
 3. Após todos os agentes registrarem seus certificados (`SAN URI urn:sys-inspector:agent:<uuid>`), altere `server.agent_auth_mode` para `mtls`.
 
+**Renovação:** o certificado anterior só passa a contar o prazo de transição (`server.agent_cert_transition_hours`, `24` horas) no primeiro uso do novo. Se a resposta da renovação se perder, o agente continua com o anterior e pede de novo. Renovação recusada aparece no registro do agente como `Certificate renewal refused by the server`.
+
+**Token durante a migração:** em `hibrido`, o host sem certificado continua entrando com o token compartilhado. Depois que ele tem certificado válido, o servidor recusa o token em nome dele (`HTTP 403`, `certificate_required`), e quem tem o token não fala por um host já migrado. O host reinstalado, ou que perdeu o certificado, avisa no registro do agente e guarda as capturas na fila: revogue o certificado antigo ou emita um token de registro amarrado ao UUID dele.
+
+**Revogação:** revogar um certificado em `/admin/certificados` revoga também os outros certificados do mesmo agente ainda dentro da validade, e a tela mostra quantos foram.
+
+**CA dos agentes:** se só um dos arquivos `agent_ca_cert.pem` e `agent_ca_key.pem` existir, o servidor não inicia e diz qual falta. Restaure-o da cópia de segurança: outra CA invalidaria os certificados de todos os agentes.
+
 ---
 
 ## 5. Gestão de chaves de assinatura de agentes e carimbo RFC 3161
 
-### 5.1 Verificação de assinatura `rsa-pss-sha256` (`src/core/chaves_agentes.py`)
+### 5.1 Verificação da assinatura dos agentes (`src/core/chaves_agentes.py`)
 
-O servidor mantém as chaves públicas de assinatura dos agentes na tabela `agent_signing_keys` (rejeitando chaves RSA menores que `2048` bits ou arquivos PEM maiores que `16 KiB`). Na primeira captura sem cadastro prévio, o servidor aceita a chave por confiança no primeiro uso (`tofu`) exigindo prova de posse (assinatura válida com a chave enviada e impressão digital correspondente no registro). Se um agente apresentar chave divergente, ela **nunca substitui a anterior**: a captura é marcada como `key_mismatch` até revisão administrativa.
+O servidor mantém as chaves públicas de assinatura dos agentes na tabela `agent_signing_keys` (rejeitando chaves RSA menores que `2048` bits ou arquivos PEM maiores que `16 KiB`). O `init-agent` cria a chave do agente e cadastra a pública no servidor antes da primeira captura (`provisionamento`), com prova de posse, e mostra o UUID e a impressão digital para conferência com `--list-agent-keys`. Se o servidor não responder nesse momento, ou for anterior à `2.1.0`, a chave segue com a primeira captura: sem cadastro prévio, o servidor aceita a chave por confiança no primeiro uso (`tofu`) exigindo prova de posse (assinatura válida com a chave enviada e impressão digital correspondente no registro). Se um agente apresentar chave divergente, ela não substitui a anterior: a captura é marcada como `key_mismatch` até revisão administrativa. A única exceção é a troca assinada pela própria chave cadastrada, descrita na seção 5.3.
 
 A tabela abaixo lista os comandos de linha de comando para administrar chaves de assinatura de agentes no servidor.
 
 | Comando CLI | Finalidade |
 | --- | --- |
-| `sudo sys-inspector --mode server --register-agent-key <UUID> <caminho.pem>` | Cadastra previamente a chave pública RSA do agente (evita TOFU). |
-| `sudo sys-inspector --mode server --list-agent-keys` | Lista agentes cadastrados, impressões digitais `sha256:...`, origem (`cadastro`, `tofu`, `troca aprovada`) e trocas pendentes. |
+| `sudo sys-inspector --mode server --register-agent-key <UUID> <caminho.pem>` | Cadastra previamente a chave pública do agente (RSA ou P-256) (evita TOFU). |
+| `sudo sys-inspector --mode server --list-agent-keys` | Lista agentes cadastrados, impressões digitais `sha256:...`, origem (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`, `troca assinada pela chave anterior`) e trocas pendentes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Aprova formalmente uma chave pendente após confirmar troca legítima no host. |
+| `sudo sys-inspector --mode server --refuse-agent-key <UUID>` | Recusa a chave pendente. Ela não volta a pedir aprovação, e as capturas dela continuam marcadas. |
+| `sudo sys-inspector --new-agent-key --config /etc/sys-inspector/config-agent.yaml` | No agente: cria outra chave de assinatura (seção 5.3). |
+
+O mesmo se faz no painel, no menu **Custódia**: uma linha por agente, com os botões **Aprovar** e **Recusar**. Para cadastrar depois uma chave que tinha sido recusada, o `--register-agent-key` pede `--force`.
 
 ### 5.2 Carimbo de tempo externo RFC 3161 (`src/core/carimbo_tempo.py`)
 
-Desligado por padrão (`custody.tsa.enabled: false`) para não criar dependência de rede externa em ambientes isolados. Para habilitar:
+Desligado por padrão (`custody.tsa.enabled: false`) para não criar dependência de rede externa em ambientes isolados. O carimbo prova, por uma autoridade de fora, que a captura já existia naquele instante. Só o resumo SHA-256 sai do servidor, nunca o conteúdo.
+
+Uma TSA é um serviço que assina data e hora, em geral de outra organização. O sys-inspector pede e confere o carimbo, mas não traz uma TSA nem dá suporte ao serviço dela.
+
+Para uso contínuo, a organização deve contratar uma TSA ou manter a própria. Os roteiros com a FreeTSA e a DigiCert, no fim desta seção, servem para testar: são serviços de terceiros, que podem mudar, limitar ou interromper o acesso sem aviso.
+
+Passo a passo para qualquer TSA:
+
+1. Escolha a TSA (interna ou pública) e anote o endereço dela.
+2. Baixe o certificado da CA dessa TSA e confira a impressão digital com a publicada por ela, por outro caminho (`openssl x509 -in tsa-ca.pem -noout -fingerprint -sha256`). É esse certificado que permite conferir se a resposta foi assinada pela TSA; um certificado trocado faria uma assinatura falsa parecer boa.
+3. Copie o arquivo para `/etc/sys-inspector/tsa-ca.pem`, no servidor.
+4. Ligue pelo menu **Configurações**, seção **Carimbo de tempo RFC 3161**: marque a opção, informe o endereço, escolha o certificado na lista, clique em **Conferir**, digite a senha e clique em **Aplicar**. Não é preciso reiniciar.
+5. Confira na próxima captura: menu **Custódia**, nome do host, coluna do carimbo. As capturas anteriores continuam sem carimbo.
+
+O carimbo é do servidor: ligado, vale para todos os hosts. Para ligar pelo arquivo, em vez da tela, edite `/etc/sys-inspector/config-server.yaml` e reinicie o serviço:
 
 ```yaml
 custody:
@@ -429,7 +471,133 @@ custody:
     timeout: 15
 ```
 
-O servidor solicita o carimbo de forma assíncrona em fila própria sobre TLS `1.2+` sem redirecionamento, valida estritamente o `nonce` e o `TSTInfo` da resposta, grava o token em modo `0600` e expõe o estado na tela `/custodia`, na aba **Coleta e Custódia**, na certidão de custódia e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`). A conferência offline independente do token e da assinatura da TSA é executada com `openssl ts -verify`.
+O servidor solicita o carimbo de forma assíncrona em fila própria, sem seguir redirecionamento, valida estritamente o `nonce` e o `TSTInfo` da resposta, grava o token em modo `0600` e expõe o estado na tela `/custodia`, na aba **Coleta e Custódia**, na certidão de custódia e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`). A conferência offline independente do token e da assinatura da TSA é executada com `openssl ts -verify`.
+
+Com endereço `https`, o pedido usa TLS `1.2+`. O endereço `http`, comum em TSA pública, também é aceito: ele leva só o resumo, e a resposta continua conferida pela assinatura da TSA.
+
+#### Roteiro com a FreeTSA
+
+Serviço público, sem cadastro. Pela política de uso, aceita uso comercial e um pedido por segundo de cada endereço IP, e não garante disponibilidade. Cada captura faz um pedido: 40 hosts que capturam a cada 40 segundos já chegam ao limite.
+
+1. No servidor, baixe o certificado da autoridade e veja a impressão digital:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/freetsa
+   sudo curl -sS -o /etc/sys-inspector/freetsa/cacert.pem https://freetsa.org/files/cacert.pem
+   openssl x509 -in /etc/sys-inspector/freetsa/cacert.pem -noout -fingerprint -sha256
+   ```
+
+2. Compare o resultado com a impressão digital da "FreeTSA Root CA" na [política de uso da FreeTSA](https://freetsa.org/freetsa.html). Em 2026-12-23 ela era `A6:37:9E:7C:EC:C0:5F:AA:3C:BF:07:60:13:D7:45:E3:27:BB:BA:A3:8C:0B:9A:F2:24:69:D4:70:1D:18:AA:BC`. Se for diferente, não use o arquivo.
+3. Faça um pedido de teste, antes de ligar:
+
+   ```bash
+   cd "$(mktemp -d)" && date > teste.txt
+   openssl ts -query -data teste.txt -sha256 -cert -out teste.tsq
+   curl -sS -H "Content-Type: application/timestamp-query" --data-binary @teste.tsq -o teste.tsr https://freetsa.org/tsr
+   openssl ts -verify -data teste.txt -in teste.tsr -CAfile /etc/sys-inspector/freetsa/cacert.pem
+   ```
+
+   O resultado esperado é `Verification: OK`.
+4. No menu **Configurações**, quadro **Carimbo de tempo RFC 3161**, marque a opção, informe `https://freetsa.org/tsr`, escolha `freetsa/cacert.pem` na lista, clique em **Conferir**, digite a senha e clique em **Aplicar**.
+
+#### Roteiro com a DigiCert
+
+Serviço público de uma autoridade certificadora comercial, sem cadastro. A [página do serviço](https://knowledge.digicert.com/general-information/rfc3161-compliant-time-stamp-authority-server) o apresenta para assinatura de arquivos e não informa limite de pedidos: consulte a DigiCert antes de usar com muitos hosts.
+
+1. No servidor, copie o certificado da autoridade, o DigiCert Trusted Root G4. No openSUSE e no SLES ele já vem com o sistema:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/digicert
+   sudo cp -L /etc/ssl/certs/DigiCert_Trusted_Root_G4.pem /etc/sys-inspector/digicert/
+   ```
+
+   Nas outras distribuições, se o arquivo não existir nesse caminho, baixe o `DigiCertTrustedRootG4` pela página do serviço, em formato PEM.
+2. Faça o pedido de teste do roteiro anterior com `http://timestamp.digicert.com` no `curl` e `/etc/sys-inspector/digicert/DigiCert_Trusted_Root_G4.pem` no `-CAfile`.
+3. No menu **Configurações**, informe `http://timestamp.digicert.com` e escolha `digicert/DigiCert_Trusted_Root_G4.pem` na lista. O endereço é `http`: o pedido leva só o resumo, e a assinatura da resposta é conferida com esse certificado.
+
+A DigiCert troca o certificado que assina os carimbos pelo menos a cada 15 meses. Isso não pede mudança aqui, porque o servidor confere pela autoridade.
+
+#### Se a captura ficar sem carimbo
+
+| O que aparece | O que conferir |
+| --- | --- |
+| Assinatura não conferida | Nenhum certificado foi escolhido na tela. |
+| Carimbo inválido | O certificado é de outra TSA, ou é o da própria TSA no lugar do da autoridade. |
+| Erro de conexão ou tempo esgotado | O pedido de teste acima, feito neste servidor, mostra se o firewall ou o serviço está recusando. |
+| `TSA recusou o pedido (PKIStatus 2)` | A TSA respondeu que não faria o carimbo. Pode ser o limite de pedidos dela ou uma falha do próprio serviço. |
+| Pendente, muito depois da captura | O servidor foi reiniciado com o pedido na fila, ou a fila, de 1.000 pedidos, estava cheia. |
+
+O motivo fica no registro de custódia da captura e no diário do serviço (`journalctl -u sys-inspector-server | grep TSA`).
+
+#### O que acontece quando a TSA recusa ou não responde
+
+- **A captura não se perde nem muda.** Ela já foi guardada antes do pedido, e o resumo, o elo da cadeia e a assinatura do agente continuam conferindo.
+- **Ela fica sem carimbo, em definitivo.** O servidor faz um pedido por captura e não repete: um carimbo obtido depois levaria a hora do novo pedido, não a da coleta.
+- **As capturas seguintes não são afetadas.** Cada uma faz o próprio pedido.
+- **A próxima captura carimbada do mesmo host também serve de prova.** O registro dela contém o resumo da anterior. O carimbo dela mostra, portanto, que a captura sem carimbo já existia naquela hora, enquanto a cadeia entre as duas estiver íntegra. A data comprovada é a do carimbo seguinte.
+
+O servidor envia os pedidos em sequência, sem esperar entre eles, e por isso pode passar do limite de uma TSA pública quando muitas capturas chegam juntas: vários hosts no mesmo instante, um intervalo curto entre capturas ou um agente que volta e entrega o que acumulou. Mesmo dentro do limite pode haver recusa: num teste com a FreeTSA, em cerca de 670 pedidos houve duas, uma com dois pedidos por segundo e outra com três segundos entre eles.
+
+Se todas as capturas precisam de carimbo, sem falhas, use uma TSA contratada ou própria, com limite de pedidos e disponibilidade acordados para o número de hosts e o intervalo entre capturas. O sys-inspector não controla nem garante o serviço da TSA.
+
+Para processo judicial ou auditoria, confirme antes que a TSA escolhida é aceita ali. O valor da prova depende de quem opera o serviço.
+
+### 5.3 Chave de assinatura no TPM 2.0 do host (`src/core/chave_tpm.py`)
+
+Por padrão, a chave que assina as capturas é um arquivo legível só pelo `root`. Quem copia esse arquivo consegue assinar de outra máquina. Com `security.agent_key_store: "tpm"`, a chave (P-256, `ecdsa-p256-sha256`) é criada dentro do TPM 2.0 do host e não pode ser copiada: os arquivos `agent_tpm_key.*` da pasta de estado só funcionam no TPM que os criou.
+
+Para ligar:
+
+1. Atualize o servidor antes dos agentes. Um servidor anterior à `2.1.0` não confere essa assinatura.
+2. No host, instale as ferramentas do TPM: `tpm2.0-tools` no SUSE, `tpm2-tools` nas outras distribuições. O dispositivo `/dev/tpmrm0` precisa existir.
+3. Em `/etc/sys-inspector/config-agent.yaml`, na seção `security`, inclua `agent_key_store: "tpm"` e reinicie o agente.
+
+O que acontece com a chave:
+
+- **Troca de arquivo para TPM:** a chave antiga assina a autorização da nova. O servidor aceita a troca sozinho, mostra-a na tela de custódia e continua conferindo as capturas antigas com a chave antiga. Os arquivos da chave antiga ficam no host com o sufixo `.replaced-`, podem ser apagados e não voltam a valer.
+- **Troca a partir de uma chave que já está no TPM:** mesmo assinada, espera a aprovação na tela de custódia do host ou `--approve-agent-key` no servidor, porque quem é `root` no host pode pedir ao TPM que assine a troca para uma chave copiável.
+- **Sem TPM, sem as ferramentas ou com o TPM recusando a chave:** o agente não inicia (código `78`) e diz o motivo no diário. Ele nunca volta sozinho para a chave em arquivo.
+- **TPM limpo ou placa trocada:** a chave se perde. Crie outra com `--new-agent-key` e aprove-a no servidor.
+- **Máquina virtual clonada junto com o TPM virtual:** a cópia tem a mesma chave. Rode `--new-agent-key` nela.
+- **Atualização de firmware:** a chave não depende das medidas de inicialização (PCR), então continua valendo.
+
+Limites:
+
+- Quem é `root` no host ainda pode pedir assinaturas ao TPM enquanto estiver nele. O que o TPM impede é levar a chave embora.
+- O lugar da chave é informado pelo agente. O servidor não tem prova independente de que ela está num TPM.
+- A imagem de contêiner do agente não traz as ferramentas do TPM: nela, use a chave em arquivo.
+- Cada assinatura leva cerca de 1 segundo, uma por captura.
+
+### 5.4 Tela Configurações
+
+Menu **Configurações**, só para o administrador. Altera quatro assuntos sem reiniciar o serviço: carimbo RFC 3161, retenção, destinos de exportação e alertas.
+
+Como funciona:
+
+- **O arquivo do servidor não é alterado.** O que muda na tela fica no banco e vale por cima dele, inclusive depois de reiniciar e nos outros servidores do mesmo banco. O backup leva junto. **Voltar ao arquivo do servidor** desfaz tudo da seção.
+- **Dois passos.** **Conferir** mostra o valor de hoje, o novo e o efeito, sem alterar nada. **Aplicar** pede a senha de novo, e o segundo fator quando a conta usa. Conta que entra pelo OIDC não tem senha aqui: um administrador local aplica.
+- **Registro.** Cada opção alterada vira uma linha no registro de acessos, com quem, quando, o valor anterior e o novo.
+- **Falha não derruba o servidor.** Se a parte nova não inicia, a anterior continua e a alteração é desfeita.
+- **Retenção menor espera 24 horas.** Antes de aplicar, a tela mostra quantas capturas perderiam o conteúdo. Até o prazo, a alteração pode ser cancelada. Desfazer depois não traz de volta o que já foi apagado.
+
+Limites, e o que fazer no servidor:
+
+- **Segredo não é digitado nem mostrado.** Crie no servidor, na pasta do certificado do servidor (`/etc/sys-inspector`), um arquivo com nome começado por `export-`, legível só pelo usuário do serviço, e escolha-o na tela. Um arquivo já usado com um endereço não é enviado a outro.
+- **Só `https` para os destinos web**, e nunca a própria máquina nem endereço de enlace local.
+- **Login, OIDC, porta, certificado TLS, credencial dos agentes, banco, chaves e pastas** aparecem só para leitura, com o motivo e o caminho para mudar no arquivo.
+- **Baixar cópia sanitizada** entrega a configuração em vigor em YAML, sem credenciais nem caminhos. Não há envio de YAML pela tela.
+
+No arquivo do servidor, `settings_screen` restringe ou desliga a tela. Com `enabled: false`, o que tinha sido mudado por ela é ignorado:
+
+```yaml
+settings_screen:
+  enabled: true
+  allowed_hosts:
+    - "siem.exemplo.org"
+    - "*.interno.exemplo.org"
+```
+
+Com `allowed_hosts` vazio, qualquer endereço permitido pelas regras acima é aceito.
 
 ---
 
@@ -468,7 +636,9 @@ O servidor recarrega automaticamente os índices quando o `sha256` do manifesto 
 
 ### 8.1 Retenção de capturas
 
-A política padrão em `config.yaml` (`retention.mode: security`) preserva a cadeia de custódia substituindo payloads expirados por lápide (`TOMBSTONE`): `full` (`90` dias, `10 GiB`, `500`/agente, `auto: false`), `chaos` (`30` dias, `2 GiB`, `100`/agente, `auto: false`) e `idle` (`7` dias, `auto: true`). Ajustes feitos pela tela `/retencao` prevalecem sobre o arquivo.
+A política padrão em `config.yaml` (`retention.mode: security`) preserva a cadeia de custódia substituindo payloads expirados por lápide (`TOMBSTONE`): `full` (`90` dias, `10 GiB`, `500`/agente, `auto: false`), `chaos` (`30` dias, `2 GiB`, `100`/agente, `auto: false`) e `idle` (`7` dias, `auto: true`). A limpeza automática de cada tipo, ligada ou desligada na tela `/retencao`, e os limites alterados em **Configurações** (seção 5.4) prevalecem sobre o arquivo.
+
+**Eventos da Linha do tempo.** Os eventos com mais de `retention.events_max_age_days` (365 dias de fábrica) saem sozinhos. O prazo muda em **Configurações** ou no arquivo; `0` guarda todos e o modo `forensic` não apaga nenhum. **Antes de atualizar um servidor com eventos de mais de 365 dias que precisam ficar**, escreva o prazo desejado no arquivo: a limpeza começa minutos depois da primeira partida da `v2.1.0` e não tem volta.
 
 ### 8.2 Backup e restauração (`src/core/backup.py`)
 
@@ -489,9 +659,11 @@ sudo systemctl stop sys-inspector-server
 sudo sys-inspector --mode server --restore /var/backups/sys-inspector/sys-inspector-backup-*.tar.gz --force
 ```
 
+A restauração recusa um banco em uso, pelo servidor ou por outro processo. Antes de pôr o banco da cópia no lugar, ela confere a integridade e o número de capturas, e guarda o banco anterior com os arquivos `-wal`, `-shm` e `-journal`, todos com o mesmo sufixo `.antes-restauracao-<data>`. O banco guardado abre com tudo o que tinha.
+
 ### 8.3 Arquivamento frio (`src/core/arquivo_frio.py`)
 
-Move o conteúdo cifrado de capturas antigas do banco operacional para `.tar.gz` (`0600`), mantendo no banco a lápide com o registro de custódia completo e o `archive_sha256`:
+Move o conteúdo cifrado de capturas antigas do banco operacional para `.tar.gz` (`0600`), mantendo no banco a lápide com o registro de custódia completo e o `archive_sha256`. O banco só muda depois de o arquivo ser relido, conferido e gravado no disco (`fsync` do arquivo e da pasta). Uma captura de cada vez fica na memória:
 
 ```bash
 # Arquivar capturas com mais de 90 dias
@@ -539,6 +711,7 @@ A tabela abaixo consolida os blocos principais da configuração (`/etc/sys-insp
 | `storage.type`, `storage.sqlite_path`, `storage.postgresql_dsn` | Servidor | Motor de persistência (`sqlite` ou `postgresql`), caminho SQLite ou a cadeia de conexão do PostgreSQL 16. |
 | `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Servidor | Carimbo de tempo externo RFC 3161 (desligado por padrão), URL da TSA e CA para verificação `openssl ts -verify`. |
 | `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Servidor | Modo `forensic` (sem remoção automática) ou `security` (com lápides `TOMBSTONE`). |
+| `settings_screen.enabled`, `settings_screen.allowed_hosts` | Servidor | Liga a tela Configurações (`true` por padrão) e limita os endereços que ela aceita (seção 5.4). |
 | `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agente | Pasta local de regras YARA entregues pelo gerenciador de configuração e chave da aquisição dirigida (desligada por padrão). |
 
 ---

@@ -57,6 +57,18 @@ def cortar_utf8(dado, maximo):
     return dado[:maximo].decode("utf-8", "ignore").encode("utf-8")
 
 
+def caber_no_udp(dado):
+    """
+    [F-691] The message as it goes in one datagram. When it does not fit, the last field says
+    how many bytes were left out: the receiver could not tell a short text from a cut one.
+    """
+    if len(dado) <= MAXIMO_UDP:
+        return dado
+    marca = b" siCutBytes=%d"
+    corpo = cortar_utf8(dado, MAXIMO_UDP - len(marca) - 12).rstrip(b"\\")
+    return corpo + marca % (len(dado) - len(corpo))
+
+
 def _cabecalho(texto):
     """CEF header field: backslash and vertical bar escaped."""
     return str(texto if texto is not None else "").replace("\\", "\\\\").replace("|", "\\|") \
@@ -122,6 +134,9 @@ class SaidaCEF(object):
         self.enviados_total = 0
         self.erros_total = 0
         self.descartados_total = 0
+        # [F-729] State of the output for the Export screen.
+        self.ultimo_ok = 0.0
+        self.ultimo_erro = ""
         self._pausa = 0.0
         self._pausado_ate = 0.0
         self._fila = queue.Queue(FILA_MAXIMA)
@@ -167,7 +182,7 @@ class SaidaCEF(object):
             with socket.socket(familia, socket.SOCK_DGRAM) as s:
                 s.settimeout(TEMPO_LIMITE)
                 for d in dados:
-                    s.sendto(cortar_utf8(d, MAXIMO_UDP), destino)
+                    s.sendto(caber_no_udp(d), destino)
             return
         bruto = socket.create_connection((self.host, self.port), timeout=TEMPO_LIMITE)
         try:
@@ -214,15 +229,25 @@ class SaidaCEF(object):
             LOG.error("[SIEM] envio a %s:%s (%s) falhou: %s", self.host, self.port,
                       self.protocolo, exc)
             self.erros_total += 1
+            self.ultimo_erro = str(exc)[:300]
             self._pausa = min(PAUSA_MAXIMA, self._pausa * 2 if self._pausa else PAUSA_INICIAL)
             self._pausado_ate = agora + self._pausa
             return {"sent": 0, "error": str(exc)}
         self._pausa, self._pausado_ate = 0.0, 0.0
         self.enviados_total += len(mensagens)
+        self.ultimo_ok, self.ultimo_erro = agora, ""
         for f in escolhidos:
             self._enviados[(agent_uuid, f.get("fingerprint"))] = agora
         self._podar(agora)
         return {"sent": len(mensagens)}
+
+    def proxima_tentativa(self):
+        """Epoch the output waits for after a failure, or 0."""
+        return self._pausado_ate
+
+    def a_espera(self):
+        """Captures still in the queue."""
+        return self._fila.qsize()
 
     def _podar(self, agora):
         """Forgets what left the window and respects the memory ceiling."""

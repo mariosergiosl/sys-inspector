@@ -66,6 +66,7 @@ def test_bits_batem_com_o_coletor():
         "execveat": pt.SCORE_EXECVEAT,
         "setid_bit": pt.SCORE_SETID_BIT,
         "kernel_primitive": pt.SCORE_KERNEL_PRIMITIVE,
+        "ns_child": pt.SCORE_NS_CHILD,
     }
 
     aqui = dict((chave, bit) for bit, chave, _r, _s, _e in risk.SINAIS)
@@ -148,9 +149,17 @@ def test_dois_medios_viram_alto():
 # ------------------------------------------------------------------------------
 def test_summary_nomeia_todos_os_sinais():
     texto = risk.summary(2 + 8)
-    assert "gravavel" in texto
+    assert "grav\u00e1vel" in texto
     assert "apagado" in texto
     assert "+" in texto
+
+
+def test_o_que_vai_ao_banco_fica_no_texto_base():
+    """The timeline keeps the base text; the screen shows it with accents or in English."""
+    from src.core import i18n
+    texto = risk.base_summary(2 + 8)
+    assert texto == i18n.sem_acento(risk.summary(2 + 8)) and "gravavel" in texto
+    assert all(parte in i18n.INGLES for parte in texto.split(" + "))
 
 
 def test_cor_de_score_sem_sinal_e_neutra():
@@ -274,3 +283,19 @@ def test_conexao_v6_e_fim_de_processo_nao_tem_sinal_proprio():
     assert "tcp_v6_connect" not in chaves
     assert "process_exit" not in chaves
     assert "sched_process_exit" not in chaves
+
+
+def test_texto_de_tela_dos_sinais_e_selos_sem_codigo_interno():
+    """FAILS on 65ec77c: the uid change signal cited rule AM-001-L1 and NIVEL_MINIMO_PARA_ESCALAR."""
+    import re
+    from src.core import badges, i18n
+    textos = [s[4] for s in risk.SINAIS]
+    textos += [v[3] for v in badges.TAG_MAP.values() if isinstance(v, tuple) and len(v) > 3]
+    assert len(textos) > 40
+    # Backlog codes and names of constants of this project; kernel flags (AT_EMPTY_PATH) stay.
+    constantes = [n for n in list(vars(risk)) + list(vars(badges)) if re.match(r"^[A-Z]+(?:_[A-Z]+){2,}$", n)]
+    interno = re.compile(r"\b(?:AM|AUD|UX|SEC|[CDF])-\d{3}\b|\b(?:%s)\b" % "|".join(constantes))
+    for texto in textos:
+        for idioma in ("pt-BR", "en"):
+            tela = i18n.t(texto, idioma)
+            assert not interno.search(tela), (idioma, tela)

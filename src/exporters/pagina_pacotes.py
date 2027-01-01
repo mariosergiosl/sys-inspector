@@ -12,8 +12,9 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.i18n import esc_ou as _esc_ou
 from src.core.i18n import t, traduzir_frase
-from src.exporters.html_report import _COR_PRIORIDADE, _esc, _pilula
+from src.exporters.html_report import _esc, _pilula_prioridade
 from src.core.entrada_do_agente import inteiro_tolerante
 
 ORDEM_PRIORIDADE = ("imediata", "alta", "planejar", "conferir")
@@ -43,23 +44,35 @@ def _cvss(linha):
 
 
 def _cves_por_pacote(vulns):
-    """{package name: [(cve, priority, cvss)]}, from the server evaluation."""
+    """
+    {package name: {version: [(cve, priority, cvss)]}}, from the server evaluation. The version is
+    "" when the evaluation does not say it.
+    """
     saida = {}
     for l in ((vulns or {}).get("linhas") or []) if isinstance(vulns, dict) else []:
         for p in l.get("pacotes") or []:
             nome = p.get("nome")
             if nome and l.get("cve"):
-                lista = saida.setdefault(nome, [])
+                lista = saida.setdefault(nome, {}).setdefault(str(p.get("instalado") or "").split(":", 1)[-1], [])
                 item = (l["cve"], l.get("prioridade"), _cvss(l))
                 if item not in lista:
                     lista.append(item)
     return saida
 
 
+def _cves_da_versao(cves, versao, versoes):
+    """CVEs of one installed version, plus the ones whose version is not in the inventory."""
+    saida = []
+    for avaliada, lista in cves.items():
+        if avaliada == versao or avaliada not in versoes:
+            saida.extend(c for c in lista if c not in saida)
+    return saida
+
+
 def linhas_do_inventario(bloco, vulns):
     """
-    One row per package (dicts), in inventory order, without repeating
-    name and architecture. Also used by the tests.
+    One row per package (dicts), in inventory order, without repeating name, version and
+    architecture: two versions of the kernel are two packages (F-742). Also used by the tests.
     """
     campos = list((bloco or {}).get("fields") or [])
     uso = (bloco or {}).get("in_use") or {}
@@ -68,27 +81,32 @@ def linhas_do_inventario(bloco, vulns):
     for item in (bloco or {}).get("items") or []:
         nome = _valor(item, campos, "name")
         arch = _valor(item, campos, "arch")
-        if not nome or (nome, arch) in vistos:
-            continue
-        vistos.add((nome, arch))
         versao = _valor(item, campos, "version")
         release = _valor(item, campos, "release")
+        if not nome or (nome, arch, versao, release) in vistos:
+            continue
+        vistos.add((nome, arch, versao, release))
+        inteira = ("%s-%s" % (versao, release)) if release else versao
         # [REV-002] packages.in_use comes from the agent: a value of another type
         # becomes empty instead of stopping the page.
         u = uso.get(nome) if isinstance(uso, dict) else None
         if not isinstance(u, dict):
             u = {}
         linhas.append({
-            "nome": nome, "versao": ("%s-%s" % (versao, release)) if release else versao,
+            "nome": nome, "versao": inteira,
             "arch": arch, "fornecedor": _valor(item, campos, "vendor"),
             "chave": _valor(item, campos, "sigkey"),
             "licenca": _valor(item, campos, "license"),
             "pids": _lista(u.get("pids")), "n_proc": inteiro_tolerante(u.get("n")),
-            "escuta": _lista(u.get("escuta")),
-            # Priority first, then the highest score (UX-024).
-            "cves": sorted(cves.get(nome, []), key=lambda c: (
-                ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9,
-                -(c[2] if c[2] is not None else -1), c[0]))})
+            "escuta": _lista(u.get("escuta"))})
+    versoes = {}
+    for l in linhas:
+        versoes.setdefault(l["nome"], set()).add(l["versao"])
+    for l in linhas:
+        # Priority first, then the highest score (UX-024).
+        l["cves"] = sorted(_cves_da_versao(cves.get(l["nome"], {}), l["versao"], versoes[l["nome"]]), key=lambda c: (
+            ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9,
+            -(c[2] if c[2] is not None else -1), c[0]))
     return linhas
 
 
@@ -111,7 +129,7 @@ def _resumo(linhas, gerenciador):
                   t("%d sem assinatura; por chave: %s") % (sem, por_chave or t("nenhuma")))
     return ("<div class='pk-resumo'><b>%d pacote(s)</b> (%s): %d em uso por algum processo, "
             "%d com CVE de acao ou a conferir, %d com endereco em escuta. Assinatura: %s.</div>"
-            % (len(linhas), _esc(gerenciador or "gerenciador nao informado"),
+            % (len(linhas), _esc_ou(gerenciador, "gerenciador nao informado"),
                sum(1 for l in linhas if l["n_proc"]), sum(1 for l in linhas if l["cves"]),
                sum(1 for l in linhas if l["escuta"]), nota_chave))
 
@@ -125,7 +143,7 @@ def _linha_html(l, link_tecnico):
     def _uma(c, p, n):
         return ("<a href='%s#cve=%s' target='_blank' rel='noopener'>%s</a> %s %s<br>"
                 % (_esc(link_tecnico), _esc(c), _esc(c),
-                   _pilula(p or "?", _COR_PRIORIDADE.get(p, "#a0a0a0")),
+                   _pilula_prioridade(p or "?"),
                    ("<span class='pk-sub'>CVSS %.1f</span>" % n) if n is not None
                    else "<span class='pk-sub'>sem CVSS</span>"))
     cves = "".join(_uma(*c) for c in l["cves"][:MAX_CVES_ABERTAS])
@@ -133,45 +151,49 @@ def _linha_html(l, link_tecnico):
     if resto:
         notas = [c[2] for c in l["cves"] if c[2] is not None]
         cves += ("<details><summary>Ver todas as %d CVEs (maior CVSS: %s)</summary>%s"
-                 "</details>" % (len(l["cves"]), ("%.1f" % max(notas)) if notas else "sem CVSS",
+                 "</details>" % (len(l["cves"]), ("%.1f" % max(notas)) if notas else t("sem CVSS"),
                                  "".join(_uma(*c) for c in resto)))
     return ("<tr data-uso='%d' data-cve='%d' data-sem='%d' data-chave='%s' data-busca='%s'>"
             "<td><b>%s</b></td><td>%s</td><td class='pk-nq'>%s</td><td class='pk-forn'>%s</td>"
-            "<td class='pk-nq'><code>%s</code></td>"
+            "<td class='pk-nq'>%s</td>"
             "<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
             % (1 if l["n_proc"] else 0, 1 if l["cves"] else 0, 0 if l["chave"] else 1,
                _esc(l["chave"]),
                _esc(("%s %s %s %s" % (l["nome"], l["versao"], l["fornecedor"],
                                       " ".join(c[0] for c in l["cves"]))).lower()),
                _esc(l["nome"]), _esc(l["versao"]), _esc(l["arch"]),
-               _esc(l["fornecedor"] or "nao informado"),
-               _esc(l["chave"] or "sem assinatura"), pids or "<span class='pk-sub'>nao</span>",
+               _esc_ou(l["fornecedor"], "nao informado"),
+               ("<code>%s</code>" % _esc(l["chave"])) if l["chave"] else "<span class='pk-sub'>sem assinatura</span>", pids or "<span class='pk-sub'>nao</span>",
                _esc(", ".join(l["escuta"])) or "<span class='pk-sub'>nao</span>",
                cves or "<span class='pk-sub'>nenhuma</span>",
-               _esc(l["licenca"] or "nao informada")))
+               _esc_ou(l["licenca"], "nao informada")))
 
 
 _CSS = (
     "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;margin:0;"
     "padding:20px}h1{font-weight:300;margin:0 0 4px}a{color:#6cb6ff}"
+    # The menu of the panel, when the server puts it: whole window, with the fixed parts below it.
+    "body>.si-menu{width:auto;margin:-20px -20px 14px}"
     ".pk-meta{color:#a0a0a0;font-size:12px;margin-bottom:10px}"
     ".pk-btn{color:#4ec9b0;border:1px solid #4ec9b0;border-radius:4px;padding:4px 12px;"
     "text-decoration:none;font-size:12px;margin-right:8px;cursor:pointer;background:transparent}"
     ".pk-resumo{border-left:4px solid #4ec9b0;background:#252526;padding:8px 12px;"
     "font-size:13px;margin:10px 0}"
-    ".pk-filtros{position:sticky;top:0;background:#1e1e1e;padding:8px 0;display:flex;"
+    ".pk-filtros{position:sticky;top:var(--si-menu-altura,0px);background:#1e1e1e;padding:8px 0;display:flex;"
     "flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;z-index:2}"
     ".pk-filtros input[type=search]{background:#252526;color:#ddd;border:1px solid #555;"
     "border-radius:3px;padding:4px 8px;min-width:260px}"
     ".pk-filtros select{background:#252526;color:#ddd;border:1px solid #555}"
     "table{width:100%;border-collapse:collapse;font-size:12px}"
     "th{text-align:left;color:#a0a0a0;border-bottom:1px solid #444;padding:6px;cursor:pointer;"
-    "white-space:nowrap;position:sticky;top:44px;background:#1e1e1e}"
+    "white-space:nowrap;position:sticky;top:calc(44px + var(--si-menu-altura,0px));background:#1e1e1e}"
     # Breaks only between words (and a word too long breaks inside it); architecture
     # and key on a single line: "x86_64" split in the middle cannot be read.
     "td{padding:5px 6px;border-bottom:1px solid #333;vertical-align:top;"
     "overflow-wrap:break-word;word-break:normal}"
     "td.pk-nq{white-space:nowrap}td.pk-forn{font-size:11px;color:#bbb;max-width:220px}"
+    # Identifier, action and CVSS of a vulnerability on the same line.
+    "th[data-col='7']{min-width:245px}"
     "td code{color:#ce9178;font-size:11px}.pk-sub{color:#9a9a9a;font-size:11px}"
     ".pilula{color:#1e1e1e;border-radius:9px;padding:0 7px;font-size:10px;font-weight:bold;"
     "white-space:nowrap}"
@@ -193,7 +215,8 @@ _JS = (
     "&&(!f.uso||r.getAttribute('data-uso')==='1')&&(!f.cve||r.getAttribute('data-cve')==='1')"
     "&&(!f.sem||r.getAttribute('data-sem')==='1')&&(!ch||r.getAttribute('data-chave')===ch);"
     "r.style.display=ok?'':'none';if(ok){n++;}});"
-    "document.getElementById('pk-conta').textContent=n+' de '+corpo.rows.length+' pacote(s)';}"
+    "var conta=document.getElementById('pk-conta');conta.textContent=conta.getAttribute('data-modelo')"
+    ".replace('%d',n).replace('%d',corpo.rows.length);}"
     "document.getElementById('pk-busca').addEventListener('input',function(){"
     "clearTimeout(t);t=setTimeout(aplica,180);});"
     "['pk-uso','pk-cve','pk-sem','pk-chave'].forEach(function(i){"
@@ -270,7 +293,7 @@ def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecni
         "<label title='Chave GPG que assinou o pacote, lida da assinatura do cabecalho RPM "
         "(Key ID); o numero entre parenteses e de pacotes'>Chave GPG: <select id='pk-chave'>"
         "<option value=''>todas</option>%s</select></label>"
-        "<span id='pk-conta' role='status' class='pk-sub'></span></div>"
+        "<span id='pk-conta' role='status' class='pk-sub' data-modelo='%s'></span></div>"
         "<table><thead>%s</thead><tbody id='pk-corpo'>%s</tbody></table>"
         "<script>%s</script></body></html>"
         % (_esc(host), _CSS,
@@ -279,5 +302,5 @@ def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecni
            _esc(host), _esc(inventory.get("generated") or "?"), _esc(version),
            _resumo(linhas, bloco.get("manager")), nota_vuln,
            "".join("<option value='%s'>%s (%d)</option>" % (_esc(k), _esc(k), n)
-                   for k, n in chaves),
+                   for k, n in chaves), _esc(t("%d de %d pacote(s)")),
            cab, "".join(_linha_html(l, link_tecnico) for l in linhas), _JS))

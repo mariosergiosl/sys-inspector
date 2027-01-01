@@ -48,6 +48,63 @@ SRC_HEURISTIC = "heuristic"       # generic local rules
 
 
 # ------------------------------------------------------------------------------
+# OUTCOME OF A COLLECTOR
+# ------------------------------------------------------------------------------
+INCOMPLETO = "incompleto"      # finished, but some folder could not be listed
+MOTIVO_NAO_LIDAS = "pasta(s) nao lida(s): %s"
+MOTIVO_CORTADOS = "arquivo(s) nao analisado(s) por inteiro: %s"
+MOTIVO_ACIMA_DO_TETO = "mais de %s pastas nao lidas, entre elas: %s"
+TETO_NAO_LIDAS = 100           # folders named in the outcome of one collector
+
+
+def do_coletor(achados, coletor):
+    """
+    [F-569] The findings, each one with the name its collector has in the outcome of the
+    capture: the comparison of two captures asks whether that collector finished.
+    """
+    achados = list(achados or [])
+    for achado in achados:
+        achado.coletor = coletor
+    return achados
+
+
+def desfecho_da_leitura(nao_lidas, limites=(), cortados=()):
+    """
+    [F-565] Outcome of a collector that finished: complete, or naming the folders it could not list.
+
+    The folders go in a list of their own ("nao_lidas"), because the reason is a text cut
+    at 200 characters. Above TETO_NAO_LIDAS there is no list, and the reason says so: the
+    comparison of captures then takes the whole collector as not checked.
+
+    PARAMETER limites: [(template, parts)] of each limit of time or of quantity that cut the
+    collector (F-570). What was left out is then not only in the folders, so there is no
+    list of them either, and the reason names every limit before the folders.
+    PARAMETER cortados: files read only up to a ceiling. They go in the same list as the
+    folders: only what was found in that file stays without an answer, so a huge file of a
+    common user says nothing about the files of root (F-571).
+    """
+    nao_lidas, cortados = list(nao_lidas), list(cortados)
+    if not nao_lidas and not limites and not cortados:
+        return {"situacao": "concluido"}
+    acima = len(nao_lidas) + len(cortados) > TETO_NAO_LIDAS
+    if limites or cortados or acima:
+        motivos = [(molde, [str(p) for p in partes]) for molde, partes in limites]
+        if len(nao_lidas) > TETO_NAO_LIDAS:
+            motivos.append((MOTIVO_ACIMA_DO_TETO, [str(TETO_NAO_LIDAS), ", ".join(nao_lidas[:3])[:100]]))
+        elif nao_lidas:
+            motivos.append((MOTIVO_NAO_LIDAS, [", ".join(nao_lidas)[:100]]))
+        if cortados:
+            motivos.append((MOTIVO_CORTADOS, [", ".join(cortados)[:100]]))
+        molde = "; ".join(m for m, _p in motivos)
+        partes = [p for _m, ps in motivos for p in ps]
+        saida = {"situacao": INCOMPLETO, "motivo": molde % tuple(partes), "motivo_molde": molde,
+                 "motivo_partes": partes}
+        return saida if limites or acima else dict(saida, nao_lidas=nao_lidas + cortados)
+    return {"situacao": INCOMPLETO, "motivo": (MOTIVO_NAO_LIDAS % ", ".join(nao_lidas))[:200],
+            "nao_lidas": nao_lidas}
+
+
+# ------------------------------------------------------------------------------
 # CONFIDENCE (how sure the finding is; forensic honesty, D-022)
 # ------------------------------------------------------------------------------
 # Separates fact from indication from hypothesis, so the report does not present a heuristic as
@@ -253,6 +310,8 @@ class Finding(object):
             # [F-480] Template and parts of title and description, when the collector
             # stores them: the screen builds the text in the request language.
             **({"textos": self.textos} if getattr(self, "textos", None) else {}),
+            # [F-569] Name of the collector in the outcome of the capture.
+            **({"coletor": self.coletor} if getattr(self, "coletor", None) else {}),
         }
 
     def __repr__(self):
@@ -270,15 +329,32 @@ def sort_findings(findings):
                   key=lambda f: (-f.rank, f.category or "", f.title or ""))
 
 
+MAX_OCORRENCIAS = 20        # evidence kept of findings with the same title and target
+
+
 def dedupe_findings(findings):
-    """Removes findings repeated by fingerprint, preserving the order."""
-    seen = set()
-    unique = []
+    """
+    One finding per fingerprint, preserving the order.
+
+    [F-673] Two objects may have the same title and target. The gravest one stays, and the
+    evidence of the others goes with it, with the total: it used to be lost.
+    """
+    lugar, unique, outras = {}, [], {}
     for f in findings:
-        if f.fingerprint in seen:
+        marca = f.fingerprint
+        if marca not in lugar:
+            lugar[marca] = len(unique)
+            unique.append(f)
             continue
-        seen.add(f.fingerprint)
-        unique.append(f)
+        fica = unique[lugar[marca]]
+        if f.rank > fica.rank:
+            unique[lugar[marca]], f, fica = f, fica, f
+        if f.evidence != fica.evidence:
+            outras.setdefault(marca, []).append(f.evidence)
+    for marca, provas in outras.items():
+        fica = unique[lugar[marca]]
+        fica.evidence = dict(fica.evidence, other_occurrences=provas[:MAX_OCORRENCIAS],
+                             total_occurrences=len(provas) + 1)
     return unique
 
 

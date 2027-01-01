@@ -108,14 +108,12 @@ SINAIS = (
      "init_module ou finit_module fora do boot. Vetor classico de rootkit de "
      "kernel; administracao legitima normalmente passa por modprobe no boot."),
     (512, "cred_change", "mudanca de credencial (uid)", SEV_INFO,
-     "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, "
-     "binario setuid e servico que larga privilegio ao subir; e o caso mais "
-     "comum do host, nao a excecao. O discriminante que separa rotina de "
-     "escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de "
-     "ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele "
-     "entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e "
-     "promovia a HIGH qualquer processo com sudo mais qualquer outro sinal "
-     "MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela."),
+     # Info on purpose: at Medium it counted for escalation (NIVEL_MINIMO_PARA_ESCALAR)
+     # and promoted any sudo plus another Medium signal of the host to High.
+     "commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa "
+     "setuid e servico que larga privilegio ao subir, e e a rotina do host. Por "
+     "isso o sinal e so informativo: a troca para root sem sudo, su ou PAM entre "
+     "os processos pais tem achado proprio (processo root sem mediador)."),
     (16384, "memfd_create", "criou memoria de arquivo anonima", SEV_LOW,
      "memfd_create monta a base da execucao fileless, mas tambem e uso "
      "corrente de software legitimo (systemd, navegadores, IPC via "
@@ -141,7 +139,7 @@ SINAIS = (
     # rename: touch, cp -p, tar, logrotate and mkfifo do the same; the weight
     # comes from the rule that crosses it with the rest of the process.
     (33554432, "time_change", "alterou data de arquivo", SEV_LOW,
-     "utimensat: a data de acesso ou de modificacao de um arquivo foi "
+     "utimensat ou utimes: a data de acesso ou de modificacao de um arquivo foi "
      "trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para "
      "esconder quando um arquivo foi plantado (timestomp, T1070.006)."),
     (67108864, "file_truncated", "zerou ou cortou arquivo", SEV_LOW,
@@ -186,6 +184,12 @@ SINAIS = (
      "leitura e a companhia: montagem com MS_BIND logo depois de uma troca de "
      "namespace e a forma corrente de trazer um caminho do host para dentro "
      "de um conteiner."),
+    (2147483648, "ns_child", "criou processo em namespace novo", SEV_LOW,
+     # [F-820] Low, as mounting is: measured on four distributions, systemd does it at each daemon-reload,
+     # and podman, bwrap and browsers each time they start something isolated.
+     "clone ou clone3 com CLONE_NEW*. Quem chama continua onde estava; quem nasce no namespace novo e o "
+     "processo filho. O systemd, os runtimes de conteiner, o bwrap e os navegadores fazem isso na rotina. O que "
+     "importa e o que o filho faz depois: montagem, troca de raiz e modulo tem sinal proprio nele."),
     (4194304, "tls_sni", "nome do destino em conexao TLS (SNI)", SEV_INFO,
      "Nome do servidor declarado em claro pelo proprio ClientHello, no socket "
      "da conexao. Alcanca o que o DNS nao alcanca: destino resolvido por "
@@ -305,6 +309,11 @@ def summary(score):
         return ""
     # [AUD-215] Signal name in the request language.
     return " + ".join(t(s["label"]) for s in sinais)
+
+
+def base_summary(score):
+    """[F-514] The same sentence in the base text of the catalogue: what goes to the database."""
+    return " + ".join(s["label"] for s in decode(score))
 
 
 def unknown_bits(score):

@@ -69,8 +69,8 @@ def test_agent_without_cycle_does_not_break_the_view(codigo):
 
 def test_next_column_exists(codigo):
     """
-    The next check-in column is in the header. It is now called "Next / cadencia" because it now explains that the
+    The next check-in column is in the header. It is now called "Proxima / cadencia" because it now explains that the
     scheduler
     lives there (the agent cycle cadence), not only the instant of the next contact.
     """
-    assert "Next / cadencia" in codigo
+    assert "Proxima / cadencia" in codigo

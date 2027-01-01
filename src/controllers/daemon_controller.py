@@ -15,7 +15,9 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import os
+import stat
 import time
 import logging
 import threading
@@ -26,22 +28,31 @@ from src.core.engine import SysInspectorEngine
 # [FIXED] Importing the function directly, not a non-existent class
 from src.collectors.system_inventory import collect_full_inventory
 from src.collectors.packages import collect_packages
+from src.collectors import conexoes_abertas
+from src.collectors.process_tree import MOTIVO_PID_REUTILIZADO, tetos
+from src.collectors.medidas_da_janela import MedidasDaJanela
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
-from src.core.findings import summarize_by_severity
+from src.core.findings import summarize_by_severity, desfecho_da_leitura, do_coletor
 from src.core.database import CAPTURE_FULL, CAPTURE_CHAOS, CAPTURE_ESCALATION
 from src.version import __version__
 from src.core.crypto import load_public_key, encrypt_data
+from src.core.database import DEFAULT_MAX_PENDING_MB, DEFAULT_MIN_FREE_MB
 from src.core.outbox import Outbox
 from src.core.custody import build_for_capture
 from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
-                               CMD_CADENCE, CMD_SCAP)
+                               CMD_CADENCE, CMD_SCAP, CMD_PLAN)
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
-from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
+from src.core.vigilancia import SEGUE_A_REGRA, CargaNoKernel, Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
+from src.detections._comum import do_root
+
+# [F-491] Seconds the shutdown waits for the delivery thread.
+ESPERA_DA_ENTREGA_NA_PARADA = 5
 
 # Ceiling of the set of known findings (what defines a "new finding").
 MAX_ACHADOS_CONHECIDOS = 5000
+MAX_GATILHOS_IGUAIS = 5         # vitals triggers of one rule kept apart while the server does not answer
 from src.core.executed import ExecutionLedger
 
 
@@ -67,9 +78,15 @@ def cenario_observado(processos):
     argv[0] is a shell. Only with a shell: "vim tools/chaos_maker.sh" is not the
     scenario running.
 
-    PARAMETER processos: serialized tree, {pid: {"cmd": ...}}.
+    [F-610] Only a process of root counts: the scenario needs it, and a common user who
+    gave a script this name took the captures of the host out of the usual pattern and
+    into the retention of test captures.
+
+    PARAMETER processos: serialized tree, {pid: {"cmd": ..., "uid": ...}}.
     """
     for no in (processos or {}).values():
+        if not do_root(no if isinstance(no, dict) else {"uid": getattr(no, "uid", None)}):
+            continue
         cmd = no.get("cmd") if isinstance(no, dict) else getattr(no, "cmd", "")
         partes = [os.path.basename(p) for p in (cmd or "").split()[:2]]
         if not partes:
@@ -189,6 +206,7 @@ class DaemonController:
         # possible. It stays inactive while no destination and token are
         # configured, keeping the purely local behavior.
         self.outbox = Outbox(db_manager, config)
+        self._proteger_fila()
         if self.outbox.enabled:
             self.logger.info("[OUTBOX] Forwarding captures to %s",
                              self.outbox._base_url())
@@ -283,6 +301,7 @@ class DaemonController:
         # a backoff state inherited from the old destination would delay the first
         # attempt against the new destination.
         self.outbox = Outbox(self.db, novo)
+        self._proteger_fila()
         depois = self.outbox._base_url() if self.outbox.enabled else "local only"
 
         self.logger.info("[CONFIG] Reloaded: capture=%ss sleep=%ss idle=%s "
@@ -293,6 +312,30 @@ class DaemonController:
             self.logger.warning("[CONFIG] Transport changed: %s -> %s",
                                 antes, depois)
         return True
+
+    def _proteger_fila(self):
+        """
+        [F-484] With a server configured, captures not delivered yet are only
+        dropped at the limit of storage.max_pending_mb. Without a server, the
+        count ceiling covers everything, as always.
+        """
+        proteger = getattr(self.db, "proteger_fila", None)
+        if proteger is None:
+            return
+        guarda = (self.config.get("storage") or {}) if isinstance(self.config, dict) else {}
+
+        def _mb(chave, padrao):
+            try:
+                valor = float(guarda.get(chave, padrao))
+                return valor if valor > 0 else padrao
+            except (TypeError, ValueError):
+                self.logger.error("[CONFIG] storage.%s is not a number; using %s", chave, padrao)
+                return padrao
+        if self.outbox.enabled:
+            proteger(_mb("max_pending_mb", DEFAULT_MAX_PENDING_MB),
+                     _mb("min_free_mb", DEFAULT_MIN_FREE_MB))
+        else:
+            proteger(0)
 
     def run(self):
         """
@@ -316,18 +359,23 @@ class DaemonController:
             # [F-241] Surveillance triggers and escalation limits.
             self.escalada = Escalada(self.config)
             self._acorda = threading.Event()
-            self._achados_conhecidos = set()
+            self._carga_no_kernel = CargaNoKernel()
+            self._achados_conhecidos = collections.OrderedDict()
+            self._iniciar_entrega()
             # Engine without surveillance (previous version, or test engine): the
             # loop goes on without a trigger, instead of the agent not coming up.
             if getattr(engine, "vigilancia", None) is not None:
                 engine.vigilancia.regras = self.escalada.regras
+                engine.vigilancia.escalada = self.escalada
                 engine.ao_gatilho = self._gatilho
+                self._retomar_registros(engine)
             self.logger.info("[PROBES] Modo das sondas: %s; escalada %s (intervalo "
                              "minimo %ss, cadeia ate %d, duracao %ss)",
                              getattr(engine, "modo", "?"),
                              "ligada" if self.escalada.ligada else "desligada",
                              self.escalada.intervalo_minimo, self.escalada.max_cadeia,
                              self.escalada.duracao)
+            self._avisar_isencao_frouxa()
         except Exception as e:
             self.logger.critical(f"eBPF Engine Init Failed: {e}")
             return
@@ -337,6 +385,7 @@ class DaemonController:
         # 2. Main Loop
         while not self.shutdown_event.is_set():
             cycle_count += 1
+            self._avisar_da_escalada()
 
             # Before capturing: if the operator adjusted the file, this cycle already
             # runs with the new value.
@@ -360,7 +409,8 @@ class DaemonController:
                         info = self.escalada.iniciar()
                         self.logger.warning("[ESCALATION] Captura de escalada %d/%d: %s",
                                             info["cadeia"], info["max_cadeia"],
-                                            (info.get("gatilho") or {}).get("descricao"))
+                                            "; ".join(str(g.get("descricao")) for g in
+                                                      [info.get("gatilho") or {}] + info["outros_gatilhos"]))
                     # The escalation in progress goes through an attribute: the call stays the
                     # same as always.
                     self._escalada_em_curso = info
@@ -386,11 +436,17 @@ class DaemonController:
             # collection: the capture is already saved and will be resent on the next cycle.
             # The same conversation with the server delivers what there is and collects what
             # was requested, instead of two routines with different clocks.
+            #
+            # [F-491] The conversation runs in a thread of its own: with a server that
+            # accepts the connection and does not answer, each capture waited up to
+            # 15 seconds per call. --once keeps it here, because the process ends next.
             try:
-                self._preparar_heartbeat()
-                self.outbox.deliver_once()
-                self._handle_commands(engine, self.outbox.check_in())
-                self._depois_do_checkin()
+                self._medir_heartbeat()
+                if self.run_once:
+                    self._conversar_com_o_servidor(self.outbox)
+                else:
+                    self._ha_entrega.set()
+                self._atender_comandos(engine)
             except Exception as e:
                 self.logger.error(f"[SYNC] Unexpected sync error: {e}")
 
@@ -405,7 +461,15 @@ class DaemonController:
             # 5. Sleep Interval (Idle Time)
             if not self.shutdown_event.is_set():
                 self.logger.info(f"[WAIT] Sleeping for {self.interval}s...")
-                self._dormir(self.interval)
+                self._dormir(self.interval, engine)
+
+        self._avisar_da_escalada(parando=True)
+        # The delivery thread leaves at its next wait; a request in progress is not
+        # waited to the end, because the server recognizes a repeated capture.
+        entrega = getattr(self, "_thread_da_entrega", None)
+        if entrega is not None:
+            self._ha_entrega.set()
+            entrega.join(ESPERA_DA_ENTREGA_NA_PARADA)
 
         # [C-130] Tears down the engine: stops reading, silences and detaches the probes.
         try:
@@ -413,6 +477,7 @@ class DaemonController:
                 engine.cleanup()
         except Exception as exc:
             self.logger.error("[CORE] Engine cleanup failed: %s", exc)
+        self._guardar_registros(engine)
         # [C-111] Clean shutdown recorded: the next boot without this mark is an
         # unexpected reboot (power loss, hang).
         estado = getattr(self, "estado", None)
@@ -423,14 +488,90 @@ class DaemonController:
     # --------------------------------------------------------------------------
     # [C-107 to C-113] HEARTBEAT AND PER-AGENT ADJUSTMENTS
     # --------------------------------------------------------------------------
-    def _preparar_heartbeat(self):
+    # [F-491] DELIVERY IN A THREAD OF ITS OWN
+    # --------------------------------------------------------------------------
+    @property
+    def _trava_da_entrega(self):
+        """Lock of what the main loop and the delivery thread share."""
+        return self.__dict__.setdefault("_trava_guardada", threading.RLock())
+
+    def _iniciar_entrega(self):
+        """Creates the events and, outside --once, starts the delivery thread."""
+        self._ha_entrega = threading.Event()
+        self._comandos_recebidos = []
+        self._thread_da_entrega = None
+        self._trava_da_entrega  # created here, before there are two threads
+        if not self.run_once:
+            self._thread_da_entrega = threading.Thread(
+                target=self._laco_da_entrega, name="entrega", daemon=True)
+            self._thread_da_entrega.start()
+
+    def _laco_da_entrega(self):
         """
-        Builds the heartbeat of this cycle and hands it to the outbox. Vitals that cross
-        a threshold and alarms that escalate become an escalation trigger (which, in
-        suggest mode, becomes a suggestion).
+        Talks to the server once per cycle and also when the wait after a failure
+        ends, so a backlog does not depend on the capture cadence to leave.
+        """
+        while not self.shutdown_event.is_set():
+            proxima = getattr(self.outbox, "_next_attempt", 0.0) or 0.0
+            self._ha_entrega.wait(max(0.5, proxima - time.time()) if proxima else None)
+            self._ha_entrega.clear()
+            if self.shutdown_event.is_set():
+                break
+            try:
+                self._conversar_com_o_servidor(self.outbox)
+            except Exception as exc:
+                self.logger.error("[SYNC] Unexpected sync error: %s", exc)
+
+    def _conversar_com_o_servidor(self, outbox):
+        """
+        One conversation: heartbeat, captures until the queue is empty and commands.
+
+        Batches go one after the other while the server confirms them; each batch
+        asks for its slot, so the server still decides the pace. Commands are
+        handed over after each batch, without waiting for the backlog to end.
+        """
+        self._montar_heartbeat(outbox)
+        primeira = True
+        while primeira or not self.shutdown_event.is_set():
+            entregues = outbox.deliver_once()
+            if entregues or primeira:
+                comandos = outbox.check_in()
+                self._depois_do_checkin(outbox)
+                if comandos:
+                    with self._trava_da_entrega:
+                        self._comandos_recebidos.extend(comandos)
+                    self._acordou_por_comando = True
+                    self._acorda.set()
+            primeira = False
+            if not entregues:
+                break
+
+    def _atender_comandos(self, engine):
+        """Runs, in the main loop, what the delivery thread received."""
+        with self._trava_da_entrega:
+            comandos = self._comandos_recebidos
+            self._comandos_recebidos = []
+        if comandos:
+            self._handle_commands(engine, comandos)
+
+    def _preparar_heartbeat(self):
+        """Measures and builds the heartbeat in one step."""
+        self._medir_heartbeat()
+        self._montar_heartbeat(self.outbox)
+
+    def _medir_heartbeat(self):
+        """
+        Reads the vitals and alarms of this cycle. Vitals that cross a threshold and
+        alarms that escalate become an escalation trigger (which, in suggest mode,
+        becomes a suggestion). Runs in the main loop: a trigger does not wait for the
+        server.
         """
         if not getattr(self, "heartbeat_ligado", False):
             return
+        with self._trava_da_entrega:
+            self._medir_vitais_e_alarmes()
+
+    def _medir_vitais_e_alarmes(self):
         vitais = hb.ler_vitais()
         boot = None
         if not self._boot_avaliado:
@@ -445,28 +586,60 @@ class DaemonController:
         # An undelivered change (server down) stays for the next check-in:
         # the alarm only reports the delta, and losing a delta is losing the fact.
         if not base:
-            self._mudancas_nao_entregues.extend(dict(m, quando=time.time())
-                                                for m in mudancas)
-            del self._mudancas_nao_entregues[:-200]
-        try:
-            pendentes = len(self.db.get_pending_snapshots(limit=500))
-        except Exception:
-            pendentes = None
+            for mudanca in mudancas:
+                self._juntar_ao_nao_entregue(self._mudancas_nao_entregues, dict(mudanca, quando=time.time()),
+                                             ("caminho", "mudanca"), "alarmes", 0)
         escalada = getattr(self, "escalada", None)
         for gatilho in self.gatilhos_vitais.avaliar(vitais, mudancas, boot):
             self.logger.warning("[HEARTBEAT] Gatilho dos vitais: %s", gatilho["descricao"])
             # [F-452] Goes to the server as a timeline event.
-            self._gatilhos_nao_entregues = (getattr(self, "_gatilhos_nao_entregues", [])
-                                            + [dict(gatilho, quando=time.time())])[-50:]
+            self._gatilhos_nao_entregues = getattr(self, "_gatilhos_nao_entregues", None) or []
+            self._juntar_ao_nao_entregue(self._gatilhos_nao_entregues, dict(gatilho, quando=time.time()),
+                                         ("regra",), "gatilhos", MAX_GATILHOS_IGUAIS)
             if escalada is not None and escalada.pedir(gatilho):
                 acorda = getattr(self, "_acorda", None)
                 if acorda is not None:
                     acorda.set()
+        self._medida = {"momento": time.time(), "vitais": vitais}
+
+    def _juntar_ao_nao_entregue(self, guardados, novo, campos, parte, iguais):
+        """
+        [F-601] Keeps a change for the next heartbeat. Above `iguais` of the same kind, the last
+        one is replaced by the new one, which counts how many it stands for (vezes): with the
+        server down, the oldest ones used to leave without a word. What is in a heartbeat on its
+        way is not touched, because it leaves the list by identity when it arrives.
+        """
+        em_voo = set(id(x) for x in (getattr(self, "_bloco", None) or {}).get(parte) or [])
+        mesmos = [x for x in guardados if id(x) not in em_voo and all(x.get(c) == novo.get(c) for c in campos)]
+        if len(mesmos) > iguais:
+            guardados[:] = [x for x in guardados if x is not mesmos[-1]]
+            novo["vezes"] = mesmos[-1].get("vezes", 1) + 1
+        guardados.append(novo)
+
+    def _montar_heartbeat(self, outbox):
+        """
+        Puts in the outbox the last measure and everything not delivered yet. After a
+        delivery there is nothing to repeat until the next measure.
+        """
+        if not getattr(self, "heartbeat_ligado", False):
+            return
+        with self._trava_da_entrega:
+            if getattr(self, "_medida", None) is not None:
+                self._bloco = self._bloco_do_heartbeat()
+                outbox.heartbeat = self._bloco
+
+    def _bloco_do_heartbeat(self):
+        try:
+            fila = self.db.resumo_da_fila()
+        except Exception:
+            fila = {}
+        escalada = getattr(self, "escalada", None)
         bloco = {
-            "momento": time.time(),
-            "vitais": vitais,
+            "momento": self._medida["momento"],
+            "vitais": self._medida["vitais"],
             "saude": hb.saude_do_agente(
-                pendentes=pendentes, banco=getattr(self.db, "db_path", None),
+                pendentes=fila.get("pendentes"), perdidas=fila.get("perdidas"),
+                atraso=fila.get("atraso_s"), banco=getattr(self.db, "db_path", None),
                 ultima_captura=self._ultima_captura,
                 falhas=getattr(self.outbox, "_failures", None)),
             "rede": hb.ler_sockstat(),
@@ -482,33 +655,49 @@ class DaemonController:
                                  "receita": escalada.receita,
                                  "intervalo_minimo": escalada.intervalo_minimo,
                                  "max_cadeia": escalada.max_cadeia,
-                                 "duracao": escalada.duracao}
+                                 "duracao": escalada.duracao,
+                                 "isencao_systemd": escalada.isencao_systemd}
         # The global one (config.yaml) goes along, so the screen shows where each
         # value in force comes from (C-112).
         bloco["escalada_global"] = hb.validar_ajustes(
             self.config['daemon'].get('escalation') or {})
-        self.outbox.heartbeat = bloco
+        return bloco
 
-    def _depois_do_checkin(self):
+    def _depois_do_checkin(self, outbox=None):
         """
-        Heartbeat delivered: empties the kept deltas. Not delivered: the
-        suggestions go back to the queue. Applies the received adjustments.
+        Heartbeat delivered: takes out of the kept deltas what went in it, and only
+        that, because the main loop may have measured more meanwhile. Not delivered:
+        the suggestions go back to the queue. Applies the received adjustments.
         """
-        pendente = getattr(self.outbox, "heartbeat", None)
-        if not getattr(self, "heartbeat_ligado", False):
-            pass
-        elif pendente is None:
-            self._mudancas_nao_entregues = []
-            self._base_nao_entregue = None
-            self._boot_nao_entregue = None
-            self._gatilhos_nao_entregues = []
-        else:
-            if pendente.get("sugestoes") and getattr(self, "escalada", None) is not None:
-                self.escalada.devolver_sugestoes(pendente["sugestoes"])
-            self.outbox.heartbeat = None
-        ajustes = getattr(self.outbox, "ajustes_recebidos", None)
+        outbox = outbox or self.outbox
+        with self._trava_da_entrega:
+            bloco, self._bloco = getattr(self, "_bloco", None), None
+            pendente = getattr(outbox, "heartbeat", None)
+            if pendente is not None:
+                if pendente.get("sugestoes") and getattr(self, "escalada", None) is not None:
+                    self.escalada.devolver_sugestoes(pendente["sugestoes"])
+                outbox.heartbeat = None
+            elif bloco is not None:
+                self._esquecer_o_entregue(bloco)
+        ajustes = getattr(outbox, "ajustes_recebidos", None)
         if ajustes is not None and ajustes != getattr(self, "_ajustes_aplicados", None):
             self._aplicar_ajustes(ajustes)
+
+    def _esquecer_o_entregue(self, bloco):
+        """Drops the deltas that were inside the delivered heartbeat, by identity."""
+        def _resto(guardados, enviados):
+            ids = set(id(x) for x in enviados or [])
+            return [x for x in guardados or [] if id(x) not in ids]
+        self._mudancas_nao_entregues = _resto(self._mudancas_nao_entregues, bloco["alarmes"])
+        self._gatilhos_nao_entregues = _resto(getattr(self, "_gatilhos_nao_entregues", []),
+                                              bloco["gatilhos"])
+        if getattr(self, "_base_nao_entregue", None) is bloco.get("alarmes_base"):
+            self._base_nao_entregue = None
+        if getattr(self, "_boot_nao_entregue", None) is bloco["boot"]:
+            self._boot_nao_entregue = None
+        medida = getattr(self, "_medida", None)
+        if medida is not None and medida["vitais"] is bloco["vitais"]:
+            self._medida = None
 
     def _aplicar_ajustes(self, recebidos):
         """
@@ -526,9 +715,20 @@ class DaemonController:
         self._ajustes_aplicados = recebidos
         self.logger.info("[ESCALATION] Ajustes em vigor: %s",
                          ", ".join("%s=%s" % (k, efetivo[k]) for k in sorted(efetivo)))
+        self._avisar_isencao_frouxa()
 
-    def _dormir(self, segundos):
+    def _avisar_isencao_frouxa(self):
+        """[F-528] The exemption by name alone lets a service account imitate a systemd child (D-071)."""
+        escalada = getattr(self, "escalada", None)
+        if escalada is not None and escalada.isencao_systemd == "name":
+            self.logger.warning("[ESCALATION] systemd_exemption=name: um processo de conta de servico "
+                                "que imite o nome de um filho do systemd vira root sem pedir escalada")
+
+    def _dormir(self, segundos, engine=None):
         """
+        A command from the analyst that arrives meanwhile runs right away, and the pause
+        goes on.
+
         Pause between cycles that ends early when a shutdown request
         or an escalation trigger arrives (F-241): the escalation capture does not wait for the
         whole interval.
@@ -536,10 +736,55 @@ class DaemonController:
         acorda = getattr(self, "_acorda", None)
         limite = time.time() + float(segundos or 0)
         while not self.shutdown_event.is_set() and time.time() < limite:
+            self._conferir_carga_no_kernel()
             if acorda is not None and acorda.is_set():
                 acorda.clear()
-                return
+                if not getattr(self, "_acordou_por_comando", False):
+                    return
+                # Woken by a command, and not by a trigger: no capture out of cadence.
+                self._acordou_por_comando = False
+                try:
+                    self._atender_comandos(engine)
+                except Exception as exc:
+                    self.logger.error("[SYNC] Unexpected sync error: %s", exc)
+                escalada = getattr(self, "escalada", None)
+                if escalada is not None and escalada.tem_pendente():
+                    return
             self.shutdown_event.wait(min(1.0, max(0.0, limite - time.time())))
+
+    def _arquivo_de_registros(self):
+        """[F-605] Next to the local database; None when the database is not a file."""
+        banco = getattr(self.db, "db_path", "") or ""
+        return os.path.join(os.path.dirname(banco), "registros-entre-capturas.json") if os.path.isabs(banco) else None
+
+    def _guardar_registros(self, engine):
+        """What the probes saw after the last capture waits on disk for the next run of the agent."""
+        caminho = self._arquivo_de_registros()
+        if self.run_once or not caminho or getattr(engine, "vigilancia", None) is None:
+            return
+        try:
+            with engine.lock:
+                if engine.vigilancia.guardar_em(caminho, engine.modo):
+                    self.logger.info("[PROBES] Registros posteriores a ultima captura guardados em %s", caminho)
+        except Exception as exc:
+            self.logger.error("[PROBES] Registros posteriores a ultima captura nao guardados: %s", exc)
+
+    def _retomar_registros(self, engine):
+        caminho = self._arquivo_de_registros()
+        try:
+            quantos = engine.vigilancia.retomar(caminho) if caminho else 0
+        except Exception as exc:
+            self.logger.error("[PROBES] Registros da execucao anterior nao lidos: %s", exc)
+            return
+        if quantos:
+            self.logger.info("[PROBES] %d registro(s) da execucao anterior vao na proxima captura", quantos)
+
+    def _conferir_carga_no_kernel(self):
+        """[F-585] An attempt to load a module, or a kexec, that did change the kernel becomes a trigger of root."""
+        carga = getattr(self, "_carga_no_kernel", None)
+        for gatilho in carga.conferir() if carga is not None else ():
+            if SEGUE_A_REGRA.get(gatilho["regra"], gatilho["regra"]) in self.escalada.regras:
+                self._gatilho(gatilho)
 
     def _gatilho(self, gatilho):
         """
@@ -548,12 +793,15 @@ class DaemonController:
         During the test scenario the trigger is noted and ignored, because the
         scenario plants exactly what the rules look for (F-367).
         """
+        carga = getattr(self, "_carga_no_kernel", None)
+        if carga is not None and gatilho.get("registro"):
+            carga.anotar(gatilho["registro"])
         ate = getattr(self, "_cenario_ate", 0) or 0
         if ate and time.time() < ate:
-            self.logger.info("[ESCALATION] Gatilho ignorado (cenario de teste de pe): %s",
-                             gatilho.get("descricao"))
+            self.escalada.ignorar_no_cenario(gatilho)
+            self._avisar_da_escalada()
             return
-        ja_pendente = self.escalada.tem_pendente()
+        ja_pendente = self.escalada.tem_pendente(str(gatilho.get("regra") or "?"))
         if self.escalada.pedir(gatilho):
             # One warning per requested escalation; triggers that arrive with one already
             # pending only go to the debug level (seen on .161: a
@@ -564,10 +812,30 @@ class DaemonController:
             else:
                 self.logger.warning("[ESCALATION] Gatilho: %s", gatilho.get("descricao"))
             self._acorda.set()
-        elif self.escalada.teto_atingido:
-            self.logger.warning("[ESCALATION] Teto da cadeia atingido (%d); gatilho "
-                                "registrado sem nova captura: %s",
-                                self.escalada.max_cadeia, gatilho.get("descricao"))
+        # [F-582] One line when the ceiling is hit; the others are counted.
+        self._avisar_da_escalada()
+
+    def _avisar_da_escalada(self, parando=False):
+        """[F-582] Writes what the escalation has to say: start and totals, never one line per trigger."""
+        escalada = getattr(self, "escalada", None)
+        if escalada is None:
+            return
+        ate = getattr(self, "_cenario_ate", 0) or 0
+        for aviso in escalada.recolher_avisos(cenario_de_pe=time.time() < ate, parando=parando):
+            if aviso["aviso"] == "teto":
+                self.logger.warning("[ESCALATION] Teto da cadeia atingido para a regra %s (%d por regra, %d no total); "
+                                    "gatilhos registrados sem nova captura ate o fim da cadeia, com o total no fim. "
+                                    "Primeiro: %s", aviso["regra"], aviso["max_cadeia"], aviso["max_geral"],
+                                    aviso["descricao"])
+            elif aviso["aviso"] == "cenario":
+                self.logger.info("[ESCALATION] Gatilhos ignorados durante o cenario de teste, com o total no fim. "
+                                 "Primeiro: %s", aviso["descricao"])
+            else:
+                por_regra = aviso["por_regra"]
+                self.logger.warning("[ESCALATION] %s: %d gatilho(s) sem captura propria (%s)",
+                                    "Fim do cenario de teste" if aviso["aviso"] == "fim_do_cenario"
+                                    else "Fim do teto da cadeia", sum(por_regra.values()),
+                                    ", ".join("%s: %d" % item for item in sorted(por_regra.items())))
 
     # --------------------------------------------------------------------------
     # [C-105] WHEN THE HEAVY CAPTURE HAPPENS
@@ -617,6 +885,9 @@ class DaemonController:
         escalada = getattr(self, "escalada", None)
         if escalada is not None and escalada.pronta():
             return "escalation"
+        # [C-115] Between two bursts of a plan: a cadence capture here would delay the next one.
+        if agora < (getattr(self, "_plano_ate", 0) or 0):
+            return None
         if not self.idle_mode:
             return "mode-off"
         if self._ultima_captura is None:
@@ -694,7 +965,7 @@ class DaemonController:
                     self.logger.warning("[ESCALATION] %d achado(s) novo(s): nova "
                                         "escalada pedida", len(novos))
                     self._acorda.set()
-                else:
+                elif self.escalada.teto_atingido:
                     full_data['escalation']['teto_atingido'] = True
                     self.logger.warning("[ESCALATION] %d achado(s) novo(s), mas o teto "
                                         "da cadeia (%d) foi atingido", len(novos),
@@ -702,9 +973,13 @@ class DaemonController:
             else:
                 self.escalada.encerrar_cadeia()
             full_data['escalation']['achados_novos'] = len(novos)
-        if len(conhecidos) > MAX_ACHADOS_CONHECIDOS:
-            conhecidos.clear()
-        conhecidos.update(chave_do_achado(a) for a in achados or [])
+            self._avisar_da_escalada()
+        for achado in achados or []:
+            chave = chave_do_achado(achado)
+            conhecidos.pop(chave, None)
+            conhecidos[chave] = True
+        while len(conhecidos) > max(MAX_ACHADOS_CONHECIDOS, len(achados or [])):
+            conhecidos.popitem(last=False)       # [F-606] the one not seen for the longest time
 
     def _porque_nao_capturou(self):
         """
@@ -819,6 +1094,9 @@ class DaemonController:
                         self.ledger.remember(ident, nome, resumo)
                         self.outbox.report_command(ident, False, resumo)
 
+                elif nome == CMD_PLAN:
+                    self._concluir(ident, nome, self._rajada_do_plano(engine, cmd.get("params") or {}))
+
                 elif nome == CMD_RESTART:
                     # Notes and confirms BEFORE exiting: after exit there is nobody to
                     # report, and without the record the request would come back on the next
@@ -834,6 +1112,54 @@ class DaemonController:
             except Exception as exc:
                 self.logger.error("[CMD] '%s' failed: %s", nome, exc)
                 self.outbox.report_command(ident, False, str(exc))
+
+    def _rajada_do_plano(self, engine, params):
+        """
+        [C-115] Captures of a collection plan, one every N seconds, for at most 3 minutes.
+
+        Checks the limits again: the agent does not trust the server. A capture whose time has
+        passed is not made later, and an overloaded host skips its turn. When a capture takes
+        longer than the interval, the next ones observe for less time (never under 5 s).
+        Returns the text the server reads ("8 de 9 capturas").
+        """
+        from src.core.plano_coleta import INTERVALO_MINIMO, RAJADA
+        cada = max(INTERVALO_MINIMO, int(params.get("every") or RAJADA))
+        pedidas = max(1, min(int(params.get("captures") or 1), max(1, RAJADA // cada)))
+        teto = float((self.config.get("daemon") or {}).get("plan_max_load_per_cpu", 2.0))
+        # The capture has to end, with its inventory, before the next one of the plan.
+        self._plano_em_curso = {"id": int(params.get("plan") or 0),
+                                "duracao": min(self.capture_duration, max(5, cada - 10))}
+        feitas = puladas = 0
+        gasto = 0.0
+        inicio = time.monotonic()
+        try:
+            for vez in range(pedidas):
+                if self.shutdown_event.wait(max(0.0, inicio + vez * cada - time.monotonic())):
+                    break
+                if time.monotonic() - inicio >= (vez + 1) * cada:
+                    continue
+                if teto > 0 and os.getloadavg()[0] / float(os.cpu_count() or 1) > teto:
+                    puladas += 1
+                    continue
+                comeco = time.monotonic()
+                self.collect_and_store(engine, "plan")
+                feitas += 1
+                levou = time.monotonic() - comeco
+                gasto += levou
+                if levou > cada:
+                    self._plano_em_curso["duracao"] = max(5, int(self._plano_em_curso["duracao"] - (levou - cada)))
+                # The delivery thread sends this one while the next is made.
+                self._ha_entrega.set()
+        finally:
+            self._plano_em_curso = None
+            self._ultima_captura = time.time()
+            self._plano_ate = self._ultima_captura + 60 if params.get("every") else 0
+        motivo = ""
+        if puladas:
+            motivo = "; %d puladas pela carga do host" % puladas
+        elif 0 < feitas < pedidas:
+            motivo = "; cada captura levou %d s" % round(gasto / feitas)
+        return "%d de %d capturas%s" % (feitas, pedidas, motivo)
 
     def _aplicar_cadencia(self, params):
         """
@@ -985,8 +1311,9 @@ class DaemonController:
             # --rootkit together with --all: decision of 2026-11-23, the test scenario
             # runs everything, to attest each detection works. The module taints the kernel until reboot (lab
             # only); without the compiled .ko, the script logs the error and the
-            # assessment shows "not generated".
-            ["/bin/bash", script, "--all", "--rootkit", "--duration", duracao],
+            # assessment shows "not generated". [F-020] --verbose keeps the full
+            # log: the server reads detail lines (rootkit loaded) from it.
+            ["/bin/bash", script, "--all", "--rootkit", "--verbose", "--duration", duracao],
             stdout=log_fh, stderr=subprocess.STDOUT,
             start_new_session=True, env=ambiente)
         try:
@@ -1086,10 +1413,14 @@ class DaemonController:
         """Keeps only the most recent run logs."""
         import glob
         try:
-            logs = sorted(glob.glob(os.path.join(self.CHAOS_LOG_DIR,
-                                                 "si_chaos_*.log")),
-                          key=os.path.getmtime)
-            for velho in logs[:-self.CHAOS_LOGS_MANTIDOS]:
+            # [F-608] Only what the agent created: with files of its own in /tmp, dated in the
+            # future, any user made it erase its own logs.
+            logs = []
+            for caminho in glob.glob(os.path.join(self.CHAOS_LOG_DIR, "si_chaos_*.log")):
+                st = os.lstat(caminho)
+                if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid():
+                    logs.append((st.st_mtime, caminho))
+            for _quando, velho in sorted(logs)[:-self.CHAOS_LOGS_MANTIDOS]:
                 try:
                     os.unlink(velho)
                 except OSError:
@@ -1145,6 +1476,8 @@ class DaemonController:
         duracao = int(escalada["duracao"]) if escalada else self.capture_duration
         if cycle_id == "chaos":
             duracao = self._duracao_da_captura_do_cenario()      # [C-152]
+        elif cycle_id == "plan" and getattr(self, "_plano_em_curso", None):
+            duracao = self._plano_em_curso["duracao"]            # [C-115]
         self.logger.info(f"[CYCLE #{cycle_id}] Starting Capture Phase ({duracao}s)...")
 
         # A. Each capture must describe its own window, and not the sum of everything
@@ -1166,12 +1499,18 @@ class DaemonController:
         # Wait for capture duration (responsive sleep). [AUD-076] stop comes in the
         # finally: an exception during the wait left the window open, with level 2
         # in the kernel until the next capture.
+        medidas = MedidasDaJanela()
         try:
+            # [AUD-308] The polling thread already runs: copy the tree under the engine lock.
+            with engine.lock:
+                nos_no_inicio = dict(engine.tree.nodes)
+            medidas.iniciar(nos_no_inicio)
             elapsed = 0
             while elapsed < duracao:
                 if self.shutdown_event.is_set():
                     break
                 time.sleep(1)
+                medidas.amostrar()
                 elapsed += 1
         finally:
             # B. Stop eBPF Polling
@@ -1179,6 +1518,10 @@ class DaemonController:
 
         if self.shutdown_event.is_set():
             return
+
+        # Its own name: "janela" below is the scenario window, and the reuse left the
+        # modules without the disks and the inspection waits.
+        medidas_da_janela = medidas.encerrar()
 
         # C. Retrieve Data
         # Finalizes the tree aggregation (tags, scores).
@@ -1188,8 +1531,23 @@ class DaemonController:
         # processes at the top in 'processes', so the renderer rehydrates without
         # needing to know different formats per mode.
         full_data = collect_full_inventory()
+        # [F-515] The probes do not see a connection made before the capture.
+        conexoes = {"coletor": "open connections"}
+        try:
+            limites = []
+            conexoes_abertas.preencher(engine.tree.nodes, limites=limites, dono=tetos().dono)
+            conexoes.update(desfecho_da_leitura([], limites))
+        except Exception as exc:
+            self.logger.error("[CAPTURE] Established connections not read: %s", exc)
+            conexoes.update(situacao="falhou", motivo=str(exc)[:200])
         full_data['processes'] = engine.tree.to_json()
+        limites_por_usuario = tetos().limites() + engine.tree.limites
+        if engine.tree.pids_reutilizados:
+            limites_por_usuario.append((MOTIVO_PID_REUTILIZADO, [engine.tree.pids_reutilizados]))
         full_data['capture_duration'] = duracao
+        full_data['disk_times'] = medidas_da_janela["discos"]
+        if medidas_da_janela["inspecao"]:
+            full_data['inspection_waits'] = medidas_da_janela["inspecao"]
         # [C-067, C-069] Installed packages and those in use, for the
         # server to build the SBOM and cross with vulnerabilities. A failure stays
         # recorded in the block; it never brings the capture down.
@@ -1222,6 +1580,8 @@ class DaemonController:
         full_data['mode'] = 'daemon'
         full_data['agent_uuid'] = self.agent_uuid
         full_data['cycle'] = cycle_id
+        if getattr(self, "_plano_em_curso", None):
+            full_data['collection_plan'] = self._plano_em_curso["id"]      # [C-115]
         # The capture TYPE comes from the reason that fired it, which the caller already
         # reports in cycle_id. It stays INSIDE the payload (so the report can say it)
         # and also in its own column, in clear, because cleanup needs to
@@ -1245,7 +1605,7 @@ class DaemonController:
             full_data['scenario_window'] = janela
 
         # Static findings (persistence), the same set as the other modes.
-        desfecho = []
+        desfecho = [conexoes, dict({"coletor": "processes"}, **desfecho_da_leitura([], limites_por_usuario))]
         # Probes that did not load leave the capture without kernel events; that
         # has to show together with the other outcomes, and not only on the console.
         falha_bpf = getattr(engine, "falha_bpf", None)
@@ -1265,8 +1625,18 @@ class DaemonController:
             full_data['probe_engine_comparison'] = comparacao
         deteccao = {}
         findings = collect_findings(full_data['processes'], self.config,
-                                    desfecho=desfecho, deteccao=deteccao)
+                                    desfecho=desfecho, deteccao=deteccao,
+                                    janela=medidas_da_janela,
+                                    entre_capturas=full_data.get('eventos_entre_capturas'))
         full_data['collector_outcome'] = desfecho
+        # [F-638] Log lines left out, said in the report as those of any collector.
+        try:
+            from src.collectors.logs_do_host import limites_do_bloco
+            limites_dos_logs = limites_do_bloco(full_data.get('logs_do_host'))
+        except Exception:
+            limites_dos_logs = []
+        if limites_dos_logs:
+            desfecho.append(dict({"coletor": "host logs"}, **desfecho_da_leitura([], limites_dos_logs)))
         # [C-122] Version of the set of detection mechanisms and of each module:
         # whoever reproduces the analysis knows which engine AND which mechanisms made it.
         full_data['detections'] = deteccao
@@ -1285,7 +1655,7 @@ class DaemonController:
             bloco_scap["cruzamentos"] = scap.cruzar_com_execucao(
                 bloco_scap, full_data['processes'])
             full_data['scap'] = bloco_scap
-            findings.extend(scap.achados(bloco_scap))
+            findings.extend(do_coletor(scap.achados(bloco_scap), "OpenSCAP"))
             desfecho.append({"coletor": "OpenSCAP",
                              "situacao": ("concluido" if bloco_scap.get("situacao") ==
                                           "concluido" else "falhou"),
@@ -1293,6 +1663,30 @@ class DaemonController:
                              **dict((k, bloco_scap[k]) for k in (
                                  "motivo", "motivo_molde", "motivo_partes")
                                  if bloco_scap.get(k))})
+        # [C-049] Enabled units, accounts and scheduled tasks, for the comparison
+        # with a reference machine. A failure stays in the block.
+        try:
+            from src.collectors.estado_do_host import coletar_estado
+            limites, cortados = [], []
+            full_data['estado_do_host'] = coletar_estado(limites=limites, cortados=cortados)
+            nao_lidas = sorted(set(sum((full_data['estado_do_host'].get("nao_lidas") or {}).values(), [])))
+            if nao_lidas or limites or cortados:
+                desfecho.append(dict({"coletor": "host state"}, **desfecho_da_leitura(nao_lidas, limites, cortados)))
+        except Exception as exc:
+            full_data['estado_do_host'] = {"erro": str(exc)[:200]}
+        # [C-155] The capture confronts the kernel records kept outside the window.
+        try:
+            from src.core.reconciliacao import reconciliar
+            full_data['reconciliacao'], achados_rec = reconciliar(full_data)
+            findings.extend(do_coletor(achados_rec, "eBPF probes"))
+        except Exception as exc:
+            full_data['reconciliacao'] = {"situacao": "falhou", "motivo": str(exc)[:200]}
+        # [F-801] A user that went over the quota of the probes is a finding, not only a count.
+        try:
+            from src.core.cota_das_sondas import achados_da_cota
+            findings.extend(do_coletor(achados_da_cota(full_data.get('eventos_entre_capturas')), "eBPF probes"))
+        except Exception as exc:
+            self.logger.warning("[PROBES] Achados da cota das sondas nao gerados: %s", exc)
         serialized = [f.to_dict() for f in findings]
         # Links the static finding to runtime, as in snapshot mode: without it the
         # agent capture never offers the shortcut from the finding to the process

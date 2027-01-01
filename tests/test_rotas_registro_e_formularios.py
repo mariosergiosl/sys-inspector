@@ -203,7 +203,7 @@ def test_digest_confirmation_ignores_other_agents(tmp_path):
 def test_checkin_passes_the_agent_to_the_confirmation(srv):
     import inspect
     fonte = inspect.getsource(srv.ServerHTTPHandler)
-    assert "digests_present(\n                        pedidos[:500], agent_uuid)" in fonte
+    assert "digests_present(pedidos, agent_uuid)" in fonte
 
 
 def test_queue_deduplicates_per_agent(tmp_path):
@@ -295,5 +295,10 @@ def test_enroll_refuses_unbound_token_for_enrolled_agent(tmp_path):
 def test_enroll_with_bound_token_replaces_the_certificate(tmp_path):
     (status, _dados), cert, _c = _enroll(tmp_path, lambda c: c.criar_token("admin", so_uuid=UUID))
     assert status == 201
+    situacoes = sorted(c["situacao"] for c in cert.do_agente(UUID))
+    # The previous one is replaced by the first use of the new one, not by the answer (2026-12-29).
+    assert situacoes == ["ativo", "ativo"]
+    novo = cert.do_agente(UUID)[0]
+    assert cert.autorizar(novo)[0]
     situacoes = sorted(c["situacao"] for c in cert.do_agente(UUID))
     assert situacoes.count("ativo") == 1 and len(situacoes) == 2

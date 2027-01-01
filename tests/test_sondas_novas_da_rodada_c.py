@@ -41,12 +41,34 @@ def test_argumentos_juntados_e_corte_marcado():
     assert F.junta_argumentos([]) == ""
 
 
-def test_pasta_e_nome_do_arquivo_apagado():
-    bruto = b"log".ljust(F.TAMANHO_DA_PASTA, b"\0") + b"auth.log\0resto"
-    assert F.pasta_e_nome(bruto) == "log/auth.log"
-    assert F.pasta_e_nome(b"/".ljust(64, b"\0") + b"x") == "/x"
-    assert F.pasta_e_nome(b"\0" * 64 + b"so-nome") == "so-nome"
-    assert F.pasta_e_nome(b"pasta".ljust(64, b"\0")) == ""
+def _removido(nome, *pastas):
+    return nome.ljust(F.TAMANHO_DO_NOME, b"\0") + b"".join(p.ljust(32, b"\0") for p in pastas)
+
+
+def test_caminho_do_arquivo_apagado():
+    """[F-700] The folders come nearest first; the mount point is added when the walk reached the root."""
+    assert F.caminho_da_remocao(_removido(b"auth.log\0resto", b"log"), 2, lambda c: "/var" + c) == "/var/log/auth.log"
+    assert F.caminho_da_remocao(_removido(b"x"), 2, str) == "/x"
+    assert F.caminho_da_remocao(_removido(b"shadow", b"etc"), 2 | 8, lambda c: "nao") == "/etc/shadow"
+    assert F.caminho_da_remocao(_removido(b"", b"pasta"), 2, str) == ""
+    fundo = _removido(b"f", b"d", b"c", b"b", b"a")
+    assert F.caminho_da_remocao(fundo, 2 | 4, lambda c: "nao") == ".../a/b/c/d/f"
+
+
+def test_ponto_de_montagem_pelo_dispositivo(tmp_path):
+    """[F-700] Subvolumes, bind mounts, a space in the name, and a device with no mount in the host."""
+    from src.core.montagens import Montagens
+    tabela = tmp_path / "mountinfo"
+    tabela.write_text("20 1 0:35 /@ / rw - btrfs /dev/vda2 rw\n"
+                      "21 20 0:35 /@/var /var rw - btrfs /dev/vda2 rw\n"
+                      "22 20 8:1 / /mnt/dois\\040nomes rw - ext4 /dev/sda1 rw\n"
+                      "23 20 8:1 / /mnt/dois\\040nomes/longe rw - ext4 /dev/sda1 rw\n")
+    m = Montagens((str(tmp_path / "ausente"), str(tabela)))
+    assert m.no_host(35, "/@/var/log/x") == "/var/log/x"
+    assert m.no_host(35, "/@/etc/x") == "/etc/x"
+    assert m.no_host(35, "/@variavel/x") == ".../@variavel/x"
+    assert m.no_host(8 << 20 | 1, "/a/x") == "/mnt/dois nomes/a/x"
+    assert m.no_host(99, "/a/x") == ".../a/x"
 
 
 @pytest.mark.parametrize("modo, tipo", [
@@ -72,10 +94,10 @@ class _Evento(ctypes.Structure):
 def test_motor_le_o_filename_inteiro_e_monta_o_alvo():
     E = pytest.importorskip("src.core.engine", reason="engine importa bcc")
     ev = _Evento()
-    bruto = b"log".ljust(64, b"\0") + b"auth.log"
+    bruto = _removido(b"auth.log", b"log")
     ctypes.memmove(ctypes.addressof(ev), bruto, len(bruto))
     motor = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
-    assert motor._texto_do_evento(ev, "U", "log") == "log/auth.log"
+    assert motor._texto_do_evento(ev, "U", "auth.log") == ".../log/auth.log"
     ev2 = _Evento(filename=b"", prio=3, valor=0)
     assert motor._texto_do_evento(ev2, "J", "") == "descritor 3 (zerado)"
     assert motor._texto_do_evento(ev2, "H", "") == "descritor 3"
@@ -158,7 +180,7 @@ def test_toda_funcao_de_sonda_do_c_e_anexada_pelo_motor():
 
 
 def test_estrutura_do_evento_cabe_na_pilha_da_sonda():
-    """The event_data_t lives on the stack (512 bytes); the arguments go in their own channel."""
+    """The event_data_t stays small, in its per-CPU area; the arguments go in their own channel."""
     c = _c()
     corpo = c[c.index("struct event_data_t {"):]
     corpo = corpo[:corpo.index("};")]
@@ -169,8 +191,8 @@ def test_estrutura_do_evento_cabe_na_pilha_da_sonda():
 def test_campo_valor_no_lugar_do_mem_vsz():
     """F-211: mount flags and mprotect length with a field of their own name."""
     c = _c()
-    assert "data.mem_vsz = (u64)flags" not in c and "data.mem_vsz = (u64)tamanho" not in c
-    assert "data.valor = (u64)flags;" in c and "data.valor = (u64)tamanho;" in c
+    assert "data->mem_vsz = (u64)flags" not in c and "data->mem_vsz = (u64)tamanho" not in c
+    assert "data->valor = (u64)flags;" in c and "data->valor = (u64)tamanho;" in c
 
 
 def test_dentry_do_unlink_pela_versao_do_kernel():

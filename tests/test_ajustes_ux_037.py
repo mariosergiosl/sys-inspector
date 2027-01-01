@@ -143,7 +143,7 @@ def _achado_memoria(pid):
 def test_aviso_de_aquisicao_e_retratil_e_recolhe_com_mais_de_3_motivos():
     poucos = html_report.render_apontamento_aquisicao([_achado_memoria(i) for i in (1, 2)])
     assert poucos.startswith("<details class='aquisicao-aviso' open>")
-    assert "(2 motivos)" in poucos and "Copiar a memoria antes de conter" in poucos
+    assert "(2 motivos)" in poucos and "Copiar a mem\xf3ria antes de conter" in poucos
     assert "2 processos" in poucos and "se perde" in poucos
     muitos = html_report.render_apontamento_aquisicao([_achado_memoria(i) for i in range(1, 6)])
     assert muitos.startswith("<details class='aquisicao-aviso'><summary>")
@@ -228,5 +228,5 @@ def test_cabecalho_da_manager_compacto_usa_a_classe_do_cabecalho():
 
 def test_saude_ultimo_contato_em_colunas():
     fonte = inspect.getsource(srv.ServerHTTPHandler._serve_saude)
-    assert "<th>UTC</th>" in fonte and "colspan='5'" in fonte
+    assert "<th>UTC</th>" in fonte and "colspan='6'" in fonte
     assert "_fmt_datahora(agora - idade)" not in fonte

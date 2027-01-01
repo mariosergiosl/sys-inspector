@@ -13,8 +13,11 @@
 # ==============================================================================
 
 import json
+import threading
 import time
 import urllib.parse as urlparse
+
+from src.core.entrada_do_agente import inteiro_do_texto
 
 VERSAO_DA_API = "1"
 PREFIXO = "/api/pub/v1"
@@ -35,11 +38,13 @@ ROTAS = {
 }
 
 
-def _responde(h, status, dados):
+def _responde(h, status, dados, cabecalhos=()):
     corpo = json.dumps(dados, ensure_ascii=False, default=str).encode("utf-8")
     h.send_response(status)
     h.send_header("Content-Type", "application/json; charset=utf-8")
     h.send_header("Content-Length", str(len(corpo)))
+    for nome, valor in cabecalhos:
+        h.send_header(nome, valor)
     h.end_headers()
     h.wfile.write(corpo)
 
@@ -159,9 +164,10 @@ def _capturas(h, controller, consulta):
 
 
 def _captura(h, controller, texto_id):
-    if not texto_id.isdigit():
+    ident = inteiro_do_texto(texto_id)
+    if ident is None:
         raise ValueError("id da captura invalido.")
-    meta = controller.db.get_capture_meta(int(texto_id))
+    meta = controller.db.get_capture_meta(ident)
     if not meta:
         _erro(h, 404, "Captura inexistente.")
         return
@@ -183,7 +189,30 @@ def _captura(h, controller, texto_id):
     _responde(h, 200, saida)
 
 
+# [F-732] Each request of this route opens up to HOSTS_POR_CONSULTA captures, and the opening of one
+# holds the interpreter: more than two at a time of the same user only delays the others.
+LEITURAS_POR_USUARIO = 2
+_lendo, _trava_das_leituras = {}, threading.Lock()
+
+
 def _recentes(h, controller, consulta):
+    usuario = (getattr(h, "principal", None) or {}).get("id")
+    with _trava_das_leituras:
+        if _lendo.get(usuario, 0) >= LEITURAS_POR_USUARIO:
+            _responde(h, 429, {"erro": "Ja ha %d leituras deste usuario em andamento; espere terminarem."
+                               % LEITURAS_POR_USUARIO}, [("Retry-After", "2")])
+            return
+        _lendo[usuario] = _lendo.get(usuario, 0) + 1
+    try:
+        _ler_recentes(h, controller, consulta)
+    finally:
+        with _trava_das_leituras:
+            _lendo[usuario] -= 1
+            if not _lendo[usuario]:
+                del _lendo[usuario]
+
+
+def _ler_recentes(h, controller, consulta):
     agente = _agente_da_consulta(consulta)
     minimo = consulta.get("min_severity") or ""
     if minimo and minimo not in SEVERIDADES:

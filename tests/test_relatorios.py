@@ -73,6 +73,9 @@ class ScapFalso(object):
     def __init__(self):
         self.consultas = 0
 
+    def perfis_avaliados(self):
+        return ["cis"]
+
     def rodadas_de_todos_os_hosts(self, desde=None, ate=None, limite=5000):
         self.consultas += 1
         return [r for r in self.RODADAS if (desde is None or r["ts"] >= desde)
@@ -581,7 +584,7 @@ def test_custodia_com_periodo_confere_a_serie_inteira(monkeypatch):
     from src.core import custody
     # A check that, like the actual one, requires the initial record at position 0.
     monkeypatch.setattr(custody, "conferir_serie",
-                        lambda serie: (serie[0].get("previous_digest") is None, []))
+                        lambda serie, chave=None: (serie[0].get("previous_digest") is None, []))
     rel = catalogo.gerar_relatorio("custodia", Fontes(), {"desde": AGORA - 1000}, agora=AGORA)
     linha = rel.secoes[0].linhas[0]
     assert linha[0] == "web01" and linha[1] == 1 and linha[6] == "confere"
@@ -749,7 +752,7 @@ def test_comparacao_abre_com_as_duas_ultimas_capturas():
 def test_custodia_conta_registros_so_do_periodo(monkeypatch):
     """Custody records column cut by the same period as the captures."""
     from src.core import custody
-    monkeypatch.setattr(custody, "conferir_serie", lambda serie: (True, []))
+    monkeypatch.setattr(custody, "conferir_serie", lambda serie, chave=None: (True, []))
     rel = catalogo.gerar_relatorio("custodia", Fontes(), {"desde": AGORA - 1000}, agora=AGORA)
     linha = rel.secoes[0].linhas[0]
     assert linha[1] == 1 and linha[2] == 1

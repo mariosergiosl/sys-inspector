@@ -5,6 +5,1186 @@ All notable changes to the **Sys-Inspector** project will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2027-01-01
+
+This version closes gaps in what the probes observe, keeps captures from
+being lost between the agent and the server, and adds the Settings,
+Custody and Exports screens, the collection plan and the agent signing
+key in the TPM 2.0.
+
+Before upgrading:
+
+- Update the server before the agents.
+- Timeline events older than 365 days are deleted minutes after the
+  upgrade, except in forensic retention mode. To keep them, set
+  `retention.events_max_age_days` to 0, or to a longer period, first.
+- With more than 64 agents behind one address, raise
+  `network.max_connections_per_address` first.
+- Look at the failed count of the Queue screen and correct the cause: the
+  first start tries those entries again.
+- With `agent_auth_mode: hibrido`, a host that has a valid certificate can
+  no longer use the shared token.
+
+### Added
+
+- **Choice of the systemd exemption in the escalation.**
+  `daemon.escalation.systemd_exemption` sets how a systemd child that
+  becomes root is treated: `pid1` (default, only while it runs the program
+  of PID 1), `name` (by the name, with a warning in the agent log) or
+  `none`. Global in the configuration and per agent on the server screen.
+- **Agent signing key in the TPM 2.0, optional.** With
+  `security.agent_key_store: "tpm"` the key is created inside the TPM of
+  the host and a copy of its files does not sign on another machine. The
+  change is signed by the previous key and shown in the custody chain;
+  the captures made before it remain verifiable. Without a TPM the agent
+  refuses to start instead of using a file key. `--new-agent-key` creates
+  another key. Off by default; update the server before the agents.
+- **Approval of a new agent key on the custody screen.** The screen shows
+  both keys, where each one is kept and what to check, with a button for
+  the administrator; the access record keeps who approved it. The
+  captures that waited for the approval say so, also after a later
+  change of key, and each capture of the table opens its report.
+- **Custody screen for all hosts.** "Custody" is now a menu item, with
+  the number of agents waiting for a decision, and the Manager shows a
+  notice. One row per agent, with the buttons to approve or refuse the
+  new key without opening each host. A refused key does not ask for
+  approval again; the command line has `--refuse-agent-key`, and
+  registering a refused key asks for `--force`.
+- **Settings screen.** The administrator changes the RFC 3161 timestamp,
+  the retention, the export destinations and the alerts on the panel,
+  without restarting the service. Each section explains what it is, what
+  to fill in, where to get each value and how to confirm that it worked,
+  with examples and links to the manual, which has walkthroughs for two
+  public timestamp services, FreeTSA and DigiCert. A change is checked
+  first, asks for the password again, goes to the access record with the
+  previous and the new value and can be undone. A shorter retention waits 24 hours and
+  can be cancelled until then. The server file is never changed, secrets
+  are never typed or shown, and login, port, database, keys and folders
+  stay in the file. `settings_screen` restricts the screen or turns it
+  off.
+- **Collection plan.** Captures of some hosts for a limited time (every
+  20 seconds for 2 hours) or once a day for some days, with the space and
+  the load estimated before confirming. The plan always ends, can be
+  cancelled, survives a restart of the agent and of the server, and shows
+  what was lost, which is not made later. Ceilings in `collection_plan`
+  and in `daemon.plan_max_load_per_cpu`.
+- **Outputs with a queue in the database.** New findings go to a signed
+  webhook (HMAC-SHA256), Splunk, Elasticsearch, OpenTelemetry, e-mail
+  over TLS, syslog in LEEF or CEF and Graylog. Each destination keeps its
+  own place in the queue: a stopped one delays only itself and a restart
+  loses nothing. Section `exports` of the configuration, off by default.
+- **Read-only TAXII 2.1 collection** with the findings in STIX 2.1, at
+  `/taxii2/`, with the token of the read API.
+- **Exports screen.** Every format to download, for one host or for all,
+  and the state of each automatic output. An "Export" button leads there
+  from the screens with something to download.
+- **Comparison screen where everything opens its detail.** The two
+  captures, the summary cards, each process and each finding are links;
+  a process that vanished opens in the older capture. The signals of a
+  process are written out, kernel threads are named as such, and two
+  filters hide them and what has no risk. A button swaps the captures,
+  and a notice says when they are out of time order.
+- **Whole network in the Network Topology block.** Every address, route
+  and ARP neighbor with its MAC, inside a scrolling box. Captures
+  already stored show it too.
+- **Meaning of each privilege of a process.** The Capabilities row of
+  the process detail says, inside the block, what each capability
+  allows and what the values of CapEff, NoNewPrivs and Seccomp mean.
+- **Vulnerabilities of Fedora, Amazon Linux 2023, RHEL 10 and SLE
+  Micro.** Fedora and Amazon Linux are read from the updateinfo.xml of
+  their repositories, checked against repomd.xml. RHEL 10, Rocky 10 and
+  AlmaLinux 10 come from the Red Hat CSAF VEX archive, read as a stream
+  in blocks of 1 MB, checked against the published SHA-256 and stored
+  reduced; the reduced file can be imported in a server without
+  internet. SLE Micro 5 and 6 and Leap Micro 5 use the SUSE OVAL. The
+  server needs the zstd program for Fedora and RHEL 10. Without a CVSS
+  score, the severity of the vendor decides the priority.
+- **Ubuntu kernel vulnerabilities.** The OVAL tests over the running
+  kernel, and over the version calculated from its release, are now
+  evaluated: on Ubuntu 24.04, 22,529 definitions left without an answer
+  became none. A vulnerable package with no fix published is listed as
+  "no fixed version", up to 1,000 rows on the page; the rest is counted
+  there and listed in the vulnerability report.
+- **Load test tool.** tools/simulate_agents.py sends synthetic,
+  encrypted and signed captures as any number of agents and prints the
+  delivery rate, the response times and the errors.
+- **Navigation by calendar.** "Linha do tempo" and "Capturas / Coletas"
+  became two tabs of one menu item, "Calendario", that keep the host
+  filter; the main button is now "Manager". The host report and the
+  executive report show where one is (host, day, hour and capture, each
+  a link), a field to open the capture of any date and time, and the
+  buttons "Comparar" (with the previous capture) and "Antes do cenario"
+  (with the last capture before a test scenario). The list of a day
+  starts with its most severe capture and each test scenario, with the
+  link to its report and the comparison with the capture before it,
+  and each row compares with the previous capture of its host.
+- **Path of touch and truncate by descriptor.** futimens (used by
+  touch) and ftruncate act through a descriptor, and the event said
+  only "descritor N". Both probes now read the path from it, up to 8
+  folders, marked with "..." when cut. The CO-RE probe crosses mount
+  points; the BCC probe stops at the root of the mounted file system
+  and marks the path as cut.
+- **Packet socket inside a user namespace of its own (rule AM-001-L5).**
+  A process in a user namespace other than the host's that holds an
+  AF_PACKET socket is High when it has a common user's UID on the host
+  or changed namespace during the capture. Read from /proc at capture
+  time, with no new probe. The detection set is now 2026.12.8, with 18
+  modules (this one and the five below).
+- **Reads and writes that do not go through vfs_read.** The CO-RE object
+  goes from 44 to 85 probes: vector operations (readv, preadv, writev,
+  pwritev), AIO, io_uring, the calls open, creat, openat2, fchmod and
+  fchmodat2, and seven fexit alternatives that replace a probe where the
+  kernel allows. Up to 78 run at once. Measured on 12 distributions, from
+  kernel 5.3 to 7.3.
+- **Program with the name of a kernel thread, and program that runs only
+  from memory.** Two findings: a process shown as [kworker/u8:3] that has
+  an executable (T1036), and one whose executable is an anonymous memory
+  file (T1620). The memory copy that runc and crun make of themselves is
+  left out.
+- **Three performance findings.** Processes held by a program that
+  inspects the files opened by the others; a disk that answers much more
+  slowly than the others of its kind, with WWID and LUN; and memory that
+  grows between captures until the program is restarted. The disks of
+  the report show their average response time during the capture.
+- **Setuid or setgid file outside any package (rule AM-001-L3).** Once a
+  day per host, the agent walks the program and temporary folders
+  (not other file systems, not container layers, at most 120 seconds;
+  a partial scan is retried in 10 minutes) and reports each file with
+  the bit that no package owns: High in a folder common users can
+  write, Medium elsewhere. The list stays in every capture until the
+  next scan.
+- **Connections open before the capture.** The probes only see a
+  connection made during the capture. At the end of it the agent now
+  reads the established outgoing connections of each process, shown
+  apart in the process details, and the rules for a program in a
+  temporary folder and for a reverse shell use them. A program in a
+  temporary folder is one finding, with the commands that started it in
+  the evidence, and not one per process.
+- **Reference machine.** Each host can be compared with a capture of a
+  reference machine chosen in the panel (who chose it, when and the
+  digest of that capture are kept and checked). One line per kind of
+  data: packages, listening ports by program and port, enabled
+  services, local accounts and scheduled tasks, with the count and the
+  list. The agent now collects the enabled units, the accounts without
+  the password field and the cron files with their SHA-256.
+- **Capture checked against the kernel records.** Every process alive in a
+  capture that started between the previous capture and this window must
+  have the execution record the probes keep outside the window. One with
+  no record, and no events dropped by the kernel, is a Low finding; with
+  dropped events the check says it cannot conclude. Children created by
+  fork and programs that daemonize count as explained. The agent now
+  stores the start instant measured by the kernel (start_epoch).
+- **Timeline inferred from the series of captures.** On each capture the
+  server compares it with the previous one of the same agent and adds to
+  the timeline what only that comparison shows: a process that ended, a
+  process whose command line or executable changed, a finding that
+  stopped showing. Each event says it is inferred and shows the interval
+  between the two captures instead of a measured instant.
+- **Privileged container.** The agent now reads the capability bounding
+  set (CapBnd). A container process with the bounding set of PID 1 of
+  the host and Seccomp off, which is --privileged even when the
+  container runs as a common user and CapEff is zero, is a Medium
+  finding per container; the agent's own container is named. Partial
+  power (one high capability more, or only Seccomp off) is Info.
+- **Root process with no mediator (rule AM-001-L1).** A root process (real
+  or effective UID) that carries a common user's loginuid, with no sudo,
+  su, pkexec or other setuid program of a package between it and the
+  login, is now a High finding with T1068. An orphan adopted by systemd
+  is Info, because the orphan of a legitimate sudo looks the same. What the
+  login service itself runs as root before the session, such as the messages
+  of /etc/update-motd.d, is one Info finding with the list. The
+  local ATT&CK catalogue has 35 techniques.
+- **Program run from a temporary folder.** A program running from /tmp,
+  /dev/shm, /var/tmp or /run/shm was only a badge on the process tree.
+  It is now a Medium finding, High with an outgoing connection off the
+  host or with the file gone, also for a process that ended during the
+  capture; a script handed to a shell carries T1059.004.
+
+- **A step of the test scenario for each technique detected on a
+  process.** `chaos_maker.sh --atomic` gained 11 steps (T1003.008, T1036,
+  T1055, T1068, T1222.002, T1548, T1555, T1555.003, T1574.006, T1611 and
+  T1620): 15 of the 31 techniques the tool detects have a step, against 4
+  before. The steps only touch what they create, and the files of
+  passwords and keys they read are fake. The other 16 would need a change
+  in the host or several captures; the coverage screen says so, and the
+  automatic tests prove each one with simulated data.
+
+### Changed
+
+- **Timeline events older than 365 days are deleted.** Nothing removed
+  them, and the database only grew. The period is
+  `retention.events_max_age_days`, also on the Settings screen: 0 keeps
+  them all, and forensic mode deletes none. The cleanup starts minutes
+  after the upgrade and cannot be undone: to keep older events, write the
+  period in the file before upgrading. Captures, signatures and the
+  custody chain are not touched.
+
+### Security
+
+- **Scripts of a temporary folder that a common user could hide.** Eight
+  options before the script, a long path or another way of writing it
+  (`/./tmp/x.sh`, `/proc/self/root/tmp/x.sh`, a relative path), or an argument
+  with a space or `;` left `bash /tmp/x.sh` without a finding. The path is now
+  compared in its direct form and the arguments one by one; a line that
+  arrived cut is read whole in `/proc` while the process is alive, and of one
+  that has ended the script is the first file the interpreter opened, which the
+  finding says. That file may be data, so alone it is not a High finding when
+  it is gone. Such a script also asks for a capture between captures. Very long
+  command lines are examined up to a limit per user, and the report says how
+  many went past it. A file that an option makes the interpreter execute
+  (`node --require`, `ruby -r`, `awk -i`, `java -javaagent:`) counts too.
+  `python3 - /tmp/file`, which runs nothing from `/tmp`, is no longer a
+  finding, nor is a script inside a container reported as removed because it is
+  not on the disk of the host.
+- **Arguments of a command that a common user could hide.** The probe read
+  them when the program asked for the execution, and a page that was not in
+  memory at that instant came out empty, without a notice: the script of a
+  temporary folder run by an interpreter gave no finding. The arguments of an
+  executed program now come from its own memory, where the kernel has already
+  copied them. The same goes for the paths of files, the name of a memfd, the
+  address of a bind and the options of clone3, read from the copy the kernel
+  made. What still cannot be read is said in the process and in the report,
+  as "[?]" or "(path not readable)". It existed in 2.0.3.
+- **Text with many spaces stopped the server.** Any user of a host sets the
+  command line of a process, and 2,000 spaces in a row in it held the server
+  for 12 seconds when the report was opened: the translation of the screen
+  took cubic time, and the panel and the delivery of every agent waited. It
+  now takes linear time, with the same result. The other expressions that
+  read text of the host were measured, on the server and on the agent, and
+  six more were corrected.
+- **Command after an empty `ExecStart=` not checked.** In a systemd unit, an
+  empty `ExecStart=` clears the list and the next line has the command. The
+  agent read the two lines as one, and a program in `/tmp` started that way
+  gave no finding.
+- **Line break at the end of an identifier.** The address that opens a report
+  accepted it, and the security headers of that redirect went into the body.
+  Every validation of an input now goes up to the end of the text.
+- **What came after a silent limit was not analyzed.** The persistence
+  collectors read the first 8 KB of each file: a sudoers rule, a unit or a
+  cron line after 8 KB of comments gave no finding, and the collector ended
+  as complete. They now analyze the whole file, up to 2 MB, and the evidence
+  keeps the short excerpt plus the line of the finding. The same was true of
+  the last accounts of a large `/etc/passwd`, of keys after 1 MB, of
+  immutable files after the first 50 thousand, of `LD_PRELOAD` after 64 KB of
+  environment, and of the limits of the YARA, renamed utility, packet socket,
+  reverse shell, open connection and growing memory checks. The limits are
+  now far above a common host, what belongs to root is read first, and a
+  limit that still cuts is in the outcome of the collector.
+- **Memory of the setuid scan.** A common user with millions of hard links
+  to a setuid file of their own could fill the memory of the agent, and the
+  service was stopped by its limit. The scan now keeps at most 5,000 files,
+  with those of root first, and counts the rest; the folders waiting to be
+  read also have a limit, and are read in turns, one owner at a time. The
+  search for immutable files has the same limit of folders, and stops at its
+  time limit also in a tree with folders only.
+- **Connections with an incomplete body.** With no password and no token,
+  about a thousand connections that announced a body and did not send it
+  took every file descriptor of the server, and no agent could deliver.
+  The body now has a deadline (10 seconds for a form, 30 for a capture,
+  plus the time its bytes take at 1 KiB/s), one byte at a time no longer
+  extends the deadline of the headers, and each port has a limit of
+  connections, in total and from the same address
+  (`network.max_connections`, `network.max_connections_per_address`).
+  The systemd unit asks for 8192 descriptors. With more than 64 agents
+  behind one address, raise the second limit before updating.
+- **Limit of login attempts per address.** Every attempt cost one
+  password computation, with any user name. Above
+  `network.auth.max_attempts_per_address` (20 per minute) the server
+  answers 429 without it, with one line in the access record.
+- **Login lock of the whole account.** Five wrong passwords locked the
+  account for every address, so whoever knew a user name could keep that
+  person out. The lock is now of the account for the address the wrong
+  passwords came from. When many addresses try the same name, every
+  answer of that name waits, 5 seconds at most, and nobody is kept out.
+- **Shared token in the name of a host with a certificate.** With
+  `agent_auth_mode: hibrido`, the token still spoke for a host already
+  migrated to a certificate. It is now refused for that host. A host that
+  lost its certificate needs the old one revoked, or an enrollment token
+  bound to its uuid; the agent log says so and the captures stay queued.
+- **Live process given as ended.** The exit probe fires at the end of every
+  thread, and a process whose secondary thread ended was marked as ended.
+  Only the end of its last thread counts now, in both engines, with the exit
+  code of the process also when the main thread ends first.
+- **DNS query to an IPv6 server.** It was not recorded: the kernel sends it
+  through another function. Both engines now observe it.
+- **Custody message of a capture that does not decrypt.** It named only a
+  package corrupted or tampered with; it now also names the public key of the
+  agent different from the one of the server.
+- **Delivery with fields of the wrong type.** A `host` that was a list
+  left the capture stored without custody check, alerts and events. The
+  whole envelope is checked before the capture is stored; a field of
+  the wrong type is left out and the custody screen says so.
+- **Mounts by the newer calls of the kernel.** A file system mounted with
+  fsopen and move_mount, or bound with open_tree, produced no event; the
+  mount command of util-linux 2.40 and newer uses only these. The probes now
+  see move_mount, mount_setattr and the request to mount again of fsconfig.
+- **Other calls with the effect of one already observed.** The date of a file
+  changed with utime, utimes or futimesat, memory made executable with
+  pkey_mprotect, and a process created in a new namespace with clone or
+  clone3 were not recorded. The last one has a signal of its own, Low: the
+  caller stays where it was, and systemd, podman and browsers do it routinely.
+- **File emptied when it is opened.** "> file" and cp empty a file through
+  O_TRUNC, and the event said only that it was opened. A file with content
+  emptied this way is now recorded, with the size it had.
+- **Name of a DNS query sent in pieces.** A query sent from more than one
+  buffer was read past the end of the first one, and the report could show a
+  name that was never sent. Each buffer is now read only up to its own size,
+  and a query that could not be read is counted by user.
+- **Second comparison of the probe engines in one process.** The channels of a
+  released BCC engine were erased later, by descriptor numbers that already
+  belonged to the next engine, which stopped receiving events without a loss
+  counted. They are now closed when the engine is released.
+- **Target of ptrace from inside a container.** The process read or changed
+  by ptrace, process_vm_readv or process_vm_writev was shown with the number
+  of the PID namespace of the caller, which in the host is another process.
+  The report now shows the number in the host, and the one the caller used.
+- **Type of namespace in the record outside the capture window.** The record
+  of clone, unshare and setns said "namespace changed or created" for all of
+  them. It now says which one happened and the types of namespace.
+- **unshare without a namespace.** A program that called unshare only for what
+  its threads share (CLONE_FS, CLONE_FILES) was said to have changed namespace,
+  High. It no longer is.
+- **Target of a mount made again by its descriptor.** With util-linux 2.40 and
+  newer, "mount -o remount" passes no path to mount_setattr, and the report
+  said that the target could not be read. It now says that the call gave none,
+  or that it could not be read: the probe cannot tell one from the other.
+- **Settings of a systemd drop-in that change what runs.** A recent drop-in
+  with BindPaths, RootImage, PassEnvironment, OnSuccess or Wants, among
+  others, gave no finding, nor did a unit linked to a file outside the unit
+  folders of the packages, such as /usr/libexec. Now only a closed list of
+  settings that run nothing, and links to those folders, are left out.
+- **Command hidden by a null character.** systemd and udev end a line at a
+  null, and the shell skips it, so a unit, a rule or a startup file could
+  run a program that the report did not show. The files are now read as each
+  one reads them, and a null in a unit, a startup file, a scheduled task, a
+  sudo or PAM rule or a list of SSH keys is a High finding by itself.
+- **Line ends that only the report saw.** A carriage return, a form feed and
+  other separators end no line for cron, the shell and glibc, but ended one
+  here: a command after one of them looked like a comment, and an account
+  with UID 0 and such a character in its description was in no list. An
+  account line with missing fields, which glibc accepts, was left out too.
+- **Rare events of root.** A loop of root, even of a call the kernel
+  refuses, filled the channel kept for the rare events, and the load of a
+  module could be lost. Each type now has 100 per second there; the others
+  go to the common channel, up to 2,000 per second, and what is above that
+  is counted. The limit follows the privilege, not the UID, so changing the
+  UID does not escape it. A module the kernel accepted and a change to root
+  without previous privilege have no limit.
+- **Several DNS queries in one send.** With `UDP_SEGMENT` one call sends
+  many datagrams, and only the first name was recorded. The names that fit
+  in the copy are now read, and the other queries are counted by user.
+- **Files opened through io_uring.** No system call opens them, and neither
+  engine recorded the name. Both do now, in the 81st probe.
+- **Tasks of anacron.** `/etc/anacrontab` runs as root and was only compared
+  with the reference host. A command, a `PATH` or a `SHELL` in a folder any
+  user can write to is now a finding, with the lines read as anacron reads
+  them. In every scheduled task, `PATH=/tmp:/usr/bin`, with no slash after
+  the folder, is now recognized too.
+- **Process with any bytes in its name.** A process chooses its own name, and
+  one that was not valid UTF-8 was left out of the tree with nothing said; so
+  was a name the kernel cut in the middle of an accented letter. The bytes
+  are now shown (`\xff`), and a process that could not be read is counted in
+  the report. Present since the first versions.
+- **32-bit programs outside the probes.** A program of 32 bits, or one of 64
+  bits that uses `int $0x80`, enters the kernel through other functions, and
+  neither engine saw it: it created a file in memory, set the setuid bit,
+  emptied a log or ran another program with no event. Both engines now
+  attach to those entries and read the 32-bit arguments. Programs of the x32
+  ABI and the 32-bit entries of kernels before 4.17 stay out.
+- **BCC engine on Enterprise Linux 9.** The fallback engine did not compile on
+  the 5.14 kernel of Rocky Linux 9.9, which has a member renamed in 6.4. The
+  loader now looks at the types of the running kernel instead of the version.
+- **BCC engine on SLES 16.1.** The headers of its kernel use a structure that
+  the BCC of the distribution does not know, and no BCC program compiled. The
+  loader now provides it when it is missing.
+- **Revocation left a certificate accepted.** Right after a renewal, revoking
+  the current certificate of an agent left the previous one valid for up to
+  24 hours. Revocation now reaches every certificate of the agent still
+  within validity, and the screen says how many.
+- **Limit of the shared token, documented.** Whoever has the token of
+  one host can deliver and take commands under the name of another. The
+  manuals say it and recommend mTLS when hosts do not trust each other.
+- **Silent connections.** One TCP connection that sent nothing stopped the
+  panel and the delivery of every agent, with no password and no token. The
+  TLS handshake now runs in the thread of each connection, limited to 10
+  seconds; the request line and the headers have 60 seconds.
+
+### Fixed
+
+- **Delivery that stopped on a host with many captures.** The server
+  looked for the digest of a capture by reading every capture of the
+  host, with its content. With 14 thousand captures (database of 22 GB)
+  each search took 20 seconds: the agent gave up in 15, tried again and
+  never delivered. The search now uses an index, made after the server
+  starts, and a confirmation that takes more than 5 seconds no longer
+  holds the contact of the agent. The first start after the upgrade makes
+  the indexes: about 10 seconds for each GB of a SQLite database, in
+  which deliveries wait on the agents and the login to the panel may fail.
+- **Slow storage on a server with a long history.** To check the link of a
+  capture with the one before it, the server read every capture of the
+  host: 30 seconds for each one with 14 thousand captures, and the queue
+  grew. It now reads only the last ones.
+- **Probes skipped by the kernel are told.** The kernel does not run a
+  probe while another eBPF program, or a read of a map, holds the same
+  CPU, and what passed there was missing without a word. The capture and
+  the report now give the count of each probe, on kernel 6.7 or newer; an
+  older one does not count them, and that is said. The agent read its own
+  counters at every turn, which could cause it, and now reads them four
+  times a second.
+- **A capture that stopped the report of its host.** A process whose key
+  is not a PID, or a capture without its date, left the report and the
+  detail of the host without a page. Such a key leaves the capture and
+  is said in the report, and a part that is missing no longer stops it.
+- **Error 500 for a number written with other digits.** The addresses
+  and forms of the server now accept only the digits 0 to 9, up to what
+  the database holds, and answer that the number is not valid. The code
+  of the second factor and the interval asked by a destination too.
+- **Executions not known, in the `captura` mode.** The report now also
+  says there how many executions have no arguments, or no answer.
+- **Text of a package without a limit.** It has the limit of the other
+  texts, and columns beyond the header leave.
+- **A change to root hidden, or charged to who did nothing.** A process
+  that became root with no known way to it, and also held a high
+  capability, came out as Low or Info, without the finding of the
+  escalation: the two are now separate facts. A setuid program from
+  outside the system that was running before the agent, dropped root and
+  took it again, now counts. `sg` and `newgrp` change only the group and
+  no longer explain a root process under them. The official setuid
+  programs in folders inside `/usr/lib`, `/usr/lib64` and `/usr/libexec`
+  are known, and no longer give a false High. A service born root that
+  changes to its user and back is not a common user that became root.
+  `systemd_exemption` also applies inside the capture window.
+- **Limits of the agent that one user could use up for the others.** The
+  executions that wait for their arguments, the sums per process of the
+  `continuo` mode and the TLS names in pieces are now limited for each
+  user, with room for root, and the ids of a user namespace count for
+  who created it. What is left out is counted and said in the report.
+- **A capture without a limit of size.** One process opening many files,
+  making many connections or starting many programs took the capture from
+  0.5 MB to 48 MB and the agent to its memory limit, where the capture did
+  not end. Each user now has a limit, with room of its own for root and
+  for what matters to a detection, and the report says how much was left
+  out. A command line is kept up to 32 KiB, with the size and the SHA-256
+  of the whole text.
+- **A capture above the limit of the server held the queue.** It was
+  refused in every attempt, with the later ones behind it. Its content is
+  dropped and the loss goes to the server, declared in the series.
+- **One user of a host could stop its deliveries.** The 64 connections
+  the server accepts from an address could all be held by a common user of
+  that host. The server keeps places apart for connections from ports below
+  1024, and the agent uses one of them when it is refused.
+- **Compacting the server database could fill the disk.** The server gave
+  the free space of the file back without looking at the room that the
+  copy needs, up to twice the data in use, and other services of the host
+  stopped writing. Without the room it now only logs how much is missing.
+- **The local database of the agent never got smaller.** Its file kept
+  the largest size it had, and with a short disk that dropped captures
+  in every round. The free space inside the file now counts as room, and
+  the file is compacted when most of it is empty.
+- **Refused module calls that used up the captures of a module load.**
+  The probe sees `init_module` and `kexec_load` before the kernel
+  accepts them, so three refused calls of a common user took the
+  escalation captures of the rule. Calls that are not of root now have a
+  rule and a quota of their own, described as an attempt, and the module
+  list confirms them.
+- **Probe events left out without a word.** Names above 50 in a process
+  (deleted files, changed dates, setuid bits), files above 50 in the
+  continuous mode, processes above the limit of the sums and arguments
+  of a program without their record were dropped and not said. They are
+  counted and shown. The names asked to the DNS and seen in TLS were
+  recorded as if of root; they now carry the user of the process, or
+  none when it has already ended.
+- **What one user did that hid or erased the records of others.**
+  Records left out of one user no longer suspend the check of the kernel
+  records for the whole host. Suggestions of capture keep one line per
+  rule, with the count. Changes of watched files and vitals triggers
+  seen with the server down are joined and counted, instead of leaving
+  the queue. The list of known findings loses only the oldest ones. A
+  program in `/tmp` called by `//tmp`, by a relative path or by a link
+  starts an escalation. Only the account that owns the database of the
+  server has its temporary files left out of the records.
+- **Records lost when the agent stops.** What the probes saw between the
+  last capture and the stop was lost. It now waits on disk, next to the
+  local database, and goes in the first capture after the start, which
+  also says for how long the agent was stopped.
+- **Script with the name of the test scenario.** A script of a common
+  user called `chaos_maker.sh` had every capture marked as a test: out
+  of the usual pattern of the host and under the retention of test
+  captures. Only a process of root counts as the scenario now.
+- **Parent process that calls itself systemd.** An escalation to root
+  whose parent only had the name `systemd` went from High to Info. The
+  user systemd is now the installed program started by PID 1. A program
+  whose file was deleted no longer passes for the installed one, unless
+  the image in execution belongs to root.
+- **Escalation behind a long chain of processes.** After 64 parents the
+  chain was cut and an escalation to root was reported as Info. The
+  chain is now followed to its end, and each process is read once.
+- **Requests the kernel refused were reported as done.** A common user
+  who tried to open `/etc/shadow` or an SSH key of the host, or to turn
+  on the setuid bit of a file of root, had a High or Medium finding
+  saying it was done. The permission is now checked: without it, the
+  finding says it was an attempt, Medium or Low.
+- **Credentials opened by a program known only by its name.** A process
+  already gone was exempted by the name in its command line; now by the
+  program the kernel was asked to run. `scp`, `sftp`, `rsync` and `git`
+  no longer count as owners of the SSH private key. A file named as a
+  credential outside the home folder of an account is Medium, and each
+  process gives one finding per kind of credential, with the number of
+  files.
+- **Detections that one user could mislead or exhaust.** Writable and
+  executable memory went from High to Low by the name `java` or `node`
+  in the command line; now the installed executable decides. A control
+  group named by the user no longer makes a container. A long argument
+  no longer hides the script behind it. A key placed in
+  `authorized_keys` while the file was above the limit is reported. A
+  link from `~/.ssh` to the folder of root no longer gives its keys to
+  the account. YARA rules no longer read the new file at the path of a
+  deleted program, and look at each program in memory. Scripts started
+  by `rpmbuild`, or by `rpm` of a common user, are no longer left out.
+- **Time and space of the detections shared among users.** Each module
+  reports up to 50 findings about processes of one common user, the
+  gravest first, and says how many were left out. The hash of a program
+  is calculated once per file, and one user no longer uses the time, the
+  memory followed between captures nor the base of known programs of the
+  others. The questions to the package manager about setuid files have a
+  total time, with the files of root first.
+- **Log messages left out are now reported.** With more than 500
+  messages of journald or auditd in the interval, the report said
+  nothing, and the messages of one user pushed out those of root. Now
+  root keeps half of the places, the rest is shared among the users, and
+  the outcome of the collector says that the limit was reached. A
+  message written by another user carries its UID and program: `logger
+  -t sshd` no longer looks like `sshd`.
+- **Persistence read in more places and dated by the system.** Drop-ins
+  (`x.service.d/*.conf`), the systemd units of each account and the
+  crontabs of openSUSE and SLES are now read. A path in a comment no
+  longer counts as executed. A file changed in the last 24 hours with an
+  older modification date is reported, unless its package explains the
+  change. A file about which the package manager did not answer is no
+  longer described as belonging to no package.
+- **Connection hidden by a local listener.** A program listening on
+  `127.0.0.1` hid its own connection to another host made from the same
+  port.
+- **Process tree told apart by facts.** A PID reused in the same capture
+  is another process, and the earlier one stays summarized in it. A name
+  with spaces no longer shifts the CPU time, a file named "x (deleted)"
+  is not a deleted program, and the owner of a file opened in a
+  container is read inside the container. The search for immutable files
+  gives each folder its share of the time and says when it was cut.
+- **Preserved evidence keeps a part for root.** One common user can no
+  longer take the whole budget of the acquisition, and the bytes read to
+  compute the hashes have a budget too
+  (`forensics.acquisition.read_max_bytes`, 256 MiB).
+- **Long DNS and TLS names no longer vanish.** A name longer than what
+  the probe copies is kept up to there and ends in "...". Arguments and
+  paths cut by the probe get the same mark.
+- **Hidden modules claimed only after a second reading.** A list of
+  modules that cannot be read is said in the outcome instead of making
+  every module look hidden. The search for hidden PIDs on a host with 4
+  million PIDs dropped from 12 to 1.5 seconds.
+- **Code loaded from outside the system seen by its mapping.** A library
+  without `.so` in the name, a file in memory and a library anyone can
+  change under `/opt` are now checked.
+- **Findings grouped without losing evidence.** One finding per user and
+  value of `LD_PRELOAD` instead of one per process, and two objects with
+  the same title and target keep the evidence of both.
+- **Forbidden service seen running only by its executable.** A program
+  that called itself by the name of the service made the rule count as
+  in use. A watched file whose modification date was put back is now
+  noticed.
+- **ATT&CK identifiers and calendar addresses.** The technique of a
+  finding is only turned into a link, and only counted, when it has the
+  format of the catalogue. Every address of the calendar and of the
+  repeated events is escaped when it becomes HTML. A technique without
+  an entry in the local catalogue is described as having the right
+  format, no longer as valid.
+- **Types of the data of a capture.** When a capture is opened, each
+  field is checked against the type the screens expect. A value of
+  another type, too long or too deep is left out and named in the
+  report, instead of stopping the screen, the export or the list of
+  packages. The stored capture does not change, and the custody check
+  still reads it as it was delivered.
+- **Alerts per host.** The same finding in two hosts is announced for
+  both. The window that avoids repeated alerts is of one agent, and what
+  is past it leaves the memory.
+- **Limits per agent on the server.** The names and the unknown keys of
+  a delivery have a size limit. An agent that delivers without asking
+  fills at most its own part of the queue. Certificate renewal is
+  limited to 8 per hour, and refused enrollments are recorded once per
+  window. The size limit of the captures removes first those of the
+  agent that takes the most, and the cleanup no longer runs inside the
+  request of an agent.
+- **Cuts of the timeline.** Equal events of different processes or
+  targets are kept apart, an event never shows after its reception, and
+  process starts have a limit per capture shared among the users. The
+  connections, processes and differences left out are counted in an
+  event. Compliance rules seen in execution come first in the findings,
+  with the number of the others, and a UDP message that was cut says how
+  many bytes were left out.
+- **Cost of the screens.** The panel, the history, the custody of a host
+  and the timeline no longer get slower with the number of requests and
+  captures kept. An old scenario or OpenSCAP request no longer
+  disappears behind newer requests of other kinds.
+- **What the screens leave out.** Commands, lists and results cut to fit
+  end in "..." with the whole text in the tooltip, or say how many items
+  were left out. Processes whose parents form a circle and the second
+  installed version of a package, such as the kernel, now show in the
+  report. Texts that said more than the data proves were rewritten.
+- **Key change and time stamp.** A capture signed with a replaced key is
+  judged by the time the server received it, not by the date the host
+  declares, and a key declared as created is only accepted when it is
+  enrolled. A capture whose time stamp did not fit in the queue is
+  stamped later instead of staying pending.
+- **Limits per user.** The public API answers 429 above 300 requests a
+  minute of the same user, two readings of the recent findings at a time
+  or 20 valid tokens. Login requests from one address no longer push out
+  the ones of others, a change of settings that waits stays on the
+  screen, and the copy of the settings leaves out the path of webhook
+  addresses.
+- **What the reports leave out.** The reports, the comparison with the
+  reference host, the TAXII filters and the messages to other systems
+  say how many items were cut. The method of the capture is only met
+  with version, case and operator, and a capture that detected nothing
+  no longer declares the detection check as gauged.
+- **A wrong clock offset took an event out of the timeline.** A host
+  that declared an offset of many years had its events stored in 1868,
+  and the next cleanup removed them. An offset that is not possible is
+  refused, and the event says so; the period of the events now counts
+  from their reception by the server.
+- **The name of a process no longer proves that it may become root.** A
+  process that called itself `sudo` became root without asking for a
+  capture, and an effective UID of 0 was not looked at. The probes now
+  read from the kernel whether the caller was already root and which
+  setuid program it runs, compared by device, inode and generation.
+- **The modules the kernel loads by itself no longer use up the captures
+  of root.** A common user can provoke these loads. They have a rule of
+  their own, `modulo_automatico`, and are still recorded.
+- **A module without a valid signature or out of the tree asks for a
+  capture of its own.** The new probe `module_load` sees every module
+  the kernel accepted, before its code runs, also one that hides from
+  `/proc/modules`.
+- **A request to execute a program was read as an execution.** Asking
+  for a file that does not exist replaced the command line of the
+  process. The executed program now comes from the kernel
+  (`sched_process_exec`), and a refused request is counted as an
+  attempt. A burst of executions of one user leaves in doubt only its
+  own requests, and the queues that join the two are not walked at each
+  event when they are full.
+- **Limit of open files of the agent.** The BCC engine opens one file per
+  processor in each channel, and the channels went from 4 to 7: with the
+  default limit of 1024, a host with about a hundred processors would lose
+  channels. The systemd unit and `run-agent.sh` now ask for 65536.
+- **A burst of one user hid the events of the others.** With one call
+  repeated in a loop, executions, module loads and changes of
+  credentials of root were lost. Each common user has a quota of events
+  per second, the important events of root travel in a channel of their
+  own, and what was lost or cut is stated by channel, kind and user.
+  Going over the quota is a finding.
+- **Executions of root have a channel of their own.** With the processors
+  busy, a common user within its quotas filled the common channel, and
+  executions of root lost the arguments or the end of the process.
+- **Nested user namespaces count for one user.** Above 8 levels the quota
+  counted for an inner ID, and one user had a new quota with each one.
+- **Change to root through the saved UID or the UID of the files.** A
+  change that sets only the saved UID to 0, or only the UID used for
+  files (`setfsuid`), is recorded and triggers a capture as a change to
+  root. A file server that is already root and changes that UID is not.
+- **A change to root is never cut by a quota.** The change made without
+  a setuid program has no quota, and the ones by a setuid program have a
+  quota apart, whose cut asks for a capture.
+- **Rare calls have a quota apart from the opening of files.** This
+  covers memfd, bpf, namespaces, mounts, special files, `io_uring`,
+  refused module loads and the requests to take or write in another
+  process, which a loop of `ptrace` no longer hides. The dates of files
+  and the files cut have another one.
+- **Small cuts of rare calls could be left out of the list.** With many
+  users, the list of what was cut kept only the largest counts. The most
+  serious kinds now come first.
+- **Simultaneous reads and writes were not all counted without fexit.**
+  The CO-RE engine asked for the limit of the kernel, of 10 calls or
+  twice the CPUs. It now asks for 4,096, as the BCC engine does, and the
+  capture says how many returns were missed in each function.
+- **One user could fill the maps of reads, writes and packets.** From
+  then on root was not measured, with nothing said. The maps have three
+  times the room, a part by user, and a count of what had no place. The
+  sums are kept by process and start, so a PID used again does not
+  receive what another process did.
+- **The BCC engine gave other values than the CO-RE one.** The IP
+  version of a dropped packet came as 0, and `fchmodat` had 1 in the
+  place of the folder. It also did the whole work of each event before
+  asking whether that kind goes out, and its channels of DNS, TLS and
+  arguments were small.
+- **Accepted connections with port 0.** When the client gave up before
+  the server accepted the connection, the event had no port.
+- **A removed or renamed file has its whole path.** The event had only
+  the last folder, and a long name was cut with no mark. It now has the
+  mount point and up to four folders, with "..." when there are more. The
+  root of the host can be a btrfs snapshot.
+- **The TLS name of a ClientHello sent in pieces was lost.** The name is
+  now read when the program sends it in several writes or buffers, or
+  after a large key.
+- **A long chain of processes stopped the capture.** About a thousand
+  processes, each one child of the other, ended the sum of the tree and
+  the drawing of the report with an error.
+- **One rule could use every capture of an escalation chain.** Three
+  escalations by programs run from `/tmp` left the load of a kernel module
+  without a capture for up to an hour. `daemon.escalation.max_chain` is now
+  the limit of each rule; the whole chain has twice as many, and the first
+  capture of each rule is always kept. **For who already set it:** with the
+  same value there may be more captures in a chain (up to 6 instead of 3
+  with the default, plus the first one of a rule that had none); to stay
+  near the previous total, use half of the value. Rules that wait together
+  are answered by one capture, which names them all.
+- **Records between captures pushed out by one user.** The agent kept the
+  first 5,000 and only counted the others: programs run from `/tmp` in a
+  loop hid a kernel module loaded afterwards. Now 1,000 places are
+  guaranteed to root and 1,000 to the records without a trigger of the
+  other users, in equal parts; when the room is full, the record that
+  leaves is of the user that holds the most above its own guarantee. The
+  report says how many were left out, by rule and by UID. The server used
+  only the first 2,000 in the timeline, without saying so; it now takes
+  5,000, with the same guarantees, and the timeline says how many were left
+  out. For the host log lines, the most urgent ones stay. The finding of a late module load
+  gives the instant of each load the probe saw.
+- **One log line per trigger after the escalation ceiling.** Any user could
+  fill the agent log by running a program from `/tmp` in a loop. The log
+  now has one line when the ceiling is reached and one with the count per
+  rule when the chain ends; the same applies to the test scenario. With the
+  escalation off, or only suggesting, the log no longer says that the
+  ceiling was reached.
+- **The whole executable was read again for each process.** The MD5 of a
+  large program run by many processes delayed the capture and could make the
+  agent lose events. A file is now read once while it does not change, with
+  a limit per file, and per user and range of size in each capture. When the
+  MD5 is not calculated, the report gives the reason and the size of the
+  file. The program of a container gets its MD5 too, and an executable on a
+  remote mount that does not answer no longer holds the capture, nor does
+  one that answers slowly: the wait for remote mounts has a limit per user
+  in each capture.
+- **Kernel modules said to be loaded after the boot.** The date of the folder
+  in `/sys/module` was taken as the load time. The kernel dates the folder
+  again when it drops its cache, and `root` can set any date: a host got one
+  finding per module with nothing loaded. The finding now needs two captures
+  of the same boot, one without the module and the next with it. When the
+  probe saw a load in the interval, the finding gives the program: probable
+  with one new module, a list of candidates with several.
+- **Kernel module outside any package.** It was checked only for a module with
+  a late date. Every loaded module is checked now, with a finding of its own,
+  against the file it was loaded from, also when that file is no longer there
+  or is not the one in memory. Many modules in the same situation make one
+  finding, with the count and the probable cause of each: package of the
+  running kernel removed, package updated, or a kernel built on the host.
+- **Package manager asked once per setuid file.** 500 setuid files left in
+  `/tmp` by a common user added 11 to 32 seconds to every capture. The files
+  are now asked 50 at a time, with the same answer each one gets alone, also
+  for names with spaces or line breaks and for paths moved by the merge of
+  `/usr`. One that gets no clear answer is asked alone. On Debian and Ubuntu,
+  a file named `*` no longer gets the package of its neighbours.
+- **Live process shown as gone and new.** The start of a process came from
+  the date of its folder in `/proc`, which the kernel sets again when it
+  drops its cache: the comparison then showed the same process as one that
+  vanished and another that appeared, and the timeline repeated it with
+  another date. A process is now the PID, the start the kernel recorded and
+  the boot. The timeline uses that start; without it, the event says that
+  the start is not known. Against a capture made before this version, the
+  PID and the program decide, and the screen says so. After the upgrade, a
+  process already in the timeline shows once more, with the right date.
+- **Folder without permission.** One cron folder that could not be listed
+  stopped the whole collection of scheduled tasks. The collector now goes on
+  with the others. The collectors of systemd units, udev, PAM, sudo, startup
+  scripts, kernel modules and user folders, and the setuid scan, skipped such
+  a folder and said they were complete: the capture now says `incompleto` and
+  names it, and the comparison with a reference machine does not take what was
+  in it as removed.
+- **Finding given as gone when it was not checked.** When the collector of a
+  finding failed, or did not read every folder, the timeline and the
+  comparison of captures said the finding was gone, and the next capture
+  showed it as new. Both screens now say it could not be checked, with the
+  reason, and a finding that is still there is not new after that. When only
+  some folders could not be read, this holds only for the findings inside
+  them. Each finding in the capture now names its collector.
+- **Setuid scan that stops at the time limit.** The outcome said it had
+  finished, and the partial result took the place of the previous one: a
+  file found the day before left the report while still on the host. A file
+  the scan did not reach now stays while it exists with the bit, with the
+  date of the scan that last saw it, and the outcome says incomplete, with
+  the reason, until a scan ends. The limits of 500 files kept and 50
+  findings are also in the outcome, and the files with the powers of root
+  are the ones kept: before, a common user with many files could leave
+  them out.
+- **Hidden processes reported as checked.** When the listing of `/proc`
+  failed, the search for hidden processes looked at nothing and ended as
+  complete. It is now a failed collector, with the reason.
+- **Comparison with the reference stopped by a malformed capture.** A part
+  of the capture in a format that is not the expected one, such as a number
+  in place of a list, is now not collected, instead of an error.
+- **Reverse shell inside a container.** The check looked for the connection
+  only in the network of the host, and a shell connected from the network of
+  a container gave no finding. It now reads the network of each process.
+- **Tasks of `at` in the comparison with the reference.** The folders
+  `/var/spool/atjobs` and `/var/spool/cron/atjobs` were not compared, nor
+  the eleventh listening port of a program. A reference taken by an older
+  agent, which did not read them, gives no new task or port.
+- **False warning of a wrong type.** Opening a report wrote in the log of the
+  server that a process had fields of the wrong type when the agent had only
+  not been able to read its namespaces.
+- **Timeline of all hosts slow with many events.** The calendar read
+  every event of the month: 66 seconds with 8.8 million of them. The
+  server now keeps a count by host and 15 minutes, written with the
+  events. On the first start after the upgrade it counts the events
+  already stored, in the background; until it ends, the screen reads the
+  events as before.
+- **List of events of one day slow with many events.** The total in the
+  title counted every stored event on each opening: 21 s with 8.7 million
+  events. It now comes from the summary the calendar already keeps.
+- **Texts of screens with data.** The compliance of a host, the hours of a
+  day in the timeline, the custody and coverage screens showed Portuguese
+  on the English screen and words without accents on the Portuguese one.
+- **Immutable file missed in a large /tmp.** The agent ran lsattr once per
+  file, and with 10 thousand files the 2.5 seconds of the scan ended
+  before the newest folder: the finding T1222.002 did not show. It now
+  asks the kernel (statx) and runs lsattr only on the marked file.
+- **Immutable file marked during the capture.** The list was reused for
+  30 seconds, even from the previous capture. The folders are now read
+  at the start and at the end of each one.
+- **Process born at the start of a capture.** A process created between
+  the read of /proc and the opening of the probes, and idle after that,
+  was missing from the capture. A second, short read now runs with the
+  probes already open.
+- **Package manager that does not answer.** A query without an answer was
+  read as "belongs to no package": on Ubuntu, `ssh-keysign` was reported
+  as a setuid file outside any package for a whole day. The query is now
+  repeated, also in the next capture, and a finding without an answer
+  says so.
+- **Test scenario without a container engine.** The simulated container
+  stayed after the cleanup and delayed the stop of the agent by 90
+  seconds. The firewall step now uses nftables on hosts without iptables.
+- **Scenario check in Portuguese on the English screen.** The description
+  of each artifact was not translated. The title of the check, the modules
+  that did not run, the warning to copy the memory, the kind of credential
+  in the title of a finding and the reason of a collector that did not run
+  had the same problem, and lacked accents on the Portuguese screen.
+- **Timeline of one day wider than the window.** The hours are now in two
+  rows of 12, the calendar tabs mark the one in use, and the notice of the
+  most recent events names the strip of hours instead of its position.
+- **Replacing a vulnerability or control base.** The file, its index and
+  the manifest were written one after the other: a stop in the middle
+  left the new base described by the old manifest, and the daily update
+  and an import at the same time could lose an entry. A replacement that
+  stops is now finished by the next reading, and only one process writes
+  at a time.
+- **Day of the captures calendar too heavy.** With 16 thousand captures
+  on one day the page had 14 MB, almost all in rows inside closed groups.
+  The whole day opens 20 captures of each group; the chosen hour lists
+  all of them.
+- **Test scenarios one after the other.** When a second scenario started
+  before the end of the first, the cleanup gave back to
+  `/etc/ld.so.preload` a line of the scenario itself, already without the
+  library, and every program of the host printed an error. Each scenario
+  now takes out only its own line.
+- **Data of the host translated on the screen.** An account called
+  "administrador" showed as "administrator" in the English report, and a
+  host called "seguranca" gained an accent in the Portuguese one. What
+  the host wrote (program, account, path, unit, container, package, host
+  name, label, reason) now shows as it came, in the two languages. The
+  report after the first one also takes about one fifth of the time.
+- **Access record in Portuguese on the English screen.** Thirty actions
+  and reasons, such as "usuario desativado", had no translation.
+- **Menu on the packages and standards pages.** The two pages of a capture
+  had no menu, and on the executive page the menu was cut at the reading
+  width. The three now have the menu of the other screens, which stays out
+  of the print.
+- **Server without storing anything while it compacted a large database.**
+  Every 500 removals the server wrote the whole SQLite database again, even
+  with almost nothing to give back. With 14 GB that took seven minutes, and
+  the heartbeats that arrived in that time were lost. It now does so only
+  when at least half of the file is free.
+- **Writes of the server waiting for the cleanup of old events.** Every 500
+  heartbeats the cleanup read all the events with the database locked: with
+  18.5 million, 13 to 17 seconds, or more on a busy disk, even with nothing
+  to remove. Heartbeats that arrived in that time could be lost. It now
+  reads only the events past their age.
+- **Retention, Scenarios and Captures screens slow with many captures.**
+  With 65 thousand captures they took from 5 to 10 seconds, because the
+  database walked over the content of each one. Indexes with what these
+  screens show are made in the background on the first start after the
+  upgrade.
+- **Reads lost with many threads at once.** The return probes follow a
+  limited number of simultaneous calls: with 64 threads reading, 679 of
+  4,352 reads were counted. The same happened with the accepted
+  connections of a server with many threads. All of them count now.
+- **Disk time zero for databases.** Programs that read with preadv, AIO
+  or io_uring showed no reads and no disk time.
+- **First capture of a collection plan.** A plan made for "now" always
+  ended with one capture missing.
+- **Escalation started by ordinary programs.** The setuid programs of the
+  distribution (exim4, mount), runuser and the services systemd starts
+  were taken as a process that became root without sudo.
+- **Event channel of BCC on small hosts.** With 2 CPUs, 64 connections
+  accepted at once filled it. It is larger on hosts with up to 16 CPUs.
+- **SSH key reported without a new key.** An account created over a home
+  folder that already existed was reported as a key added. The keys are
+  now compared by file.
+- **Connections already open in the correlation.** The rule for a program
+  in a writable folder that keeps an outgoing connection and comes back
+  did not see a connection made before the capture.
+- **Bug report template.** It offered the run modes snapshot and live,
+  removed in 2.0.0. It now asks where the problem happens, the probe
+  engine and the outcome of each collector, and warns not to paste
+  capture content in a public issue.
+- The Portuguese screens and reports show the accents in every sentence
+  of the product. Many explanations, badge descriptions and notices
+  still came without them. Data collected from the hosts is not changed.
+- **Refused credential seen as a network failure.** The server closed
+  the connection with the body of the request still to read, and the
+  agent could lose the 401 answer. The rest of the body is now thrown
+  away first, up to 64 MB and 10 seconds.
+- **Captures shown in the comparison form.** With a capture older than
+  the 100 most recent, the lists showed another number.
+- **Vulnerabilities tab in English.** Filters, column titles, use in the
+  capture, sources and the label of the capture time no longer stay in
+  Portuguese.
+- **Red Hat archive read with an error.** Any exception ends the zstd
+  program, a malformed CVSS score counts as no score, and the open
+  archive has a ceiling of 100 GiB and 1,000,000 files.
+- **A container could pass for the agent by its command line.** The
+  privileged container finding dropped the ATT&CK technique and the
+  referral when "sys-inspector" appeared in the arguments of any process
+  of the container. The agent's own container is now recognized by the
+  container id the agent reads for itself.
+- **Setuid scan skipped neighbor folders.** A folder that only shared the
+  start of the name with a container folder, such as
+  `/var/lib/docker-tmp`, was left out of the scan.
+- **Opening a capture by date read the whole history of the host.** The
+  date search, the comparison, the process detail and the reference
+  machine now read only the captures they need, by the index.
+- **Reference comparison failed with an empty program path.** A listening
+  process whose path had no name now shows as "?".
+- **Slow delivery with many agents.** The server shared 10 fixed slots
+  among the agents waiting to deliver, one or two each. The share now
+  follows the room left in the ingestion queue, and a full queue asks
+  for 15 to 30 seconds, not 60.
+- **A new PostgreSQL connection per operation.** The server opened about
+  18 connections for each capture stored. Idle connections, up to 8, are
+  now used again.
+- **Timeline events stored one by one.** A capture brings from 50 to 170
+  events, and each one was a command of its own. They are now stored 50
+  per command, and with 500 hosts in continuous mode no capture is left
+  waiting, on SQLite or PostgreSQL. Measured capacity in section 6.4 of
+  the infrastructure guide.
+- **Fixed version of another package in a vulnerability.** The versions
+  cited in an OVAL branch that was false were listed as if they were of
+  the finding. Only the true branch counts now.
+- **Ingestion stopped 3 seconds after every batch.** The server stored
+  one batch and waited, whatever the queue held: at most 151 to 175
+  captures a minute in the lab, and above that the queue only grew. It
+  now stores batches in a row while the queue has captures, up to 500
+  per round, and waits only when the queue is empty.
+- **Comparison limited to the 100 most recent captures.** Older
+  captures could only be compared by typing the address. The comparison
+  now also takes two dates and times, and the captures list of a host
+  takes a day and lists all of that day.
+- **Timeline cut at the most recent events.** With an hour chosen, the
+  list kept only the 1,500 most recent events, so the start of a busy
+  hour (12,802 events in one lab hour) never showed. The chosen hour is
+  now read whole, up to 20,000 events, with a band of 10-minute buttons
+  and their counts to narrow it; the reading of the sequence says which
+  slice it analyzed, and the warning, when it still applies, says from
+  which instant the list starts.
+- **Compliance tab and remote components.** The note about the remote
+  components of the SCAP content did not say that the server crosses the
+  package fixes they check on the Vulnerabilities tab; it says so now.
+- **Site top bar at 320 pixels.** The GitHub button reached the right
+  edge and went past it when the browser kept a scrollbar.
+- **Operator manual and the scenario.** Section 5.1 says why each
+  scenario module triggers an EDR or antivirus and asks to agree on the
+  run with the security team. The quick table credited
+  `/etc/ld.so.preload` to `--rootkit`; it comes from `--lote2`.
+- **Restore mixed with the previous database.** With the server ended without
+  closing the database, its `-wal` file stayed beside the restored one and
+  SQLite applied it: the result was the newer captures back or a corrupted
+  database. The `-wal`, `-shm` and `-journal` files are now kept together
+  with the previous database, a database in use is refused, and the number of
+  captures is compared with that of the copy.
+- **Alert of a stored capture as not stored.** A capture whose step after the
+  write used all its attempts was announced as "not stored by the server".
+  The alert, the Health screen and the metric now tell the two cases apart
+  and name the missing step.
+- **Agent out after a lost renewal answer.** The server counted the previous
+  certificate as replaced before the agent had the new one, and the agent was
+  refused 24 hours later. The replacement now counts from the first use of
+  the new certificate, the agent replaces key and certificate together, and
+  a refused renewal has its own message in the log.
+- **Agent CA replaced when one of its files was missing.** The server created
+  another CA, which invalidated the certificate of every agent. It now does
+  not start and says which file is missing.
+- **Cold archive.** The database changed before the archive was safe on the
+  disk, and all the captures were in memory at once (244 MB for 120 MB). The
+  file and its folder are now written to the disk first, and one capture at a
+  time is in memory.
+- **Capture lost when the server could not store it.** Also in 2.0.3 and
+  older. A write that failed once (disk full, database locked) left the
+  entry as failed for ever, the resend of the agent was answered as a
+  duplicate, and the agent erased its copy by the count limit. The server
+  now tries again, with a wait of 30 seconds to 1 hour, for about one
+  day; the resend puts the entry back in the queue; the agent keeps a
+  delivered capture until the server confirms it was stored. When the
+  attempts end, the Health screen shows it and an alert goes out, and a
+  restart of the server tries again. The failed entries that an older
+  version left are tried in the first start of this one: before updating,
+  look at the failed count of the Queue screen and correct the cause.
+- **Alerts lost by a failure after the write.** An error or a stop of the
+  server between the custody check and the alerts ended with the entry
+  as done, without alerts, exports or timeline events. Each step is now
+  recorded, and only the missing one is repeated.
+- **Import of a base blocked by an incomplete record.** A replacement
+  record without one of its fields stopped every later import of the
+  vulnerability or control bases. It is now discarded with a line in the
+  log.
+- **Captures lost before delivery.** The count ceiling of the agent
+  (`storage.max_snapshots`) erased captures that the server had not received
+  yet, with no log line, and the server showed a broken chain of custody. Only
+  delivered captures lose their content now. The undelivered ones have their
+  own disk limit (`storage.max_pending_mb`, `storage.min_free_mb`); past it, the
+  signed custody record goes to the server as a declared loss, shown apart from
+  a break. Captures erased by an earlier version are declared after the upgrade.
+- **SSH logins and `sudo` as findings.** Each SSH login on a host with
+  OpenSSH 10 produced two High findings, and `sudo` and `runuser` produced one
+  while running. An installed program that belongs to a package is no longer accused; a copy with
+  the same name in another folder still is.
+- **Portuguese on the English screens.** With data in the database, the
+  timeline list, the calendar, the queue, the command log, the comparison,
+  the custody, the packages, the compliance requirements, the account and
+  user screens, the access log, the scenario banner and parts of the agent
+  report showed Portuguese text in English. The sentences built from pieces
+  are translated whole at the source. In the agent report, the findings
+  the agent writes in Portuguese (rootkit, memory, hidden processes,
+  correlation), the local ATT&CK descriptions, the confidence badge, the
+  evidence help and the probe engine reason now show in English. The
+  sources table, the collection result in the command log and the "last
+  hour" link, which kept the browser default blue on the dark background,
+  were fixed too. Literal quotes of Brazilian law stay in Portuguese.
+- **English on the Portuguese report.** The names of the probe signals, of
+  the icons and of the process fields, and the reasons of a marked process
+  showed in English. The letters of the severity strips now follow the
+  language: C, H, M and L in English; C, A, M and B in Portuguese.
+- **Titles in the language of the screen.** The titles of the findings
+  and of the timeline events, stored in English or Portuguese by the
+  rule that made them, are translated for display. The stored text, the
+  digests and the exports do not change.
+- **Title of the report.** The host title is right below the menu, in the
+  host report and in the executive report.
+- **Test scenario screen.** `chaos_maker.sh` shows only the module lines,
+  warnings, errors and a final summary of what ran and what the cleanup
+  undid; `--verbose` shows every step, as before. The help listed only part
+  of the options. The agent keeps running it with `--verbose`.
+- **Alert destination that does not answer.** A webhook or Telegram that
+  accepted the connection and never answered held the storage of every
+  capture for 10 seconds per alert. The alerts leave from a queue of their own,
+  like the SIEM output; past 200 waiting, the newest is discarded and logged.
+- **Slow server delaying the captures.** Delivery and capture shared one loop,
+  so a server that accepted the connection and did not answer doubled the
+  capture cycle. The conversation with the server now runs in a thread of its
+  own, a backlog leaves at once when the server recovers, and the Health screen
+  shows the delivery delay and the losses of each host.
+- **Commands that only cite `/tmp`.** `mktemp -d /tmp/x`, `rm -rf /tmp/x` and
+  `vim /tmp/notes.txt` showed as Critical, "Executed from unsafe path". Only
+  the program that runs counts now, alone or handed to an interpreter, and one
+  fact adds one signal: running from a temporary folder is High.
+- **Agent signing key trusted on the first capture.** `init-agent` now creates
+  the key and enrolls the public one on the server before any capture, with
+  proof of possession, and shows the fingerprint to compare with
+  `--list-agent-keys`. A key already enrolled is never replaced: the new one
+  stays pending of approval.
+- **False alarms on clean hosts.** Seen on Debian, Ubuntu, Fedora and AlmaLinux:
+  the empty `.placeholder` files of `/etc/cron.*`, the library cache replaced
+  by an update, `systemd-userwork` reading the shadow file and the files that
+  `netplan` writes again at each boot are no longer findings. A packaged Perl
+  script that reads the shadow file, such as `debconf`, is reported as Low. The
+  job counter of `at` (`.SEQ`) is no longer a finding on openSUSE and SLES.
+- **Jobs of `at` missed outside openSUSE and SLES.** The queues of Fedora,
+  Oracle, Amazon, Debian and Ubuntu are read too. Only the commands of the job
+  count and are kept, not the environment of who scheduled it.
+- **Renamed system utility missed.** Only the first eight programs of the same
+  size were compared; Debian has twenty of them.
+- **Same capture stored twice.** A server stopped right after writing a capture
+  stored it again at the next start, and the copy broke the chain. The capture
+  already stored is recognized and only the pending work is completed, on the
+  stored content. A capture that arrives after being declared lost fills the
+  same record, and the former loss stays in its custody check.
+- **System services with capabilities.** `rtkit-daemon` and similar services
+  showed as High in every capture. A packaged program started by its own
+  packaged unit, without local changes, is now informational and names the unit.
+- **Library loaded from `/dev/shm`.** The library list of the process skipped
+  everything under `/dev`; code mapped from `/dev/shm` now appears and is
+  marked as suspicious. Shared memory used as data stays out.
+- **Report size.** The disk data of each open file and the long hints of the
+  process detail are stored once per report and written when the detail opens
+  or before printing. A report of 175 processes went from 3.3 MB to 2.5 MB.
+- **Noise of the tool itself between captures.** The agent ignored only the
+  programs it started directly; now also the ones these start, such as the
+  verify script run by `rpm -V`. With server and agent on the same machine, the
+  temporary files of the server SQLite database are counted, not listed.
+- **BCC probes near the stack limit.** The event moved from the 512-byte stack
+  of the probe to a per-CPU area, as the CO-RE engine already did.
+- **Files under `/etc` in the Python package.** `pip` placed them inside
+  `site-packages/etc`, where nothing reads them. The Python package no longer
+  carries them, the RPM and DEB packages take them from the sources, and the
+  guide says that an installation by `pip` needs `--config`.
+- **Uid change signal and sudo badge.** Their explanation cited an internal
+  rule code and a constant of the code; they now say what the signal means.
+- **Kernel module description in English.** The description of each module
+  that marks the kernel showed in Portuguese on the English screen.
+- **Performance findings.** They no longer carry the warning about deleting a
+  file, which belongs to file findings.
+- **Reads in progress when another tool loads eBPF.** Documented: attaching or
+  detaching an `fexit` swaps the kernel trampoline, and the reads asleep at
+  that instant leave the latency sum. The test suite loads one engine at a
+  time across its parallel groups.
+- **Escalation exemption of systemd children.** A process named like a
+  systemd child counts as one only while it still runs the program of PID 1.
+- **Wait for an inspector.** The inspector waiting for its next event no
+  longer counts as a process held by itself.
+- **Program that starts as root and gives root up.** Its capabilities, read
+  while it was still root, were charged to the user it became, as a High
+  finding (`chronyc reload sources` on Fedora 45). A process that keeps
+  high-impact capabilities after leaving root is still a finding.
+- **User of a process that changes it.** Events of one process arrive out of
+  order, and one made before the change put the old user back: a program
+  that had left root could end the capture as root. The user now follows
+  the time of the kernel, and the change event itself.
+- **Service that becomes root.** A process of a service that reached root and
+  stayed root had no finding, because the rules looked at common users and at
+  login sessions. The kernel record of the change now decides: a change to
+  root by a program that is not one of the setuid programs of the system is
+  a High finding, even when the process ends or runs another program later.
+- **`pkexec` waiting for an answer.** Its power of root was reported as a
+  common user with high-impact capabilities. The setuid programs of a
+  package no longer are, as `sudo` and `su` already were not.
+- **Mail sent on Debian and Ubuntu.** `exim4`, a setuid program of the system,
+  was reported with the user it had left, and so was the child `sudo` makes to
+  ask for the password when it ended before its program was read.
+- **Short `sudo` commands and `pkexec`.** A `sudo` that ended before the
+  agent read its program left its command as a root process with no mediator.
+  The setuid program is now known by what the kernel saw at the change of
+  user. The command `pkexec` runs in its own process is explained by it too.
+- **Return probes that cannot attach.** When the `fexit` of one function is
+  refused, only that function goes back to its `kprobe`.
+- **Copy from SQLite to PostgreSQL.** The tool left the collection plans, the
+  export queue and the TAXII collection behind, with a warning. It takes them
+  now, and the numbering goes on from the largest id ever used, so that a
+  destination does not skip the first events after the move. The copy of a
+  server with changes made on the Settings screen no longer stops halfway.
+- **Containers of Kubernetes.** The id shown was a part of the pod uid, equal
+  for all the containers of the pod; it is now the id of the container.
+- **Configuration reference.** It has the keys that were missing, among them
+  the `notify` section of the alerts. `security.crypto_backend` and the
+  `features` section, which had no effect, left the documents and the example
+  file. The example of the YARA rules shows `enabled`, without which they do
+  not run.
+- **Operator manual.** Address of the screens of a host that were missing; the
+  access record is at `/admin/acessos`, not at `/log`.
+
 ## [2.0.3] - 2026-12-18
 
 This version fixes the option checks of the container entrypoints and the

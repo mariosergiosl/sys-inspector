@@ -234,6 +234,7 @@ def _pasta_de_agente(tmp_path):
     texto = io.open(os.path.join(RAIZ, "conf", "config.yaml"), encoding="utf-8",
                     newline="").read()
     texto = pv.definir(texto, ["security", "public_key_path"], str(pasta / "public_key.pem"))
+    texto = pv.definir(texto, ["storage", "sqlite_path"], str(tmp_path / "estado" / "agent.db"))
     (pasta / "config.yaml").write_text(texto)
     return pasta
 
@@ -248,7 +249,8 @@ def test_init_agent_pelo_pacote(servidor_provisionado, tmp_path):
         pedidos.append((servidor, porta, token, os.path.basename(ca)))
         return pem
     rc = pv.init_agent(_args("init-agent", "--bundle", str(pacote), "--port", "8443"),
-                       pasta=str(pasta), saida=lambda *_a: None, pedir=pedir)
+                       pasta=str(pasta), saida=lambda *_a: None,
+                       enviar=lambda *_a: "registrada", pedir=pedir)
     assert rc == pv.SAIDA_OK
     cfg = yaml.safe_load((pasta / "config.yaml").read_text())
     d = cfg["daemon"]
@@ -263,7 +265,7 @@ def test_init_agent_recusa_chave_diferente_e_pacote_adulterado(servidor_provisio
     _rc, _pasta_srv, pacote = servidor_provisionado
     pasta = _pasta_de_agente(tmp_path)
     rc = pv.init_agent(_args("init-agent", "--bundle", str(pacote)), pasta=str(pasta),
-                       saida=lambda *_a: None,
+                       enviar=lambda *_a: "registrada", saida=lambda *_a: None,
                        pedir=lambda *a: b"-----BEGIN PUBLIC KEY-----\noutra\n")
     assert rc == pv.SAIDA_RECUSA
     # Package with the key swapped: the manifest does not match.
@@ -275,7 +277,7 @@ def test_init_agent_recusa_chave_diferente_e_pacote_adulterado(servidor_provisio
         for nome in ("public_key.pem", "server_ca.pem", "agent.json", "manifesto.json"):
             tar.add(str(tmp_path / "x" / nome), arcname=nome)
     rc = pv.init_agent(_args("init-agent", "--bundle", str(adulterado)), pasta=str(pasta),
-                       saida=lambda *_a: None, pedir=lambda *a: b"")
+                       enviar=lambda *_a: "registrada", saida=lambda *_a: None, pedir=lambda *a: b"")
     assert rc == pv.SAIDA_RECUSA
 
 
@@ -287,13 +289,14 @@ def test_buscar_chave_exige_a_impressao(servidor_provisionado, tmp_path):
     token.write_text((pasta_srv / "agent_token").read_text())
     base = ["init-agent", "--server", "srv", "--token-file", str(token),
             "--ca", str(pasta_srv / "server_cert.pem"), "--fetch-pubkey"]
-    assert pv.init_agent(_args(*base), pasta=str(pasta), saida=lambda *_a: None,
+    assert pv.init_agent(_args(*base), pasta=str(pasta), enviar=lambda *_a: "registrada", saida=lambda *_a: None,
                          pedir=lambda *a: pem) == pv.SAIDA_RECUSA
     assert pv.init_agent(_args(*(base + ["--pubkey-sha256", "0" * 64])), pasta=str(pasta),
-                         saida=lambda *_a: None, pedir=lambda *a: pem) == pv.SAIDA_RECUSA
+                         enviar=lambda *_a: "registrada", saida=lambda *_a: None,
+                         pedir=lambda *a: pem) == pv.SAIDA_RECUSA
     certo = hashlib.sha256(pem).hexdigest()
     assert pv.init_agent(_args(*(base + ["--pubkey-sha256", certo])), pasta=str(pasta),
-                         saida=lambda *_a: None, pedir=lambda *a: pem) == pv.SAIDA_OK
+                         enviar=lambda *_a: "registrada", saida=lambda *_a: None, pedir=lambda *a: pem) == pv.SAIDA_OK
 
 
 def test_agente_confia_na_ca_do_config(servidor_provisionado):
@@ -365,7 +368,8 @@ def test_init_agent_edits_the_role_file_of_the_packages(servidor_provisionado, t
     os.rename(str(pasta / "config.yaml"), str(pasta / "config-agent.yaml"))
     pem = (pasta_srv / "public_key.pem").read_bytes()
     rc = pv.init_agent(_args("init-agent", "--bundle", str(pacote), "--port", "8443"),
-                       pasta=str(pasta), saida=lambda *_a: None, pedir=lambda *_a: pem)
+                       pasta=str(pasta), saida=lambda *_a: None,
+                       enviar=lambda *_a: "registrada", pedir=lambda *_a: pem)
     assert rc == pv.SAIDA_OK
     assert not (pasta / "config.yaml").exists()
     cfg = yaml.safe_load((pasta / "config-agent.yaml").read_text())

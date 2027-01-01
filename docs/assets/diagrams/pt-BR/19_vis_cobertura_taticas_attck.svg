@@ -4,7 +4,7 @@
   <rect x="0" y="0" width="1180" height="6" fill="#0f4c81" />
   <rect x="28" y="20" width="132" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
   <text x="94.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">COBERTURA ATT&amp;CK</text>
-  <text x="172" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Distribuição das 34 Técnicas Locais por Tática MITRE ATT&amp;CK Enterprise</text>
+  <text x="172" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Distribuição das 35 Técnicas Locais por Tática MITRE ATT&amp;CK Enterprise</text>
   <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Cobertura concentrada em eventos observáveis no host Linux (eBPF CO-RE/BCC + /proc + src/detections); uma técnica pode atuar em mais de uma tática</text>
   <line x1="28" y1="68" x2="1152" y2="68" stroke="#94a3b8" stroke-width="1" />
   <rect x="24" y="92" width="740" height="346" rx="8" fill="#f8fafc" stroke="#1565c0" stroke-width="1.4" />
@@ -14,8 +14,8 @@
   <rect x="200" y="144" width="485.0" height="20" rx="3" fill="#0f4c81" stroke="#0f4c81" stroke-width="1.0" />
   <text x="693.0" y="158" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f4c81">17</text>
   <text x="190" y="190" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#1e293b">Privilege Escalation</text>
-  <rect x="200" y="176" width="427.94117647058823" height="20" rx="3" fill="#0f4c81" stroke="#0f4c81" stroke-width="1.0" />
-  <text x="635.9411764705883" y="190" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f4c81">15</text>
+  <rect x="200" y="176" width="456.47058823529414" height="20" rx="3" fill="#0f4c81" stroke="#0f4c81" stroke-width="1.0" />
+  <text x="635.9411764705883" y="190" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f4c81">16</text>
   <text x="190" y="222" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#1e293b">Persistence</text>
   <rect x="200" y="208" width="370.88235294117646" height="20" rx="3" fill="#0f4c81" stroke="#0f4c81" stroke-width="1.0" />
   <text x="578.8823529411765" y="222" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f4c81">13</text>
@@ -63,5 +63,5 @@
   <text x="822" y="390" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">movimento lateral em hosts sem agente</text>
   <text x="822" y="406" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">exigem correlação com NDR e SIEM.</text>
   <rect x="24" y="452" width="1132" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
-  <text x="36" y="473" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Fonte: contagem exata das 34 entradas de TECHNIQUES em src/core/attack.py (v2.0.3).</text>
+  <text x="36" y="473" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Fonte: contagem exata das 35 entradas de TECHNIQUES em src/core/attack.py (v2.1.0).</text>
 </svg>

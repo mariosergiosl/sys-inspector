@@ -25,6 +25,8 @@ import threading
 
 # Deadline of each name lookup (getfqdn, getaddrinfo, reverse DNS).
 PRAZO_RESOLUCAO_S = 3.0
+# [F-675] Of all of them in a capture: with DNS down, one deadline per address added up to 54 seconds.
+PRAZO_DOS_NOMES_S = 9.0
 # import glob
 
 
@@ -45,6 +47,7 @@ def collect_host_names():
     Returns (principal, lista_completa_ordenada).
     """
     nomes = set()
+    fim = time.monotonic() + PRAZO_DOS_NOMES_S
     curto = socket.gethostname()
     if curto:
         nomes.add(curto)
@@ -62,7 +65,7 @@ def collect_host_names():
 
     # Aliases declared locally for the host itself.
     try:
-        with open("/etc/hosts", "r") as handle:
+        with open("/etc/hosts", "r", errors="replace") as handle:
             for linha in handle:
                 linha = linha.split("#", 1)[0].strip()
                 if not linha:
@@ -76,9 +79,11 @@ def collect_host_names():
     # Reverse DNS of the interface addresses.
     try:
         enderecos = _com_prazo(lambda: socket.getaddrinfo(curto, None)) or []
-        for info in enderecos[:16]:
-            endereco = info[4][0]
-            reverso = _com_prazo(lambda e=endereco: socket.gethostbyaddr(e))
+        for endereco in sorted(set(info[4][0] for info in enderecos))[:16]:
+            resta = fim - time.monotonic()
+            if resta <= 0:
+                break
+            reverso = _com_prazo(lambda e=endereco: socket.gethostbyaddr(e), min(resta, PRAZO_RESOLUCAO_S))
             if not reverso:
                 continue
             nome, aliases, _ = reverso
@@ -131,6 +136,7 @@ def _run_cmd(cmd):
             cmd,
             stderr=subprocess.DEVNULL,
             universal_newlines=True,
+            errors="replace",
             timeout=10
         ).strip()
     except Exception:
@@ -144,7 +150,7 @@ def _get_physical_net_errors():
     """
     phy_issues = {}
     try:
-        with open("/proc/net/dev", "r") as f:
+        with open("/proc/net/dev", "r", errors="replace") as f:
             lines = f.readlines()
 
         # Skip header lines (first 2)
@@ -200,7 +206,7 @@ def get_os_info():
     # Try /etc/os-release
     try:
         if os.path.exists("/etc/os-release"):
-            with open("/etc/os-release", "r") as f:
+            with open("/etc/os-release", "r", errors="replace") as f:
                 for line in f:
                     if line.startswith("PRETTY_NAME="):
                         d["os_pretty_name"] = line.split("=", 1)[1].strip().strip('"')
@@ -210,7 +216,7 @@ def get_os_info():
     # Fallback to /etc/issue
     if not d["os_pretty_name"] and os.path.exists("/etc/issue"):
         try:
-            with open("/etc/issue", "r") as f:
+            with open("/etc/issue", "r", errors="replace") as f:
                 d["os_pretty_name"] = f.read().split('\\')[0].strip()
         except Exception: pass
 
@@ -219,7 +225,7 @@ def get_os_info():
 
     # Uptime
     try:
-        with open("/proc/uptime", "r") as f:
+        with open("/proc/uptime", "r", errors="replace") as f:
             up_seconds = float(f.read().split()[0])
             d["uptime"] = str(datetime.timedelta(seconds=int(up_seconds)))
     except Exception: pass
@@ -256,13 +262,13 @@ def get_hw_info():
 
     # CPU Model
     try:
-        with open("/proc/cpuinfo", "r") as f:
+        with open("/proc/cpuinfo", "r", errors="replace") as f:
             d["cpu"] = modelo_da_cpu(f.read()) or d["cpu"]
     except Exception: pass
 
     # Memory
     try:
-        with open("/proc/meminfo", "r") as f:
+        with open("/proc/meminfo", "r", errors="replace") as f:
             for line in f:
                 if "MemTotal" in line:
                     parts = line.split()
@@ -293,7 +299,7 @@ def get_net_info():
 
     # Interfaces & IPs
     try:
-        with open("/proc/net/dev", "r") as f:
+        with open("/proc/net/dev", "r", errors="replace") as f:
             lines = f.readlines()[2:]
             for line in lines:
                 if ":" in line:
@@ -325,9 +331,17 @@ def get_net_info():
     # only the default route was collected, and compliance said "Covered". None when
     # the source cannot be read (not captured), an empty list when it was read and
     # there was nothing (D-020).
-    net_data["routes"] = ler_rotas_v4(_le_proc("/proc/net/route"))
-    net_data["routes6"] = ler_rotas_v6(_le_proc("/proc/net/ipv6_route"))
-    net_data["arp"] = ler_arp(_le_proc("/proc/net/arp"))
+    # [F-571] Only inventory: a list cut at _MAX_LINHAS_REDE says so in the block itself.
+    totais = {}
+    for nome, arquivo, ler, cabecalho in (("routes", "route", ler_rotas_v4, 1), ("routes6", "ipv6_route", ler_rotas_v6, 0),
+                                          ("arp", "arp", ler_arp, 1)):
+        texto = _le_proc("/proc/net/" + arquivo)
+        net_data[nome] = ler(texto)
+        linhas = (texto or "").count("\n") - cabecalho
+        if linhas > _MAX_LINHAS_REDE - cabecalho:
+            totais[nome] = linhas
+    if totais:
+        net_data["network_totals"] = totais
     # [F-370] Physical and virtual ones separated: a container bridge end
     # (veth, docker0, podman0) is promiscuous by construction, and flagging it together
     # with a physical card in promiscuous mode was noise.
@@ -342,7 +356,7 @@ def get_net_info():
     # DNS
     try:
         if os.path.exists("/etc/resolv.conf"):
-            with open("/etc/resolv.conf", "r") as f:
+            with open("/etc/resolv.conf", "r", errors="replace") as f:
                 for line in f:
                     if line.startswith("nameserver"):
                         parts = line.split()
@@ -363,7 +377,7 @@ _MAX_LINHAS_REDE = 4096
 def _le_proc(caminho):
     """Text of a /proc file, or None when it cannot be read."""
     try:
-        with open(caminho, "r") as fh:
+        with open(caminho, "r", errors="replace") as fh:
             return fh.read()
     except (IOError, OSError):
         return None
@@ -472,7 +486,7 @@ def interfaces_promiscuas(nomes, raiz="/sys/class/net"):
     promiscuas = []
     for nome in nomes or []:
         try:
-            with open(os.path.join(raiz, nome, "flags"), "r") as fh:
+            with open(os.path.join(raiz, nome, "flags"), "r", errors="replace") as fh:
                 flags = int(fh.read().strip(), 16)
         except (IOError, OSError, ValueError):
             continue
@@ -512,7 +526,7 @@ def get_storage_info():
 
     # 2. ENRICHMENT: Fallback to /proc/mounts
     try:
-        with open("/proc/mounts", "r") as f:
+        with open("/proc/mounts", "r", errors="replace", newline="\n") as f:
             for line in f:
                 parts = line.split()
                 if len(parts) < 3: continue

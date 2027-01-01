@@ -25,7 +25,25 @@ FONTES = ("collectors", "detections", os.path.join("core", "correlation.py"))
 
 EXERCITADA_E_DETECTADA = "exercitada e detectada"
 SO_DETECTADA = "detectada, sem cenario que a prove"
+PROVA_AUTOMATICA = "detectada, provada so nos testes automaticos"
 LACUNA = "exercitada, sem deteccao (lacuna medida)"
+
+
+# [F-539] Detected techniques without a step in the scenario, and why. The scenario plants
+# only what it creates and undoes: it never changes accounts, services or the configuration of
+# the host. The detection of each one is exercised with simulated data in the automatic tests
+# (tests/test_cobertura_tem_prova.py, which refuses a technique with neither proof).
+MUDARIA_O_HOST = "sem etapa: mudaria contas, servicos ou configuracao do host"
+SO_NO_SERVIDOR = "sem etapa: o servidor compara varias capturas ou varios hosts"
+MUDARIA_O_KERNEL = "sem etapa: exige carregar modulo no kernel"
+SEM_ETAPA = {
+    "T1014": MUDARIA_O_KERNEL, "T1547.006": MUDARIA_O_KERNEL,
+    "T1053": SO_NO_SERVIDOR, "T1071": SO_NO_SERVIDOR, "T1078": SO_NO_SERVIDOR,
+    "T1037": MUDARIA_O_HOST, "T1053.003": MUDARIA_O_HOST, "T1078.003": MUDARIA_O_HOST,
+    "T1098.004": MUDARIA_O_HOST, "T1136.001": MUDARIA_O_HOST, "T1543.002": MUDARIA_O_HOST,
+    "T1546.004": MUDARIA_O_HOST, "T1547": MUDARIA_O_HOST, "T1548.003": MUDARIA_O_HOST,
+    "T1556.003": MUDARIA_O_HOST, "T1562.001": MUDARIA_O_HOST,
+}
 
 
 def tecnicas_detectadas(raiz=RAIZ_SRC):
@@ -84,24 +102,27 @@ def matriz():
         if tecnica in exercitadas and tecnica in detectadas:
             situacao = EXERCITADA_E_DETECTADA
         elif tecnica in detectadas:
-            situacao = SO_DETECTADA
+            situacao = PROVA_AUTOMATICA if tecnica in SEM_ETAPA else SO_DETECTADA
         else:
             situacao = LACUNA
         linhas.append({"tecnica": tecnica, "nome": verbete[0], "tatica": verbete[1],
                        "exercitada_por": exercitadas.get(tecnica, []),
                        "detectada_por": detectadas.get(tecnica, []),
+                       "motivo": "" if tecnica in exercitadas else SEM_ETAPA.get(tecnica, ""),
                        "situacao": situacao})
     return linhas
 
 
 def corpo_da_tela(linhas, esc, t=lambda x: x):
     """HTML of the /cobertura screen."""
-    cores = {EXERCITADA_E_DETECTADA: "#6bcb77", SO_DETECTADA: "#ffd166", LACUNA: "#ff4d4d"}
+    cores = {EXERCITADA_E_DETECTADA: "#6bcb77", PROVA_AUTOMATICA: "#8ecae6", SO_DETECTADA: "#ffd166",
+             LACUNA: "#ff4d4d"}
     contagem = dict((s, sum(1 for l in linhas if l["situacao"] == s)) for s in cores)
     topo = ("<p style='color:#bbb;font-size:12px'>%s</p><p style='font-size:12px'>%s</p>"
             % (esc(t("O que o cenario de teste exercita contra o que a ferramenta detecta. "
-                     "Tecnica exercitada e nao detectada e lacuna medida; detectada e nao "
-                     "exercitada ainda nao tem prova pelo cenario. A afericao de cada "
+                     "Tecnica exercitada e nao detectada e lacuna medida. O cenario so mexe no "
+                     "que ele mesmo cria: a tecnica que exigiria mudar o host e provada com "
+                     "dados simulados, nos testes automaticos. A afericao de cada "
                      "rodada, na captura do cenario, diz se a deteccao de fato aconteceu.")),
                " &middot; ".join("<span style='color:%s'>%s: %d</span>"
                                  % (cores[s], esc(t(s)), contagem[s]) for s in cores)))
@@ -110,7 +131,7 @@ def corpo_da_tela(linhas, esc, t=lambda x: x):
         "font-size:11px'>%s</span></td><td style='font-size:11px'>%s</td>"
         "<td style='font-size:11px'>%s</td><td style='color:%s'>%s</td></tr>"
         % (esc(l["tecnica"]), esc(l["nome"] or t("sem verbete")), esc(l["tatica"]),
-           esc(", ".join(l["exercitada_por"]) or t("nenhum artefato")),
+           esc(", ".join(l["exercitada_por"]) or t(l.get("motivo") or "nenhum artefato")),
            esc(", ".join(l["detectada_por"]) or t("nenhum detector")), cores[l["situacao"]],
            esc(t(l["situacao"])))
         for l in linhas)

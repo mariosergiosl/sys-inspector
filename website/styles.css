@@ -1732,6 +1732,16 @@ button:focus-visible {
   }
 }
 
+@media (max-width: 360px) {
+  /* F-487: at 320 the bar filled the width to the last point and the GitHub button
+     went past the edge when the browser kept a scrollbar. */
+  .brand-cell,
+  .topbar-btn,
+  .topbar-cta {
+    padding: 0 6px;
+  }
+}
+
 /* ----------------------------------------------------------------------------
  * Integrated Documentation Reader (docs.html)
  * ---------------------------------------------------------------------------- */

@@ -29,8 +29,11 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import copy
 import os
 import ssl
+import queue
+import threading
 import json
 import time
 import logging
@@ -80,6 +83,11 @@ MAXIMO_POR_RODADA = 3
 
 TIMEOUT = 10
 
+# Notices waiting for delivery. Past it, the newest is discarded and counted: the
+# captures are already stored, and a destination that stopped answering cannot
+# make the server hold notices without limit.
+FILA_MAXIMA = 200
+
 
 def _ler_segredo(caminho, padrao):
     """Return the first line of a secret file, or the default when unset or unreadable."""
@@ -120,7 +128,23 @@ class Notifier(object):
     """
 
     def __init__(self, config=None):
+        self._trava = threading.Lock()
+        self.configurar(config)
+
+        # Last notice per fingerprint, so as not to repeat.
+        self._avisados = {}
+        # [F-026] Delivery in a thread of its own, like the SIEM output.
+        self.descartados_total = 0
+        self._fila = queue.Queue(FILA_MAXIMA)
+        self._trabalhador = None
+
+    def configurar(self, config):
+        """[F-513] Reads the notify section; the queue and what was already notified stay."""
         cfg = (config or {}).get("notify", {}) or {}
+        with self._trava:
+            self._configurar(cfg)
+
+    def _configurar(self, cfg):
         self.enabled = bool(cfg.get("enabled", False))
         self.min_severity = cfg.get("min_severity", SEV_HIGH)
         self.janela = int(cfg.get("repeat_window", JANELA_REPETICAO))
@@ -136,9 +160,6 @@ class Notifier(object):
         self.webhook_url = cfg.get("webhook_url", "")
         self.verify_tls = bool(cfg.get("verify_tls", True))
 
-        # Last notice per fingerprint, so as not to repeat.
-        self._avisados = {}
-
     # --------------------------------------------------------------------------
     # DECISAO
     # --------------------------------------------------------------------------
@@ -147,11 +168,16 @@ class Notifier(object):
         minimo = SEVERITY_ORDER.get(self.min_severity, 3)
         return atual >= minimo
 
+    @staticmethod
+    def _chave(host, f):
+        """[F-676] A finding is of one host: the same one in another host is another alert."""
+        return str(host or ""), str(f.get("fingerprint") or f.get("title"))
+
     def _ja_avisado(self, chave, agora):
         anterior = self._avisados.get(chave)
         return anterior is not None and (agora - anterior) < self.janela
 
-    def select(self, findings, agora=None):
+    def select(self, findings, agora=None, host=""):
         """
         Chooses what will be notified, applying the three rules.
 
@@ -164,7 +190,7 @@ class Notifier(object):
 
         novos = []
         for f in candidatos:
-            chave = f.get("fingerprint") or f.get("title")
+            chave = self._chave(host, f)
             if self._ja_avisado(chave, agora):
                 continue
             novos.append(f)
@@ -176,9 +202,12 @@ class Notifier(object):
                 "suppressed": max(0, len(novos) - self.maximo),
                 "total_matching": len(candidatos)}
 
-    def _registrar(self, enviados, agora):
+    def _registrar(self, enviados, agora, host=""):
         for f in enviados:
-            self._avisados[f.get("fingerprint") or f.get("title")] = agora
+            self._avisados[self._chave(host, f)] = agora
+        # [F-690] What is past the window no longer decides anything.
+        for chave in [c for c, quando in list(self._avisados.items()) if agora - quando >= self.janela]:
+            self._avisados.pop(chave, None)
 
     # --------------------------------------------------------------------------
     # MENSAGEM
@@ -285,18 +314,62 @@ class Notifier(object):
             return False
 
     # --------------------------------------------------------------------------
-    def notify(self, host, findings, url="", agora=None, origem=""):
+    def enfileirar(self, host, findings, url="", origem="", agente=""):
+        """
+        [F-026] Background notice: ingestion only enqueues. Measured on 2026-12-22
+        in the lab: a webhook that accepted the connection and never answered held
+        every capture behind the one with the finding for the 10 seconds of the
+        timeout, 20 with Telegram down too. Returns True if it got into the queue.
+        """
+        if not self.enabled or not findings:
+            return False
+        with self._trava:
+            if self._trabalhador is None or not self._trabalhador.is_alive():
+                self._trabalhador = threading.Thread(target=self._esvaziar,
+                                                     name="aviso", daemon=True)
+                self._trabalhador.start()
+        try:
+            self._fila.put_nowait((host, list(findings), url, origem, agente))
+            return True
+        except queue.Full:
+            with self._trava:
+                self.descartados_total += 1
+            LOG.error("[NOTIFY] alert queue full (%d): alert for %s dropped",
+                      FILA_MAXIMA, host)
+            return False
+
+    def _esvaziar(self):
+        while True:
+            host, findings, url, origem, agente = self._fila.get()
+            try:
+                r = self.notify(host, findings, url=url, origem=origem, agente=agente)
+                if r.get("sent"):
+                    LOG.info("[NOTIFY] %s", r)
+            except Exception as exc:
+                LOG.error("[NOTIFY] background alert failed: %s",
+                          sem_segredo(exc, self.telegram_token))
+            finally:
+                self._fila.task_done()
+
+    def notify(self, host, findings, url="", agora=None, origem="", agente=""):
         """
         Evaluates the findings and notifies, if there is anything to notify.
 
         Returns what was decided and delivered, for the server to log:
         an alert nobody knows was sent does not help the investigation later.
         """
+        # One notice uses one set of settings, even if the Settings screen changes them meanwhile.
+        # The copy shares the queue and what was already notified.
+        with self._trava:
+            fixo = copy.copy(self)
+        return fixo._notificar(host, findings, url, agora, origem, agente or host)
+
+    def _notificar(self, host, findings, url, agora, origem, agente):
         if not self.enabled:
             return {"sent": 0, "reason": "disabled"}
 
         agora = agora or time.time()
-        selecao = self.select(findings, agora)
+        selecao = self.select(findings, agora, agente)
         if not selecao["send"]:
             return {"sent": 0, "reason": "nothing new above threshold"}
 
@@ -306,7 +379,7 @@ class Notifier(object):
         entregue = self._webhook(texto, host, selecao) or entregue
 
         if entregue:
-            self._registrar(selecao["send"], agora)
+            self._registrar(selecao["send"], agora, agente)
             LOG.info("[NOTIFY] %d finding(s) reported for %s",
                      len(selecao["send"]), host)
         return {"sent": len(selecao["send"]) if entregue else 0,

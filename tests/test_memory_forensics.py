@@ -57,14 +57,18 @@ def test_normal_regions_raise_nothing(proc_falso):
     assert mf.find_wx_regions(42) == []
 
 
-def test_an_interpreter_is_explained_not_accused(proc_falso):
+def test_an_interpreter_is_explained_not_accused(proc_falso, monkeypatch):
     """
     Java, Python and browser JIT uses W+X legitimately. Flagging them all would fill the report with noise and train
     the
     analyst to ignore the signal.
     """
     (proc_falso / "42" / "maps").write_text(_mapa([("rwxp", 0, "")]))
-    achados = mf.collect_memory_forensics({42: {"cmd": "/usr/bin/java -jar x"}})
+    from src.collectors import integrity
+    monkeypatch.setattr(integrity, "package_owner", lambda p: "java-17")
+    programa = proc_falso / "java"
+    programa.write_text("x")
+    achados = mf.collect_memory_forensics({42: {"cmd": "/usr/bin/java -jar x", "exe_path": str(programa)}})
 
     assert achados[0].severity == SEV_LOW
     assert "JIT" in achados[0].description

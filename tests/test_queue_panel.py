@@ -102,11 +102,11 @@ def test_panel_escapes_agent_names(codigo):
     the screen only calls it. The test checks both sides so the escape is not lost in the change.
     """
     bloco = codigo.split("def _serve_queue")[1].split("def _serve_command_log")[0]
-    # [UX-042] Host, IP and ID in three columns, through _celulas_do_agente, which passes _esc on to
-    # estilo_comum.celulas_do_host.
+    # [UX-042] Host, IP and ID in three columns, through _celulas_do_agente, which calls
+    # estilo_comum.celulas_do_host, and it is that one that escapes.
     assert "_celulas_do_agente(" in bloco
     helper = codigo.split("def _celulas_do_agente")[1].split("def _celulas_da_data")[0]
-    assert "esc=_esc" in helper
+    assert "estilo_comum.celulas_do_host(" in helper
     from src.exporters.estilo_comum import celulas_do_host
     html = celulas_do_host("<img src=x>", "<i>", "<u>")
     assert "<img" not in html and "<i>" not in html and "<u>" not in html

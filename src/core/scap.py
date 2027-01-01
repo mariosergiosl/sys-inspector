@@ -44,6 +44,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from src.core import pacotes_requisitos
+from src.core.entrada_do_agente import inteiro_do_texto
 
 LOG = logging.getLogger("Scap")
 
@@ -61,7 +62,7 @@ TIMEOUT_PADRAO = 1800
 TETO_CORRECAO = 512 * 1024
 TIPOS_DE_CORRECAO = ("bash", "ansible")
 EXTENSAO = {"bash": "sh", "ansible": "yml"}
-_PERFIL_VALIDO = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
+_PERFIL_VALIDO = re.compile(r"^[A-Za-z0-9_.-]{1,120}\Z")
 _REMOTO = re.compile(r"Skipping '(https?://[^']+)'")
 
 SITUACAO_CONCLUIDO = "concluido"
@@ -79,7 +80,7 @@ def ler_os_release(caminho="/etc/os-release"):
     """/etc/os-release fields in lowercase, without quotes."""
     campos = {}
     try:
-        with open(caminho) as arq:
+        with open(caminho, errors="replace") as arq:
             for linha in arq:
                 chave, sep, valor = linha.strip().partition("=")
                 if sep:
@@ -235,7 +236,7 @@ def _rodar(cmd, timeout):
     # [AUD-136] Its own process group: on timeout the signal goes to the
     # whole group (oscap and the probes it opened), not only to the first.
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            universal_newlines=True, start_new_session=True)
+                            universal_newlines=True, start_new_session=True, errors="replace")
     try:
         saida, erro = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -548,9 +549,8 @@ _GRAVAVEIS = ("/tmp/", "/dev/shm/", "/var/tmp/")
 
 
 def _de_gravavel(p):
-    cmd = (p.get("cmd") or "").split()
-    return "UNSAFE" in (p.get("context_tags") or []) or bool(
-        cmd and cmd[0].startswith(_GRAVAVEIS))
+    programa = p.get("exe_path") or p.get("exec_path") or ((p.get("cmd") or "").split() or [""])[0]
+    return "UNSAFE" in (p.get("context_tags") or []) or str(programa).startswith(_GRAVAVEIS)
 
 
 def _root_por_ssh(p):
@@ -561,8 +561,16 @@ def _com_sinal(*sinais):
     return lambda p: any(s in (p.get("context_tags") or []) for s in sinais)
 
 
+# Folders of installed programs, where a common user does not write.
+_INSTALADOS = ("/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/")
+
+
 def _rodando(nome):
-    return lambda p: os.path.basename(((p.get("cmd") or "").split() or [""])[0]) == nome
+    """[F-656] By the executable the kernel reports, installed: the command line is chosen by the process."""
+    def confere(p):
+        exe = str(p.get("exe_path") or "")
+        return os.path.basename(exe) == nome and exe.startswith(_INSTALADOS)
+    return confere
 
 
 # (rule pattern, what was observed, predicate about the process)
@@ -587,7 +595,7 @@ CRUZAMENTOS = (
 
 def _cruzamento_de_servico(regra):
     """service_<x>_disabled and package_<x>_removed: <x> itself running."""
-    m = re.match(r"(?:service_([A-Za-z0-9_.-]+)_disabled|package_([A-Za-z0-9_.+-]+)_removed)$",
+    m = re.match(r"(?:service_([A-Za-z0-9_.-]+)_disabled|package_([A-Za-z0-9_.+-]+)_removed)\Z",
                  regra)
     if not m:
         return None
@@ -610,12 +618,27 @@ def cruzar_com_execucao(bloco, processos):
         if servico:
             testes.append(servico)
         for observado, predicado in testes:
-            pids = sorted(int(pid) for pid, p in processos.items()
-                          if isinstance(p, dict) and predicado(p) and str(pid).isdigit())
+            pids = sorted(inteiro_do_texto(pid) for pid, p in processos.items()
+                          if isinstance(p, dict) and predicado(p) and inteiro_do_texto(pid) is not None)
             if pids:
-                saida.append({"regra": r["id"], "observado": observado, "pids": pids[:20]})
+                saida.append({"regra": r["id"], "observado": observado, "pids": pids[:20],
+                              "total": len(pids)})
                 break
     return saida
+
+
+def pids_do_cruzamento(cruz):
+    """PIDs of a crossing in one text, saying how many were left out."""
+    pids = cruz.get("pids") or []
+    try:
+        fora = max(0, int(cruz.get("total") or 0) - len(pids))
+    except (TypeError, ValueError):
+        fora = 0
+    return ", ".join(str(p) for p in pids) + (" (+%d)" % fora if fora else "")
+
+
+# Violated rules that become findings, one each.
+MAX_ACHADOS = 40
 
 
 def achados(bloco):
@@ -631,12 +654,12 @@ def achados(bloco):
     perfil = (bloco.get("perfil") or {}).get("id", "")
     cruzadas = dict((c["regra"], c) for c in bloco.get("cruzamentos") or [])
     saida = []
-    for r in bloco.get("regras") or []:
-        if r["resultado"] not in FALHAS:
-            continue
+    # [F-677] The rules seen in execution first: they used to depend on the order of the content.
+    violadas = [r for r in bloco.get("regras") or [] if r["resultado"] in FALHAS
+                and (r["id"] in cruzadas or r["severidade"] == "high")]
+    violadas.sort(key=lambda r: r["id"] not in cruzadas)
+    for r in violadas[:MAX_ACHADOS]:
         cruz = cruzadas.get(r["id"])
-        if not cruz and r["severidade"] != "high":
-            continue
         titulo = r["titulo"] or r["id"]
         saida.append(Finding(
             title=("Regra de conformidade violada e observada em execucao: %s" % titulo
@@ -649,11 +672,11 @@ def achados(bloco):
                 % (r["id"], perfil, r["resultado"],
                    (" A captura viu %s (PID %s): o desvio da politica esta em uso, "
                     "nao e so configuracao." % (cruz["observado"],
-                                                ", ".join(str(p) for p in cruz["pids"])))
+                                                pids_do_cruzamento(cruz)))
                    if cruz else "")),
             evidence={"regra": r["id"], "perfil": perfil, "resultado": r["resultado"],
                       "severidade_scap": r["severidade"], "cce": r.get("cce", ""),
-                      **({"observado": cruz["observado"], "pids": cruz["pids"]}
+                      **({"observado": cruz["observado"], "pids": cruz["pids"], "total_pids": cruz.get("total", len(cruz["pids"]))}
                          if cruz else {})},
             recommendation=("O script de correcao gerado pelo OpenSCAP para esta "
                             "avaliacao esta na tela de conformidade do host; a "
@@ -663,28 +686,53 @@ def achados(bloco):
                 "revisao da configuracao do host contra o perfil %s" % perfil,
                 "o OpenSCAP mediu a regra como %s" % r["resultado"],
                 "regra %s" % r["id"])))
-        if len(saida) >= 40:
-            break
+    fora = violadas[MAX_ACHADOS:]
+    if fora:
+        em_uso = sum(1 for r in fora if r["id"] in cruzadas)
+        saida.append(Finding(
+            title="Compliance findings left out of the list: %d" % len(fora),
+            severity=SEV_HIGH if em_uso else SEV_MEDIUM, source=SRC_SCAP, category="compliance", target=perfil,
+            description="The evaluation violated more rules than the %d that become findings. %d of the others were "
+                        "seen in execution. All of them are in the compliance section of the report." % (
+                            MAX_ACHADOS, em_uso),
+            evidence={"fora": len(fora), "fora_em_execucao": em_uso, "regras": [r["id"] for r in fora[:100]]},
+            recommendation="Open the compliance section of the report, or the compliance screen of the host.",
+            confidence=CONF_CONFIRMED,
+            referral=make_referral("revisao da configuracao do host contra o perfil %s" % perfil,
+                                   "o OpenSCAP mediu %d regras violadas alem do limite da lista" % len(fora),
+                                   "tela de conformidade do host")))
     return saida
 
 
 # ------------------------------------------------------------------------------
 # SERVIDOR: RODADAS E DERIVA (C-065)
 # ------------------------------------------------------------------------------
+def _ler_resumo(texto):
+    """[F-709] The stored run in the types the screens expect, also when an earlier version stored it."""
+    from src.core.forma_da_captura import RESUMO_SCAP, sanear_bloco
+    try:
+        return sanear_bloco(json.loads(texto), RESUMO_SCAP)
+    except (TypeError, ValueError):
+        return {}
+
+
 def resumo_para_guardar(bloco):
     """What the server keeps of a run (without the remediations, which are kept apart)."""
+    from src.core.forma_da_captura import CAPTURA, sanear_bloco
+    bloco = sanear_bloco(dict(bloco), CAPTURA["scap"])
+    regras = [r for r in bloco.get("regras") or [] if r.get("id") and r.get("resultado")]
     return {"perfil": (bloco.get("perfil") or {}).get("id", ""),
             # Default profile requested and replaced (empty when there was no replacement).
             "perfil_pedido": (bloco.get("perfil") or {}).get("pedido", ""),
-            "datastream": os.path.basename((bloco.get("datastream") or {}).get("caminho", "")),
+            "datastream": os.path.basename((bloco.get("datastream") or {}).get("caminho") or ""),
             "contagem": bloco.get("contagem") or {},
-            "regras": dict((r["id"], r["resultado"]) for r in bloco.get("regras") or []),
+            "regras": dict((r["id"], r["resultado"]) for r in regras),
             "cruzamentos": len(bloco.get("cruzamentos") or []),
             # Title and severity only of the violated ones, for the screen table without
             # keeping the text of the hundreds of passed rules.
             "detalhes": dict((r["id"], {"t": r.get("titulo") or "",
                                         "s": r.get("severidade") or "unknown"})
-                             for r in bloco.get("regras") or [] if r.get("resultado") in FALHAS),
+                             for r in regras if r["resultado"] in FALHAS),
             "vistas": sorted(set(c.get("regra") for c in bloco.get("cruzamentos") or []
                                  if c.get("regra"))),
             "pontuacao": bloco.get("pontuacao")}
@@ -746,6 +794,9 @@ class ScapStore(object):
                          if isinstance(c, dict) and "texto" in c)
         conn = self._sqldb.conectar(self.db_path)
         try:
+            # The step is repeated after a stop of the server: one row per capture.
+            conn.execute("DELETE FROM scap_runs WHERE agent_uuid = ? AND capture_id = ?",
+                         (agent_uuid, capture_id))
             conn.execute("INSERT INTO scap_runs (agent_uuid, capture_id, ts, perfil, resumo, "
                          "correcoes) VALUES (?, ?, ?, ?, ?, ?)",
                          (agent_uuid, capture_id, float(bloco.get("pedido_em") or time.time()),
@@ -772,13 +823,18 @@ class ScapStore(object):
             conn.close()
         saida = []
         for l in linhas:
-            try:
-                resumo = json.loads(l["resumo"])
-            except ValueError:
-                resumo = {}
+            resumo = _ler_resumo(l["resumo"])
             saida.append({"id": l["id"], "capture_id": l["capture_id"], "ts": l["ts"],
                           "perfil": l["perfil"], "resumo": resumo})
         return saida
+
+    def perfis_avaliados(self):
+        """[F-738] Every profile that has a run, for the filter of the reports."""
+        conn = self._sqldb.conectar(self.db_path)
+        try:
+            return [r[0] for r in conn.execute("SELECT DISTINCT perfil FROM scap_runs").fetchall() if r[0]]
+        finally:
+            conn.close()
 
     def rodadas_de_todos_os_hosts(self, desde=None, ate=None, limite=5000):
         """
@@ -803,10 +859,7 @@ class ScapStore(object):
             conn.close()
         saida = []
         for l in linhas:
-            try:
-                resumo = json.loads(l["resumo"])
-            except ValueError:
-                resumo = {}
+            resumo = _ler_resumo(l["resumo"])
             saida.append({"id": l["id"], "agent_uuid": l["agent_uuid"],
                           "capture_id": l["capture_id"], "ts": l["ts"],
                           "perfil": l["perfil"], "resumo": resumo})

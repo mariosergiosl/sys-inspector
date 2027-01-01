@@ -22,6 +22,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import collections
 import base64
 import hashlib
 import hmac
@@ -201,8 +202,11 @@ class ClienteOidc(object):
         """Provider URL to send the browser to; keeps the state."""
         return self.iniciar_com_estado(volta)[0]
 
-    def iniciar_com_estado(self, volta="/"):
-        """(provider URL, state): the state also goes in the correlation cookie."""
+    def iniciar_com_estado(self, volta="/", origem=""):
+        """
+        (provider URL, state): the state also goes in the correlation cookie.
+        PARAMETER origem: address that asked, to choose who leaves when there is no more room.
+        """
         doc = self.descobrir()
         estado = b64url(secrets.token_bytes(32))
         nonce = b64url(secrets.token_bytes(32))
@@ -212,11 +216,14 @@ class ClienteOidc(object):
             for k in [k for k, v in self._estados.items() if v["ate"] < agora]:
                 del self._estados[k]
             while len(self._estados) >= MAX_ESTADOS:
-                # [AUD-145] When full, the oldest leaves: mass public requests
-                # do not break the login of others for 10 minutes.
-                del self._estados[min(self._estados, key=lambda k: self._estados[k]["ate"])]
+                # [AUD-145, F-780] When full, the oldest of the address that holds the most leaves:
+                # requests in bulk from one address push out its own, not the login of others.
+                quantos = collections.Counter(v["origem"] for v in self._estados.values())
+                maior = max(quantos, key=quantos.get)
+                del self._estados[min((k for k, v in self._estados.items() if v["origem"] == maior),
+                                      key=lambda k: self._estados[k]["ate"])]
             self._estados[hashlib.sha256(estado.encode("ascii")).hexdigest()] = {
-                "nonce": nonce, "verificador": verificador, "volta": volta,
+                "nonce": nonce, "verificador": verificador, "volta": volta, "origem": origem,
                 "ate": agora + VALIDADE_DO_ESTADO}
         params = {"response_type": "code", "client_id": self.cliente,
                   "redirect_uri": self.retorno, "scope": " ".join(self.escopos),

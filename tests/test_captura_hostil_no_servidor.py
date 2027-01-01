@@ -104,7 +104,7 @@ def test_text_in_numeric_field_keeps_the_report(campo):
     gerado, html = _render(tree)
     assert gerado
     assert MARCA not in html
-    assert "Invalid in capture" in html
+    assert "Inv\u00e1lido na captura" in html
 
 
 @pytest.mark.parametrize("campo,valor", [("uid", "root"), ("prio", "x"), ("ppid", "1x"),
@@ -279,7 +279,7 @@ def test_failed_report_is_not_called_missing_capture(monkeypatch):
             pass
     controller = _Controller(_Db())
     controller.logger = _Log()
-    html, _e, _h = h._laudo_de(controller, "a1")
+    html, _e, _h = h._relatorio_de(controller, "a1")
     assert html is None
     assert h._falha_da_captura[0] == 500
 
@@ -295,3 +295,21 @@ def test_each_failure_message_is_translated():
                   "no log do servidor."):
         assert t(frase, "en") != frase
         assert t(frase, "pt") != frase
+
+
+@pytest.mark.parametrize("valor,recusado", [(None, False), (["mnt", "net"], False), ("mnt", True), (7, True)])
+def test_namespaces_nao_lidos_nao_sao_tipo_errado(valor, recusado):
+    """[F-568] The agent writes None when it could not read; until 2026-12-29 the log called it a wrong type."""
+    no = reconstruir_arvore(_capture(ns_lidos=valor), ProcessTree, ProcessNode).nodes[100]
+    assert ("ns_lidos" in (getattr(no, "invalid_fields", None) or [])) == recusado
+    assert no.ns_lidos == ([] if recusado else valor)
+
+
+def test_processo_que_o_agente_nao_consegue_ler_volta_sem_campo_recusado():
+    """Every None the agent writes for a process already gone is "not read", in any field."""
+    no = ProcessNode(4194303, 1, "x", 0)
+    no.update_static_info()
+    campos = dict((k, sorted(v) if isinstance(v, set) else v) for k, v in vars(no).items())
+    assert campos["ns_lidos"] is None
+    volta = reconstruir_arvore({"processes": {"4194303": campos}}, ProcessTree, ProcessNode).nodes[4194303]
+    assert not getattr(volta, "invalid_fields", None)
